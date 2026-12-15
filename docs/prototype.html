@@ -1,0 +1,1667 @@
+<title>Daybook 原型</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* 布局：画布中央一扇桌面窗口（侧边栏 + 居中列表），外层工具条切换平台与主题。token 与 docs/ui-design.md §4.1 一致 */
+:root {
+  --page: #E6E8EC; --bg: #FFFFFF; --sidebar: #F4F5F7; --card: #FFFFFF;
+  --fg: #1F2329; --fg-2: #646B78; --fg-3: #A3A8B1; --line: #E7E8EC; --hover: #F2F3F5;
+  --accent: #2F6FEB; --on-accent: #FFFFFF; --select: #E6EEFD;
+  --today: #F5B700; --evening: #5E7BC4; --deadline: #E5484D; --someday: #B89A6A;
+  --logbook: #3BA55C; --anytime: #1F9E9A; --upcoming: #E5484D;
+  --tl-r: #FF5F57; --tl-y: #FEBC2E; --tl-g: #28C840;
+  --scrim: rgb(20 22 26 / .18);
+  --shadow: 0 1px 3px rgb(0 0 0 / .08), 0 4px 16px rgb(0 0 0 / .06);
+  --shadow-lg: 0 2px 8px rgb(0 0 0 / .08), 0 24px 60px rgb(0 0 0 / .16);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --page: #111214; --bg: #1E1F22; --sidebar: #26272B; --card: #2A2B2F;
+  --fg: #E6E7EA; --fg-2: #9EA2AA; --fg-3: #6A6E77; --line: #35373C; --hover: #2A2C30;
+  --accent: #5B8DEF; --on-accent: #FFFFFF; --select: #2C3A55;
+  --today: #F5C431; --evening: #8EA6E3; --deadline: #F26D71; --someday: #C9AE82;
+  --logbook: #5CC37A; --anytime: #3CBDB8; --upcoming: #F26D71;
+  --scrim: rgb(0 0 0 / .4);
+  --shadow: 0 1px 3px rgb(0 0 0 / .4), 0 4px 16px rgb(0 0 0 / .3);
+  --shadow-lg: 0 2px 8px rgb(0 0 0 / .4), 0 24px 60px rgb(0 0 0 / .5);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --page: #111214; --bg: #1E1F22; --sidebar: #26272B; --card: #2A2B2F;
+  --fg: #E6E7EA; --fg-2: #9EA2AA; --fg-3: #6A6E77; --line: #35373C; --hover: #2A2C30;
+  --accent: #5B8DEF; --on-accent: #FFFFFF; --select: #2C3A55;
+  --today: #F5C431; --evening: #8EA6E3; --deadline: #F26D71; --someday: #C9AE82;
+  --logbook: #5CC37A; --anytime: #3CBDB8; --upcoming: #F26D71;
+  --scrim: rgb(0 0 0 / .4);
+  --shadow: 0 1px 3px rgb(0 0 0 / .4), 0 4px 16px rgb(0 0 0 / .3);
+  --shadow-lg: 0 2px 8px rgb(0 0 0 / .4), 0 24px 60px rgb(0 0 0 / .5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+/* 让 hidden 属性始终生效：否则 .wincaps / .opt 等自带 display 的元素会无视 hidden */
+[hidden] { display: none !important; }
+body {
+  background: var(--page); color: var(--fg); font-family: var(--font); font-size: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 28px;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+svg { display: block; }
+
+.top { max-width: 1120px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand b { font-size: 16px; }
+.brand span { color: var(--fg-2); font-size: 13px; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; }
+.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.seg button { border: none; background: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer; color: var(--fg-2); }
+.seg button.on { background: var(--select); color: var(--fg); }
+
+.win {
+  max-width: 1120px; margin: 0 auto; height: min(720px, calc(100vh - 150px)); min-height: 540px;
+  display: flex; position: relative; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg);
+}
+.win.windows { border-radius: 8px; }
+
+/* Sidebar */
+.sb { width: 240px; flex: none; background: var(--sidebar); border-right: 1px solid var(--line); display: flex; flex-direction: column; z-index: 20; }
+.sb-top { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 18px; }
+.tl { display: flex; gap: 8px; }
+.tl i { width: 12px; height: 12px; border-radius: 50%; background: var(--tl-r); }
+.tl i:nth-child(2) { background: var(--tl-y); } .tl i:nth-child(3) { background: var(--tl-g); }
+.appname { font-size: 12px; color: var(--fg-2); }
+.sb-list { flex: 1; overflow: auto; padding: 0 10px 10px; display: flex; flex-direction: column; gap: 1px; }
+.sb-gap { height: 14px; flex: none; }
+.si { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 6px; border: none; background: none; width: 100%; text-align: left; cursor: pointer; flex: none; }
+.si:hover { background: var(--hover); }
+.si.on { background: var(--select); }
+.si.drop { box-shadow: inset 0 0 0 2px var(--accent); }
+.si .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si .cnt { font-size: 12px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.si.area .lbl { font-weight: 600; }
+.si.sub { padding-left: 14px; }
+.sb-foot { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+.ghostbtn { border: none; background: none; color: var(--fg-2); display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.ghostbtn:hover { background: var(--hover); color: var(--fg); }
+
+/* Main */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.wincaps { position: absolute; top: 0; right: 0; display: flex; z-index: 5; }
+.wincaps span { width: 46px; height: 32px; display: grid; place-items: center; color: var(--fg-2); font-size: 13px; }
+.wincaps span:last-child:hover { background: var(--deadline); color: var(--on-accent); }
+.scroll { flex: 1; overflow: auto; }
+.content { max-width: 720px; margin: 0 auto; padding: 44px 40px 60px; }
+.vh { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.vh h1 { font-size: 26px; line-height: 32px; font-weight: 700; margin: 0; text-wrap: balance; }
+.vh .vi svg { width: 24px; height: 24px; }
+.vh h1 { flex: 1; min-width: 0; }
+.h1in { font: inherit; color: inherit; background: none; border: none; outline: none; width: 100%; padding: 0; border-radius: 4px; }
+.h1in::placeholder { color: var(--fg-3); }
+.h1in:focus-visible { box-shadow: 0 2px 0 var(--accent); }
+.vmeta { color: var(--fg-2); font-size: 13px; margin: 0 0 8px 34px; display: flex; gap: 12px; flex-wrap: wrap; }
+.vnotes { color: var(--fg-2); font-size: 13px; margin: 4px 0 8px 34px; max-width: 60ch; }
+.menu-btn { display: none; border: none; background: none; padding: 4px; margin-left: -6px; border-radius: 6px; cursor: pointer; color: var(--fg-2); }
+.list { margin-top: 18px; }
+section.grp + section.grp { margin-top: 20px; }
+.gh { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; padding: 0 0 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.gh.drop { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+.gh .day { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 26px; }
+.gh .sub { color: var(--fg-2); font-weight: 400; }
+.gh.dim { color: var(--fg-3); }
+.gh.dim .sub { color: var(--fg-3); }
+.gh.heading { color: var(--accent); border-bottom-color: var(--accent); }
+.gh .moon { color: var(--evening); }
+
+.row { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; margin: 0 -8px; border-radius: 6px; cursor: default; user-select: none; }
+.row:hover { background: var(--hover); }
+.row { position: relative; }
+.rowcal { position: absolute; left: -26px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; display: grid; place-items: center; border: none; background: none; color: var(--fg-3); border-radius: 5px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.row:hover .rowcal, .row.sel .rowcal, .rowcal:focus-visible { opacity: 1; }
+.rowcal:hover { color: var(--accent); background: var(--hover); }
+@media (hover: none) { .rowcal { display: none; } }
+.linkbtn { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; }
+.linkbtn:hover { text-decoration: underline; }
+.slimnav { border: none; background: none; color: var(--fg-2); font-size: 14px; width: 26px; height: 26px; border-radius: 6px; cursor: pointer; flex: none; }
+.slimnav:hover { background: var(--hover); color: var(--fg); }
+.gh.heading { gap: 8px; }
+.hd-t { cursor: grab; }
+.hd-acts { margin-left: auto; display: flex; gap: 4px; align-items: center; opacity: .0; transition: opacity .12s; }
+.gh.heading:hover .hd-acts, .gh.heading.all-done .hd-acts, .hd-acts:focus-within { opacity: 1; }
+.ib.sm { width: 24px; height: 22px; font-size: 12px; letter-spacing: 1px; color: var(--accent); }
+.btn.sm { height: 22px; padding: 0 8px; font-size: 12px; }
+section.grp.dragging { opacity: .4; }
+.js-prev { display: flex; gap: 6px; align-items: center; margin: 0 2px 4px; padding: 6px 8px; border-radius: 6px; background: var(--select); font-size: 12px; color: var(--fg-2); }
+.js-prev b { color: var(--accent); }
+.js-prev span { margin-left: auto; color: var(--fg-3); }
+.row.sel { background: var(--select); }
+.row.dragging { opacity: .4; }
+.row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.cb { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: none; background: none; padding: 0; margin-left: -6px; cursor: pointer; border-radius: 6px; }
+.cb i { width: 16px; height: 16px; border: 1.5px solid var(--fg-3); border-radius: 4px; display: grid; place-items: center; transition: transform .15s cubic-bezier(.2,.8,.2,1); }
+.cb:hover i { border-color: var(--fg-2); }
+.cb.completed i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); transform: scale(1.06); }
+.cb.canceled i { color: var(--fg-3); }
+.cb.ghost { cursor: default; }
+.cb.ghost i { border-style: dashed; }
+.ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.done .ttl { color: var(--fg-3); text-decoration: line-through; }
+.row.ghostrow .ttl { color: var(--fg-2); }
+.pre { color: var(--fg-2); font-size: 12px; flex: none; min-width: 48px; font-variant-numeric: tabular-nums; }
+.star { color: var(--today); flex: none; }
+.moonic { color: var(--evening); flex: none; }
+.noteic { color: var(--fg-3); flex: none; }
+.meta { display: flex; gap: 10px; align-items: center; flex: none; font-size: 12px; color: var(--fg-2); }
+.tag { padding: 0 6px; line-height: 18px; border-radius: 4px; border: 1px solid var(--line); color: var(--fg-2); }
+.dl { display: inline-flex; gap: 3px; align-items: center; color: var(--deadline); }
+.dl.over { font-weight: 600; }
+.clc { font-variant-numeric: tabular-nums; }
+.proj { color: var(--fg-3); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { text-align: center; color: var(--fg-3); padding: 72px 0 0; display: grid; justify-items: center; gap: 12px; }
+.empty svg { width: 44px; height: 44px; opacity: .55; }
+.projrow .ttl { font-weight: 500; }
+
+/* Expanded card */
+.card { margin: 6px -14px 12px; padding: 6px 14px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); animation: open .18s cubic-bezier(.2,.8,.2,1); }
+@keyframes open { from { opacity: 0; transform: translateY(-3px) scale(.995); } }
+.card-top { display: flex; align-items: center; gap: 6px; }
+.card input, .card textarea, .pop input, .qa input { font: inherit; color: var(--fg); background: none; border: none; outline: none; width: 100%; }
+.card .t { padding: 5px 0; }
+.card-body { padding-left: 28px; }
+.card .n { resize: none; font-size: 13px; color: var(--fg-2); min-height: 38px; padding: 2px 0; line-height: 1.5; }
+.cl { list-style: none; margin: 4px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.cl li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.clb { width: 24px; height: 26px; border: none; background: none; display: grid; place-items: center; cursor: pointer; padding: 0; flex: none; }
+.clb i { width: 12px; height: 12px; border: 1.5px solid var(--fg-3); border-radius: 50%; display: grid; place-items: center; }
+.clb.on i { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cl input { font-size: 13px; padding: 4px 0; }
+.cl li.on input { color: var(--fg-3); text-decoration: line-through; }
+.card-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-left: 28px; }
+.chips, .tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 4px 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--hover); font-size: 12px; cursor: pointer; }
+.chip.static { padding-right: 8px; cursor: default; }
+.chip .x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; color: var(--fg-3); }
+.chip .x:hover { color: var(--fg); background: var(--line); }
+.chip.dl { color: var(--deadline); }
+.ib { width: 28px; height: 28px; border-radius: 6px; border: none; background: none; color: var(--fg-2); display: grid; place-items: center; cursor: pointer; }
+.ib:hover { background: var(--hover); color: var(--fg); }
+
+.ib:disabled { color: var(--fg-3); opacity: .55; cursor: default; background: none; }
+.bar { flex: none; height: 44px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: center; gap: 28px; }
+
+/* Popover & quick add */
+.pop { position: absolute; z-index: 30; width: 244px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 6px; }
+.pop .ph { font-size: 12px; color: var(--fg-2); padding: 4px 8px 6px; }
+.pop input { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; margin-bottom: 4px; }
+.opt { display: flex; gap: 8px; align-items: center; width: 100%; height: 28px; padding: 0 8px; border: none; background: none; border-radius: 6px; text-align: left; cursor: pointer; font-size: 13px; }
+.opt:hover, .opt.kbd { background: var(--select); }
+.opt .ck { margin-left: auto; color: var(--accent); }
+.hr { height: 1px; background: var(--line); margin: 4px 2px; }
+.cal { padding: 4px 4px 2px; }
+.cal-h { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; padding: 0 2px 4px; }
+.cal-h button { border: none; background: none; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; color: var(--fg-2); }
+.cal-h button:hover { background: var(--hover); }
+.cal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; text-align: center; font-variant-numeric: tabular-nums; }
+.cal-g .wd { font-size: 11px; color: var(--fg-3); line-height: 20px; }
+.cal-g button { height: 28px; border: none; background: none; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.cal-g button:hover { background: var(--hover); }
+.cal-g button.past { color: var(--fg-3); }
+.cal-g button.now { color: var(--accent); font-weight: 700; }
+.cal-g button.picked { background: var(--accent); color: var(--on-accent); }
+.qa-back { position: absolute; inset: 0; background: var(--scrim); z-index: 40; display: flex; justify-content: center; align-items: flex-start; padding: 16% 16px 0; }
+.qa { width: min(560px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 12px 14px; }
+.qa-in { display: flex; gap: 8px; align-items: center; }
+.qa input { font-size: 15px; padding: 4px 0; }
+.qa-prev { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.qf { padding: 10px 6px 6px; }
+.qf .qa-in { padding: 0 8px 8px; border-bottom: 1px solid var(--line); color: var(--fg-2); }
+.qf-list { max-height: min(380px, 55vh); overflow: auto; padding-top: 4px; }
+.qf-sec { font-size: 11px; color: var(--fg-3); letter-spacing: .04em; padding: 8px 10px 3px; }
+.qf-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: none; background: none; border-radius: 6px; text-align: left; cursor: pointer; font-size: 13px; }
+.qf-item.on { background: var(--select); }
+.qf-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qf-s { font-size: 12px; color: var(--fg-3); flex: none; }
+.qa-prev mark { background: var(--select); color: var(--accent); border-radius: 4px; padding: 1px 5px; }
+.toast { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 50; background: var(--fg); color: var(--bg); border-radius: 8px; padding: 8px 12px; font-size: 13px; display: flex; gap: 14px; align-items: center; white-space: nowrap; box-shadow: var(--shadow); animation: open .15s ease-out; }
+.toast button { border: none; background: none; color: var(--bg); font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+.search { width: 100%; font: inherit; font-size: 15px; color: var(--fg); background: var(--hover); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-top: 12px; outline: none; }
+.search:focus { border-color: var(--accent); }
+
+.hints { max-width: 1120px; margin: 14px auto 0; font-size: 12px; color: var(--fg-2); display: flex; flex-wrap: wrap; gap: 6px 14px; line-height: 20px; }
+/* 重复 / 提醒 / 移动 弹窗 */
+.pop .seg { display: flex; width: 100%; margin-bottom: 8px; }
+.pop .seg button { flex: 1; }
+.rp-line { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13px; }
+.pop .rp-line input, .pop .rp-line select { font: inherit; font-size: 13px; line-height: 20px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; height: 28px; padding: 0 8px; margin: 0; width: auto; }
+.pop .rp-line input[type=number] { width: 56px; }
+.pop .rp-line input[type=time] { flex: 1; min-width: 0; }
+.pop .rp-line select { flex: 1; min-width: 0; }
+.wd-chips { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 4px 8px; }
+.wd-chips button { height: 26px; min-width: 0; padding: 0; border: 1px solid var(--line); background: none; border-radius: 6px; cursor: pointer; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wd-chips.times { grid-template-columns: repeat(3, 1fr); }
+.wd-chips button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.rp-prev { margin: 6px 8px 2px; padding: 8px; border-radius: 6px; background: var(--hover); font-size: 12px; color: var(--fg-2); line-height: 1.6; font-variant-numeric: tabular-nums; }
+.rp-prev b { color: var(--fg); font-weight: 600; }
+.pop-actions { display: flex; justify-content: space-between; gap: 6px; padding: 8px 4px 2px; }
+.btn { height: 28px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-size: 13px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.quiet { border-color: transparent; color: var(--fg-2); }
+.pop .scrollbox { max-height: 280px; overflow: auto; }
+.bell { color: var(--fg-2); display: inline-flex; gap: 3px; align-items: center; font-variant-numeric: tabular-nums; }
+/* 外部来源与日历事件 */
+.src { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; line-height: 18px; border-radius: 4px; background: var(--select); color: var(--accent); font-size: 11px; font-weight: 600; }
+.evs { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; }
+.ev { display: flex; align-items: center; gap: 10px; min-height: 26px; font-size: 13px; color: var(--fg-2); }
+.ev .tm { min-width: 84px; font-variant-numeric: tabular-nums; font-size: 12px; }
+.ev .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--evening); flex: none; }
+.ev .et { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.ev .es { font-size: 11px; color: var(--fg-3); }
+/* 快捷键面板 */
+.help-back { position: absolute; inset: 0; z-index: 45; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 28px 16px; overflow: auto; }
+.help { width: min(860px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); padding: 16px 18px 18px; }
+.help-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.help-h h2 { margin: 0; font-size: 17px; }
+.help-h p { margin: 0; font-size: 12px; color: var(--fg-2); }
+.tbl-wrap { overflow-x: auto; }
+.help table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.help th { text-align: left; font-weight: 600; color: var(--fg-2); font-size: 11px; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.help td { padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.help td:first-child { white-space: normal; min-width: 9em; }
+.help tr.sec td { font-weight: 600; color: var(--accent); padding-top: 12px; border-bottom: none; }
+.help .na { color: var(--fg-3); }
+.help.set { width: min(680px, 100%); }
+.set-wrap { display: flex; gap: 18px; min-height: 300px; }
+.set-nav { display: flex; flex-direction: column; gap: 2px; width: 120px; flex: none; }
+.set-nav button { text-align: left; border: none; background: none; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.set-nav button:hover { background: var(--hover); }
+.set-nav button.on { background: var(--select); }
+.set-body { flex: 1; min-width: 0; }
+.set-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.set-sub { font-size: 12px; color: var(--fg-2); margin-top: 2px; }
+.set-val { color: var(--fg-2); font-size: 12px; text-align: right; }
+.set-h { font-size: 12px; color: var(--fg-2); padding: 14px 0 2px; }
+.sw { width: 34px; height: 20px; border-radius: 10px; border: none; background: var(--line); position: relative; cursor: pointer; flex: none; padding: 0; }
+.sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); box-shadow: 0 1px 2px rgb(0 0 0 / .2); transition: transform .15s cubic-bezier(.2,.8,.2,1); }
+.sw.on { background: var(--accent); }
+.sw.on i { transform: translateX(14px); }
+@media (max-width: 560px) { .set-wrap { flex-direction: column; } .set-nav { flex-direction: row; flex-wrap: wrap; width: auto; } }
+kbd { font-family: var(--font); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--bg); color: var(--fg); }
+
+.win.sb-hidden .sb { display: none; }
+@media (max-width: 760px) {
+  .sb { position: absolute; inset: 0 auto 0 0; transform: translateX(-100%); transition: transform .2s cubic-bezier(.2,.8,.2,1); box-shadow: var(--shadow-lg); }
+  .win.sb-open .sb { transform: none; }
+  .menu-btn { display: block; }
+  .content { padding: 28px 18px 40px; }
+  .vmeta, .vnotes { margin-left: 0; }
+  .proj, .meta .tag { display: none; }
+  .wincaps { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="top">
+  <div class="brand"><b>Daybook</b><span>可交互原型 · 数据仅在本页内存中</span></div>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="平台">
+      <button data-act="platform" data-v="mac" class="on">macOS</button>
+      <button data-act="platform" data-v="windows">Windows</button>
+    </div>
+    <div class="seg" role="group" aria-label="主题">
+      <button data-act="theme" data-v="system">跟随系统</button>
+      <button data-act="theme" data-v="light">浅色</button>
+      <button data-act="theme" data-v="dark">深色</button>
+    </div>
+    <div class="seg"><button data-act="help">快捷键 <kbd>?</kbd></button></div>
+  </div>
+</div>
+
+<div class="win" id="win">
+  <aside class="sb" id="sb" aria-label="列表"></aside>
+  <div class="main">
+    <div class="wincaps" id="wincaps" hidden><span>–</span><span>▢</span><span>✕</span></div>
+    <div class="scroll" id="scroll"><div class="content" id="content"></div></div>
+    <div class="bar" id="bar" role="toolbar" aria-label="列表操作"></div>
+  </div>
+  <div id="pop"></div>
+  <div id="qa"></div>
+  <div id="toast"></div>
+  <div id="help"></div>
+  <div id="settings"></div>
+  <div id="qf"></div>
+</div>
+
+<div class="hints" id="hints"></div>
+
+<script>
+// ---------- 日期 ----------
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const add = (s, n) => { const d = parseD(s); d.setDate(d.getDate() + n); return ymd(d); };
+const diff = (a, b) => Math.round((parseD(a) - parseD(b)) / 864e5);
+const TODAY = ymd(new Date());
+const WK = '日一二三四五六';
+const wkOf = s => '周' + WK[parseD(s).getDay()];
+function fmt(s) {
+  const n = diff(s, TODAY);
+  if (n === 0) return '今天'; if (n === 1) return '明天'; if (n === -1) return '昨天';
+  if (n > 1 && n < 7) return wkOf(s);
+  const d = parseD(s); return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+const nextWeekday = (w, from = TODAY, skipToday = false) => {
+  let n = (w - parseD(from).getDay() + 7) % 7; if (n === 0 && skipToday) n = 7; return add(from, n);
+};
+
+// ---------- 图标 ----------
+const sv = (p, c = '') => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" ${c}>${p}</svg>`;
+const I = {
+  inbox: sv('<path d="M2 9.5 3.8 3.5h8.4L14 9.5V13H2z"/><path d="M2 9.5h3.5l1 1.5h3l1-1.5H14"/>'),
+  today: `<svg width="16" height="16" viewBox="0 0 16 16"><path fill="currentColor" d="m8 1.6 1.9 4 4.4.5-3.3 3 .9 4.3L8 11.2l-3.9 2.2.9-4.3-3.3-3 4.4-.5z"/></svg>`,
+  upcoming: sv('<rect x="2.2" y="3" width="11.6" height="10.8" rx="2"/><path d="M2.2 6.5h11.6M5.5 1.6v2.6M10.5 1.6v2.6"/>'),
+  anytime: sv('<path d="m8 2 6 3-6 3-6-3z"/><path d="m2 8 6 3 6-3M2 11l6 3 6-3"/>'),
+  someday: sv('<rect x="2" y="3" width="12" height="3.2" rx="1"/><path d="M3 6.2V13h10V6.2M6.5 8.8h3"/>'),
+  logbook: sv('<rect x="2.5" y="2" width="11" height="12" rx="2"/><path d="m5.5 8.2 1.8 1.8 3.4-3.6"/>'),
+  trash: sv('<path d="M2.5 4.2h11M6.2 4.2V2.6h3.6v1.6M3.8 4.2l.7 9.3h7l.7-9.3"/>'),
+  area: sv('<rect x="2.5" y="2.5" width="11" height="11" rx="2.5"/>'),
+  moon: `<svg width="14" height="14" viewBox="0 0 16 16"><path fill="currentColor" d="M13.4 10.1A6 6 0 0 1 5.9 2.6 6 6 0 1 0 13.4 10.1z"/></svg>`,
+  flag: `<svg width="12" height="12" viewBox="0 0 16 16"><path fill="currentColor" d="M3 1.5h1.5v13H3zM5.5 2h8l-2 3.5 2 3.5h-8z"/></svg>`,
+  flagO: sv('<path d="M3.5 14.5v-13M3.5 2.2h9l-2 3.3 2 3.3h-9"/>'),
+  cal: sv('<rect x="2.2" y="3" width="11.6" height="10.8" rx="2"/><path d="M2.2 6.5h11.6M5.5 1.6v2.6M10.5 1.6v2.6"/>'),
+  tag: sv('<path d="M2 2h5.6l6.4 6.4-5.6 5.6L2 7.6z"/><circle cx="5" cy="5" r=".9" fill="currentColor"/>'),
+  list: sv('<path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.8" cy="4" r=".9" fill="currentColor"/><circle cx="2.8" cy="8" r=".9" fill="currentColor"/><circle cx="2.8" cy="12" r=".9" fill="currentColor"/>'),
+  note: sv('<path d="M4 2h5.5L12 4.5V14H4z"/><path d="M6 7.5h4M6 10h4"/>', 'width="13" height="13"'),
+  plus: sv('<path d="M8 3v10M3 8h10"/>'),
+  bolt: sv('<path d="M9 1.8 3.5 9H8l-1 5.2L12.5 7H8z"/>'),
+  search: sv('<circle cx="7" cy="7" r="4.5"/><path d="m10.4 10.4 3.6 3.6"/>'),
+  gear: `<svg width="16" height="16" viewBox="0 0 16 16"><path fill="currentColor" fill-rule="evenodd" d="M7.16 2.67 L7.34 1.03 L8.66 1.03 L8.84 2.67 L11.17 3.63 L12.46 2.61 L13.39 3.54 L12.37 4.83 L13.33 7.16 L14.97 7.34 L14.97 8.66 L13.33 8.84 L12.37 11.17 L13.39 12.46 L12.46 13.39 L11.17 12.37 L8.84 13.33 L8.66 14.97 L7.34 14.97 L7.16 13.33 L4.83 12.37 L3.54 13.39 L2.61 12.46 L3.63 11.17 L2.67 8.84 L1.03 8.66 L1.03 7.34 L2.67 7.16 L3.63 4.83 L2.61 3.54 L3.54 2.61 L4.83 3.63ZM10.2 8a2.2 2.2 0 1 0 -4.4 0a2.2 2.2 0 1 0 4.4 0Z"/></svg>`,
+  menu: sv('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>'),
+  check: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg>`,
+  x: `<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m3 3 6 6M9 3 3 9"/></svg>`,
+  bell: sv('<path d="M4 11.5V7.2a4 4 0 0 1 8 0v4.3l1.2 1.3H2.8zM6.5 14.2h3"/>', 'width="12" height="12"'),
+  sliders: sv('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="10.5" cy="4" r="1.6" style="fill:var(--sidebar)"/><circle cx="5" cy="8" r="1.6" style="fill:var(--sidebar)"/><circle cx="9" cy="12" r="1.6" style="fill:var(--sidebar)"/>'),
+  heading: sv('<path d="M2.2 4h8.6l3 4-3 4H2.2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M6.5 6v4M4.5 8h4"/>'),
+  arrow: sv('<path d="M2.5 8h11M9.5 4l4 4-4 4"/>'),
+  move: sv('<path d="M2.5 8h9M8.5 4.5 12 8l-3.5 3.5"/><path d="M13.5 3v10"/>'),
+  link: sv('<path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1"/>', 'width="11" height="11"'),
+  repeat: sv('<path d="M3 7V6a2 2 0 0 1 2-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H3.5M5.5 14l-2-2 2-2"/>', 'width="12" height="12"'),
+};
+const ring = (p, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 16 16" style="color:var(--accent);flex:none"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.6"/>${p >= 1 ? '<path d="m5 8.2 2 2 4-4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' : `<circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" stroke-width="5.2" stroke-dasharray="${(p * 16.34).toFixed(2)} 16.34" transform="rotate(-90 8 8)"/>`}</svg>`;
+const VIEW_COLOR = { inbox: 'var(--accent)', today: 'var(--today)', upcoming: 'var(--upcoming)', anytime: 'var(--anytime)', someday: 'var(--someday)', logbook: 'var(--logbook)', trash: 'var(--fg-2)' };
+const VIEWS = [['inbox', '收件箱'], ['today', '今天'], ['upcoming', '计划'], ['anytime', '随时'], ['someday', '某天'], ['logbook', '日志'], ['trash', '垃圾箱']];
+const EMPTY = { inbox: '收件箱是空的。新想法先丢到这里，稍后整理。', today: '今天没有安排。从“随时”里挑几件吧。', upcoming: '未来没有排期的任务。', anytime: '没有可以随时开始的任务。', someday: '没有搁置的想法。', logbook: '完成的任务会归档到这里。', trash: '垃圾箱是空的。' };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- 示例数据（相对今天生成） ----------
+const areas = [{ id: 'a1', title: '工作' }, { id: 'a2', title: '生活' }];
+const projects = [
+  { id: 'p1', title: 'Q1 编辑器发布', area: 'a1', deadline: add(TODAY, 12), notes: '目标：新版编辑器在季度末前全量上线。', headings: [{ id: 'h1', title: '设计' }, { id: 'h2', title: '上线' }] },
+  { id: 'p2', title: '搬家', area: 'a2', headings: [] },
+  { id: 'p3', title: '读书计划', area: null, headings: [] },
+];
+const dated = n => ({ bucket: 'dated', start: add(TODAY, n) });
+function nextMonthDay(d) { const t = parseD(TODAY); let x = new Date(t.getFullYear(), t.getMonth(), d); if (ymd(x) <= TODAY) x = new Date(t.getFullYear(), t.getMonth() + 1, d); return diff(ymd(x), TODAY); }
+const seed = [
+  { title: '回复设计评审意见', ...dated(0), project: 'p1', heading: 'h1', tags: ['工作'], reminder: '15:30' },
+  { title: '修复粘贴图片后光标错位', ...dated(0), project: 'p1', heading: 'h2', deadline: add(TODAY, 1), ext: { src: 'Jira', key: 'EDT-142' } },
+  { title: '订下周的会议室', ...dated(0), area: 'a1', deadline: add(TODAY, 2) },
+  { title: '整理上个月的报销单据', area: 'a1', deadline: add(TODAY, -1), notes: '发票在邮箱的“报销”文件夹里。' },
+  { title: '周会准备', area: 'a1', bucket: 'dated', start: nextWeekday(1), repeat: { mode: 'schedule', freq: 'week', every: 1, days: [1], mday: 1 }, reminder: '09:00' },
+  { title: '读完《设计心理学》第 4 章', ...dated(0), evening: true, project: 'p3', cl: [{ t: '做读书笔记', d: true }, { t: '整理三个能用到产品里的观点', d: false }] },
+  { title: '给妈妈打电话', ...dated(0), evening: true, area: 'a2' },
+  { title: '买猫粮', bucket: 'inbox' },
+  { title: '看那篇讲 SQLite WAL 模式的文章', bucket: 'inbox', notes: '链接在稍后读里。' },
+  { title: '把会议纪要发给团队', bucket: 'inbox' },
+  { title: '确认搬家公司报价', ...dated(1), project: 'p2' },
+  { title: '退租前检查', ...dated(3), project: 'p2', cl: [{ t: '拍照存档', d: true }, { t: '修补墙面钉孔', d: false }, { t: '约房东验房', d: false }] },
+  { title: '写发布说明初稿', ...dated(5), project: 'p1', heading: 'h2', deadline: add(TODAY, 10), tags: ['写作'] },
+  { title: '竞品编辑器调研', project: 'p1', heading: 'h1' },
+  { title: '编辑器性能回归排查', project: 'p1', heading: 'h1', ext: { src: 'Jira', key: 'EDT-157' } },
+  { title: '换净水器滤芯', area: 'a2', ...dated(87), repeat: { mode: 'after', freq: 'month', every: 3, days: [], mday: 1 } },
+  { title: '交房租', area: 'a2', ...dated(nextMonthDay(5)), repeat: { mode: 'schedule', freq: 'month', every: 1, days: [], mday: 5 } },
+  { title: '确定新版图标', project: 'p1', heading: 'h1', status: 'completed', doneAt: add(TODAY, -2) },
+  { title: '和法务确认用户协议', project: 'p1', heading: 'h2', deadline: add(TODAY, 7) },
+  { title: '灰度发布 10% 用户', project: 'p1', heading: 'h2', ...dated(9) },
+  { title: '准备发布会演示稿', project: 'p1', heading: 'h2', ...dated(20) },
+  { title: '打包书籍', project: 'p2' },
+  { title: '读第 5 章', project: 'p3' },
+  { title: '学吉他', bucket: 'someday' },
+  { title: '做一次全身体检', bucket: 'someday', tags: ['健康'] },
+  { title: '提交季度 OKR', area: 'a1', status: 'completed', doneAt: add(TODAY, -1) },
+  { title: '换净水器滤芯', area: 'a2', status: 'completed', doneAt: add(TODAY, -3) },
+  { title: '退订纸质杂志', status: 'canceled', doneAt: add(TODAY, -3) },
+  { title: '旧版需求文档', trashed: true },
+];
+let tasks = seed.map((o, i) => Object.assign({
+  id: 't' + (i + 1), notes: '', status: 'open', bucket: 'anytime', start: null, evening: false, deadline: null,
+  project: null, heading: null, area: null, tags: [], cl: [], doneAt: null, trashed: false, todayOrder: null, repeat: null,
+  reminder: null, ext: null,
+}, o, { order: i }));
+
+// 系统日历 / Teams / Outlook 事件：只读叠加显示，不是任务（design.md §9.2）
+const events = [
+  { date: TODAY, s: '10:00', e: '10:30', title: '编辑器项目站会', src: 'Teams' },
+  { date: TODAY, s: '14:00', e: '15:00', title: '设计评审', src: 'Outlook' },
+  { date: add(TODAY, 1), s: '09:30', e: '10:00', title: '1:1 与经理', src: 'Outlook' },
+  { date: add(TODAY, 2), s: null, e: null, title: '部门团建', src: '日历' },
+  { date: add(TODAY, 4), s: '16:00', e: '17:00', title: '发布评审会', src: 'Teams' },
+];
+const allTags = () => [...new Set(['工作', '写作', '健康', '家务', ...tasks.flatMap(t => t.tags)])];
+
+// ---------- 视图规则（与 requirements.md §2 一致） ----------
+const live = t => !t.trashed;
+const isOpen = t => live(t) && t.status === 'open';
+const todayMatch = t => (t.bucket === 'dated' && t.start <= TODAY) || (t.deadline && t.deadline <= TODAY);
+const inToday = t => isOpen(t) && todayMatch(t);
+const recent = new Set();          // 刚完成、短暂停留在当前列表的任务
+const shown = t => isOpen(t) || recent.has(t.id);
+const byOrder = (a, b) => a.order - b.order;
+const byToday = (a, b) => (a.todayOrder ?? 1e6 + a.order) - (b.todayOrder ?? 1e6 + b.order);
+const projOf = id => projects.find(p => p.id === id);
+const areaOf = id => areas.find(a => a.id === id);
+const progress = p => { const ts = tasks.filter(t => live(t) && t.project === p.id && t.status !== 'canceled'); return ts.length ? ts.filter(t => t.status === 'completed').length / ts.length : 0; };
+const get = id => tasks.find(t => t.id === id);
+
+const Q = {
+  inbox: () => tasks.filter(t => shown(t) && t.bucket === 'inbox' && !t.project && !t.area).sort(byOrder),
+  today: () => tasks.filter(t => live(t) && todayMatch(t) && (t.status === 'open' || t.doneAt === TODAY)).sort(byToday),
+  upcoming: () => tasks.filter(t => shown(t) && !todayMatch(t) && ((t.bucket === 'dated' && t.start > TODAY) || (t.deadline && t.deadline > TODAY))),
+  anytime: () => tasks.filter(t => shown(t) && t.bucket !== 'someday' && (t.bucket !== 'inbox' || t.project || t.area) && (t.bucket !== 'dated' || t.start <= TODAY)).sort(byOrder),
+  someday: () => tasks.filter(t => shown(t) && t.bucket === 'someday').sort(byOrder),
+  logbook: () => tasks.filter(t => live(t) && t.status !== 'open' && !recent.has(t.id)).sort((a, b) => b.doneAt.localeCompare(a.doneAt) || b.order - a.order),
+  trash: () => tasks.filter(t => t.trashed).sort(byOrder),
+};
+const upKey = t => (t.bucket === 'dated' && t.start > TODAY) ? t.start : t.deadline;
+
+// ---------- 重复规则（design.md §4.3） ----------
+const UNIT = { day: '天', week: '周', month: '个月', year: '年' };
+const lastDay = (y, m) => new Date(y, m + 1, 0).getDate();
+function rpLabel(r) {
+  if (!r) return '';
+  const n = r.every > 1 ? r.every : '';
+  if (r.mode === 'after') return `完成后 ${r.every} ${UNIT[r.freq]}`;
+  if (r.freq === 'day') return n ? `每 ${n} 天` : '每天';
+  if (r.freq === 'week') { const ds = [...r.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => WK[d]).join('、'); return `${n ? `每 ${n} 周` : '每周'}${ds || ''}`; }
+  if (r.freq === 'month') return `${n ? `每 ${n} 个月` : '每月'}${r.mday === -1 ? '最后一天' : r.mday + ' 日'}`;
+  return n ? `每 ${n} 年` : '每年';
+}
+// 计算 from 之后的下一个日期；anchor 为规则起点
+function rpNext(r, from, anchor) {
+  anchor = anchor || from;
+  if (r.mode === 'after' || r.freq === 'day' || r.freq === 'year') {
+    const d = parseD(from);
+    if (r.freq === 'day') d.setDate(d.getDate() + r.every);
+    else if (r.freq === 'week') d.setDate(d.getDate() + 7 * r.every);
+    else if (r.freq === 'month') { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + r.every); d.setDate(Math.min(day, lastDay(d.getFullYear(), d.getMonth()))); }
+    else { const day = d.getDate(), m = d.getMonth(); d.setDate(1); d.setFullYear(d.getFullYear() + r.every); d.setDate(Math.min(day, lastDay(d.getFullYear(), m))); }
+    return ymd(d);
+  }
+  if (r.freq === 'week') {
+    const days = r.days.length ? r.days : [parseD(anchor).getDay()];
+    const wk0 = add(anchor, -((parseD(anchor).getDay() + 6) % 7));   // 起点所在周的周一
+    for (let i = 1; i <= 7 * r.every + 7; i++) {
+      const c = add(from, i);
+      if (days.includes(parseD(c).getDay()) && Math.floor(diff(c, wk0) / 7) % r.every === 0) return c;
+    }
+  }
+  // month：第 N 天，不存在时取当月最后一天；-1 = 最后一天
+  const a = parseD(anchor), f = parseD(from);
+  let k = (f.getFullYear() - a.getFullYear()) * 12 + f.getMonth() - a.getMonth();
+  k = Math.max(0, k - (k % r.every));
+  for (; ; k += r.every) {
+    const y = a.getFullYear() + Math.floor((a.getMonth() + k) / 12), m = (a.getMonth() + k) % 12;
+    const day = r.mday === -1 ? lastDay(y, m) : Math.min(r.mday, lastDay(y, m));
+    const c = ymd(new Date(y, m, day));
+    if (c > from) return c;
+  }
+}
+function rpSeries(r, start, n) { const out = []; let d = add(start, -1); for (let i = 0; i < n; i++) { d = rpNext(r, d, start); out.push(d); } return out; }
+
+// ---------- 状态 ----------
+const state = { view: 'today', sel: null, sels: new Set(), help: false, open: null, newId: null, focus: null, pop: null, qa: false, q: '', platform: 'mac', calMonth: TODAY.slice(0, 8) + '01', sbOpen: false, drag: null };
+const hist = [];
+const isMac = () => state.platform === 'mac';
+const kb = (mac, win) => isMac() ? mac : win;
+const isSel = id => state.sels.has(id);
+function selectOnly(id) { state.sel = id; state.sels = new Set(id ? [id] : []); }
+// 快捷键与批量操作作用于全部选中项
+const targets = () => (state.sels.size ? [...state.sels] : state.sel ? [state.sel] : []).filter(id => get(id));
+
+function commit(label, fn, undoable = true) {
+  hist.push(JSON.stringify(tasks)); if (hist.length > 50) hist.shift();
+  fn(); render();
+  if (label) toast(label, undoable);
+}
+function undo() {
+  if (!hist.length) { toast('没有可以撤销的操作', false); return; }
+  tasks = JSON.parse(hist.pop()); state.open = null; recent.clear(); render(); toast('已撤销', false);
+}
+let toastTimer;
+function toast(msg, undoable) {
+  const el = document.getElementById('toast');
+  el.innerHTML = `<div class="toast" role="status"><span>${esc(msg)}</span>${undoable ? `<button data-act="undo">撤销</button>` : ''}</div>`;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.innerHTML = ''; }, 3200);
+}
+
+// ---------- 渲染 ----------
+function render() { renderSidebar(); renderMain(); renderPop(); renderQA(); renderChrome(); renderHelp(); }
+
+function renderChrome() {
+  const win = document.getElementById('win');
+  win.classList.toggle('windows', !isMac());
+  win.classList.toggle('sb-open', state.sbOpen);
+  win.classList.toggle('sb-hidden', !!state.sbHidden);
+  document.getElementById('wincaps').hidden = isMac();
+  const k = s => `<kbd>${s}</kbd>`;
+  document.getElementById('hints').innerHTML =
+    `<span>原型里用单键代替浏览器占用的组合键，真实快捷键见 ui-design.md §7：</span>
+     <span>${k('↑')}${k('↓')} 选择（${k('⇧')} 扩展）</span><span>${k('Return')} 展开编辑</span><span>${k('Esc')} 收起</span>
+     <span>${k('X')} 完成（真实 ⌘K）</span><span>${k('T')}/${k('E')}/${k('R')}/${k('O')} 今天/今晚/随时/某天</span><span>${k(']')}${k('[')} 开始 ±1 天</span><span>${k('}')}${k('{')} 开始 ±1 周</span><span>${k('.')}${k(',')} 截止 ±1 天</span>
+     <span>${k('P')} 重复</span><span>${k('A')} 提醒</span><span>${k('M')} 移动</span><span>${k('Space')} 下方新建</span><span>${k('⌘')}/${k('⇧')} 点击多选</span>
+     <span>${k(kb('⌘Z', 'Ctrl+Z'))} 撤销</span><span>${k('/')} 或直接打字 快速查找</span><span>${k('W')} 隐藏以后的项</span><span>${k('V')} 导航弹窗</span><span>计划视图里拖到某天即改期</span><span>${k('?')} 全部快捷键对照</span>`;
+  document.querySelectorAll('[data-act=platform]').forEach(b => b.classList.toggle('on', b.dataset.v === state.platform));
+  const th = document.documentElement.dataset.theme || 'system';
+  document.querySelectorAll('[data-act=theme]').forEach(b => b.classList.toggle('on', b.dataset.v === th));
+}
+
+// 导航弹窗：列出与侧边栏相同的列表，供 Slim Mode（侧边栏隐藏）或键盘用户切换
+function toggleNav(anchor) {
+  if (state.pop && state.pop.k === 'nav') { state.pop = null; renderPop(); return; }
+  const w = document.getElementById('win').getBoundingClientRect();
+  const a = (anchor || document.querySelector('.vh h1') || document.getElementById('content')).getBoundingClientRect();
+  state.pop = { k: 'nav', top: a.bottom - w.top + 6, left: Math.max(8, a.left - w.left), focus: true };
+  renderPop();
+}
+function renderSidebar() {
+  const on = (v, id) => state.view === v && (id === undefined || state.vid === id) ? ' on' : '';
+  const cnt = { inbox: Q.inbox().filter(isOpen).length, today: tasks.filter(inToday).length };
+  let h = `<div class="sb-top">${isMac() ? '<div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>' : '<span class="appname">Daybook</span>'}</div><div class="sb-list">`;
+  VIEWS.forEach(([v, name], i) => {
+    if (v === 'upcoming' || v === 'logbook') h += '<div class="sb-gap"></div>';
+    h += `<button class="si${on(v)}" data-act="view" data-v="${v}" data-drop="${v}" title="${name}（${kb('⌘', 'Ctrl+')}${i + 1}）"><span style="color:${VIEW_COLOR[v]}">${I[v]}</span><span class="lbl">${name}</span>${cnt[v] ? `<span class="cnt">${cnt[v]}</span>` : ''}</button>`;
+  });
+  h += '<div class="sb-gap"></div>';
+  const projBtn = p => `<button class="si sub${on('project', p.id)}" data-act="project" data-id="${p.id}" data-drop="project:${p.id}">${ring(progress(p))}<span class="lbl">${esc(p.title) || '<span style="color:var(--fg-3)">新项目</span>'}</span></button>`;
+  projects.filter(p => !p.area).forEach(p => { h += projBtn(p).replace('si sub', 'si'); });
+  areas.forEach(a => {
+    h += `<div class="sb-gap"></div><button class="si area${on('area', a.id)}" data-act="area" data-id="${a.id}" data-drop="area:${a.id}"><span style="color:var(--fg-2)">${I.area}</span><span class="lbl">${esc(a.title) || '<span style="color:var(--fg-3)">新领域</span>'}</span></button>`;
+    projects.filter(p => p.area === a.id).forEach(p => { h += projBtn(p); });
+  });
+  h += `</div><div class="sb-foot"><button class="ghostbtn" data-act="newlist" aria-haspopup="menu">${I.plus}新建列表</button><button class="ib" data-act="settings" aria-label="设置" title="设置（${kb('⌘,', 'Ctrl+,')}）">${I.sliders}</button></div>`;
+  document.getElementById('sb').innerHTML = h;
+}
+
+function boxHTML(t, ghost) {
+  if (ghost) return `<span class="cb ghost" aria-hidden="true"><i></i></span>`;
+  const inner = t.status === 'completed' ? I.check : t.status === 'canceled' ? I.x : '';
+  return `<button class="cb ${t.status}" data-act="check" data-id="${t.id}" aria-label="${t.status === 'open' ? '完成' : '标记为未完成'}：${esc(t.title)}"><i>${inner}</i></button>`;
+}
+
+function rowHTML(t, ctx = {}) {
+  if (state.open === t.id) return cardHTML(t);
+  const v = state.view;
+  const done = t.status !== 'open';
+  let lead = '';
+  if (ctx.pre) lead += `<span class="pre">${ctx.pre}</span>`;
+  if (v !== 'today' && inToday(t)) lead += t.evening ? `<span class="moonic" title="今晚">${I.moon}</span>` : `<span class="star" title="今天">${I.today.replace('width="16" height="16"', 'width="14" height="14"')}</span>`;
+  const meta = [];
+  if (t.ext) meta.push(`<span class="src" title="来自 ${t.ext.src}">${I.link}${esc(t.ext.key)}</span>`);
+  t.tags.forEach(g => meta.push(`<span class="tag">${esc(g)}</span>`));
+  if (t.reminder && !done && t.bucket === 'dated') meta.push(`<span class="bell" title="提醒">${I.bell}${t.reminder}</span>`);
+  if (t.repeat) meta.push(`<span title="${rpLabel(t.repeat)}">${I.repeat}</span>`);
+  if (t.deadline && !done) {
+    const n = diff(t.deadline, TODAY);
+    const txt = n < 0 ? `已过期 ${-n} 天` : n === 0 ? '今天截止' : fmt(t.deadline);
+    meta.push(`<span class="dl${n <= 0 ? ' over' : ''}" title="截止日期 ${t.deadline}">${I.flag}${txt}</span>`);
+  }
+  if (t.cl.length) meta.push(`<span class="clc">${t.cl.filter(c => c.d).length}/${t.cl.length}</span>`);
+  if (!ctx.hideProj) {
+    const c = t.project ? projOf(t.project).title : t.area ? areaOf(t.area).title : '';
+    if (c && v !== 'project') meta.push(`<span class="proj">${esc(c)}</span>`);
+  }
+  const ro = v === 'logbook' || v === 'trash' || done;
+  return `<div class="row${isSel(t.id) ? ' sel' : ''}${done ? ' done' : ''}" data-row="${t.id}" draggable="${v === 'logbook' || v === 'trash' ? 'false' : 'true'}" role="option" aria-selected="${isSel(t.id)}">
+    ${ro ? '' : `<button class="rowcal" data-act="row-when" data-id="${t.id}" aria-label="Jump Start：设置开始日期" title="Jump Start（${kb('⌘S', 'Ctrl+S')}）">${I.cal.replace('width="16" height="16"', 'width="13" height="13"')}</button>`}${boxHTML(t)}${lead}<span class="ttl">${esc(t.title) || '<span style="color:var(--fg-3)">未命名</span>'}</span>${t.notes ? `<span class="noteic" title="有备注">${I.note}</span>` : ''}
+    <span class="meta">${meta.join('')}</span></div>`;
+}
+
+function ghostRow(t, date) {
+  return `<div class="row ghostrow" title="重复任务的未来实例，到期自动生成">${boxHTML(t, true)}<span class="pre">${date ? fmt(date) : ''}</span><span class="ttl">${esc(t.title)}</span><span class="meta"><span>${I.repeat}</span><span>${rpLabel(t.repeat)}</span></span></div>`;
+}
+
+function whenLabel(t) {
+  if (t.bucket === 'someday') return { icon: `<span style="color:var(--someday)">${I.someday}</span>`, txt: '某天' };
+  if (t.bucket !== 'dated') return null;
+  if (t.start <= TODAY) return t.evening ? { icon: `<span class="moonic">${I.moon}</span>`, txt: '今晚' } : { icon: `<span class="star">${I.today}</span>`, txt: t.start < TODAY ? `今天（原定${fmt(t.start)}）` : '今天' };
+  return { icon: `<span style="color:var(--upcoming)">${I.cal}</span>`, txt: fmt(t.start) + (diff(t.start, TODAY) < 7 ? '' : ' ' + wkOf(t.start)) };
+}
+
+function cardHTML(t) {
+  const w = whenLabel(t);
+  const chips = [];
+  if (w) chips.push(`<span class="chip" data-act="pop" data-k="when" data-id="${t.id}">${w.icon}${esc(w.txt)}${t.reminder && t.bucket === 'dated' ? ` <span class="bell">${I.bell}${t.reminder}</span>` : ''}<span class="x" data-act="rm" data-k="when" aria-label="清除计划日期">${I.x}</span></span>`);
+  if (t.deadline) chips.push(`<span class="chip dl" data-act="pop" data-k="deadline" data-id="${t.id}">${I.flag}截止 ${fmt(t.deadline)}<span class="x" data-act="rm" data-k="deadline" aria-label="清除截止日期">${I.x}</span></span>`);
+  if (t.repeat) chips.push(`<span class="chip" data-act="pop" data-k="repeat" data-id="${t.id}">${I.repeat}${rpLabel(t.repeat)}<span class="x" data-act="rmrepeat" aria-label="移除重复">${I.x}</span></span>`);
+  t.tags.forEach(g => chips.push(`<span class="chip">${esc(g)}<span class="x" data-act="rmtag" data-tag="${esc(g)}" aria-label="移除标签 ${esc(g)}">${I.x}</span></span>`));
+  const tools = [];
+  if (!w) tools.push(`<button class="ib" data-act="pop" data-k="when" data-id="${t.id}" aria-label="计划日期" title="计划日期（${kb('⌘S', 'Ctrl+S')}）">${I.cal}</button>`);
+  tools.push(`<button class="ib" data-act="pop" data-k="tags" data-id="${t.id}" aria-label="标签" title="标签（${kb('⌘⇧T', 'Ctrl+Shift+T')}）">${I.tag}</button>`);
+  tools.push(`<button class="ib" data-act="addcl" aria-label="添加清单" title="清单（${kb('⌘⇧C', 'Ctrl+Shift+C')}）">${I.list}</button>`);
+  if (!t.repeat) tools.push(`<button class="ib" data-act="pop" data-k="repeat" data-id="${t.id}" aria-label="重复" title="重复（${kb('⌘⇧R', 'Ctrl+Shift+R')}）">${I.repeat.replace('width="12" height="12"', '')}</button>`);
+  tools.push(`<button class="ib" data-act="pop" data-k="reminder" data-id="${t.id}" aria-label="提醒" title="提醒">${I.bell.replace('width="12" height="12"', '')}</button>`);
+  if (!t.deadline) tools.push(`<button class="ib" data-act="pop" data-k="deadline" data-id="${t.id}" aria-label="截止日期" title="截止日期（${kb('⌘⇧D', 'Ctrl+Shift+D')}）">${I.flagO}</button>`);
+  return `<div class="card" data-row="${t.id}">
+    <div class="card-top">${boxHTML(t)}<input class="t" id="f-title" data-f="title" value="${esc(t.title)}" placeholder="新任务" aria-label="标题"></div>
+    <div class="card-body"><textarea class="n" id="f-notes" data-f="notes" rows="2" placeholder="备注" aria-label="备注">${esc(t.notes)}</textarea>
+    ${t.cl.length ? `<ul class="cl">${t.cl.map((c, i) => `<li class="${c.d ? 'on' : ''}"><button class="clb${c.d ? ' on' : ''}" data-act="clcheck" data-i="${i}" aria-label="勾选清单项"><i>${c.d ? I.check.replace(/10/g, '8') : ''}</i></button><input id="f-cl-${i}" data-f="cl" data-i="${i}" value="${esc(c.t)}" placeholder="清单项" aria-label="清单项"></li>`).join('')}</ul>` : ''}
+    </div>
+    ${t.ext ? `<div class="card-body" style="margin-top:6px"><span class="src">${I.link}来自 ${esc(t.ext.src)} · ${esc(t.ext.key)}</span> <span style="font-size:12px;color:var(--fg-3)">完成后会同步把工单流转为 Done</span></div>` : ''}
+    <div class="card-foot"><div class="chips">${chips.join('')}</div><div class="tools">${tools.join('')}</div></div>
+  </div>`;
+}
+
+function group(key, header, rows, opts = {}) {
+  return `<section class="grp" data-group="${key}"${opts.drop ? ` data-gdrop="${opts.drop}"` : ''}>${header ? `<div class="gh${opts.cls ? ' ' + opts.cls : ''}"${opts.drop ? ` data-gdrop="${opts.drop}"` : ''}>${header}</div>` : ''}${rows}</section>`;
+}
+const rows = (ts, ctx) => ts.map(t => rowHTML(t, ctx)).join('');
+const emptyHTML = v => `<div class="empty"><span style="color:${VIEW_COLOR[v] || 'var(--fg-3)'}">${I[v] || I.area}</span><div>${EMPTY[v] || '这里还没有任务。'}</div></div>`;
+
+function evHTML(date) {
+  if (!prefs.showCal) return '';
+  const es = events.filter(e => e.date === date).sort((a, b) => (a.s || '').localeCompare(b.s || ''));
+  if (!es.length) return '';
+  return `<div class="evs" aria-label="日历事件">${es.map(e => `<div class="ev"><span class="tm">${e.s ? `${e.s}–${e.e}` : '全天'}</span><span class="dot"></span><span class="et">${esc(e.title)}</span><span class="es">${e.src}</span></div>`).join('')}</div>`;
+}
+
+// 底部工具栏（与 Things 一致）：新建任务 · 新建分组标题（仅项目）· 计划日期 · 移动 · 快速查找
+// 计划日期与移动在没有选中任务时置灰；只读视图（日志、垃圾箱）不能新建
+function renderBar() {
+  const v = state.view, has = targets().length > 0, ro = v === 'logbook' || v === 'trash';
+  const b = (act, icon, label, keys, dis) => `<button class="ib" data-act="${act}" aria-label="${label}" title="${label}（${keys}）"${dis ? ' disabled' : ''}>${icon}</button>`;
+  document.getElementById('bar').innerHTML =
+    b('new', I.plus, '新建任务', kb('⌘N', 'Ctrl+N'), ro) +
+    (v === 'project' ? b('newheading', I.heading, '新建分组标题', kb('⇧⌘N', 'Ctrl+Shift+N'), false) : '') +
+    b('bar-when', I.cal, '计划日期', kb('⌘S', 'Ctrl+S'), !has || ro) +
+    b('bar-move', I.arrow, '移动到…', kb('⇧⌘M', 'Ctrl+Shift+M'), !has || ro) +
+    b('qf', I.search, '快速查找', kb('⌘F', 'Ctrl+F'), false);
+}
+
+// ---------- 快速查找（Quick Find + Jump Start） ----------
+// 空查询 = Jump Start：列表与常用过滤的快捷入口；有查询 = 按 列表 / 标签 / 任务 分组的跳转结果
+const tomorrow = () => add(TODAY, 1);
+const FILTERS = {
+  tomorrow: { title: '明天', en: 'tomorrow', icon: 'upcoming', color: 'var(--upcoming)', fn: () => tasks.filter(t => isOpen(t) && t.bucket === 'dated' && t.start === tomorrow()) },
+  _weekend: { title: '本周末', icon: 'upcoming', color: 'var(--upcoming)', fn: () => { const sat = nextWeekday(6), sun = add(sat, 1); return tasks.filter(t => isOpen(t) && t.bucket === 'dated' && (t.start === sat || t.start === sun)); } },
+  _nextweek: { title: '下周', icon: 'upcoming', color: 'var(--upcoming)', fn: () => { const mon = nextWeekday(1, TODAY, true); return tasks.filter(t => isOpen(t) && t.bucket === 'dated' && t.start >= mon && t.start <= add(mon, 6)); } },
+  deadlines: { title: '有截止日期', en: 'deadlines', icon: 'flagO', color: 'var(--deadline)', fn: () => tasks.filter(t => isOpen(t) && t.deadline).sort((a, b) => a.deadline.localeCompare(b.deadline)) },
+  repeating: { title: '重复任务', en: 'repeating', icon: 'repeat', color: 'var(--fg-2)', fn: () => tasks.filter(t => isOpen(t) && t.repeat) },
+  projects: { title: '所有项目', en: 'projects', icon: 'area', color: 'var(--accent)', kind: 'projects', fn: () => projects },
+  loggedprojects: { title: '已归档项目', en: 'logged projects', icon: 'logbook', color: 'var(--logbook)', kind: 'projects', fn: () => [] },
+};
+function homeView(t) {
+  if (t.trashed) return ['trash'];
+  if (t.status !== 'open') return ['logbook'];
+  if (t.project) return ['project', t.project];
+  if (t.area && t.bucket !== 'someday') return ['area', t.area];
+  if (t.bucket === 'inbox') return ['inbox'];
+  if (t.bucket === 'someday') return ['someday'];
+  if (t.bucket === 'dated') return [t.start <= TODAY ? 'today' : 'upcoming'];
+  return ['anytime'];
+}
+const icon16 = (k, color) => `<span style="color:${color}">${I[k].replace(/width="1\d" height="1\d"/, 'width="16" height="16"')}</span>`;
+function qfItems(q) {
+  q = q.trim().toLowerCase();
+  const items = [];
+  const push = (sec, iconHTML, label, sub, go) => items.push({ sec, iconHTML, label, sub, go });
+  if (!q) {
+    VIEWS.forEach(([v, n], i) => push('列表', icon16(v, VIEW_COLOR[v]), n, kb('⌘', 'Ctrl+') + (i + 1), () => setView(v)));
+    Object.entries(FILTERS).filter(([k]) => !k.startsWith('_')).forEach(([k, f]) => push('快速跳转', icon16(f.icon, f.color), f.title, `${f.fn().length} 项`, () => openFilter(k)));
+    push('快速跳转', icon16('gear', 'var(--fg-2)'), '设置', kb('⌘,', 'Ctrl+,'), () => { state.settings = true; renderSettings(); });
+    return items;
+  }
+  const hit = s => s && s.toLowerCase().includes(q);
+  VIEWS.filter(([, n]) => hit(n)).forEach(([v, n]) => push('列表', icon16(v, VIEW_COLOR[v]), n, '', () => setView(v)));
+  Object.entries(FILTERS).filter(([k, f]) => !k.startsWith('_') && (hit(f.title) || hit(f.en || ''))).forEach(([k, f]) => push('列表', icon16(f.icon, f.color), f.title, '', () => openFilter(k)));
+  areas.filter(a => hit(a.title)).forEach(a => push('列表', icon16('area', 'var(--fg-2)'), a.title, '领域', () => setView('area', a.id)));
+  projects.filter(p => hit(p.title)).forEach(p => push('列表', ring(progress(p), 16), p.title, p.area ? areaOf(p.area).title : '项目', () => setView('project', p.id)));
+  allTags().filter(hit).forEach(g => push('标签', icon16('tag', 'var(--fg-2)'), g, `${tasks.filter(t => isOpen(t) && t.tags.includes(g)).length} 项`, () => openFilter('tag:' + g)));
+  tasks.filter(t => live(t) && (hit(t.title) || hit(t.notes))).sort((a, b) => (a.status !== 'open') - (b.status !== 'open')).slice(0, 8)
+    .forEach(t => push('任务', `<span class="cb ${t.status}" style="margin:0;width:16px;height:16px"><i>${t.status === 'completed' ? I.check : ''}</i></span>`, t.title, t.project ? projOf(t.project).title : t.area ? areaOf(t.area).title : VIEWS.find(x => x[0] === homeView(t)[0])?.[1] || '', () => { const [v, id] = homeView(t); setView(v, id); openCard(t.id); }));
+  push('', icon16('search', 'var(--fg-2)'), `在所有任务中搜索“${state.qf.q.trim()}”`, 'Return', () => { state.q = state.qf.q.trim(); setView('search'); state.focus = '#q'; renderMain(); });
+  return items;
+}
+function openFilter(k) {
+  if (k.startsWith('tag:')) { const g = k.slice(4); state.filter = { title: g, icon: 'tag', color: 'var(--fg-2)', fn: () => tasks.filter(t => isOpen(t) && t.tags.includes(g)) }; }
+  else state.filter = FILTERS[k];
+  setView('filter');
+}
+function openQF(initial = '') {
+  state.qf = { q: initial, i: 0 };
+  document.getElementById('qf').innerHTML = `<div class="qa-back" data-act="qf-close"><div class="qa qf" role="dialog" aria-label="快速查找">
+    <div class="qa-in">${I.search}<input id="qf-in" data-f="qf" value="${esc(initial)}" placeholder="快速查找：列表、标签、任务" aria-label="快速查找" autocomplete="off"></div>
+    <div class="qf-list" id="qf-list" role="listbox"></div></div></div>`;
+  const inp = document.getElementById('qf-in'); inp.focus(); inp.setSelectionRange(initial.length, initial.length);
+  renderQFList();
+}
+function closeQF() { state.qf = null; document.getElementById('qf').innerHTML = ''; }
+function renderQFList() {
+  const items = qfItems(state.qf.q);
+  state.qf.items = items; state.qf.i = Math.min(state.qf.i, items.length - 1);
+  let h = '', sec = null;
+  items.forEach((it, i) => {
+    if (it.sec !== sec) { sec = it.sec; if (sec) h += `<div class="qf-sec">${sec}</div>`; else h += '<div class="hr"></div>'; }
+    h += `<button class="qf-item${i === state.qf.i ? ' on' : ''}" data-act="qf-go" data-i="${i}" role="option" aria-selected="${i === state.qf.i}">${it.iconHTML}<span class="qf-l">${esc(it.label)}</span><span class="qf-s">${esc(it.sub || '')}</span></button>`;
+  });
+  document.getElementById('qf-list').innerHTML = h;
+  const on = document.querySelector('.qf-item.on'); on && on.scrollIntoView && on.scrollIntoView({ block: 'nearest' });
+}
+function qfGo(i) { const it = state.qf.items[i]; closeQF(); it && it.go(); }
+
+// 只重绘结果区，不动输入框，避免打断输入法组合
+function searchBody() {
+  const q = state.q.trim().toLowerCase();
+  if (!q) return '';
+  const res = tasks.filter(t => live(t) && [t.title, t.notes, ...t.tags].some(s => s.toLowerCase().includes(q)))
+    .sort((a, b) => (a.status !== 'open') - (b.status !== 'open') || (!a.title.toLowerCase().includes(q)) - (!b.title.toLowerCase().includes(q)));
+  return res.length ? group('s', `<span class="sub">${res.length} 个结果</span>`, rows(res)) : `<div class="empty"><div>没有找到“${esc(state.q)}”。</div></div>`;
+}
+function updateSearch() { const l = document.querySelector('.list'); if (l) l.innerHTML = searchBody(); }
+
+function renderMain() {
+  const v = state.view;
+  const menu = `<button class="menu-btn" data-act="sb" aria-label="显示侧边栏">${I.menu}</button>`;
+  let head = '', body = '';
+  const slim = state.sbHidden ? `<button class="slimnav" data-act="nav" aria-label="切换列表" title="切换列表（${kb('⇧⌘O', 'Ctrl+Shift+O')}）">▾</button>` : '';
+  const hdr = (icon, color, title) => `<header class="vh">${menu}<span class="vi" style="color:${color}">${icon.replace(/width="1\d" height="1\d"/, 'width="24" height="24"')}</span><h1>${esc(title)}</h1>${slim}</header>`;
+
+  if (VIEW_COLOR[v]) head = hdr(I[v], VIEW_COLOR[v], VIEWS.find(x => x[0] === v)[1]);
+
+  if (v === 'today') {
+    const all = Q.today();
+    const day = all.filter(t => !t.evening), eve = all.filter(t => t.evening);
+    const od = all.filter(t => isOpen(t) && t.deadline && t.deadline < TODAY).length;
+    const d = parseD(TODAY);
+    head += `<div class="vmeta"><span>${d.getMonth() + 1}月${d.getDate()}日 ${wkOf(TODAY)}</span>${od ? `<span style="color:var(--deadline)">${od} 项已过期</span>` : ''}</div>`;
+    head += evHTML(TODAY);
+    if (all.length) body = group('day', '', rows(day), { drop: 'day' }) + group('evening', `<span class="moon">${I.moon}</span>今晚`, rows(eve), { drop: 'evening' });
+  } else if (v === 'upcoming') {
+    const items = Q.upcoming();
+    // 按日程重复的任务：在内存中展开未来实例（虚线复选框），不写库
+    const horizon = add(TODAY, 62);
+    const ghosts = tasks.filter(t => isOpen(t) && t.repeat && t.repeat.mode === 'schedule' && t.bucket === 'dated')
+      .flatMap(t => rpSeries(t.repeat, t.start, 12).filter(d => d > t.start && d <= horizon).map(date => ({ t, date })));
+    for (let i = 1; i <= 7; i++) {
+      const dt = add(TODAY, i);
+      const its = items.filter(t => upKey(t) === dt).sort(byOrder);
+      const gs = ghosts.filter(g => g.date === dt);
+      const hd = `<span class="day">${parseD(dt).getDate()}</span><span class="sub">${i === 1 ? '明天' : wkOf(dt)}</span>`;
+      const ev = evHTML(dt);
+      body += group('d' + dt, hd, ev + rows(its) + gs.map(g => ghostRow(g.t)).join(''), { cls: its.length || gs.length || ev ? '' : 'dim', drop: 'date:' + dt });
+    }
+    const later = add(TODAY, 7);
+
+    const months = [...new Set([...items.map(upKey), ...ghosts.map(g => g.date)].filter(d => d > later).map(d => d.slice(0, 7)))].sort();
+    months.forEach(m => {
+      const its = items.filter(t => upKey(t) > later && upKey(t).startsWith(m)).sort((a, b) => upKey(a).localeCompare(upKey(b)));
+      const gs = ghosts.filter(g => g.date > later && g.date.startsWith(m));
+      const merged = [...its.map(t => ({ d: upKey(t), h: rowHTML(t, { pre: fmt(upKey(t)) }) })), ...gs.map(g => ({ d: g.date, h: ghostRow(g.t, g.date) }))].sort((a, b) => a.d.localeCompare(b.d));
+
+      body += group('m' + m, `<span>${+m.slice(5)}月</span><span class="sub">${m.slice(0, 4)}</span>`, merged.map(x => x.h).join(''), { drop: 'month:' + m });
+    });
+    // 之后几个月的空分组也作为拖放目标，方便把任务拖到下个月
+    [1, 2].map(k => { const d = parseD(TODAY); d.setDate(1); d.setMonth(d.getMonth() + k); return ymd(d).slice(0, 7); }).filter(m => !months.includes(m)).forEach(m => {
+      body += group('m' + m, `<span>${+m.slice(5)}月</span><span class="sub">${m.slice(0, 4)}</span>`, '', { cls: 'dim', drop: 'month:' + m });
+    });
+  } else if (v === 'anytime') {
+    const all = Q.anytime();
+    const loose = all.filter(t => !t.project && !t.area);
+    if (loose.length) body += group('loose', '', rows(loose));
+    areas.forEach(a => {
+      const ts = all.filter(t => t.area === a.id && !t.project);
+      if (ts.length) body += group('a' + a.id, `<span style="color:var(--fg-2)">${I.area}</span>${esc(a.title)}`, rows(ts, { hideProj: true }));
+    });
+    projects.forEach(p => {
+      const ts = all.filter(t => t.project === p.id);
+      if (ts.length) body += group('p' + p.id, `${ring(progress(p))}${esc(p.title)}${p.area ? `<span class="sub">${esc(areaOf(p.area).title)}</span>` : ''}`, rows(ts, { hideProj: true }));
+    });
+  } else if (v === 'logbook') {
+    const all = Q.logbook();
+    [...new Set(all.map(t => t.doneAt))].forEach(d => { body += group('l' + d, `<span>${fmt(d)}</span>${diff(d, TODAY) < -1 ? `<span class="sub">${wkOf(d)}</span>` : ''}`, rows(all.filter(t => t.doneAt === d))); });
+  } else if (v === 'project') {
+    const p = projOf(state.vid);
+    const pr = progress(p);
+    head = `<header class="vh">${menu}<span class="vi">${ring(pr, 24)}</span><h1><input class="h1in" id="f-list-title" data-f="ptitle" value="${esc(p.title)}" placeholder="新项目" aria-label="项目名称"></h1>${slim}</header>`;
+    const meta = [];
+    if (p.area) meta.push(esc(areaOf(p.area).title));
+    if (p.deadline) meta.push(`<span class="dl">${I.flag}截止 ${fmt(p.deadline)}</span>`);
+    const all = tasks.filter(t => live(t) && t.project === p.id);
+    meta.push(`${all.filter(t => t.status === 'completed').length}/${all.filter(t => t.status !== 'canceled').length} 已完成`);
+    head += `<div class="vmeta">${meta.map(m => `<span>${m}</span>`).join('')}</div>${p.notes ? `<p class="vnotes">${esc(p.notes)}</p>` : ''}`;
+    const isLater = t => t.status === 'open' && ((t.bucket === 'dated' && t.start > TODAY) || t.bucket === 'someday');
+    const laterN = all.filter(t => shown(t) && isLater(t)).length;
+    const open = all.filter(shown).filter(t => !(state.hideLater && isLater(t))).sort(byOrder);
+    if (laterN) head += `<div class="vmeta"><button class="linkbtn" data-act="toggle-later">${state.hideLater ? `显示以后的 ${laterN} 项` : `隐藏以后的 ${laterN} 项`}</button><span>${kb('⇧⌘E', 'Ctrl+Shift+E')}</span></div>`;
+    const noH = open.filter(t => !t.heading);
+    if (noH.length) body += group('h-none', '', rows(open.filter(t => !t.heading)));
+    p.headings.forEach(hd => {
+      if (hd.archived) return;
+      const ts = open.filter(t => t.heading === hd.id);
+      const allDone = all.some(t => t.heading === hd.id) && !all.some(t => t.heading === hd.id && t.status === 'open');
+      const title = state.editHeading === hd.id ? `<input class="h1in" id="f-heading" data-f="htitle" data-id="${hd.id}" value="${esc(hd.title)}" placeholder="分组标题" aria-label="分组标题">`
+        : `<span class="hd-t" draggable="true" data-hdrag="${hd.id}" title="拖动可整组移动">${esc(hd.title)}</span><span class="hd-acts">${allDone ? `<button class="btn quiet sm" data-act="archive-hd" data-id="${hd.id}">归档</button>` : ''}<button class="ib sm" data-act="hd-menu" data-id="${hd.id}" aria-label="分组操作" title="分组操作">···</button></span>`;
+      body += group('h' + hd.id, title, rows(ts), { cls: 'heading' + (allDone ? ' all-done' : '') });
+    });
+    const arch = p.headings.filter(h => h.archived);
+    if (arch.length) body += `<section class="grp"><div class="gh dim">已归档的分组</div>${arch.map(h => `<div class="row ghostrow"><span class="cb ghost" aria-hidden="true"><i></i></span><span class="ttl">${esc(h.title)}（${all.filter(t => t.heading === h.id).length} 项）</span><span class="meta"><button class="btn quiet sm" data-act="unarchive-hd" data-id="${h.id}">恢复</button></span></div>`).join('')}</section>`;
+    if (!all.length && !p.headings.length) body = `<div class="empty">${ring(0, 44)}<div>新项目。按 N 或点下方 + 添加第一个任务。</div></div>`;
+    else if (!open.length) body = `<div class="empty">${ring(1, 44)}<div>项目里的任务都完成了。</div></div>`;
+  } else if (v === 'area') {
+    const a = areaOf(state.vid);
+    head = `<header class="vh">${menu}<span class="vi" style="color:var(--fg-2)">${I.area.replace('width="16" height="16"', 'width="24" height="24"')}</span><h1><input class="h1in" id="f-list-title" data-f="atitle" value="${esc(a.title)}" placeholder="新领域" aria-label="领域名称"></h1>${slim}</header>`;
+    const ps = projects.filter(p => p.area === a.id);
+    if (!ps.length && !tasks.some(t => live(t) && t.area === a.id)) body = `<div class="empty"><span style="color:var(--fg-3)">${I.area}</span><div>领域里还没有内容。点“新建列表”在这里建项目，或按 N 新建任务。</div></div>`;
+    if (ps.length) body += group('ap', '', ps.map(p => `<div class="row projrow" data-act="project" data-id="${p.id}" style="cursor:pointer">${ring(progress(p), 16)}<span class="ttl">&nbsp;${esc(p.title)}</span><span class="meta">${p.deadline ? `<span class="dl">${I.flag}${fmt(p.deadline)}</span>` : ''}</span></div>`).join(''));
+    const aLater = t => t.status === 'open' && t.bucket === 'dated' && t.start > TODAY;
+    const laterA = tasks.filter(t => shown(t) && t.area === a.id && t.bucket !== 'someday' && aLater(t)).length;
+    if (laterA) head += `<div class="vmeta"><button class="linkbtn" data-act="toggle-later">${state.hideLater ? `显示以后的 ${laterA} 项` : `隐藏以后的 ${laterA} 项`}</button><span>${kb('⇧⌘E', 'Ctrl+Shift+E')}</span></div>`;
+    const ts = tasks.filter(t => shown(t) && t.area === a.id && t.bucket !== 'someday' && !(state.hideLater && aLater(t))).sort(byOrder);
+    if (ts.length) body += group('at', '任务', rows(ts, { hideProj: true }));
+  } else if (v === 'filter') {
+    const f = state.filter;
+    head = hdr(I[f.icon], f.color, f.title) + `<div class="vmeta"><span>来自快速查找</span></div>`;
+    const ts = f.fn();
+    if (f.kind === 'projects') body = ts.length ? group('f', '', ts.map(p => `<div class="row projrow" data-act="project" data-id="${p.id}" style="cursor:pointer">${ring(progress(p), 16)}<span class="ttl">&nbsp;${esc(p.title)}</span><span class="meta"><span class="proj">${p.area ? esc(areaOf(p.area).title) : ''}</span></span></div>`).join('')) : `<div class="empty"><div>没有已归档的项目。</div></div>`;
+    else body = ts.length ? group('f', '', rows(ts, { pre: null })) : `<div class="empty"><div>没有符合条件的任务。</div></div>`;
+  } else if (v === 'search') {
+    head = `<header class="vh">${menu}<span class="vi" style="color:var(--fg-2)">${I.search.replace('width="16" height="16"', 'width="24" height="24"')}</span><h1>搜索</h1></header>
+      <input class="search" id="q" data-f="q" value="${esc(state.q)}" placeholder="搜索任务、备注、标签（支持中文子串）" aria-label="搜索">`;
+    body = searchBody();
+  } else {
+    body = rows(Q[v]());
+    if (body) body = group('all', '', body);
+  }
+
+  if (!body && v !== 'search') body = emptyHTML(v);
+  document.getElementById('content').innerHTML = head + `<div class="list" role="listbox" aria-label="任务">${body}</div>`;
+  renderBar();
+  if (state.focus) {
+    const el = document.querySelector(state.focus);
+    if (el) { el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+    state.focus = null;
+  }
+}
+
+// ---------- 弹出层 ----------
+function calHTML(picked, act) {
+  const first = parseD(state.calMonth);
+  const y = first.getFullYear(), m = first.getMonth();
+  const lead = (first.getDay() + 6) % 7;
+  const days = new Date(y, m + 1, 0).getDate();
+  let g = '一二三四五六日'.split('').map(w => `<span class="wd">${w}</span>`).join('') + '<span></span>'.repeat(lead);
+  for (let d = 1; d <= days; d++) {
+    const s = ymd(new Date(y, m, d));
+    g += `<button data-act="${act}" data-date="${s}" class="${s < TODAY ? 'past' : ''}${s === TODAY ? ' now' : ''}${s === picked ? ' picked' : ''}" aria-label="${s}">${d}</button>`;
+  }
+  return `<div class="cal"><div class="cal-h"><button data-act="calnav" data-d="-1" aria-label="上个月">‹</button><span>${y}年${m + 1}月</span><button data-act="calnav" data-d="1" aria-label="下个月">›</button></div><div class="cal-g">${g}</div></div>`;
+}
+function renderPop() {
+  const el = document.getElementById('pop');
+  const p = state.pop;
+  if (!p) { el.innerHTML = ''; return; }
+  const t = get(p.id);
+  let h = '';
+  if (p.k === 'nav') {
+    const o = (act, attrs, icon, label, sub = false) => `<button class="opt" data-act="${act}" ${attrs}${sub ? ' style="padding-left:24px"' : ''}>${icon}${esc(label)}</button>`;
+    h = `<input id="pop-q" data-f="moveq" placeholder="输入列表名" aria-label="过滤列表" autocomplete="off"><div class="scrollbox" id="move-list">
+      ${VIEWS.map(([v, n]) => o('view', `data-v="${v}"`, icon16(v, VIEW_COLOR[v]), n)).join('')}<div class="hr"></div>
+      ${projects.filter(x => !x.area).map(x => o('project', `data-id="${x.id}"`, ring(progress(x)), x.title || '未命名项目')).join('')}
+      ${areas.map(ar => o('area', `data-id="${ar.id}"`, icon16('area', 'var(--fg-2)'), ar.title) + projects.filter(x => x.area === ar.id).map(x => o('project', `data-id="${x.id}"`, ring(progress(x)), x.title || '未命名项目', true)).join('')).join('')}</div>`;
+    el.innerHTML = `<div class="pop" role="dialog" aria-label="导航" style="top:${p.top}px;left:${p.left}px;width:250px">${h}</div>`;
+    if (p.focus) { document.getElementById('pop-q').focus(); p.focus = false; }
+    return;
+  }
+  if (p.k === 'hdmenu') {
+    el.innerHTML = `<div class="pop" role="menu" style="top:${p.top}px;left:${p.left}px;width:200px">
+      <button class="opt" data-act="hd-rename" data-id="${p.id}" role="menuitem">重命名</button>
+      <button class="opt" data-act="hd-archive" data-id="${p.id}" role="menuitem">归档分组及其任务</button>
+      <button class="opt" data-act="hd-convert" data-id="${p.id}" role="menuitem">转换为项目</button></div>`;
+    el.querySelector('.opt').focus(); return;
+  }
+  if (p.k === 'newlist') {
+    h = `<button class="opt" data-act="mklist" data-v="project" role="menuitem" style="height:auto;padding:8px;align-items:flex-start">${ring(0, 16)}<span><b>新建项目</b><br><span style="color:var(--fg-2);font-size:12px">有明确终点的目标，由若干任务组成</span></span></button>
+      <button class="opt" data-act="mklist" data-v="area" role="menuitem" style="height:auto;padding:8px;align-items:flex-start"><span style="color:var(--fg-2)">${I.area}</span><span><b>新建领域</b><br><span style="color:var(--fg-2);font-size:12px">长期负责的范围，如工作、家庭</span></span></button>`;
+    el.innerHTML = `<div class="pop" role="menu" style="top:${p.top}px;left:${p.left}px;width:270px">${h}</div>`;
+    el.querySelector('.opt').focus();
+    return;
+  }
+  if (p.k === 'when') {
+    h = `<div class="ph">Jump Start · 开始于</div><input id="pop-q" data-f="popq" placeholder="输入：明天、周六、4天后、周三 20点…" aria-label="自然语言日期" autocomplete="off">
+      <div class="js-prev" id="js-prev" hidden></div>
+      <button class="opt" data-act="setwhen" data-v="today"><span class="star">${I.today}</span>今天</button>
+      <button class="opt" data-act="setwhen" data-v="evening"><span class="moonic">${I.moon}</span>今晚</button>
+      <div class="hr"></div>${calHTML(t.bucket === 'dated' ? t.start : null, 'setwhen-d')}<div class="hr"></div>
+      <button class="opt" data-act="setwhen" data-v="someday"><span style="color:var(--someday)">${I.someday}</span>某天</button>
+      <div class="hr"></div>
+      <button class="opt" data-act="js-reminder">${I.bell.replace('width="12" height="12"', '')}${t.reminder ? `提醒 ${t.reminder}` : '添加提醒'}</button>
+      ${t.bucket === 'dated' || t.bucket === 'someday' ? `<button class="opt" data-act="setwhen" data-v="clear">清除</button>` : ''}`;
+  } else if (p.k === 'deadline') {
+    h = `<div class="ph">截止日期</div>${calHTML(t.deadline, 'setdl')}${t.deadline ? `<div class="hr"></div><button class="opt" data-act="rm" data-k="deadline">清除截止日期</button>` : ''}`;
+  } else if (p.k === 'repeat') {
+    const r = p.draft;
+    const sd = (k, v, label) => `<button class="${r[k] === v ? 'on' : ''}" data-act="rp" data-k="${k}" data-v="${v}">${label}</button>`;
+    const start = t.bucket === 'dated' ? t.start : TODAY;
+    const series = rpSeries(r, start, 4);
+    h = `<div class="ph">重复</div>
+      <div class="seg" role="group" aria-label="重复方式">${sd('mode', 'schedule', '按日程')}${sd('mode', 'after', '完成后')}</div>
+      <div class="rp-line">${r.mode === 'after' ? '完成后' : '每'}<input type="number" id="rp-every" data-f="rpevery" min="1" max="99" value="${r.every}" aria-label="间隔">
+        <select id="rp-freq" data-f="rpfreq" aria-label="单位">${Object.entries(UNIT).map(([k, v]) => `<option value="${k}"${r.freq === k ? ' selected' : ''}>${v}</option>`).join('')}</select>${r.mode === 'after' ? '再出现' : ''}</div>
+      ${r.mode === 'schedule' && r.freq === 'week' ? `<div class="wd-chips">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="${r.days.includes(d) ? 'on' : ''}" data-act="rpday" data-v="${d}" aria-pressed="${r.days.includes(d)}">${WK[d]}</button>`).join('')}</div>` : ''}
+      ${r.mode === 'schedule' && r.freq === 'month' ? `<div class="rp-line">在<select id="rp-mday" data-f="rpmday" aria-label="每月哪天">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}"${r.mday === i + 1 ? ' selected' : ''}>${i + 1} 日</option>`).join('')}<option value="-1"${r.mday === -1 ? ' selected' : ''}>最后一天</option></select></div>` : ''}
+      <div class="rp-prev"><b>${rpLabel(r)}</b><br>${r.mode === 'after' ? `例：今天完成 → 下次出现在 ${fmt(rpNext(r, TODAY))}` : `接下来：${series.map(fmt).join('、')}`}</div>
+      <div class="pop-actions">${t.repeat ? `<button class="btn quiet" data-act="rmrepeat">移除重复</button>` : '<span></span>'}<button class="btn primary" data-act="rpsave">完成</button></div>`;
+  } else if (p.k === 'reminder') {
+    const times = ['09:00', '12:00', '14:00', '15:00', '18:00', '20:00'];
+    const day = t.bucket === 'dated' ? t.start : TODAY;
+    h = `<div class="ph">提醒（${fmt(day)}）${t.bucket === 'dated' ? '' : ' · 会同时把任务安排到今天'}</div>
+      <div class="rp-line"><input type="time" id="rm-time" data-f="rmtime" value="${t.reminder || '09:00'}" aria-label="提醒时间"><button class="btn primary" data-act="rmset">设置</button></div>
+      <div class="wd-chips times">${times.map(x => `<button data-act="rmquick" data-v="${x}" class="${t.reminder === x ? 'on' : ''}">${x}</button>`).join('')}</div>
+      <div class="rp-prev">提醒交给系统预约，应用退出后也会准时弹出（requirements T17）。</div>
+      ${t.reminder ? `<div class="pop-actions"><button class="btn quiet" data-act="rmclear">移除提醒</button><span></span></div>` : ''}`;
+  } else if (p.k === 'move') {
+    const opt = (target, icon, label, sub = false) => `<button class="opt" data-act="moveto" data-v="${target}"${sub ? ' style="padding-left:24px"' : ''}>${icon}${esc(label)}</button>`;
+    h = `<div class="ph">移动 ${p.ids.length > 1 ? p.ids.length + ' 项' : ''}到…</div><input id="pop-q" data-f="moveq" placeholder="输入列表名过滤" aria-label="过滤列表" autocomplete="off"><div class="scrollbox" id="move-list">
+      ${opt('inbox', `<span style="color:var(--accent)">${I.inbox}</span>`, '收件箱')}
+      ${projects.filter(x => !x.area).map(x => opt('project:' + x.id, ring(progress(x)), x.title || '未命名项目')).join('')}
+      ${areas.map(a => opt('area:' + a.id, `<span style="color:var(--fg-2)">${I.area}</span>`, a.title || '未命名领域') + projects.filter(x => x.area === a.id).map(x => opt('project:' + x.id, ring(progress(x)), x.title || '未命名项目', true)).join('')).join('')}</div>`;
+  } else if (p.k === 'tags') {
+    h = `<input id="pop-q" data-f="newtag" placeholder="新标签，回车添加" aria-label="新标签">` +
+      allTags().map(g => `<button class="opt" data-act="toggletag" data-tag="${esc(g)}">${I.tag}${esc(g)}${t.tags.includes(g) ? `<span class="ck">${I.check}</span>` : ''}</button>`).join('');
+  }
+  el.innerHTML = `<div class="pop" role="dialog" style="top:${p.top}px;left:${p.left}px">${h}</div>`;
+  if (p.focus) { const q = document.getElementById('pop-q') || el.querySelector('input, .opt, button'); q && q.focus(); p.focus = false; }
+}
+function openPop(k, id, anchor) {
+  const w = document.getElementById('win').getBoundingClientRect();
+  anchor = anchor || document.querySelector(`[data-row="${id}"]`) || document.getElementById('content');
+  const a = anchor.getBoundingClientRect();
+  const t = get(id);
+  const ref = k === 'deadline' ? t.deadline : t.start;
+  state.calMonth = (ref || TODAY).slice(0, 8) + '01';
+  const h = k === 'tags' ? 260 : k === 'reminder' ? 170 : 360;
+  let top = a.bottom - w.top + 4;
+  if (top + h > w.height - 8) top = Math.max(8, a.top - w.top - h - 4);
+  state.pop = { k, id, ids: targets().includes(id) ? targets() : [id], top, left: Math.max(8, Math.min(a.left - w.left, w.width - 252)), focus: true };
+  if (k === 'repeat') state.pop.draft = t.repeat ? { ...t.repeat, days: [...t.repeat.days] } : { mode: 'schedule', freq: 'week', every: 1, days: [parseD(t.start || TODAY).getDay()], mday: parseD(t.start || TODAY).getDate() };
+  renderPop();
+}
+
+// ---------- 自然语言日期 ----------
+const CN = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+const EN = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+const AT_TIME = /(?:\s|^)(?:(上午|早上|中午|下午|晚上)\s*)?(\d{1,2})(?:[:：点](\d{1,2})?分?|\s*(am|pm))(?=\s|$)/i;
+function nlp(text) {
+  // 先取出时间（"周三 20点"、"wed 8pm"、"明天 下午3点"），再识别日期
+  let time = null;
+  const tm = text.match(AT_TIME);
+  if (tm) {
+    let h = +tm[2]; const m = +(tm[3] || 0); const ap = (tm[4] || '').toLowerCase();
+    if ((ap === 'pm' || /下午|晚上/.test(tm[1] || '')) && h < 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+    if (h < 24 && m < 60) { time = `${pad(h)}:${pad(m)}`; text = (text.slice(0, tm.index) + ' ' + text.slice(tm.index + tm[0].length)).trim(); }
+  }
+  const r = nlpDate(text);
+  if (time) { r.time = time; if (!r.bucket) Object.assign(r, { bucket: 'dated', start: TODAY, label: '今天' }); r.match = (r.match ? r.match + ' ' : '') + tm[0].trim(); }
+  return r;
+}
+function nlpDate(text) {
+  const rules = [
+    [/(\d{1,3})\s*天后|in\s+(\d{1,3})\s*d(?:ays?)?\b/i, m => { const d = add(TODAY, +(m[1] || m[2])); return { bucket: 'dated', start: d, label: fmt(d) }; }],
+    [/今晚|tonight/i, () => ({ bucket: 'dated', start: TODAY, evening: true, label: '今晚' })],
+    [/今天|today/i, () => ({ bucket: 'dated', start: TODAY, label: '今天' })],
+    [/明天|\btom(?:orrow|orr?|o)?\b/i, () => ({ bucket: 'dated', start: add(TODAY, 1), label: '明天' })],
+    [/后天/, () => ({ bucket: 'dated', start: add(TODAY, 2), label: '后天' })],
+    [/某天|someday/i, () => ({ bucket: 'someday', label: '某天' })],
+    [/(下)?(?:周|星期|礼拜)([一二三四五六日天])/, m => { let d = nextWeekday(CN[m[2]], TODAY, true); if (m[1]) d = add(nextWeekday(1, TODAY, true), (CN[m[2]] + 6) % 7); return { bucket: 'dated', start: d, label: fmt(d) + (diff(d, TODAY) >= 7 ? ' ' + wkOf(d) : '') }; }],
+    [/\b(next\s+)?(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i, m => { let d = nextWeekday(EN[m[2].toLowerCase()], TODAY, true); if (m[1]) d = add(nextWeekday(1, TODAY, true), (EN[m[2].toLowerCase()] + 6) % 7); return { bucket: 'dated', start: d, label: fmt(d) }; }],
+    [/(\d{1,2})月(\d{1,2})[日号]?/, m => { const y = parseD(TODAY).getFullYear(); let d = ymd(new Date(y, m[1] - 1, m[2])); if (d < TODAY) d = ymd(new Date(y + 1, m[1] - 1, m[2])); return { bucket: 'dated', start: d, label: fmt(d) }; }],
+    [/(\d{1,2})[日号]/, m => { const t = parseD(TODAY); let d = ymd(new Date(t.getFullYear(), t.getMonth(), m[1])); if (d < TODAY) d = ymd(new Date(t.getFullYear(), t.getMonth() + 1, m[1])); return { bucket: 'dated', start: d, label: fmt(d) }; }],
+  ];
+  for (const [re, f] of rules) {
+    const m = text.match(re);
+    if (m) return { ...f(m), match: m[0], title: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() };
+  }
+  return { title: text.trim() };
+}
+
+// Jump Start 输入时即时显示识别结果（"tom" → 明天）
+// 移动弹窗：按名称过滤；领域命中时保留其下项目，项目命中时保留所属领域标题
+function filterMove(q) {
+  q = q.trim().toLowerCase();
+  const opts = [...document.querySelectorAll('#move-list .opt')];
+  opts.forEach(o => { o.hidden = !!q && !o.textContent.toLowerCase().includes(q); o.classList.remove('kbd'); });
+  const first = opts.find(o => !o.hidden); first && first.classList.add('kbd');
+}
+function jsPreview(text) {
+  const el = document.getElementById('js-prev'); if (!el) return;
+  const r = text.trim() ? nlp(text) : null;
+  el.hidden = !r;
+  if (r) el.innerHTML = r.bucket ? `→ <b>${esc(r.label)}</b>${r.time ? ` · 提醒 ${r.time}` : ''}<span>Return 确认</span>` : '<span style="color:var(--deadline)">没有识别出日期</span>';
+}
+function renderQA() {
+  const el = document.getElementById('qa');
+  if (!state.qa) { el.innerHTML = ''; return; }
+  if (!el.innerHTML) {
+    el.innerHTML = `<div class="qa-back" data-act="qa-close"><div class="qa" role="dialog" aria-label="快速添加">
+      <div class="qa-in"><span class="cb" aria-hidden="true"><i></i></span><input id="qa-in" data-f="qa" placeholder="例如：周五 交周报、明天 买牛奶、今晚 看书" aria-label="新任务"></div>
+      <div class="qa-prev" id="qa-prev">回车保存到收件箱 · Esc 取消</div></div></div>`;
+    document.getElementById('qa-in').focus();
+  }
+}
+function qaPreview(text) {
+  const r = nlp(text);
+  const prev = document.getElementById('qa-prev');
+  if (!text.trim()) { prev.innerHTML = '回车保存到收件箱 · Esc 取消'; return; }
+  const dest = r.bucket ? (r.bucket === 'someday' ? '某天' : r.start === TODAY ? (r.evening ? '今天 · 今晚' : '今天') : '计划') : '收件箱';
+  prev.innerHTML = `将创建 <b>${esc(r.title || '未命名')}</b>${r.match ? ` · 识别到 <mark>${esc(r.match)}</mark> → ${esc(r.label)}` : ''} · 放入${dest}`;
+}
+
+// ---------- 操作 ----------
+function setView(v, id) { state.view = v; state.vid = id; selectOnly(null); state.open = null; state.pop = null; state.sbOpen = false; render(); document.getElementById('scroll').scrollTop = 0; }
+function closeCard() {
+  const t = get(state.open);
+  state.open = null; state.pop = null;
+  if (t && !t.title.trim()) {
+    if (state.newId === t.id) { tasks = tasks.filter(x => x !== t); hist.pop(); selectOnly(null); }
+    else t.title = '未命名';
+  }
+  state.newId = null; render();
+}
+function openCard(id) { if (!get(id)) return; state.open = id; selectOnly(id); state.pop = null; state.focus = '#f-title'; render(); }
+function toggleDone(id) {
+  const t = get(id); if (!t) return;
+  if (t.status === 'open') {
+    toastNext = '';
+    commit(`已完成“${t.title}”`, () => { t.status = 'completed'; t.doneAt = TODAY; recent.add(id); spawnRepeat(t); });
+    if (toastNext) toast(`已完成“${t.title}”，${toastNext}`, true);
+    setTimeout(() => { recent.delete(id); if (state.open !== id) render(); }, 900);
+  } else {
+    commit('', () => { t.status = 'open'; t.doneAt = null; });
+  }
+}
+function spawnRepeat(t) {
+  if (!t.repeat) return;
+  // 按日程：从原计划日期推算；完成后：从完成日推算
+  const next = rpNext(t.repeat, t.repeat.mode === 'after' ? TODAY : (t.start || TODAY), t.start || TODAY);
+  toastNext = `下一次：${fmt(next)}`;
+  tasks.push({ ...JSON.parse(JSON.stringify(t)), id: 't' + Date.now(), status: 'open', doneAt: null, start: next, bucket: 'dated', cl: t.cl.map(c => ({ ...c, d: false })), order: maxOrder() + 1, todayOrder: null });
+  t.repeat = null;
+}
+let toastNext = '';
+const maxOrder = () => Math.max(0, ...tasks.map(t => t.order));
+function applyWhen(t, kind, date) {
+  if (kind === 'today') Object.assign(t, { bucket: 'dated', start: TODAY, evening: false });
+  else if (kind === 'evening') Object.assign(t, { bucket: 'dated', start: TODAY, evening: true });
+  else if (kind === 'someday') Object.assign(t, { bucket: 'someday', start: null, evening: false });
+  else if (kind === 'date') Object.assign(t, { bucket: 'dated', start: date, evening: false });
+  else if (kind === 'clear') Object.assign(t, { bucket: (t.project || t.area) ? 'anytime' : 'inbox', start: null, evening: false });
+}
+const WHEN_MSG = { today: '已移到今天', evening: '已移到今晚', someday: '已移到某天', clear: '已清除计划日期' };
+function setWhen(id, kind, date) {
+  const ids = (state.pop && state.pop.ids) || [id];
+  state.pop = null;
+  const msg = WHEN_MSG[kind] || `已安排到${fmt(date)}`;
+  commit(ids.length > 1 ? `${msg}（${ids.length} 项）` : msg, () => ids.forEach(x => { const t = get(x); if (t) applyWhen(t, kind, date); }));
+}
+function newHeading() {
+  if (state.view !== 'project') return;
+  const id = 'h' + Date.now();
+  projOf(state.vid).headings.push({ id, title: '' });
+  state.editHeading = id; state.focus = '#f-heading'; renderMain();
+}
+function newTask(after) {
+  const v = state.view;
+  const ref = after && visRows().includes(after) && get(after);   // 只在选中项仍在当前列表时继承
+  const t = { id: 't' + Date.now(), title: '', notes: '', status: 'open', bucket: 'inbox', start: null, evening: false, deadline: null, project: null, heading: null, area: null, tags: [], cl: [], doneAt: null, trashed: false, todayOrder: null, repeat: null, order: maxOrder() + 1 };
+  if (v === 'today') Object.assign(t, { bucket: 'dated', start: TODAY });
+  else if (v === 'upcoming') Object.assign(t, { bucket: 'dated', start: add(TODAY, 1) });
+  else if (v === 'anytime') t.bucket = 'anytime';
+  else if (v === 'someday') t.bucket = 'someday';
+  else if (v === 'project') Object.assign(t, { bucket: 'anytime', project: state.vid });
+  else if (v === 'area') Object.assign(t, { bucket: 'anytime', area: state.vid });
+  else if (v !== 'inbox') { state.view = 'inbox'; }
+  if (ref) {   // 在选中项下方新建：继承其容器与计划日期
+    Object.assign(t, { bucket: ref.bucket, start: ref.start, evening: ref.evening, project: ref.project, heading: ref.heading, area: ref.area, order: ref.order + 0.5 });
+    if (v === 'today') t.todayOrder = (ref.todayOrder ?? 1e6 + ref.order) + 0.5;
+  }
+  hist.push(JSON.stringify(tasks));
+  tasks.push(t); tasks.sort(byOrder).forEach((x, k) => { x.order = k; }); state.newId = t.id; openCard(t.id);
+}
+function trashTask(id) {
+  const t = get(id); if (!t || t.trashed) return;
+  const vis = [...document.querySelectorAll('[data-row]')].map(e => e.dataset.row);
+  const next = vis[vis.indexOf(id) + 1] || vis[vis.indexOf(id) - 1] || null;
+  state.open = null; selectOnly(next);
+  commit(`已删除“${t.title}”`, () => { t.trashed = true; });
+}
+function moveTo(id, target) {
+  const t = get(id); if (!t) return;
+  const [kind, tid] = target.split(':');
+  const names = { inbox: '收件箱', today: '今天', anytime: '随时', someday: '某天', trash: '垃圾箱', upcoming: '计划', logbook: '日志' };
+  if (kind === 'upcoming' || kind === 'logbook') return;
+  if (kind === 'trash') return trashTask(id);
+  commit(`已移到${kind === 'project' ? projOf(tid).title : kind === 'area' ? areaOf(tid).title : names[kind]}`, () => {
+    if (kind === 'inbox') Object.assign(t, { bucket: 'inbox', start: null, evening: false, project: null, area: null, heading: null });
+    else if (kind === 'today') applyWhen(t, 'today');
+    else if (kind === 'anytime') Object.assign(t, { bucket: 'anytime', start: null, evening: false });
+    else if (kind === 'someday') applyWhen(t, 'someday');
+    else if (kind === 'project') { Object.assign(t, { project: tid, area: null, heading: null }); if (t.bucket === 'inbox') t.bucket = 'anytime'; }
+    else if (kind === 'area') { Object.assign(t, { area: tid, project: null, heading: null }); if (t.bucket === 'inbox') t.bucket = 'anytime'; }
+  });
+}
+const visRows = () => [...document.querySelectorAll('.row[data-row]')].map(e => e.dataset.row);
+function moveMany(ids, target) {
+  if (ids.length === 1) return moveTo(ids[0], target);
+  const [kind, tid] = target.split(':');
+  commit(`已移动 ${ids.length} 项`, () => ids.forEach(id => { const t = get(id);
+    if (kind === 'inbox') Object.assign(t, { bucket: 'inbox', start: null, evening: false, project: null, area: null, heading: null });
+    else if (kind === 'project') { Object.assign(t, { project: tid, area: null, heading: null }); if (t.bucket === 'inbox') t.bucket = 'anytime'; }
+    else if (kind === 'area') { Object.assign(t, { area: tid, project: null, heading: null }); if (t.bucket === 'inbox') t.bucket = 'anytime'; }
+  }));
+}
+// 批量设置计划日期 / 截止日 / 状态
+function bulk(label, fn) { const ids = targets(); if (!ids.length) return; commit(ids.length > 1 ? `${label}（${ids.length} 项）` : label, () => ids.forEach(id => fn(get(id)))); }
+function extendTo(top) {
+  const v = visRows(); const i = v.indexOf(state.sel); if (i < 0) return;
+  (top ? v.slice(0, i + 1) : v.slice(i)).forEach(x => state.sels.add(x)); state.sels.add(state.sel); renderMain();
+}
+function shiftDay(field, n) {
+  bulk(`${field === 'start' ? '开始日期' : '截止日期'}${n > 0 ? '推后' : '提前'} ${Math.abs(n) === 7 ? '1 周' : '1 天'}`, t => {
+    if (field === 'start') { const base = t.bucket === 'dated' ? t.start : TODAY; applyWhen(t, 'date', add(base, n)); }
+    else t.deadline = add(t.deadline || TODAY, n);
+  });
+}
+function duplicate() {
+  const ids = targets(); if (!ids.length) return;
+  commit(`已复制 ${ids.length} 项`, () => ids.forEach(id => { const t = get(id); const c = JSON.parse(JSON.stringify(t)); Object.assign(c, { id: 't' + Date.now() + Math.random().toString(36).slice(2, 6), order: t.order + 0.5, ext: null }); tasks.push(c); }));
+  tasks.sort(byOrder).forEach((x, k) => { x.order = k; });
+}
+function moveEdge(top) {
+  const ids = targets(); if (!ids.length) return;
+  commit(top ? '已移到顶部' : '已移到底部', () => {
+    const inT = state.view === 'today';
+    const vals = tasks.map(t => inT ? (t.todayOrder ?? 1e6 + t.order) : t.order);
+    const edge = top ? Math.min(...vals) - ids.length : Math.max(...vals) + 1;
+    ids.forEach((id, k) => { if (inT) get(id).todayOrder = edge + k; else get(id).order = edge + k; });
+  }, false);
+}
+function nudge(dir) {
+  const id = state.sel; const vis = visRows(); const i = vis.indexOf(id); const j = i + dir;
+  if (i < 0 || j < 0 || j >= vis.length) return;
+  const a = get(id), b = get(vis[j]); const inT = state.view === 'today';
+  commit('', () => {
+    if (inT) { const x = a.todayOrder ?? 1e6 + a.order, y = b.todayOrder ?? 1e6 + b.order; a.todayOrder = y; b.todayOrder = x; }
+    else { [a.order, b.order] = [b.order, a.order]; }
+  }, false);
+}
+const splitList = text => text.split(/\r?\n/).map(x => x.replace(/^\s*([-*•]|\d+[.)]|\[[ x]\])\s*/i, '').trim()).filter(Boolean);
+function pasteLines(text) {
+  const lines = splitList(text);
+  if (lines.length < 2) return false;
+  const v = state.view;
+  commit(`已从粘贴内容创建 ${lines.length} 个任务`, () => lines.forEach((title, k) => {
+    const t = { id: 't' + Date.now() + k, title, notes: '', status: 'open', bucket: 'inbox', start: null, evening: false, deadline: null, project: null, heading: null, area: null, tags: [], cl: [], doneAt: null, trashed: false, todayOrder: null, repeat: null, reminder: null, ext: null, order: maxOrder() + 1 };
+    if (v === 'today') Object.assign(t, { bucket: 'dated', start: TODAY });
+    else if (v === 'project') Object.assign(t, { bucket: 'anytime', project: state.vid });
+    else if (v === 'area') Object.assign(t, { bucket: 'anytime', area: state.vid });
+    else if (v === 'someday') t.bucket = 'someday';
+    else if (v === 'anytime') t.bucket = 'anytime';
+    tasks.push(t);
+  }));
+  return true;
+}
+
+// 计划视图：拖到某一天 = 改开始日期；拖到月份 = 改到该月 1 日（若早于今天则取明天）
+function rescheduleDrop(id, target) {
+  const ids = isSel(id) ? targets() : [id];
+  const [kind, val] = target.split(':');
+  let date = kind === 'date' ? val : val + '-01';
+  if (date <= TODAY) date = add(TODAY, 1);
+  commit(ids.length > 1 ? `已改期到${fmt(date)}（${ids.length} 项）` : `已改期到${fmt(date)}`, () => ids.forEach(x => { const t = get(x); applyWhen(t, 'date', date); }));
+}
+
+function reorder(id, targetId, after, groupEl) {
+  const ids = [...groupEl.querySelectorAll('[data-row]')].map(e => e.dataset.row).filter(x => x !== id);
+  let i = targetId ? ids.indexOf(targetId) + (after ? 1 : 0) : ids.length;
+  ids.splice(i, 0, id);
+  const inTodayView = state.view === 'today';
+  const g = groupEl.dataset.group;
+  commit('', () => {
+    const t = get(id);
+    if (inTodayView) { t.evening = g === 'evening'; if (t.bucket !== 'dated' || t.start > TODAY) { if (!(t.deadline && t.deadline <= TODAY)) applyWhen(t, 'today'); } }
+    if (state.view === 'project' && g.startsWith('h')) t.heading = g === 'h-none' ? null : g.slice(1);
+    const base = Math.min(...ids.map(x => inTodayView ? (get(x).todayOrder ?? 0) : get(x).order));
+    ids.forEach((x, k) => { if (inTodayView) get(x).todayOrder = k; else get(x).order = base + k * 0.001 + (k === 0 ? 0 : 0); });
+    if (!inTodayView) { tasks.sort(byOrder).forEach((x, k) => { x.order = k; }); }
+  }, false);
+}
+
+// ---------- 快捷键表（ui-design.md §7 的唯一来源；帮助面板与按键处理都读这里） ----------
+// things：Things 3 Mac 版，取自官方 Keyboard Shortcuts for Mac 页面（2026-12-15 核对）；win：Windows 版；proto：原型里的单键替代（浏览器占用了部分组合键）
+const need = fn => () => { if (targets().length) fn(); };
+const SC = [
+  ['新建'],
+  ['新建任务', '⌘N', '⌘N', 'Ctrl+N', 'N', () => newTask()],
+  ['在选中项下方新建', 'Space', 'Space', 'Space', 'Space', () => newTask(state.sel)],
+  ['剪贴板每行建一个任务', '⌘V', '⌘V', 'Ctrl+V', '⌘V / Ctrl+V', null],
+  ['在打开的任务中新建清单', '⇧⌘C', '⇧⌘C', 'Ctrl+Shift+C', 'K', need(() => { openCard(state.sel); const t = get(state.open); t.cl.push({ t: '', d: false }); state.focus = `#f-cl-${t.cl.length - 1}`; renderMain(); })],
+  ['新建项目', '⌥⌘N', '⌥⌘N', 'Ctrl+Alt+N', '', null],
+  ['新建分组标题', '⇧⌘N', '⇧⌘N', 'Ctrl+Shift+N', 'H', () => newHeading()],
+  ['用选中项新建分组标题', '⌥⇧⌘N', '⌥⇧⌘N', 'Ctrl+Alt+Shift+N', '', null],
+  ['快速添加（全局）', '⌃Space', '⌃Space', 'Alt+Shift+Space', 'Q', () => openQA()],
+  ['快速添加并自动填充', '⌃⌥Space', '⌃⌥Space', 'Alt+Shift+A', '', null],
+  ['编辑'],
+  ['打开选中项', 'Return', 'Return', 'Enter', 'Return', null],
+  ['保存并关闭', '⌘Return', '⌘Return', 'Ctrl+Enter', 'Esc', null],
+  ['复制一份', '⌘D', '⌘D', 'Ctrl+D', 'D', need(() => duplicate())],
+  ['拷贝 / 粘贴任务', '⌘C / ⌘V', '⌘C / ⌘V', 'Ctrl+C / Ctrl+V', '', null],
+  ['完成', '⌘K', '⌘K', 'Ctrl+K', 'X', need(() => completeSel())],
+  ['取消', '⌥⌘K', '⌥⌘K', 'Ctrl+Alt+K', 'C', need(() => bulk('已取消', t => { t.status = 'canceled'; t.doneAt = TODAY; }))],
+  ['已完成项移入日志', '⇧⌘Y', '⇧⌘Y', 'Ctrl+Shift+Y', '', null],
+  ['删除', '⌫', '⌫', 'Delete', '⌫', need(() => targets().length > 1 ? bulk('已删除', t => { t.trashed = true; }) : trashTask(state.sel))],
+  ['撤销 / 重做', '⌘Z / ⇧⌘Z', '⌘Z / ⇧⌘Z', 'Ctrl+Z / Ctrl+Y', '⌘Z', null],
+  ['选择'],
+  ['选第一项 / 最后一项', '⌥↑ / ⌥↓', '⌥↑ / ⌥↓', 'Alt+↑ / Alt+↓', '⌥↑ / ⌥↓', null],
+  ['向上 / 向下扩展选择', '⇧↑ / ⇧↓', '⇧↑ / ⇧↓', 'Shift+↑ / Shift+↓', '⇧↑ / ⇧↓', null],
+  ['扩展到顶部 / 底部', '⌥⇧↑ / ⌥⇧↓', '⌥⇧↑ / ⌥⇧↓', 'Alt+Shift+↑ / ↓', '⌥⇧↑ / ⌥⇧↓', null],
+  ['全选', '⌘A', '⌘A', 'Ctrl+A', '⌘A', null],
+  ['移动'],
+  ['移动到另一个列表', '⇧⌘M', '⇧⌘M', 'Ctrl+Shift+M', 'M', need(() => openPop('move', state.sel))],
+  ['把拷贝的项移到这里', '⌥⌘V', '⌥⌘V', 'Ctrl+Alt+V', '', null],
+  ['上移 / 下移', '⌘↑ / ⌘↓', '⌘↑ / ⌘↓', 'Ctrl+↑ / Ctrl+↓', '⌘↑ / ⌘↓', null],
+  ['移到顶部 / 底部', '⌥⌘↑ / ⌥⌘↓', '⌥⌘↑ / ⌥⌘↓', 'Ctrl+Alt+↑ / ↓', 'Home / End', null],
+  ['日期'],
+  ['打开 Jump Start（计划日期）', '⌘S', '⌘S', 'Ctrl+S', 'S', need(() => openPop('when', state.sel))],
+  ['开始于 今天', '⌘T', '⌘T', 'Ctrl+T', 'T', need(() => bulk('已移到今天', t => applyWhen(t, 'today')))],
+  ['开始于 今晚', '⌘E', '⌘E', 'Ctrl+E', 'E', need(() => bulk('已移到今晚', t => applyWhen(t, 'evening')))],
+  ['开始于 随时', '⌘R', '⌘R', 'Ctrl+R', 'R', need(() => bulk('已移到随时', t => Object.assign(t, { bucket: 'anytime', start: null, evening: false })))],
+  ['开始于 某天', '⌘O', '⌘O', 'Ctrl+O', 'O', need(() => bulk('已移到某天', t => applyWhen(t, 'someday')))],
+  ['开始日期 +1 / -1 天', '⌃] / ⌃[', '⌃] / ⌃[', 'Ctrl+] / Ctrl+[', '] / [', null],
+  ['开始日期 +1 / -1 周', '⌃⇧] / ⌃⇧[', '⌃⇧] / ⌃⇧[', 'Ctrl+Shift+] / [', '} / {', null],
+  ['添加截止日期', '⇧⌘D', '⇧⌘D', 'Ctrl+Shift+D', 'L', need(() => openPop('deadline', state.sel))],
+  ['截止日期 +1 / -1 天', '⌃. / ⌃,', '⌃. / ⌃,', 'Ctrl+Alt+. / Ctrl+Alt+,', '. / ,', null],
+  ['截止日期 +1 / -1 周', '⌃⇧. / ⌃⇧,', '⌃⇧. / ⌃⇧,', 'Ctrl+Alt+Shift+. / ,', '> / <', null],
+  ['添加重复', '⇧⌘R', '⇧⌘R', 'Ctrl+Shift+R', 'P', need(() => openPop('repeat', state.sel))],
+  ['添加提醒', '—（在 Jump Start 内）', '⇧⌘A', 'Ctrl+Shift+A', 'A', need(() => openPop('reminder', state.sel))],
+  ['标签'],
+  ['编辑选中项的标签', '⇧⌘T', '⇧⌘T', 'Ctrl+Shift+T', 'G', need(() => openPop('tags', state.sel))],
+  ['打开标签窗口', '⌃⌘T', '⌃⌘T', 'Ctrl+Alt+T', '', null],
+  ['按标签快捷键开关标签', '⌃ + 标签快捷键', '⌃ + 标签快捷键', 'Alt + 标签快捷键', '', null],
+  ['按标签过滤', '⌃⌥ + 标签快捷键', '⌃⌥ + 标签快捷键', 'Ctrl+Alt + 标签快捷键', '', null],
+  ['退出过滤', '⌃Esc', '⌃Esc', 'Ctrl+Esc', '', null],
+  ['导航'],
+  ['快速查找（Type Travel）', '⌘F / 直接打字', '⌘F / 直接打字', 'Ctrl+F / 直接打字', '/ 或未占用的字母', () => openQF()],
+  ['导航弹窗（Slim Mode 下也可点窗口标题）', '⇧⌘O', '⇧⌘O', 'Ctrl+Shift+O', 'V', () => toggleNav()],
+  ['去收件箱…日志', '⌘1…⌘6', '⌘1…⌘6', 'Ctrl+1…Ctrl+6', '1…6', null],
+  ['去垃圾箱', '—', '⌘7', 'Ctrl+7', '7', null],
+  ['在所属列表中显示', '⌘L', '⌘L', 'Ctrl+L', 'U', need(() => { const t = get(state.sel); const [v, id] = homeView(t); setView(v, id); selectOnly(t.id); renderMain(); })],
+  ['进入选中项目 / 返回', 'Return 或 ⌘→ / ⌘←', 'Return 或 ⌘→ / ⌘←', 'Enter 或 Alt+→ / Alt+←', '', null],
+  ['侧边栏上一项 / 下一项', '⌃⌥⌘↑ / ⌃⌥⌘↓', '⌃⌥⌘↑ / ⌃⌥⌘↓', 'Ctrl+Alt+↑ / ↓（侧边栏聚焦时）', '', null],
+  ['窗口'],
+  ['新窗口', '⌃⌘N', '⌃⌘N', 'Ctrl+Shift+W', '', null],
+  ['显示 / 隐藏侧边栏', '⌘/', '⌘/', 'Ctrl+/', '⌘/', null],
+  ['显示 / 隐藏工具栏', '⌥⌘T', '⌥⌘T', 'Ctrl+Alt+B', '', null],
+  ['显示 / 隐藏以后的项', '⇧⌘E', '⇧⌘E', 'Ctrl+Shift+E', 'W', () => { state.hideLater = !state.hideLater; renderMain(); }],
+  ['设置', '⌘,', '⌘,', 'Ctrl+Shift+,', '⌘,', null],
+  ['快捷键面板', '帮助菜单', '⌘?', 'Ctrl+?', '?', () => { state.help = !state.help; renderHelp(); }],
+];
+// ---------- 设置（Things：常规 / 提醒 / Things Cloud / 日历事件 / 快速添加 / 高级） ----------
+const prefs = { showCal: true, cal_work: true, cal_teams: true, cal_personal: false, evening: true, logImmediately: false, notify: true, sound: true, autostart: false, allowUrl: false, jira: true };
+const SET_TABS = [['general', '常规'], ['reminders', '提醒'], ['calendar', '日历事件'], ['quick', '快速添加'], ['integrations', '集成'], ['advanced', '高级']];
+function renderSettings() {
+  const el = document.getElementById('settings');
+  if (!state.settings) { el.innerHTML = ''; return; }
+  const tab = state.setTab || 'general';
+  const sw = (k, label, sub) => `<div class="set-row"><div><div>${label}</div>${sub ? `<div class="set-sub">${sub}</div>` : ''}</div><button class="sw${prefs[k] ? ' on' : ''}" data-act="set-toggle" data-k="${k}" role="switch" aria-checked="${!!prefs[k]}" aria-label="${label}"><i></i></button></div>`;
+  const val = (label, v, sub) => `<div class="set-row"><div><div>${label}</div>${sub ? `<div class="set-sub">${sub}</div>` : ''}</div><span class="set-val">${v}</span></div>`;
+  const body = {
+    general: sw('evening', '在“今天”中显示“今晚”分组') + sw('logImmediately', '完成的任务立即移到日志', '关闭时，完成的任务当天仍留在列表中') + val('一周从哪天开始', '周一') + val('外观', '跟随系统') + val('字号', '中'),
+    reminders: sw('notify', '启用提醒通知') + sw('sound', '提醒时播放声音') + sw('autostart', '开机自动启动', '提醒由系统预约，关闭应用也会弹出；开启后可更快打开快速添加') + val('通知权限', isMac() ? '已允许（系统设置 › 通知）' : '已允许（设置 › 系统 › 通知）'),
+    calendar: sw('showCal', '在“今天”和“计划”中显示日历事件', '事件只显示，不会变成任务') + `<div class="set-h">${isMac() ? '系统日历（包含已登录的 Exchange / Outlook 账号）' : '已连接的日历'}</div>` + sw('cal_work', '工作 · Outlook') + sw('cal_teams', 'Teams 会议') + sw('cal_personal', '个人') + (isMac() ? '' : `<div class="set-row"><div><div>添加日历</div><div class="set-sub">Microsoft 账户（Graph）或 ICS 订阅链接</div></div><button class="btn" data-act="todo-proto">添加…</button></div>`),
+    quick: val('快速添加快捷键', kb('⌃Space', 'Alt+Shift+Space')) + val('带入选中内容', kb('⌃⌥Space', 'Alt+Shift+A'), '在其他应用中选中文字或网址后唤起，自动填入备注') + val('默认放入', '收件箱'),
+    integrations: sw('jira', 'Jira · acme.atlassian.net', 'JQL：assignee = currentUser() AND statusCategory != Done · 每 10 分钟同步 · 放入收件箱') + `<div class="set-row"><div><div>添加连接</div><div class="set-sub">V1.1：Jira；更多来源通过插件提供（V2）</div></div><button class="btn" data-act="todo-proto">添加…</button></div>` + sw('allowUrl', '允许其他应用通过 daybook:// 添加任务', '关闭时外部链接只能打开任务，不能写入'),
+    advanced: val('数据位置', isMac() ? '~/Library/Application Support/Daybook' : '%APPDATA%\\Daybook') + val('自动备份', '每天 · 保留 7 份') + `<div class="set-row"><div><div>导入 / 导出</div><div class="set-sub">JSON，含全部任务、项目、领域与标签</div></div><button class="btn" data-act="todo-proto">导出…</button></div>` + val('检查更新', '自动'),
+  }[tab];
+  el.innerHTML = `<div class="help-back" data-act="set-close"><div class="help set" role="dialog" aria-label="设置">
+    <div class="help-h"><h2>设置</h2><p>${kb('⌘,', 'Ctrl+,')} · Esc 关闭</p></div>
+    <div class="set-wrap"><nav class="set-nav">${SET_TABS.map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" data-act="set-tab" data-v="${k}">${n}</button>`).join('')}</nav><div class="set-body">${body}</div></div>
+  </div></div>`;
+}
+function renderHelp() {
+  const el = document.getElementById('help');
+  if (!state.help) { el.innerHTML = ''; return; }
+  const k = x => x ? x.split(' / ').map(v => `<kbd>${esc(v)}</kbd>`).join(' / ') : '<span class="na">—</span>';
+  el.innerHTML = `<div class="help-back" data-act="help-close"><div class="help" role="dialog" aria-label="快捷键">
+    <div class="help-h"><h2>快捷键对照</h2><p>Things 列取自 Cultured Code 官方“Keyboard Shortcuts for Mac”（2026-12-15 核对）· Esc 关闭</p></div>
+    <div class="tbl-wrap"><table><thead><tr><th>操作</th><th>Things 3</th><th>Daybook · macOS</th><th>Daybook · Windows</th><th>原型中</th></tr></thead><tbody>
+    ${SC.map(r => r.length === 1 ? `<tr class="sec"><td colspan="5">${r[0]}</td></tr>` : `<tr><td>${r[0]}</td><td>${k(r[1])}</td><td>${k(r[2])}</td><td>${k(r[3])}</td><td>${k(r[4])}</td></tr>`).join('')}
+    </tbody></table></div></div></div>`;
+}
+// 把按键事件规范成 Apple 记法（⌃⌥⇧⌘ + 键）
+const CODE = { Period: '.', BracketRight: ']', BracketLeft: '[', ArrowUp: '↑', ArrowDown: '↓', Slash: '/', Space: 'Space', Home: 'Home', End: 'End', Enter: 'Return' };
+function combo(e) {
+  const key = CODE[e.code] || (e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key);
+  return (e.ctrlKey ? '⌃' : '') + (e.altKey ? '⌥' : '') + (e.shiftKey ? '⇧' : '') + (e.metaKey ? '⌘' : '') + key;
+}
+function completeSel() {
+  const ids = targets();
+  if (ids.length === 1) return toggleDone(ids[0]);
+  bulk('已完成', t => { t.status = 'completed'; t.doneAt = TODAY; });
+}
+function openQA() { state.qa = true; renderQA(); }
+
+// ---------- 事件 ----------
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-act]');
+  const act = a && a.dataset.act;
+  if (state.pop && !e.target.closest('.pop') && act !== 'pop' && act !== 'bar-when' && act !== 'bar-move' && act !== 'nav' && act !== 'hd-menu') { state.pop = null; renderPop(); if (!act) return; }
+  if (state.open && !e.target.closest('.card') && !e.target.closest('.pop') && !e.target.closest('.qa-back') && !e.target.closest('.toast') && !e.target.closest('.bar') && act !== 'platform' && act !== 'theme') {
+    closeCard(); if (!act && !e.target.closest('[data-row]')) return;
+  }
+  const rowEl = e.target.closest('[data-row]');
+  if (!act && rowEl && !rowEl.classList.contains('card')) {
+    const id = rowEl.dataset.row;
+    if (e.metaKey || e.ctrlKey) { if (isSel(id)) state.sels.delete(id); else state.sels.add(id); state.sel = id; renderMain(); return; }
+    if (e.shiftKey && state.sel) { const vis = visRows(); const [i, j] = [vis.indexOf(state.sel), vis.indexOf(id)].sort((x, y) => x - y); vis.slice(i, j + 1).forEach(x => state.sels.add(x)); renderMain(); return; }
+    if (state.sel === id && state.sels.size <= 1 && e.detail === 1 && !e.target.closest('.cb')) { /* 已选中再点一次：展开 */ openCard(id); return; }
+    selectOnly(id); renderMain(); return;
+  }
+  if (!act) return;
+  const id = a.dataset.id;
+  const cur = state.open && get(state.open);
+  switch (act) {
+    case 'view': setView(a.dataset.v); break;
+    case 'project': setView('project', id); break;
+    case 'area': setView('area', id); break;
+    case 'check': e.stopPropagation(); toggleDone(id); break;
+    case 'pop': if (e.target.closest('.x')) break; openPop(a.dataset.k, id, a); break;
+    case 'rm': e.stopPropagation(); { const t = get(state.pop ? state.pop.id : state.open); if (!t) break; state.pop = null; commit(a.dataset.k === 'when' ? '已清除计划日期' : '已清除截止日期', () => { if (a.dataset.k === 'when') applyWhen(t, 'clear'); else t.deadline = null; }); } break;
+    case 'setwhen': setWhen(state.pop.id, a.dataset.v); break;
+    case 'setwhen-d': setWhen(state.pop.id, a.dataset.date === TODAY ? 'today' : 'date', a.dataset.date); break;
+    case 'setdl': { const t = get(state.pop.id); state.pop = null; commit(`截止日期设为${fmt(a.dataset.date)}`, () => { t.deadline = a.dataset.date; }); } break;
+    case 'calnav': { const d = parseD(state.calMonth); d.setMonth(d.getMonth() + +a.dataset.d); state.calMonth = ymd(d); renderPop(); } break;
+    case 'toggletag': { const t = get(state.pop.id); const g = a.dataset.tag; commit('', () => { t.tags = t.tags.includes(g) ? t.tags.filter(x => x !== g) : [...t.tags, g]; }, false); } break;
+    case 'rmtag': e.stopPropagation(); if (cur) commit('', () => { cur.tags = cur.tags.filter(x => x !== a.dataset.tag); }, false); break;
+    case 'addcl': if (cur) { cur.cl.push({ t: '', d: false }); state.focus = `#f-cl-${cur.cl.length - 1}`; renderMain(); } break;
+    case 'clcheck': if (cur) { const c = cur.cl[+a.dataset.i]; c.d = !c.d; renderMain(); } break;
+    case 'new': newTask(); break;
+    case 'qa': state.qa = true; renderQA(); break;
+    case 'qa-close': if (e.target === a) { state.qa = false; renderQA(); } break;
+    case 'search': openQF(); break;
+    case 'undo': undo(); break;
+    case 'sb': state.sbOpen = !state.sbOpen; renderChrome(); break;
+    case 'platform': state.platform = a.dataset.v; render(); break;
+    case 'theme': if (a.dataset.v === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = a.dataset.v; renderChrome(); break;
+    case 'newlist': {
+      const w = document.getElementById('win').getBoundingClientRect(), r = a.getBoundingClientRect();
+      state.pop = { k: 'newlist', top: r.top - w.top - 120, left: r.left - w.left };
+      renderPop();
+    } break;
+    case 'mklist': {
+      state.pop = null;
+      const id = (a.dataset.v === 'project' ? 'p' : 'a') + Date.now();
+      // 新项目放进当前所在领域（与 Things 一致），否则放在顶层
+      const inArea = state.view === 'area' ? state.vid : state.view === 'project' ? projOf(state.vid).area : null;
+      if (a.dataset.v === 'project') { projects.push({ id, title: '', area: inArea, headings: [] }); setView('project', id); }
+      else { areas.push({ id, title: '' }); setView('area', id); }
+      state.focus = '#f-list-title'; renderMain();
+    } break;
+    case 'rp': state.pop.draft[a.dataset.k] = a.dataset.v; renderPop(); break;
+    case 'rpday': { const d = state.pop.draft, v = +a.dataset.v; d.days = d.days.includes(v) ? d.days.filter(x => x !== v) : [...d.days, v]; if (!d.days.length) d.days = [v]; renderPop(); } break;
+    case 'rpsave': { const t = get(state.pop.id), r = state.pop.draft; state.pop = null;
+      commit(`已设为${rpLabel(r)}`, () => { t.repeat = r; if (t.bucket !== 'dated') applyWhen(t, 'date', r.mode === 'after' ? TODAY : rpNext(r, add(TODAY, -1), TODAY)); }); } break;
+    case 'rmrepeat': e.stopPropagation(); { const t = get(state.pop ? state.pop.id : state.open); state.pop = null; if (t) commit('已移除重复', () => { t.repeat = null; }); } break;
+    case 'rmquick': case 'rmset': { const t = get(state.pop.id); const v = act === 'rmquick' ? a.dataset.v : document.getElementById('rm-time').value; if (!v) break; state.pop = null;
+      commit(`将在${fmt(t.bucket === 'dated' ? t.start : TODAY)} ${v} 提醒`, () => { if (t.bucket !== 'dated') applyWhen(t, 'today'); t.reminder = v; }); } break;
+    case 'rmclear': { const t = get(state.pop.id); state.pop = null; commit('已移除提醒', () => { t.reminder = null; }); } break;
+    case 'moveto': { const ids = state.pop.ids; state.pop = null; moveMany(ids, a.dataset.v); } break;
+    case 'help': state.help = !state.help; renderHelp(); break;
+    case 'settings': state.settings = true; renderSettings(); break;
+    case 'newheading': newHeading(); break;
+    case 'toggle-later': state.hideLater = !state.hideLater; renderMain(); break;
+    case 'nav': toggleNav(a); break;
+    case 'archive-hd': { const hd = projOf(state.vid).headings.find(h => h.id === a.dataset.id); commit(`已归档分组“${hd.title}”`, () => { hd.archived = true; }); } break;
+    case 'unarchive-hd': { const hd = projOf(state.vid).headings.find(h => h.id === a.dataset.id); commit(`已恢复分组“${hd.title}”`, () => { hd.archived = false; }); } break;
+    case 'hd-menu': { const w = document.getElementById('win').getBoundingClientRect(), r = a.getBoundingClientRect(); state.pop = { k: 'hdmenu', id: a.dataset.id, top: r.bottom - w.top + 4, left: Math.max(8, r.right - w.left - 200) }; renderPop(); } break;
+    case 'hd-rename': state.pop = null; state.editHeading = a.dataset.id; state.focus = '#f-heading'; renderMain(); break;
+    case 'hd-archive': { state.pop = null; const hd = projOf(state.vid).headings.find(h => h.id === a.dataset.id); commit(`已归档分组“${hd.title}”及其中任务`, () => { hd.archived = true; }); } break;
+    case 'hd-convert': { state.pop = null; const pr = projOf(state.vid); const hd = pr.headings.find(h => h.id === a.dataset.id); const nid = 'p' + Date.now();
+      commit(`已把“${hd.title}”转换为项目`, () => { projects.push({ id: nid, title: hd.title, area: pr.area, headings: [] }); tasks.filter(t => t.heading === hd.id).forEach(t => { t.project = nid; t.heading = null; }); pr.headings = pr.headings.filter(h => h !== hd); }); } break;
+    case 'bar-when': if (targets().length) openPop('when', state.sel || targets()[0], a); break;
+    case 'bar-move': if (targets().length) openPop('move', state.sel || targets()[0], a); break;
+    case 'qf': openQF(); break;
+    case 'js-reminder': { const id = state.pop.id; const anchor = document.querySelector(`[data-row="${id}"]`); state.pop = null; openPop('reminder', id, anchor); } break;
+    case 'row-when': e.stopPropagation(); selectOnly(a.dataset.id); renderMain(); openPop('when', a.dataset.id, document.querySelector(`[data-row="${a.dataset.id}"]`)); break;
+    case 'qf-close': if (e.target === a) closeQF(); break;
+    case 'qf-go': qfGo(+a.dataset.i); break;
+    case 'set-close': if (e.target === a) { state.settings = false; renderSettings(); } break;
+    case 'set-tab': state.setTab = a.dataset.v; renderSettings(); break;
+    case 'set-toggle': prefs[a.dataset.k] = !prefs[a.dataset.k]; renderSettings(); if (a.dataset.k === 'showCal') renderMain(); break;
+    case 'help-close': if (e.target === a) { state.help = false; renderHelp(); } break;
+    case 'todo-proto': toast('原型未包含此功能', false); break;
+  }
+});
+document.addEventListener('dblclick', e => {
+  const r = e.target.closest('.row[data-row]');
+  if (r && !e.target.closest('.cb')) openCard(r.dataset.row);
+});
+document.addEventListener('input', e => {
+  const f = e.target.dataset.f; if (!f) return;
+  const t = state.open && get(state.open);
+  if (f === 'title' && t) t.title = e.target.value;
+  else if (f === 'notes' && t) t.notes = e.target.value;
+  else if (f === 'cl' && t) t.cl[+e.target.dataset.i].t = e.target.value;
+  else if (f === 'q') { state.q = e.target.value; if (!e.isComposing) updateSearch(); }
+  else if (f === 'qf') { state.qf.q = e.target.value; state.qf.i = 0; if (!e.isComposing) renderQFList(); }
+  else if (f === 'htitle') { const hd = projOf(state.vid).headings.find(h => h.id === e.target.dataset.id); if (hd) hd.title = e.target.value; }
+  else if (f === 'qa') qaPreview(e.target.value);
+  else if (f === 'popq' && !e.isComposing) jsPreview(e.target.value);
+  else if (f === 'moveq' && !e.isComposing) filterMove(e.target.value);
+  else if (f === 'rpevery') { state.pop.draft.every = Math.max(1, Math.min(99, +e.target.value || 1)); const pos = e.target.value; renderPop(); const x = document.getElementById('rp-every'); x.focus(); x.value = pos; }
+  else if (f === 'rpfreq') { state.pop.draft.freq = e.target.value; renderPop(); }
+  else if (f === 'rpmday') { state.pop.draft.mday = +e.target.value; renderPop(); }
+  else if (f === 'ptitle') { projOf(state.vid).title = e.target.value; renderSidebar(); }
+  else if (f === 'atitle') { areaOf(state.vid).title = e.target.value; renderSidebar(); }
+});
+document.addEventListener('compositionend', e => {
+  if (e.target.dataset.f === 'q') { state.q = e.target.value; updateSearch(); }
+  if (e.target.dataset.f === 'qf' && state.qf) { state.qf.q = e.target.value; state.qf.i = 0; renderQFList(); }
+});
+document.addEventListener('focusout', e => {
+  const f = e.target.dataset && e.target.dataset.f;
+  if (f === 'htitle') {
+    const p = projOf(state.vid), id = e.target.dataset.id;
+    if (!e.target.value.trim()) p.headings = p.headings.filter(h => h.id !== id);
+    state.editHeading = null; setTimeout(render);
+    return;
+  }
+  if ((f === 'ptitle' || f === 'atitle') && !e.target.value.trim()) {
+    (f === 'ptitle' ? projOf(state.vid) : areaOf(state.vid)).title = f === 'ptitle' ? '未命名项目' : '未命名领域';
+    render();
+  }
+});
+document.addEventListener('keydown', e => {
+  const tgt = e.target;
+  const field = tgt.matches && tgt.matches('input, textarea, select');
+  const mod = e.metaKey || e.ctrlKey;
+  if (e.key === 'Escape') {
+    if (state.qf) closeQF();
+    else if (state.settings) { state.settings = false; renderSettings(); }
+    else if (state.help) { state.help = false; renderHelp(); }
+    else if (state.qa) { state.qa = false; renderQA(); }
+    else if (state.pop) { state.pop = null; renderPop(); }
+    else if (state.open) closeCard();
+    else if (state.sbOpen) { state.sbOpen = false; renderChrome(); }
+    else { selectOnly(null); renderMain(); }
+    return;
+  }
+  if (field) {
+    // 输入法组合中（如拼音选词）的回车/退格属于输入法，不触发任何操作
+    if (e.isComposing || e.keyCode === 229) return;
+    const f = tgt.dataset.f;
+    if (f === 'qf') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = state.qf.items.length; state.qf.i = (state.qf.i + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; renderQFList(); }
+      else if (e.key === 'Enter') { e.preventDefault(); qfGo(state.qf.i); }
+      return;
+    }
+    if (e.key === 'Enter' && (f === 'ptitle' || f === 'atitle' || f === 'htitle')) { e.preventDefault(); tgt.blur(); }
+    else if (e.key === 'Enter' && f === 'title') { e.preventDefault(); closeCard(); }
+    else if (e.key === 'Enter' && f === 'cl') { e.preventDefault(); const t = get(state.open); const i = +tgt.dataset.i; t.cl.splice(i + 1, 0, { t: '', d: false }); state.focus = `#f-cl-${i + 1}`; renderMain(); }
+    else if (e.key === 'Backspace' && f === 'cl' && !tgt.value) { e.preventDefault(); const t = get(state.open); const i = +tgt.dataset.i; t.cl.splice(i, 1); state.focus = i ? `#f-cl-${i - 1}` : '#f-notes'; renderMain(); }
+    else if (e.key === 'Enter' && f === 'qa') {
+      e.preventDefault(); const r = nlp(tgt.value); if (!tgt.value.trim()) return;
+      const t = { id: 't' + Date.now(), title: r.title || '未命名', notes: '', status: 'open', bucket: r.bucket || 'inbox', start: r.start || null, evening: !!r.evening, deadline: null, project: null, heading: null, area: null, tags: [], cl: [], doneAt: null, trashed: false, todayOrder: null, repeat: null, order: maxOrder() + 1 };
+      state.qa = false; document.getElementById('qa').innerHTML = '';
+      commit(`已添加到${r.bucket ? (r.bucket === 'someday' ? '某天' : r.start === TODAY ? '今天' : fmt(r.start)) : '收件箱'}`, () => tasks.push(t));
+    }
+    else if (f === 'moveq' && (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      const vis = [...document.querySelectorAll('#move-list .opt')].filter(o => !o.hidden);
+      let i = vis.findIndex(o => o.classList.contains('kbd'));
+      if (e.key === 'Enter') { (vis[i] || vis[0])?.click(); return; }
+      vis.forEach(o => o.classList.remove('kbd'));
+      i = (i + (e.key === 'ArrowDown' ? 1 : -1) + vis.length) % vis.length; vis[i]?.classList.add('kbd'); vis[i]?.scrollIntoView?.({ block: 'nearest' });
+    }
+    else if (e.key === 'Enter' && (f === 'popq' || f === 'newtag')) {
+      e.preventDefault(); const t = get(state.pop.id); const val = tgt.value.trim(); if (!val) return;
+      if (f === 'newtag') { commit('', () => { if (!t.tags.includes(val)) t.tags.push(val); }, false); }
+      else { const r = nlp(val); if (!r.bucket) { tgt.style.borderColor = 'var(--deadline)'; return; } state.pop = null; commit(`已安排到${r.label}${r.time ? ` · ${r.time} 提醒` : ''}`, () => Object.assign(t, { bucket: r.bucket, start: r.start || null, evening: !!r.evening }, r.time ? { reminder: r.time } : {})); }
+    }
+    return;
+  }
+  if (state.qa) return;
+  if (state.settings || state.qf) return;
+  if (state.help) { if (e.key === '?') { state.help = false; renderHelp(); } return; }
+  if (state.pop) return;   // 弹出层打开时按键交给弹出层
+  const c = combo(e);
+  const go = fn => { e.preventDefault(); fn(); };
+  // 1) 浏览器允许拦截的真实组合键（⌘T / ⌘N / ⌘W / ⌘1… 被浏览器保留，用单键替代）
+  const real = {
+    '⌘Z': undo, '⌃Z': undo, '⌘K': () => targets().length && completeSel(), '⌃K': () => targets().length && completeSel(),
+    '⌥⌘K': () => SC.find(r => r[0] === '取消')[5](), '⌃⌥K': () => SC.find(r => r[0] === '取消')[5](),
+    '⌘Return': () => state.open && closeCard(), '⌃Return': () => state.open && closeCard(),
+    '⌃.': () => shiftDay('deadline', 1), '⌃,': () => shiftDay('deadline', -1), '⌃⇧.': () => shiftDay('deadline', 7), '⌃⇧,': () => shiftDay('deadline', -7),
+    '⌥↑': () => { const v = visRows(); v.length && (selectOnly(v[0]), renderMain()); }, '⌥↓': () => { const v = visRows(); v.length && (selectOnly(v[v.length - 1]), renderMain()); },
+    '⌥⇧↑': () => extendTo(true), '⌥⇧↓': () => extendTo(false),
+    '⌘S': () => targets().length && openPop('when', state.sel), '⌃S': () => targets().length && openPop('when', state.sel),
+    '⌘E': () => SC.find(r => r[0] === '设为今晚')[5](), '⌘O': () => SC.find(r => r[0] === '设为某天')[5](), '⌘R': () => SC.find(r => r[0] === '设为随时')[5](),
+    '⌘D': () => targets().length && duplicate(), '⌃D': () => targets().length && duplicate(),
+    '⇧⌘D': () => targets().length && openPop('deadline', state.sel), '⇧⌘R': () => targets().length && openPop('repeat', state.sel),
+    '⇧⌘M': () => targets().length && openPop('move', state.sel), '⇧⌘C': () => SC.find(r => r[0] === '清单')[5](),
+    '⌃]': () => shiftDay('start', 1), '⌃[': () => shiftDay('start', -1), '⌃⇧]': () => shiftDay('start', 7), '⌃⇧[': () => shiftDay('start', -7),
+    '⌘↑': () => nudge(-1), '⌘↓': () => nudge(1), '⌃↑': () => nudge(-1), '⌃↓': () => nudge(1),
+    '⌥⌘↑': () => moveEdge(true), '⌥⌘↓': () => moveEdge(false), '⌃Home': () => moveEdge(true), '⌃End': () => moveEdge(false),
+    '⌘A': () => { visRows().forEach(id => state.sels.add(id)); state.sel = state.sel || visRows()[0]; renderMain(); }, '⌃A': () => { visRows().forEach(id => state.sels.add(id)); renderMain(); },
+    '⌘/': () => { state.sbHidden = !state.sbHidden; renderChrome(); renderMain(); }, '⌃/': () => { state.sbHidden = !state.sbHidden; renderChrome(); renderMain(); },
+    '⇧⌘E': () => { state.hideLater = !state.hideLater; renderMain(); }, '⌃⇧E': () => { state.hideLater = !state.hideLater; renderMain(); },
+    '⇧⌘O': () => toggleNav(), '⌃⇧O': () => toggleNav(),
+    '⌘,': () => { state.settings = true; renderSettings(); }, '⌃⇧,': () => { state.settings = true; renderSettings(); },
+    '⌘F': () => openQF(), '⌃F': () => openQF(),
+  };
+  if (real[c]) return go(real[c]);
+  if (e.metaKey || e.ctrlKey) return;
+  // 2) 方向键与回车
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); const vis = visRows(); if (!vis.length) return;
+    const i = vis.indexOf(state.sel);
+    const nx = vis[e.key === 'ArrowDown' ? Math.min(vis.length - 1, i + 1) : Math.max(0, i < 0 ? 0 : i - 1)];
+    if (e.shiftKey && state.sel) { state.sels.add(state.sel); state.sels.add(nx); state.sel = nx; } else selectOnly(nx);
+    renderMain(); const el = document.querySelector(`[data-row="${state.sel}"]`); el && el.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (e.key === 'Enter' && state.sel) { e.preventDefault(); openCard(state.sel); return; }
+  if (e.key === 'Home') return go(() => moveEdge(true));
+  if (e.key === 'End') return go(() => moveEdge(false));
+  if (e.key === ']' || e.key === '[') return go(() => shiftDay('start', e.key === ']' ? 1 : -1));
+  if (e.key === '}' || e.key === '{') return go(() => shiftDay('start', e.key === '}' ? 7 : -7));
+  if (e.key === '.' || e.key === ',') return go(() => shiftDay('deadline', e.key === '.' ? 1 : -1));
+  if (e.key === '>' || e.key === '<') return go(() => shiftDay('deadline', e.key === '>' ? 7 : -7));
+  if (/^[1-7]$/.test(e.key) && !e.shiftKey) return go(() => setView(VIEWS[+e.key - 1][0]));
+  if (e.key === 'Backspace' || e.key === 'Delete') return go(SC.find(r => r[0] === '删除')[5]);
+  // 3) 单键替代：读快捷键表的"原型中"列
+  const single = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const row = SC.find(r => r.length > 1 && r[5] && r[4] === (single === '?' ? '?' : single));
+  if (row && !e.altKey) return go(row[5]);
+  // Type Travel：直接打字即打开快速查找。真实应用中所有字母都触发（快捷键都带 ⌘）；原型里单键已占用的字母除外
+  if (!e.altKey && e.key.length === 1 && /\S/.test(e.key)) go(() => openQF(e.key));
+});
+
+// 多行粘贴：在列表里粘贴，或在新任务标题里粘贴多行文本，每行建一个任务
+document.addEventListener('paste', e => {
+  const text = (e.clipboardData || window.clipboardData).getData('text');
+  if (!text || !/\n/.test(text.trim())) return;
+  const f = e.target.dataset && e.target.dataset.f;
+  // 在清单项或备注里粘贴带符号的列表：转换为清单项（Things："paste in a bulleted list … convert it to a checklist"）
+  if ((f === 'cl' || f === 'notes') && state.open) {
+    const lines = splitList(text); if (lines.length < 2 && f === 'notes') return;
+    const t = get(state.open); if (f === 'notes' && !/^\s*([-*•]|\d+[.)]|\[[ x]\])\s/m.test(text)) return;
+    e.preventDefault();
+    const at = f === 'cl' ? +e.target.dataset.i : t.cl.length;
+    if (f === 'cl' && !t.cl[at].t) t.cl.splice(at, 1);
+    t.cl.splice(f === 'cl' && t.cl[at] ? at + 1 : at, 0, ...lines.map(x => ({ t: x, d: false })));
+    state.focus = `#f-cl-${Math.min(t.cl.length - 1, at + lines.length - 1)}`; renderMain(); toast(`已添加 ${lines.length} 个清单项`, false);
+    return;
+  }
+  if (e.target.matches && e.target.matches('input, textarea') && !(f === 'title' && state.newId === state.open)) return;
+  e.preventDefault();
+  if (f === 'title') { const id = state.open; tasks = tasks.filter(t => t.id !== id); hist.pop(); state.open = null; state.newId = null; }
+  pasteLines(text);
+});
+
+// 拖拽：列表内排序；拖到侧边栏移动
+let dropMark = null;
+const clearMark = () => { document.querySelectorAll('.drop-before,.drop-after,.drop').forEach(el => el.classList.remove('drop-before', 'drop-after', 'drop')); };
+document.addEventListener('dragstart', e => {
+  const hdEl = e.target.closest && e.target.closest('[data-hdrag]');
+  if (hdEl) { state.hdrag = hdEl.dataset.hdrag; e.dataTransfer.setData('text/plain', 'heading'); e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => hdEl.closest('section').classList.add('dragging')); return; }
+  const r = e.target.closest && e.target.closest('.row[data-row]');
+  if (!r) return;
+  state.drag = r.dataset.row; e.dataTransfer.setData('text/plain', state.drag); e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => r.classList.add('dragging'));
+});
+document.addEventListener('dragend', () => { state.drag = null; state.hdrag = null; clearMark(); document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging')); });
+document.addEventListener('dragover', e => {
+  if (state.hdrag) {
+    const sec = e.target.closest('section.grp[data-group^="h"]'); clearMark();
+    if (sec && sec.dataset.group !== 'h' + state.hdrag && sec.dataset.group !== 'h-none') { e.preventDefault(); const r = sec.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2; sec.querySelector('.gh').classList.add('drop'); dropMark = { hsec: sec.dataset.group.slice(1), after }; }
+    return;
+  }
+  if (!state.drag) return;
+  const side = e.target.closest('[data-drop]');
+  const row = e.target.closest('.row[data-row]');
+  const gh = e.target.closest('.gh[data-gdrop]');
+  const grp = e.target.closest('section.grp');
+  clearMark();
+  if (side) { e.preventDefault(); side.classList.add('drop'); dropMark = { side: side.dataset.drop }; }
+  else if (row && row.dataset.row !== state.drag) {
+    e.preventDefault(); const r = row.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2;
+    row.classList.add(after ? 'drop-after' : 'drop-before'); dropMark = { row: row.dataset.row, after, grp: row.closest('section.grp') };
+  } else if (gh) { e.preventDefault(); gh.classList.add('drop'); dropMark = { row: null, grp: gh.closest('section.grp') }; }
+  else if (grp && (state.view === 'today' || grp.dataset.gdrop)) { e.preventDefault(); if (grp.dataset.gdrop) grp.querySelector('.gh')?.classList.add('drop'); dropMark = { row: null, grp }; }
+});
+document.addEventListener('drop', e => {
+  if (state.hdrag && dropMark && dropMark.hsec) {
+    e.preventDefault(); const pr = projOf(state.vid); const mv = pr.headings.find(h => h.id === state.hdrag); const tgt = dropMark.hsec, after = dropMark.after; dropMark = null; clearMark();
+    commit(`已移动分组“${mv.title}”`, () => { pr.headings = pr.headings.filter(h => h !== mv); const i = pr.headings.findIndex(h => h.id === tgt); pr.headings.splice(i + (after ? 1 : 0), 0, mv); }, false);
+    return;
+  }
+  if (!state.drag || !dropMark) return;
+  e.preventDefault(); const id = state.drag; const m = dropMark; dropMark = null; clearMark();
+  if (m.side) moveTo(id, m.side);
+  else if (state.view === 'upcoming' && m.grp && m.grp.dataset.gdrop) rescheduleDrop(id, m.grp.dataset.gdrop);
+  else if (state.drag === null && m.heading) {}
+  else if (m.grp && ['today', 'project', 'inbox', 'anytime', 'someday', 'area'].includes(state.view)) reorder(id, m.row, m.after, m.grp);
+});
+
+render();
+</script>
