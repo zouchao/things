@@ -97,7 +97,8 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
             }
         case .status:
             Task {
-                SpikeLog.write("authorization=\(await scheduler.authorization())")
+                let raw = await scheduler.rawAuthorizationStatus()
+                SpikeLog.write("authorization=\(ReminderAuthorization(raw)) raw=\(raw.rawValue)")
                 await logPending()
                 NSApp.terminate(nil)
             }
@@ -165,7 +166,10 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
             let title = "A1 提醒验证 \(Date().formatted(date: .omitted, time: .standard))"
             let id = try core.createTodo(title: title)
             let request = ReminderRequest(taskID: id, title: title, fireAt: Date().addingTimeInterval(TimeInterval(seconds)))
-            let outcome = await scheduler.schedule(request)
+            let outcome = await scheduler.schedule(request) { [statusLabel] in
+                SpikeLog.write("requesting notification permission; waiting for the user to answer the system prompt")
+                statusLabel.stringValue = "等待通知授权：请在系统弹窗里选择"
+            }
             switch outcome {
             case .scheduled(let identifier):
                 SpikeLog.write("reminder scheduled id=\(identifier) taskID=\(id) components=\(request.fireComponents)")

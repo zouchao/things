@@ -36,13 +36,20 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
     }
 
     public func authorization() async -> ReminderAuthorization {
-        ReminderAuthorization(await center.notificationSettings().authorizationStatus)
+        ReminderAuthorization(await rawAuthorizationStatus())
+    }
+
+    /// 系统原始的权限值，写日志用：区分"真的被拒"和"未知的新状态被当作拒绝"。
+    public func rawAuthorizationStatus() async -> UNAuthorizationStatus {
+        await center.notificationSettings().authorizationStatus
     }
 
     /// 没决定过就向用户请求一次；已拒绝则直接返回 `.denied`（系统不会再弹窗，只能去系统设置）。
-    public func ensureAuthorized() async -> ReminderAuthorization {
+    /// `onPrompt` 在系统弹出权限请求前调用：用户不点，请求就一直挂着，界面要能显示"等待授权"。
+    public func ensureAuthorized(onPrompt: @MainActor () -> Void = {}) async -> ReminderAuthorization {
         let current = await authorization()
         guard current == .mustAsk else { return current }
+        onPrompt()
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .sound])
             return granted ? .allowed : .denied
@@ -51,8 +58,8 @@ public final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate
         }
     }
 
-    public func schedule(_ request: ReminderRequest) async -> ScheduleOutcome {
-        let auth = await ensureAuthorized()
+    public func schedule(_ request: ReminderRequest, onPrompt: @MainActor () -> Void = {}) async -> ScheduleOutcome {
+        let auth = await ensureAuthorized(onPrompt: onPrompt)
         guard auth == .allowed else { return .notAllowed(auth) }
         do {
             try await center.add(request.notificationRequest())
