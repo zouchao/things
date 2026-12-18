@@ -1,5 +1,6 @@
 /// 本地日期与时刻的来源。生产环境读系统时间，测试注入固定值。
-pub trait Clock {
+/// 核心会被界面层的后台线程持有，所以时钟必须能跨线程移动。
+pub trait Clock: Send {
     /// 当前本地日期，`YYYY-MM-DD`。
     fn today(&self) -> String;
 }

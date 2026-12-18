@@ -9,6 +9,13 @@ fn core_on(day: &str) -> Core {
     Core::open_in_memory(FixedClock::at(day, "09:00")).expect("open core")
 }
 
+/// 界面层会在后台线程调用核心，所以核心必须能跨线程移动。
+#[test]
+fn core_can_move_to_another_thread() {
+    fn assert_send<T: Send>() {}
+    assert_send::<Core>();
+}
+
 #[test]
 fn created_todo_without_list_lands_in_inbox() {
     let core = core_on("2026-12-18");
