@@ -16,6 +16,10 @@ let package = Package(
             path: "Sources/DaybookCore",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
+        .target(name: "DaybookList", path: "Sources/DaybookList"),
+        .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
+        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
         .testTarget(
             name: "DaybookCoreTests",
             dependencies: ["DaybookCore"],
