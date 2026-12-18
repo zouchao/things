@@ -341,7 +341,7 @@ Things 里的 Jump Start 是**设置开始日期的弹窗**，不是搜索功能
 | 项目 | macOS | Windows |
 |---|---|---|
 | 侧边栏 | 可开启半透明 vibrancy | Mica 背景（Win11），Win10 退回纯色 |
-| 右键菜单 | 原生 NSMenu（Tauri menu API） | 原生菜单 |
+| 右键菜单 | 原生 `NSMenu` | 原生 `MenuFlyout` |
 | 滚动条 | 系统叠加式 | 细滚动条 |
 | 焦点环 | 2px `--accent` 外环 | 同左（Windows 键盘用户依赖更强） |
 | 字体 | SF Pro + 苹方 | Segoe UI Variable + 微软雅黑 |

@@ -31,7 +31,7 @@
 | 文件 | 内容 |
 |---|---|
 | [docs/requirements.md](docs/requirements.md) | 核心概念、范围、需求与验收标准、里程碑 |
-| [docs/design.md](docs/design.md) | 技术方案：Tauri + React + Rust + SQLite，数据模型、重复规则、提醒、集成 |
+| [docs/design.md](docs/design.md) | 技术方案：Rust 共享核心 + 原生界面（macOS：SwiftUI + AppKit；Windows：WinUI 3）+ SQLite，数据模型、重复规则、提醒、集成 |
 | [docs/ui-design.md](docs/ui-design.md) | 视觉规范、组件、交互、快捷键对照表 |
 | [docs/prototype.html](docs/prototype.html) | 可交互原型，用浏览器直接打开即可 |
 
