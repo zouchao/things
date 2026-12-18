@@ -27,7 +27,11 @@ let package = Package(
             dependencies: ["DaybookCore", "DaybookPlatform"],
             path: "Sources/DaybookSpike"
         ),
-        .testTarget(name: "DaybookPlatformTests", dependencies: ["DaybookPlatform"], path: "Tests/DaybookPlatformTests"),
+        .testTarget(
+            name: "DaybookPlatformTests",
+            dependencies: ["DaybookPlatform", "DaybookCore"],
+            path: "Tests/DaybookPlatformTests"
+        ),
         .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
         .testTarget(
             name: "DaybookCoreTests",
