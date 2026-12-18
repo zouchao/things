@@ -4,6 +4,7 @@
 mod clock;
 mod error;
 mod search;
+pub mod seed;
 mod store;
 
 pub use clock::{Clock, FixedClock};
