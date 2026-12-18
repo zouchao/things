@@ -1,0 +1,28 @@
+{
+  "name": "create_query_complete",
+  "description": "A0 契约样例：创建 → 查询收件箱 → 完成 → 再查询；同时校验变更通知。Swift / C# 绑定用同一份文件重放。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    {
+      "do": { "command": "todo.create", "title": "买猫粮" },
+      "save_created_as": "a",
+      "expect_change": { "revision": 1, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "query": "inbox",
+      "expect_rows": [{ "id": "$a", "title": "买猫粮", "status": "open", "closed_day": null }]
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$a", "missing"] },
+      "expect_error": { "code": "not_found", "retryable": false }
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$a"] },
+      "expect_change": { "revision": 2, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "query": "inbox",
+      "expect_rows": [{ "id": "$a", "title": "买猫粮", "status": "completed", "closed_day": "2026-12-18" }]
+    }
+  ]
+}
