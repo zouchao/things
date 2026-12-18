@@ -13,7 +13,7 @@
 | 核心 | Rust 库（`core/`） | 同一份 | 数据、视图规则、重复规则、撤销、提醒排期、搜索、同步 |
 | 存储 | SQLite（rusqlite，WAL，FTS5） | 同一份 | 一个本地文件，离线可用 |
 
-**交付顺序**：先做 macOS（M0–M3），Mac 版稳定后再做 Windows 界面。Windows 版复用核心，不改核心接口。
+**交付顺序**：Mac 先发布；M0 同时验证 Swift / C# 绑定（C# 绑定在 macOS 上用 .NET 验证），Windows 界面在有 Windows 机器后并行。依赖和验收按 [工作包](requirements.md#7-里程碑与可派发工作包)，行为以 requirements.md §2 为准。
 
 **整个应用在用户电脑本地运行，V1 没有任何服务器。** 核心层是编译进应用的库，不是网络服务；界面调用核心是进程内的函数调用。
 
@@ -47,11 +47,25 @@
 2. **所有写操作走 CommandBus**，统一实现事务、撤销和变更通知。界面层不直接写库。
 3. **视图是查询，不是存储**。没有 `refresh_today()` 这类物化步骤；DayClock 只负责在日期变化时通知界面重查。
 4. **平台能力放在界面层，核心保持纯粹**。凡是要调用系统 API 的能力（通知、全局快捷键、日历读取、钥匙串），都由各平台的 Swift / C# 代码实现。核心只负责"算出该做什么"，比如 ReminderPlanner 算出未来要预约哪些通知，由界面层交给系统执行。这样核心可以在任何机器上做单元测试。
-5. **核心接口（UDL / proc-macro 导出）是两个界面的唯一契约**，变更时两端在同一个提交里同步。
+5. **核心接口是两个界面的唯一契约**。只导出版本化 DTO、稳定命令 ID 和结构化错误（错误码、参数、可否重试），不暴露 SQL、平台对象或翻译文案。破坏性变化必须同时更新两端绑定及契约样例。
+
+### 2.1 并发与生命周期
+
+- 每库一个写队列，读操作使用独立短快照；FFI 异步提交，主线程只应用结果。命令带 `command_id`、来源和期望对象版本；旧版本写返回冲突与最新值，不覆盖未保存输入。相同命令重试返回原结果。
+- 同一事务校验、更新领域数据与索引、写用户撤销组及递增 `revision`；提交成功才在锁外发布 `ChangeSet(revision, ids, invalidations)`，回滚不广播。回调投递主线程，窗口销毁取消订阅；漏版本重查，旧快照丢弃。搜索另带窗口内请求序号，取消慢请求，迟到结果不可覆盖新查询。
+- 原生编辑器维护草稿。停输 300ms、失焦、正常退出提交，连续输入每 2 秒保存本地恢复草稿，组合输入不提交半成品。写入失败保留草稿和错误，提供重试/另存；成功提交后才清草稿。崩溃保证已提交数据，未落盘字符不作承诺。
+
+### 2.2 同步边界
+
+V1 为本地模块化单体，不同步 SQLite 文件。业务模块只依赖仓储、时钟与事务接口；平台服务、网络传输和存储可替换。V1 只要求稳定实体/关系身份、版本化迁移、写入来源、墓碑和事务边界。UI 通知不是同步日志，短期撤销栈也不是。
+
+V1.1 开启同步时以一致快照和同一水位初始化，在写事务追加持久发件箱（操作 ID、设备、基线版本、实体、字段变更、协议版本）。远端批次按操作 ID 去重，在同一事务落地并推进游标；不回发、不进入用户撤销栈。网络失败可重试，离线不阻塞编辑。不同字段合并，同字段并发保留冲突版本供选择；删除胜过旧编辑，恢复须显式操作。标签关系独立处理增删，排序冲突按稳定 ID 破同值，重复实例按业务键合并。墓碑等所有有效设备确认水位后清理，过期设备重新取快照。
+
+同步前必须跑双副本乱序重放：A 改标题、B 改截止日均保留；同字段冲突不静默丢失；删除后迟到编辑不复活；两端生成同一期只有一份。恢复旧备份先隔离旧游标和发件箱，重新对账，不把恢复直接解释为全量删除。FTS、系统预约、窗口、草稿、凭据和撤销历史不跨设备同步。
 
 ## 3. 数据模型
 
-ID 统一为 UUIDv7 文本（有序、可同步）。日期型字段为 `TEXT 'YYYY-MM-DD'`（本地日历日）；时间点字段为 UTC 毫秒整数。
+领域 ID 为 UUIDv7 文本；本地索引使用独立整数键。日期为 `TEXT 'YYYY-MM-DD'`（本地日）；时间点为 UTC 毫秒整数。以下是核心约束示例，不是完整迁移；每个连接启用 `foreign_keys=ON`、有限 `busy_timeout`，建库启用 WAL。迁移按 `schema_migrations` 事务执行。
 
 ```sql
 CREATE TABLE areas (
@@ -73,19 +87,34 @@ CREATE TABLE items (
   -- When
   start_bucket TEXT NOT NULL DEFAULT 'inbox' CHECK (start_bucket IN ('inbox','anytime','someday','dated')),
   start_date TEXT,                 -- 仅 bucket='dated' 时非空
-  evening INTEGER NOT NULL DEFAULT 0,
+  evening INTEGER NOT NULL DEFAULT 0 CHECK (evening IN (0,1)),
   reminder_time TEXT,              -- 'HH:MM'，需 start_date 非空
   deadline TEXT,
   -- 排序
   sort_order REAL NOT NULL,        -- 容器内顺序
   today_order REAL,                -- 今天视图独立顺序
   -- 重复
-  repeat_rule_id TEXT REFERENCES repeat_rules(id),
-  completed_at INTEGER, trashed_at INTEGER,
+  is_template INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0,1)),
+  repeat_rule_id TEXT REFERENCES repeat_rules(id), -- 仅副本
+  occurrence_date TEXT,             -- 原始期次，不随改期改变
+  closed_at INTEGER, closed_day TEXT, logged_at INTEGER,
+  log_mode TEXT CHECK (log_mode IN ('immediate','next_day','manual')),
+  trashed_at INTEGER, version INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   deleted_at INTEGER,              -- 墓碑（彻底删除），为同步保留
   CHECK (NOT (project_id IS NOT NULL AND area_id IS NOT NULL)),
-  CHECK (kind = 'todo' OR project_id IS NULL),
+  CHECK (kind = 'todo' OR (project_id IS NULL AND heading_id IS NULL)),
+  CHECK (heading_id IS NULL OR project_id IS NOT NULL),
+  FOREIGN KEY (heading_id, project_id) REFERENCES headings(id, project_id),
+  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND area_id IS NULL AND kind='todo')),
+  CHECK (evening = 0 OR start_date IS NOT NULL),
+  CHECK ((repeat_rule_id IS NULL) = (occurrence_date IS NULL)),
+  CHECK (is_template = 0 OR repeat_rule_id IS NULL),
+  UNIQUE (repeat_rule_id, occurrence_date),
+  CHECK ((status='open') = (closed_at IS NULL)),
+  CHECK ((closed_day IS NULL) = (closed_at IS NULL)),
+  CHECK ((log_mode IS NULL) = (closed_at IS NULL)),
+  CHECK (logged_at IS NULL OR closed_at IS NOT NULL),
   CHECK ((start_bucket = 'dated') = (start_date IS NOT NULL)),
   CHECK (reminder_time IS NULL OR start_date IS NOT NULL)
 );
@@ -93,7 +122,8 @@ CREATE TABLE items (
 CREATE TABLE headings (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES items(id),
   title TEXT NOT NULL, sort_order REAL NOT NULL, archived_at INTEGER,
-  updated_at INTEGER NOT NULL, deleted_at INTEGER
+  updated_at INTEGER NOT NULL, deleted_at INTEGER,
+  UNIQUE (id, project_id)
 );
 
 CREATE TABLE checklist_items (
@@ -103,23 +133,33 @@ CREATE TABLE checklist_items (
 );
 
 CREATE TABLE tags (
-  id TEXT PRIMARY KEY, title TEXT NOT NULL UNIQUE, parent_id TEXT REFERENCES tags(id),
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, parent_id TEXT REFERENCES tags(id),
   shortcut TEXT, sort_order REAL NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER
 );
-CREATE TABLE item_tags (item_id TEXT NOT NULL, tag_id TEXT NOT NULL, PRIMARY KEY (item_id, tag_id));
+CREATE UNIQUE INDEX live_tag_name ON tags(title) WHERE deleted_at IS NULL;
+CREATE TABLE item_tags (
+  item_id TEXT NOT NULL REFERENCES items(id), tag_id TEXT NOT NULL REFERENCES tags(id),
+  updated_at INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY (item_id, tag_id)
+);
 
--- 重复规则作为"模板"：模板本身不显示，按规则生成实例
+-- 模板可在重复列表、计划或所属容器编辑，不计为普通待办
 CREATE TABLE repeat_rules (
   id TEXT PRIMARY KEY,
   template_item_id TEXT NOT NULL REFERENCES items(id),
+  state TEXT NOT NULL CHECK (state IN ('active','waiting','paused','stopped')),
   mode TEXT NOT NULL CHECK (mode IN ('schedule','after_completion')),
   rrule TEXT NOT NULL,             -- RFC 5545 子集，如 FREQ=WEEKLY;BYDAY=MO
   anchor_date TEXT NOT NULL,       -- 规则起点（本地日期）
-  deadline_offset_days INTEGER,    -- 实例截止日 = 实例 When + N 天
+  lead_days INTEGER CHECK (lead_days >= 0), -- NULL 不设截止日，0 表示当天截止
   reminder_time TEXT,
   until_date TEXT, remaining_count INTEGER,
-  next_date TEXT,                  -- 下一个待生成实例的日期
+  next_date TEXT,                  -- 下一个名义重复日，出现日需减提前天数
   updated_at INTEGER NOT NULL, deleted_at INTEGER
+);
+
+CREATE TABLE skipped_occurrences (
+  rule_id TEXT NOT NULL REFERENCES repeat_rules(id), occurrence_date TEXT NOT NULL,
+  updated_at INTEGER NOT NULL, deleted_at INTEGER, PRIMARY KEY(rule_id, occurrence_date)
 );
 
 CREATE TABLE undo_log (           -- 仅本次运行有效，启动时清空
@@ -132,7 +172,8 @@ CREATE TABLE external_links (
   item_id TEXT NOT NULL REFERENCES items(id),
   source TEXT NOT NULL,            -- 'jira' | 'github' | ...
   account_id TEXT NOT NULL,        -- 同一来源可配置多个账号/站点
-  external_id TEXT NOT NULL,       -- 如 EDT-142
+  external_id TEXT NOT NULL,       -- 稳定 issue ID
+  display_key TEXT,                -- 如 EDT-142，可改变
   url TEXT NOT NULL,
   remote_updated_at INTEGER,       -- 远端最后修改时间，用于增量与冲突判断
   etag TEXT, last_synced_at INTEGER,
@@ -144,41 +185,52 @@ CREATE TABLE connector_accounts (
   enabled INTEGER NOT NULL DEFAULT 1, last_run_at INTEGER, last_error TEXT
 );
 
-CREATE VIRTUAL TABLE items_fts USING fts5(title, notes, content='items', tokenize='trigram');
+CREATE TABLE search_docs (
+  doc_id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL, kind TEXT NOT NULL,
+  title TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind, entity_id)
+);
+CREATE VIRTUAL TABLE items_fts USING fts5(
+  title, body, content='search_docs', content_rowid='doc_id', tokenize='trigram'
+);
 ```
 
-索引：`(status, trashed_at, start_bucket, start_date)`、`(status, deadline)`、`(project_id, sort_order)`、`(area_id, sort_order)`、`(completed_at)`。
+索引：`(status, trashed_at, start_bucket, start_date)`、`(status, deadline)`、`(project_id, sort_order)`、`(area_id, sort_order)`、`(logged_at, closed_at)`。写命令还要校验引用对象类型、模板身份、真实日历日与时刻、标签层级和无环关系，导入与同步不绕过。
 
-排序值用 REAL 分数插值（插在 a、b 之间取 (a+b)/2），精度不足时整列重排。
+排序模块用 REAL 插值，精度不足仅重排当前容器或今天分组，同值按稳定 ID 排序。UI 传相邻 ID，不计算排序值。同步引入前以离线并发插入样例决定是否换成字符串位置键。
 
 ## 4. 关键流程
 
 ### 4.1 视图查询
-以今天视图为例（`:today` 为本地日期字符串）：
+按 requirements.md §2 推导。以下为今天的普通项查询，关闭未归档的项冻结在关闭日，模板子树由模板编辑器单独读取：
 ```sql
-SELECT * FROM items
-WHERE kind='todo' AND trashed_at IS NULL AND deleted_at IS NULL
-  AND (status='open' OR (status!='open' AND completed_at >= :today_start_utc))
-  AND ((start_bucket='dated' AND start_date <= :today) OR deadline <= :today)
-ORDER BY evening, today_order IS NULL, today_order, sort_order;
+SELECT i.* FROM items AS i
+LEFT JOIN items AS p ON p.id=i.project_id
+WHERE i.trashed_at IS NULL AND i.deleted_at IS NULL AND i.logged_at IS NULL
+  AND i.is_template=0
+  AND (i.project_id IS NULL OR (p.kind='project' AND p.status='open'
+       AND p.trashed_at IS NULL AND p.deleted_at IS NULL AND p.is_template=0))
+  AND (i.start_date <= COALESCE(i.closed_day, :today)
+       OR i.deadline <= COALESCE(i.closed_day, :today))
+ORDER BY CASE WHEN i.evening=1 AND i.start_date=:today THEN 1 ELSE 0 END,
+         i.today_order IS NULL, i.today_order, i.sort_order, i.id;
 ```
-完成的任务当天仍显示（划线），次日自然落出。父项目处于某天/已完成时，其子任务不进入今天。
+今天计数只计上述结果中 `status='open'` 的项。其他视图共用可见性与日期判定，计划视图包含两类行：开始日 > D 的任务按开始日分组；随时项（无开始日）有截止日 > D 时，按截止日分组并带截止旗标。同一任务在计划中只出现一行，开始日优先。
 
 ### 4.2 DayClock
 核心每分钟检查本地日期；界面层监听系统唤醒（macOS `NSWorkspaceDidWakeNotification`，Windows `PowerManager` / `WM_POWERBROADCAST`）与时区变化，并转交给核心。日期改变时：
-1. RepeatEngine 生成到今天为止应生成的 `schedule` 模式实例。
-2. 发出 `day-changed`，界面层刷新全部视图。
+1. 补归档 `log_mode='next_day' AND closed_day < today` 的未归档关闭项，按出现日补生成固定日程实例。
+2. 提交后通知刷新视图和预约。启动亦执行；时区变化或唤醒即使未跨日也重新对账提醒，日期回拨不撤销已归档记录。
 
 系统事件（唤醒、时区变化）由界面层监听后调用 `core.notify_system_event()` 转交给核心，核心本身不直接依赖系统 API。
 
 ### 4.3 重复任务
-- **schedule**：DayClock 或启动时，对 `next_date <= today` 的规则复制模板生成实例（When=next_date），推进 `next_date`。离线很久后启动只生成最近一个未来实例 + 今天的实例，不补生成历史。
-- **after_completion**：实例完成时，以完成日为起点计算下一个日期，生成新实例。
-- 计划视图对 schedule 规则在内存中展开未来 N 个虚拟实例显示，不写库。
+- **schedule**：名义期次 R，出现日 `R - coalesce(lead_days, 0)`，有提前量时截止日为 R。启动和跨日按出现日分批补齐到今天，不跳过积压。副本、子树新 ID、计数与游标同事务提交。提前生成、改期、关闭或删除后仍保留原期次键，重跑不可重生；跳过写独立例外。暂停期间不补，恢复从未过去的出现日继续。
+- **after_completion**：首份在今天生成，规则等待完成。完成时以 `closed_day` 加间隔生成下一份；提前天数仅用于固定日程。取消后暂停，恢复时显式选择下一日。撤销完成同组回滚新副本、计数、规则状态及预约意图；若下一份已被独立修改则提示冲突，不能直接丢弃。
+- 计划按窗口展开，排除已落实和跳过的键。提前完成是「按键取或建副本 + 完成」原子命令。界面上直接勾选计划中的副本或模板即可：勾选模板等于完成最近一期，模板本身不被标为完成。复制项目时重映射分组和任务归属、保留标签关系、清空清单勾选。停止重复保留规则历史，解除模板标识。
 - 日期运算用 `chrono` 本地日期：按月规则遇到不存在的日期（2 月 30 日）取当月最后一天；"每月最后一天"用 `BYMONTHDAY=-1`。
 
 ### 4.4 撤销
-每个写命令在同一事务内写入 `undo_log` 的逆操作；批量与拖拽共用一个 `group_id`。撤销 = 在新事务中执行逆操作并广播变更。重做栈在新写入时清空。
+用户命令在写事务记录逆操作，保留最近 50 个 `group_id`；批量、拖拽、派生副本及关联变更同组。撤销事务中记录对应重做操作；新的用户修改清空重做。系统维护不占用户历史；冲突时不覆盖其他窗口/远端的新值。重启与恢复清空两栈。编辑器有焦点先走原生文本撤销，合并连续输入，退出编辑后才由应用撤销。
 
 ### 4.5 快速添加
 - macOS 用启动时预先创建的 `NSPanel`（非激活浮动面板），全局快捷键只做显示和聚焦，不切换当前应用；Windows 用预先创建的置顶小窗。目标 100ms 内可输入。
@@ -188,18 +240,23 @@ ORDER BY evening, today_order IS NULL, today_order, sort_order;
 - 设置或修改 `reminder_time` 后，核心的 ReminderPlanner 算出需要新增和取消的预约，界面层的平台代码把它们**预约**给操作系统（应用退出也能触发），并记录系统通知 ID 以便取消：
   - macOS：`UNUserNotificationCenter` + `UNCalendarNotificationTrigger`
   - Windows：`ToastNotificationManager` + `ScheduledToastNotification`（需注册 AUMID，MSI 安装时写入开始菜单快捷方式）
-- 点击通知通过 deep link `daybook://item/<id>` 唤起应用并定位。
-- 系统预约有数量上限（macOS 64 条），只预约未来 14 天内最近的 50 条，DayClock 每日补充。
+- 点击通知通过 `daybook://show?id=<uuid>` 定位；预测期次用规则和原始期次定位，先按键落实副本。
+- 期望集合包括开放任务与未来重复期次，使用稳定实体/期次键。按最近时间填充平台实测容量，不按固定 14 天截断；与系统实际预约做差，取消失效项、补缺、更新变更。写入、撤销、权限变化、启动、跨日、唤醒、时区变化和恢复后均对账，失败可重试。只承诺系统已接受的预约；显示未覆盖数量与最早未覆盖时间，长期不启动无法补位。
+- 按本地墙钟时间重算；夏令时缺失时刻顺延至首个有效分钟，重叠只触发第一次。已错过项汇总提示，不重复轰炸。M0 记录各平台版本、权限、容量和退出后的实际结果。
 
 ### 4.7 搜索
-FTS5 trigram 分词支持中文子串，但查询需 ≥3 字符；1–2 字符时退回 `title LIKE '%q%'`（1 万行内可接受）。结果按"标题命中 > 备注命中"、再按未完成优先排序。
+Quick Find 默认查导航别名、项目、领域、分组标题、标签和活动标题，最多 8 条任务；继续搜索才包含备注、清单与日志。按标题优先、开放优先、稳定 ID 排序；垃圾箱和墓碑不进入结果。
+
+- 保留原文，索引和查询同用版本化 `NFKC → Unicode full case folding → NFC`，不依赖 SQLite ASCII `NOCASE`。按规范化后 Unicode 标量数分流：≥3 用 FTS5 trigram 参数化字面短语（转义引号），1–2 用 `instr` 字面匹配；两者同一字段范围和可见性，特殊字符不当通配符。高亮回映原文的字素边界。
+- `search_docs` 每个实体一行，整数键稳定。领域写事务维护投影，外部内容表用 INSERT/UPDATE/DELETE 触发器同步 FTS（先移除旧词），关联变更同时失效。迁移、恢复、规范化版本改变或索引不一致时从领域表重建投影并执行 FTS `rebuild`，完成前回退到等价扫描。索引可丢弃，不导出。
+- UI 用稳定资源键和本地复数/日期格式；语言按 BCP 47 具体区域→语言→英文回退。语言切换只刷新文案和导航别名，不重写任务或日期。自然语言解析按 locale 注册词典和规则，返回日期值和原文范围；歧义先预览再确认。检索默认跨语言，分词、重音折叠、读音检索作为独立可选策略，不能破坏基础子串匹配。
 
 ### 4.8 重复规则计算
-- `rrule` 只用 RFC 5545 子集：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`BYDAY`（周/每月第 N 个星期几）、`BYMONTHDAY`（含 -1）、`UNTIL`、`COUNT`。
+- `rrule` 借用 RFC 5545 语法：`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`、`INTERVAL`、`BYDAY`、`BYMONTHDAY`。导入时将互斥的 `UNTIL`（含当日）或 `COUNT` 提取到列，不维护两份来源。按名义期次计数，提前完成和跳过只消费一次；每月不存在的第 N 个星期几跳过该月。月末回落是产品扩展，不声称严格兼容 RFC。
 - 每周且 INTERVAL>1：以 `anchor_date` 所在周为第 0 周，只在 `周序号 % INTERVAL == 0` 的周取 `BYDAY`。
 - 每月第 N 天不存在时落到当月最后一天，但**不改变规则**（3 月仍回到 31 日）。
 - 每年 2 月 29 日在非闰年落到 2 月 28 日。
-- 原型 `docs/prototype.html` 的 `rpNext()` 是这套规则的参考实现，Rust 实现的单元测试用例与之对齐。
+- 预览、通知和实际生成复用同一纯函数；以 requirements.md §2 和 ui-design.md §11 为准，不以原型算法为准。
 
 ### 4.9 计划视图改期与分组标题
 - 计划视图的拖放目标是"日期"或"月份"，界面层调用 `reschedule(ids, date)` 命令，与 Jump Start 共用一个命令和一个撤销组。
@@ -225,11 +282,11 @@ FTS5 trigram 分词支持中文子串，但查询需 ≥3 字符；1–2 字符�
 | 窗口 | 全尺寸内容视图，红绿灯放在侧边栏顶部；侧边栏用 `NSVisualEffectView` | 扩展到标题栏，右上角保留系统按钮区（支持 Snap Layouts）；侧边栏用 Mica |
 | 任务列表 | `NSTableView`（经 `NSViewRepresentable` 嵌入 SwiftUI），原生拖拽、多选、键盘导航 | `ListView`，大数据量时改用 `ItemsRepeater` |
 | 快捷键 | Cmd | Ctrl；Alt 组合避开系统保留键（ui-design.md §7） |
-| 全局快捷键 | ⌃Space，Carbon `RegisterEventHotKey` | Alt+Shift+Space，`RegisterHotKey` |
+| 全局快捷键 | 首次启用录制，Carbon `RegisterEventHotKey` | Alt+Shift+Space，`RegisterHotKey` |
 | 通知 | `UNUserNotificationCenter` | `ToastNotificationManager` + AUMID |
 | 菜单栏 / 托盘 | `NSStatusItem`（可选） | 托盘图标（关闭窗口 = 最小化到托盘，可配置） |
-| 签名 | Developer ID + notarytool + stapler | Authenticode（EV 或 Azure Trusted Signing），MSIX 或 MSI |
-| 更新 | Sparkle 2（EdDSA 签名） | MSIX 自动更新，或 Velopack |
+| 签名 | Developer ID + notarytool + stapler | Authenticode（EV 或 Azure Trusted Signing），MSI |
+| 更新 | Sparkle 2（EdDSA 签名） | 校验发布清单和 MSI 签名后升级，失败回滚 |
 | 数据位置 | `~/Library/Application Support/Daybook/` | `%APPDATA%\Daybook\` |
 
 ## 6. 仓库结构
@@ -247,21 +304,27 @@ apps/
     DaybookList/         基于 NSTableView 的任务列表
     Platform/            通知、全局快捷键、EventKit、Spotlight
     Generated/           UniFFI 生成的 Swift 代码（构建时生成，不提交）
-  windows/               Visual Studio 解决方案（Mac 版稳定后再建）
+  windows/               C# 绑定冒烟（M0，macOS 可跑）+ WinUI 3 解决方案（有 Windows 机器后）
 docs/
 scripts/                 构建核心、生成绑定、打包
 ```
 
 macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFramework，并运行 `uniffi-bindgen` 生成 Swift 代码；Xcode 工程把这一步作为构建前脚本执行。
 
-自然语言日期解析（`NlpDate`）放在核心里，快速添加和 Jump Start 两个平台共用。原型 `prototype.html` 里的 `nlp()` 是它的参考实现。
+自然语言日期解析（`NlpDate`）放在核心里，快速添加和 Jump Start 两个平台共用，原型仅展示交互。
+
+### 6.1 备份与恢复
+
+每日首次运行/跨日用 SQLite Online Backup API 创建一致性快照，临时文件通过 `integrity_check`、`foreign_key_check` 后原子发布，附应用版本、schema 版本和时间；仅成功后轮换最近 7 份。迁移前、恢复前另作独立快照。空间不足提示并保留旧副本，迁移前备份失败则停止迁移。
+
+恢复先在独立路径校验、迁移、试开，拒绝不可读或过新版本。暂停写队列、排空读者、关闭连接，隔离原库及 WAL/SHM，切换至候选库；保留切换标记以便中断恢复，失败重新打开原库。成功后清会话历史、重建索引、对账预约并全窗口重载。备份不是 JSON 导出，也不是同步。
 
 ## 7. 测试策略
 1. **Rust 单元测试**：视图查询（注入固定的"今天"）、重复规则边界（月底、闰年、夏令时切换日）、撤销逆操作、自然语言日期解析。
-2. **属性测试**（proptest）：随机命令序列 → 撤销全部 → 数据库与初始状态一致。
+2. **属性测试**（proptest）：不超过 50 组随机可撤销命令 → 撤销全部 → 业务投影还原（不比较版本和索引）；另测超限淘汰、撤销后分叉。
 3. **绑定测试**：在 Swift 侧（XCTest）调用 UniFFI 接口，跑一组核心冒烟用例，确保类型转换和回调正确。
 4. **界面测试**：macOS 用 XCUITest，Windows 用 WinAppDriver（或 Appium），各跑冒烟用例。
-5. **性能基准**：1 万任务种子库，CI 记录冷启动、视图查询、搜索耗时。
+5. **性能基准**：固定硬件/系统标识、Release、1 万任务和 50 项目多语言种子，冷热分测；记录 p50/p95，按 p95 验收。Quick Find 从输入提交到结果绘制 <50ms，继续搜索 <150ms。
 
 ## 8. 需求映射
 
@@ -285,6 +348,8 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 | T26 | 界面层粘贴处理 → `create_todos` 批量命令（单个 undo 组） |
 | T27 | §9.2 CalendarSource |
 | T28 | §9.3 TaskSource（Jira） |
+| T20b、T26b–d | §4.7 + ui-design.md §5.13–5.18 |
+| T29、T30、T31 | §4.10、§4.11、§9.4 |
 
 ## 9. 集成与插件（V1 预留，V1.1 实现）
 
@@ -309,7 +374,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 |  | `daybook://show?id=<uuid>` / `daybook://show?view=today` |
 | CLI | `daybook add "写周报" --when fri --list 工作`、`daybook list today --json` |
 
-- CLI 通过本地 Unix socket / Windows 命名管道连接正在运行的应用；应用未运行时直接写库（加文件锁）。
+- CLI 通过本地 Unix socket / Windows 命名管道连接应用；未运行时启动同一写入宿主，握手失败返回错误，不另开写者。
 - 所有入口最终调用 CommandBus，因此拥有撤销与变更广播。
 - URL scheme 的写操作默认需要用户在设置中打开"允许外部添加"，防止网页任意注入任务。
 
@@ -336,10 +401,10 @@ trait TaskSource {
 }
 struct RemoteTask { external_id, url, title, notes, deadline: Option<NaiveDate>, remote_status, updated_at }
 ```
-- **Jira** 是纯网络来源，实现放在核心里，两端共用：`/rest/api/3/search?jql=…`，默认 JQL `assignee = currentUser() AND statusCategory != Done`。
+- **Jira Cloud** 使用适配层的增强 JQL 搜索 `/rest/api/3/search/jql`。默认 `assignee = currentUser() AND statusCategory != Done` 只发现新工单；对已关联 ID 另行增量查询并周期全量对账，不过滤 Done。按账号和稳定 issue ID 去重；改号仅更新显示键与链接。分页全部成功才推进水位，重叠窗口去重。缺失或失权不推断为完成。
 - 凭据（API Token 或 OAuth）存在系统钥匙串（macOS Keychain / Windows Credential Manager）。读写由界面层完成，用时传给核心，核心不落盘。
 - **字段归属**（避免冲突）：标题、备注、截止日以远端为准；When、排序、标签、清单、所属列表是本地字段，远端不覆盖。
-- 远端关闭 → 本地标记完成；本地完成 → 调用流转接口到配置的完成状态；失败写入 `last_error` 并在侧边栏显示提示。
+- 远端关闭 → 本地完成，不反向回写；本地完成 → 同事务写持久回写队列，按账号、工单和操作 ID 去重。发送前核对最新本地意图与远端状态，已经达到目标即确认；超时先查再重试，限流退避，权限或流转错误保留本地状态并提示。区分待发送、已确认和失败，撤销时取消尚未发送的旧意图，已发出的状态差异明确告知。
 - 新导入的工单进入配置的目标列表（默认收件箱）。
 
 ### 9.4 系统集成（V2，T31）
@@ -349,7 +414,7 @@ struct RemoteTask { external_id, url, title, notes, deadline: Option<NaiveDate>,
 | 桌面小组件 | WidgetKit（今天视图只读加完成按钮） | Windows 小组件面板（Adaptive Cards） |
 | 系统搜索 | Core Spotlight 索引任务标题和备注 | Windows Search 协议处理器 |
 
-这些由各平台界面工程里的独立扩展实现（如 macOS 的 Widget Extension、Share Extension），通过 §9.1 的 URL scheme 或共享的数据库文件与主应用通信。
+这些由各平台界面工程里的独立扩展实现（如 macOS 的 Widget Extension、Share Extension），通过 §9.1 的入口提交命令，只读展示使用宿主发布的快照，扩展不直接写库。
 
 ### 9.5 插件（V2）
 - 插件为 WASM 模块，实现 TaskSource 或 CalendarSource 接口；宿主提供受限的 HTTP（域名白名单）与 KV 存储。
@@ -365,4 +430,5 @@ struct RemoteTask { external_id, url, title, notes, deadline: Option<NaiveDate>,
 | 系统预约通知 | 预约 → 退出应用 → 到点弹出 → 点击回跳到任务 | 常驻菜单栏加开机自启，由应用内调度 |
 | 全局快捷键唤起延迟 | `NSPanel` 预先创建，测从按键到可输入的时间（目标 < 100ms） | — |
 | 中文搜索 | 1 万条中文样本测 trigram + LIKE | 引入 jieba 分词，自建倒排索引 |
-| Windows 端的 C# 绑定（Mac 版稳定后验证） | 用同一个核心跑通 WinUI 3 的最小列表 | 改用 C ABI + P/Invoke |
+| C# 绑定（M0，A2） | 在 macOS 上用 .NET 控制台跑通 A0 样例、错误回传与回调释放 | 改用 C ABI + P/Invoke |
+| WinUI 3 集成（A2w） | 在 Windows 上用同一核心跑通最小列表与回调 | Windows 线顺延，Mac 线不受影响 |
