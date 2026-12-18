@@ -3,10 +3,12 @@
 
 mod clock;
 mod error;
+mod search;
 mod store;
 
 pub use clock::{Clock, FixedClock};
 pub use error::{CoreError, ErrorCode};
+pub use search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
 
 use store::Store;
 
@@ -92,6 +94,29 @@ pub struct TodoRow {
     pub closed_day: Option<String>,
 }
 
+/// 批量导入的一个项目。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportProject {
+    pub title: String,
+    pub notes: String,
+}
+
+/// 批量导入的一个任务；`project` 是同批 `projects` 的下标，`None` 进收件箱。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportTodo {
+    pub title: String,
+    pub notes: String,
+    pub checklist: Vec<String>,
+    pub project: Option<usize>,
+}
+
+/// 一次事务写入的一批数据：基准种子与将来的导入共用。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ImportBatch {
+    pub projects: Vec<ImportProject>,
+    pub todos: Vec<ImportTodo>,
+}
+
 /// 变更订阅者：每次提交成功后调用一次，失败的命令不调用。
 pub type Listener = Box<dyn Fn(&ChangeSet) + Send>;
 
@@ -105,6 +130,15 @@ impl Core {
     pub fn open_in_memory(clock: impl Clock + 'static) -> Result<Self, CoreError> {
         Ok(Self {
             store: Store::open_in_memory()?,
+            clock: Box::new(clock),
+            listeners: Default::default(),
+        })
+    }
+
+    /// 打开（或新建）磁盘库：WAL、外键、有限 busy_timeout。
+    pub fn open(path: &std::path::Path, clock: impl Clock + 'static) -> Result<Self, CoreError> {
+        Ok(Self {
+            store: Store::open(path)?,
             clock: Box::new(clock),
             listeners: Default::default(),
         })
@@ -151,6 +185,24 @@ impl Core {
                 })
             }
         }
+    }
+
+    /// 一个事务导入整批数据；成功后通知订阅者。返回的 ID 先项目后任务，与批内顺序一致。
+    pub fn import(&self, batch: ImportBatch) -> Result<Vec<String>, CoreError> {
+        let (ids, revision) = self.store.import(&batch)?;
+        let change = ChangeSet {
+            revision,
+            ids: ids.clone(),
+            views: vec![View::Inbox],
+        };
+        for listener in self.listeners.lock().expect("listeners lock").iter() {
+            listener(&change);
+        }
+        Ok(ids)
+    }
+
+    pub fn search(&self, query: &str, scope: SearchScope) -> Result<Vec<SearchHit>, CoreError> {
+        self.store.search(query, scope)
     }
 
     pub fn query(&self, view: View) -> Result<Vec<TodoRow>, CoreError> {
