@@ -4,6 +4,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# 优先用 rustup 的 cargo，让 core/rust-toolchain.toml 生效。本机 PATH 里 Homebrew 的
+# rust 排在前面，它不认 rust-toolchain.toml，标准库也按更新的 macOS 版本编译。
+for dir in "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/.rsvm/current/cargo/bin"; do
+  if [[ -x "$dir/rustup" ]]; then PATH="$dir:$PATH"; break; fi
+done
 CORE="$ROOT/core"
 LIB="$CORE/target/debug"
 OUT="$(mktemp -d)"

@@ -1,0 +1,1 @@
+../../Generated/Swift/daybook_ffi.swift
