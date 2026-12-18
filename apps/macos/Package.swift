@@ -19,6 +19,19 @@ let package = Package(
         // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
         .target(name: "DaybookList", path: "Sources/DaybookList"),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
+        // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
+        .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
+        // A1 ③④ 的验证 App，由 scripts/build-app.sh 组装成 DaybookSpike.app
+        .executableTarget(
+            name: "DaybookSpike",
+            dependencies: ["DaybookCore", "DaybookPlatform"],
+            path: "Sources/DaybookSpike"
+        ),
+        .testTarget(
+            name: "DaybookPlatformTests",
+            dependencies: ["DaybookPlatform", "DaybookCore"],
+            path: "Tests/DaybookPlatformTests"
+        ),
         .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
         .testTarget(
             name: "DaybookCoreTests",
