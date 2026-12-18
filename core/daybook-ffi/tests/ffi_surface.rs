@@ -28,7 +28,10 @@ fn ffi_runs_create_complete_and_calls_back() {
     assert_eq!(rows[0].closed_day.as_deref(), Some("2026-12-18"));
 
     let changes = recorder.0.lock().unwrap();
-    assert_eq!(changes.iter().map(|c| c.revision).collect::<Vec<_>>(), vec![1, 2]);
+    assert_eq!(
+        changes.iter().map(|c| c.revision).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
     assert_eq!(changes[1].ids, vec![id]);
     assert_eq!(changes[1].views, vec!["inbox".to_string()]);
 }
@@ -38,11 +41,15 @@ fn ffi_errors_carry_code_and_retryable() {
     let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
 
     match core.complete(vec!["missing".into()]) {
-        Err(FfiError::Failed { code, retryable, .. }) => {
+        Err(FfiError::Failed {
+            code, retryable, ..
+        }) => {
             assert_eq!(code, "not_found");
             assert!(!retryable);
         }
         other => panic!("expected not_found, got {other:?}"),
     }
-    assert!(matches!(core.query("nope".into()), Err(FfiError::Failed { ref code, .. }) if code == "invalid_argument"));
+    assert!(
+        matches!(core.query("nope".into()), Err(FfiError::Failed { ref code, .. }) if code == "invalid_argument")
+    );
 }

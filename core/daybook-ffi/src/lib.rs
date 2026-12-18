@@ -11,17 +11,29 @@ uniffi::setup_scaffolding!();
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum FfiError {
     #[error("{code}: {message}")]
-    Failed { code: String, message: String, retryable: bool },
+    Failed {
+        code: String,
+        message: String,
+        retryable: bool,
+    },
 }
 
 impl From<CoreError> for FfiError {
     fn from(err: CoreError) -> Self {
-        FfiError::Failed { code: err.code().as_str().into(), message: err.to_string(), retryable: err.retryable() }
+        FfiError::Failed {
+            code: err.code().as_str().into(),
+            message: err.to_string(),
+            retryable: err.retryable(),
+        }
     }
 }
 
 fn invalid_argument(message: String) -> FfiError {
-    FfiError::Failed { code: "invalid_argument".into(), message, retryable: false }
+    FfiError::Failed {
+        code: "invalid_argument".into(),
+        message,
+        retryable: false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -69,11 +81,17 @@ impl DaybookCore {
     #[uniffi::constructor]
     pub fn open_in_memory(day: String, time: String) -> Result<Arc<Self>, FfiError> {
         let core = Core::open_in_memory(FixedClock::at(&day, &time))?;
-        Ok(Arc::new(Self { core: Mutex::new(core), listeners: Mutex::default() }))
+        Ok(Arc::new(Self {
+            core: Mutex::new(core),
+            listeners: Mutex::default(),
+        }))
     }
 
     pub fn subscribe(&self, listener: Arc<dyn ChangeListener>) {
-        self.listeners.lock().expect("listeners lock").push(listener);
+        self.listeners
+            .lock()
+            .expect("listeners lock")
+            .push(listener);
     }
 
     pub fn create_todo(&self, title: String) -> Result<String, FfiError> {
@@ -86,7 +104,8 @@ impl DaybookCore {
     }
 
     pub fn query(&self, view: String) -> Result<Vec<FfiTodoRow>, FfiError> {
-        let view = View::parse(&view).ok_or_else(|| invalid_argument(format!("unknown view `{view}`")))?;
+        let view =
+            View::parse(&view).ok_or_else(|| invalid_argument(format!("unknown view `{view}`")))?;
         let rows = self.core.lock().expect("core lock").query(view)?;
         Ok(rows
             .into_iter()
