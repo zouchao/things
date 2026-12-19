@@ -4,17 +4,28 @@
 mod backup;
 mod clock;
 pub mod commands;
+mod date;
+mod day_clock;
+mod domain;
 mod error;
 mod migrations;
+mod ops;
 mod search;
 pub mod seed;
 mod store;
 mod undo;
+mod views;
 
 pub use backup::{backup_dir_for, SnapshotInfo, SnapshotKind, APP_VERSION, SNAPSHOT_KEEP};
 #[doc(hidden)]
 pub use backup::{fail_next_restore, RestoreFailpoint};
-pub use clock::{Clock, FixedClock};
+pub use clock::{Clock, FixedClock, ManualClock};
+pub use day_clock::{DayReport, SystemEvent};
+pub use domain::{
+    AreaRow, CreateTarget, DayStep, DeletePreview, Expected, ItemRow, ItemStatus, ListKey,
+    ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section, SectionKind, Sidebar,
+    ViewKey, ViewResult, When, WhenInput,
+};
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
 pub use search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
@@ -24,12 +35,97 @@ use store::Store;
 
 /// 写命令。每个变体对应一个稳定的命令 ID（见 `Command::id`）。
 #[derive(Debug, Clone, PartialEq)]
+///
+/// 带 `ids` 的命令都是批量命令：整组成功或整组回滚，一次撤销整体回退。
+/// 任一 ID 不存在时返回 `not_found`，不留部分结果。
 pub enum Command {
+    /// 收件箱新建（A0 契约）。
     CreateTodo {
         title: String,
     },
+    /// 在指定列表新建，属性取该列表的默认值；可插在选中行下方。
+    /// 标题和备注都只有空白时不入库、不占撤销（UX01）。
+    Create(NewTodo),
+    CreateProject {
+        title: String,
+        notes: String,
+        area: Option<String>,
+    },
+    CreateArea {
+        title: String,
+    },
+    CreateHeading {
+        project: String,
+        title: String,
+    },
+    /// 改标题或备注；`None` 的字段不变。
+    Edit {
+        id: String,
+        title: Option<String>,
+        notes: Option<String>,
+    },
     Complete {
         ids: Vec<String>,
+    },
+    Cancel {
+        ids: Vec<String>,
+    },
+    /// 重开：清除关闭与归档字段，重新推导列表。
+    Reopen {
+        ids: Vec<String>,
+    },
+    /// ⇧⌘Y：把已关闭未归档的项全部移入日志，重复执行无副作用。
+    LogCompleted,
+    /// 今天 / 今晚 / 随时（含清除排期）/ 某天 / 具体日期；计划视图拖到某天、某月也用它。
+    SetWhen {
+        ids: Vec<String>,
+        when: WhenInput,
+    },
+    /// 开始日期 ±1 天 / ±1 周；没有开始日期的从今天算。
+    ShiftWhen {
+        ids: Vec<String>,
+        step: DayStep,
+    },
+    SetDeadline {
+        ids: Vec<String>,
+        deadline: String,
+    },
+    ClearDeadline {
+        ids: Vec<String>,
+    },
+    /// 截止日期 ±1 天 / ±1 周；没有截止日期的从今天算。
+    ShiftDeadline {
+        ids: Vec<String>,
+        step: DayStep,
+    },
+    /// 移动到收件箱、无项目、领域、项目或分组标题，放在末尾。
+    Move {
+        ids: Vec<String>,
+        to: ListTarget,
+    },
+    /// 拖拽排序：放在相邻两行 `after` 与 `before` 之间，界面不计算排序值。
+    /// 邻居不在列表里或已不相邻时返回 `conflict`（界面的视图已过期）。
+    Reorder {
+        ids: Vec<String>,
+        list: OrderList,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// 键盘挪一格或挪到两端。
+    Nudge {
+        ids: Vec<String>,
+        list: OrderList,
+        direction: Nudge,
+    },
+    /// 移到垃圾箱，保留原归属。项目连同子树一起不可见。
+    Delete {
+        ids: Vec<String>,
+    },
+    /// 从垃圾箱恢复。`to` 为 `None` 时回原归属；原归属已不存在时返回
+    /// `restore_target_missing`，界面让用户选择后带上 `to` 重发（UX08）。
+    Restore {
+        ids: Vec<String>,
+        to: Option<ListTarget>,
     },
     /// 撤销最近一组用户修改。
     Undo,
@@ -41,15 +137,53 @@ impl Command {
     /// 稳定命令 ID：菜单、快捷键、撤销标签和契约样例都引用它，发布后不得改名。
     pub fn id(&self) -> &'static str {
         match self {
-            Command::CreateTodo { .. } => "todo.create",
+            Command::CreateTodo { .. } | Command::Create(_) => "todo.create",
+            Command::CreateProject { .. } => "project.create",
+            Command::CreateArea { .. } => "area.create",
+            Command::CreateHeading { .. } => "heading.create",
+            Command::Edit { .. } => "todo.save_close",
             Command::Complete { .. } => "todo.complete",
+            Command::Cancel { .. } => "todo.cancel",
+            Command::Reopen { .. } => "todo.reopen",
+            Command::LogCompleted => "todo.log_completed",
+            Command::SetWhen { when, .. } => match when {
+                WhenInput::Today => "when.today",
+                WhenInput::Evening => "when.evening",
+                WhenInput::Anytime => "when.anytime",
+                WhenInput::Someday => "when.someday",
+                WhenInput::On(_) => "when.set",
+            },
+            Command::ShiftWhen { step, .. } => match step {
+                DayStep::NextDay => "when.next_day",
+                DayStep::PrevDay => "when.prev_day",
+                DayStep::NextWeek => "when.next_week",
+                DayStep::PrevWeek => "when.prev_week",
+            },
+            Command::SetDeadline { .. } => "deadline.set",
+            Command::ClearDeadline { .. } => "deadline.clear",
+            Command::ShiftDeadline { step, .. } => match step {
+                DayStep::NextDay => "deadline.next_day",
+                DayStep::PrevDay => "deadline.prev_day",
+                DayStep::NextWeek => "deadline.next_week",
+                DayStep::PrevWeek => "deadline.prev_week",
+            },
+            Command::Move { .. } => "todo.move",
+            Command::Reorder { .. } => "todo.reorder",
+            Command::Nudge { direction, .. } => match direction {
+                Nudge::Up => "todo.move_up",
+                Nudge::Down => "todo.move_down",
+                Nudge::Top => "todo.move_top",
+                Nudge::Bottom => "todo.move_bottom",
+            },
+            Command::Delete { .. } => "todo.delete",
+            Command::Restore { .. } => "todo.restore",
             Command::Undo => "edit.undo",
             Command::Redo => "edit.redo",
         }
     }
 }
 
-/// 业务状态。
+/// 业务状态（A0 契约）：取消按已关闭报告为 `Completed`；区分取消用 `ItemRow.status`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Open,
@@ -61,13 +195,17 @@ pub enum Status {
 pub struct ChangeSet {
     pub revision: u64,
     pub ids: Vec<String>,
+    /// 成员、顺序或分组可能变化的系统视图，按 `View::ALL` 的顺序；界面只需重查这些。
     pub views: Vec<View>,
+    /// 同上，领域、项目、分组标题列表。
+    pub lists: Vec<ListKey>,
 }
 
 /// 命令执行结果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     created: Option<String>,
+    unchanged: bool,
     change: ChangeSet,
 }
 
@@ -80,27 +218,52 @@ impl Outcome {
     pub fn change(&self) -> &ChangeSet {
         &self.change
     }
+
+    /// 命令没有改动任何东西：没有提交、没有进撤销栈、没有通知。
+    pub fn unchanged(&self) -> bool {
+        self.unchanged
+    }
 }
 
 /// 系统视图。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum View {
     Inbox,
+    Today,
+    Upcoming,
+    Anytime,
+    Someday,
+    Logbook,
+    Trash,
 }
 
 impl View {
+    /// 侧边栏顺序（⌘1…⌘7）。
+    pub const ALL: [View; 7] = [
+        View::Inbox,
+        View::Today,
+        View::Upcoming,
+        View::Anytime,
+        View::Someday,
+        View::Logbook,
+        View::Trash,
+    ];
+
     /// 稳定视图名，用于契约样例与界面层的视图键。
     pub fn as_str(&self) -> &'static str {
         match self {
             View::Inbox => "inbox",
+            View::Today => "today",
+            View::Upcoming => "upcoming",
+            View::Anytime => "anytime",
+            View::Someday => "someday",
+            View::Logbook => "logbook",
+            View::Trash => "trash",
         }
     }
 
     pub fn parse(name: &str) -> Option<View> {
-        match name {
-            "inbox" => Some(View::Inbox),
-            _ => None,
-        }
+        View::ALL.into_iter().find(|v| v.as_str() == name)
     }
 }
 
@@ -171,54 +334,132 @@ impl Core {
             .push(listener);
     }
 
-    /// 执行命令；提交成功后通知订阅者。
+    /// 执行命令；提交成功后通知订阅者。没有任何改动的命令（例如重复完成、⇧⌘Y 没有待归档项、
+    /// 空白新建）返回当前 revision 和空的变更，不进撤销栈、不通知。
     pub fn execute(&self, command: Command) -> Result<Outcome, CoreError> {
-        let outcome = self.apply(command)?;
-        self.notify(&outcome.change);
+        self.execute_expecting(command, &[])
+    }
+
+    /// 带期望对象版本执行（design.md §2.1）：任一对象的当前版本与 `expected` 不符时返回
+    /// `conflict`，不写入；界面重查后显示最新值，保留用户未保存的输入。
+    pub fn execute_expecting(
+        &self,
+        command: Command,
+        expected: &[Expected],
+    ) -> Result<Outcome, CoreError> {
+        let outcome = self.apply(command, expected)?;
+        if !outcome.unchanged {
+            self.notify(&outcome.change);
+        }
         Ok(outcome)
     }
 
-    fn apply(&self, command: Command) -> Result<Outcome, CoreError> {
-        match command {
-            Command::CreateTodo { title } => {
-                let (id, revision) = self.store.insert_inbox_todo(&title)?;
-                Ok(Outcome {
-                    created: Some(id.clone()),
-                    change: ChangeSet {
-                        revision,
-                        ids: vec![id],
-                        views: vec![View::Inbox],
-                    },
-                })
-            }
-            Command::Complete { ids } => {
-                let revision = self.store.complete(&ids, &self.clock.today())?;
-                Ok(Outcome {
-                    created: None,
-                    change: ChangeSet {
-                        revision,
-                        ids,
-                        views: vec![View::Inbox],
-                    },
-                })
-            }
+    fn today(&self) -> Result<date::Day, CoreError> {
+        views::parse_day(&self.clock.today())
+    }
+
+    fn apply(&self, command: Command, expected: &[Expected]) -> Result<Outcome, CoreError> {
+        let today = self.today()?;
+        let tx = self.store.write_tx()?;
+        let applied = match command {
             Command::Undo | Command::Redo => {
                 let direction = if command == Command::Undo {
                     undo::Direction::Undo
                 } else {
                     undo::Direction::Redo
                 };
-                let (ids, revision) = self.store.undo_step(direction)?;
-                Ok(Outcome {
-                    created: None,
-                    change: ChangeSet {
-                        revision,
-                        ids,
-                        views: vec![View::Inbox],
-                    },
-                })
+                self.store.undo_step(&tx, direction, today)?
             }
+            _ => {
+                let log_mode = store::log_mode(&tx)?;
+                ops::run(&tx, &command, expected, today, log_mode)?
+            }
+        };
+        let Some(revision) = applied.revision else {
+            drop(tx);
+            return Ok(Outcome {
+                created: None,
+                unchanged: true,
+                change: ChangeSet {
+                    revision: self.store.revision()?,
+                    ..ChangeSet::default()
+                },
+            });
+        };
+        tx.commit()?;
+        Ok(Outcome {
+            created: applied.created,
+            unchanged: false,
+            change: ChangeSet {
+                revision,
+                ids: applied.ids,
+                views: applied.views,
+                lists: applied.lists,
+            },
+        })
+    }
+
+    /// 查询一个系统视图或领域、项目、分组标题列表：分组与行都由核心算好。
+    pub fn view(&self, key: &ViewKey) -> Result<ViewResult, CoreError> {
+        views::query(self.store.conn(), key, self.today()?)
+    }
+
+    /// 一行的当前值（含版本号）；已永久删除的返回 `not_found`。
+    pub fn item(&self, id: &str) -> Result<ItemRow, CoreError> {
+        let item = views::load_one(self.store.conn(), id, self.today()?)?;
+        if item.deleted() {
+            return Err(CoreError::NotFound { id: id.to_owned() });
         }
+        Ok(item.row)
+    }
+
+    /// 测试钩子：提醒命令属于 M2（C4），B2 的测试用它造出带提醒的任务。不进撤销栈、不通知。
+    #[doc(hidden)]
+    pub fn debug_set_reminder(&self, id: &str, time: &str) -> Result<(), CoreError> {
+        self.store.conn().execute(
+            "UPDATE items SET reminder_time = ?2 WHERE id = ?1",
+            (id, time),
+        )?;
+        Ok(())
+    }
+
+    /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。
+    #[doc(hidden)]
+    pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
+        self.store.conn().execute(
+            "UPDATE items SET deleted_at = ?2 WHERE id = ?1",
+            (id, store::now_ms()),
+        )?;
+        Ok(())
+    }
+
+    /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。
+    pub fn sidebar(&self) -> Result<Sidebar, CoreError> {
+        views::sidebar(self.store.conn(), self.today()?)
+    }
+
+    /// 删除前的影响说明（UX07）：只读，界面据此确认；取消就不发 `Delete`。
+    pub fn delete_preview(&self, ids: &[String]) -> Result<DeletePreview, CoreError> {
+        ops::delete_preview(self.store.conn(), ids, self.today()?)
+    }
+
+    /// 设置「移入日志」（§2.3）。只影响之后关闭的项；偏好不进撤销栈、不发变更通知。
+    pub fn set_log_mode(&self, mode: LogMode) -> Result<(), CoreError> {
+        self.store.set_setting("log_mode", mode.as_str())
+    }
+
+    pub fn log_mode(&self) -> Result<LogMode, CoreError> {
+        store::log_mode(self.store.conn())
+    }
+
+    /// DayClock（design.md §4.2）：界面层在启动、每分钟、系统唤醒和时区变化时调用。
+    /// 补归档「次日」模式的关闭项，跨日或启动时做每日快照，日期变化时通知受影响的视图。
+    pub fn notify_system_event(&self, event: SystemEvent) -> Result<DayReport, CoreError> {
+        let (report, change) = day_clock::handle(self, event)?;
+        if let Some(change) = &change {
+            self.notify(change);
+        }
+        Ok(report)
     }
 
     fn notify(&self, change: &ChangeSet) {
@@ -313,7 +554,8 @@ impl Core {
         let change = ChangeSet {
             revision: self.store.after_restore(seen_revision)?,
             ids: Vec::new(),
-            views: vec![View::Inbox],
+            views: View::ALL.to_vec(),
+            lists: Vec::new(),
         };
         self.notify(&change);
         Ok(change)
@@ -351,10 +593,19 @@ impl Core {
     /// 一个事务导入整批数据；成功后通知订阅者。返回的 ID 先项目后任务，与批内顺序一致。
     pub fn import(&self, batch: ImportBatch) -> Result<Vec<String>, CoreError> {
         let (ids, revision) = self.store.import(&batch)?;
+        let projects: Vec<ListKey> = ids[..batch.projects.len()]
+            .iter()
+            .map(|id| ListKey::Project(id.clone()))
+            .collect();
+        let mut views = vec![View::Anytime];
+        if batch.todos.iter().any(|t| t.project.is_none()) {
+            views.insert(0, View::Inbox);
+        }
         let change = ChangeSet {
             revision,
             ids: ids.clone(),
-            views: vec![View::Inbox],
+            views,
+            lists: projects,
         };
         self.notify(&change);
         Ok(ids)
@@ -364,9 +615,21 @@ impl Core {
         self.store.search(query, scope)
     }
 
+    /// A0 契约的扁平查询：视图里的全部行，按显示顺序。
     pub fn query(&self, view: View) -> Result<Vec<TodoRow>, CoreError> {
-        match view {
-            View::Inbox => self.store.inbox(),
-        }
+        Ok(self
+            .view(&ViewKey::System(view))?
+            .rows()
+            .map(|r| TodoRow {
+                id: r.id.clone(),
+                title: r.title.clone(),
+                status: if r.status == ItemStatus::Open {
+                    Status::Open
+                } else {
+                    Status::Completed
+                },
+                closed_day: r.closed_day.clone(),
+            })
+            .collect())
     }
 }

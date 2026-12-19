@@ -13,6 +13,10 @@ pub enum ErrorCode {
     Conflict,
     /// 快照不可读、校验失败或不完整，拒绝恢复。
     SnapshotInvalid,
+    /// 参数不合法：不存在的日历日、把项目放进收件箱、邻居不在列表里等。
+    InvalidArgument,
+    /// 从垃圾箱恢复时原归属已不存在：界面让用户选新归属或无项目后重发（UX08）。
+    RestoreTargetMissing,
 }
 
 impl ErrorCode {
@@ -26,6 +30,8 @@ impl ErrorCode {
             ErrorCode::NothingToRedo => "nothing_to_redo",
             ErrorCode::Conflict => "conflict",
             ErrorCode::SnapshotInvalid => "snapshot_invalid",
+            ErrorCode::InvalidArgument => "invalid_argument",
+            ErrorCode::RestoreTargetMissing => "restore_target_missing",
         }
     }
 }
@@ -49,6 +55,18 @@ pub enum CoreError {
     Conflict { id: String },
     #[error("snapshot rejected: {reason}")]
     SnapshotInvalid { reason: String },
+    /// 命令带的期望版本与当前版本不符（design.md §2.1）。界面重查后显示最新值。
+    #[error("{id} is at version {actual}, the command expected {expected}")]
+    VersionConflict {
+        id: String,
+        expected: i64,
+        actual: i64,
+    },
+    #[error("invalid argument: {reason}")]
+    Invalid { reason: String },
+    /// 这些项的原项目、分组标题或领域已不存在。
+    #[error("original list of {ids:?} no longer exists; choose where to restore")]
+    RestoreTargetMissing { ids: Vec<String> },
 }
 
 impl CoreError {
@@ -59,7 +77,9 @@ impl CoreError {
             CoreError::SchemaTooNew { .. } => ErrorCode::SchemaTooNew,
             CoreError::NothingToUndo => ErrorCode::NothingToUndo,
             CoreError::NothingToRedo => ErrorCode::NothingToRedo,
-            CoreError::Conflict { .. } => ErrorCode::Conflict,
+            CoreError::Conflict { .. } | CoreError::VersionConflict { .. } => ErrorCode::Conflict,
+            CoreError::Invalid { .. } => ErrorCode::InvalidArgument,
+            CoreError::RestoreTargetMissing { .. } => ErrorCode::RestoreTargetMissing,
             CoreError::SnapshotInvalid { .. } => ErrorCode::SnapshotInvalid,
         }
     }

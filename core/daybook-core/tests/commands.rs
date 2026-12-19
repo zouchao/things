@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use daybook_core::commands::{self, Milestone, Scope};
-use daybook_core::Command;
+use daybook_core::{Command, DayStep, ListTarget, NewTodo, Nudge, OrderList, WhenInput};
 use serde_json::{json, Value};
 
 /// 核心的每个写命令变体各一个。`exhaustive` 里的 match 不带通配，
@@ -13,21 +13,132 @@ fn every_core_command() -> Vec<Command> {
     fn exhaustive(command: &Command) {
         match command {
             Command::CreateTodo { .. }
+            | Command::Create(_)
+            | Command::CreateProject { .. }
+            | Command::CreateArea { .. }
+            | Command::CreateHeading { .. }
+            | Command::Edit { .. }
             | Command::Complete { .. }
+            | Command::Cancel { .. }
+            | Command::Reopen { .. }
+            | Command::LogCompleted
+            | Command::SetWhen { .. }
+            | Command::ShiftWhen { .. }
+            | Command::SetDeadline { .. }
+            | Command::ClearDeadline { .. }
+            | Command::ShiftDeadline { .. }
+            | Command::Move { .. }
+            | Command::Reorder { .. }
+            | Command::Nudge { .. }
+            | Command::Delete { .. }
+            | Command::Restore { .. }
             | Command::Undo
             | Command::Redo => {}
         }
     }
-    let all = vec![
+    let ids = Vec::new;
+    let steps = [
+        DayStep::NextDay,
+        DayStep::PrevDay,
+        DayStep::NextWeek,
+        DayStep::PrevWeek,
+    ];
+    let mut all = vec![
         Command::CreateTodo {
             title: String::new(),
         },
-        Command::Complete { ids: Vec::new() },
+        Command::Create(NewTodo::default()),
+        Command::CreateProject {
+            title: String::new(),
+            notes: String::new(),
+            area: None,
+        },
+        Command::CreateArea {
+            title: String::new(),
+        },
+        Command::CreateHeading {
+            project: String::new(),
+            title: String::new(),
+        },
+        Command::Edit {
+            id: String::new(),
+            title: None,
+            notes: None,
+        },
+        Command::Complete { ids: ids() },
+        Command::Cancel { ids: ids() },
+        Command::Reopen { ids: ids() },
+        Command::LogCompleted,
+        Command::SetDeadline {
+            ids: ids(),
+            deadline: String::new(),
+        },
+        Command::ClearDeadline { ids: ids() },
+        Command::Move {
+            ids: ids(),
+            to: ListTarget::Inbox,
+        },
+        Command::Reorder {
+            ids: ids(),
+            list: OrderList::Today,
+            after: None,
+            before: None,
+        },
+        Command::Delete { ids: ids() },
+        Command::Restore {
+            ids: ids(),
+            to: None,
+        },
         Command::Undo,
         Command::Redo,
     ];
+    for when in [
+        WhenInput::Today,
+        WhenInput::Evening,
+        WhenInput::Anytime,
+        WhenInput::Someday,
+        WhenInput::On(String::new()),
+    ] {
+        all.push(Command::SetWhen { ids: ids(), when });
+    }
+    for step in steps {
+        all.push(Command::ShiftWhen { ids: ids(), step });
+        all.push(Command::ShiftDeadline { ids: ids(), step });
+    }
+    for direction in [Nudge::Up, Nudge::Down, Nudge::Top, Nudge::Bottom] {
+        all.push(Command::Nudge {
+            ids: ids(),
+            list: OrderList::Today,
+            direction,
+        });
+    }
     all.iter().for_each(exhaustive);
     all
+}
+
+/// 批量命令（带 `ids`）在目录里标成批量；单项命令不标。
+#[test]
+fn batch_flag_matches_the_command_shape() {
+    for command in every_core_command() {
+        let batch = matches!(
+            command,
+            Command::Complete { .. }
+                | Command::Cancel { .. }
+                | Command::Reopen { .. }
+                | Command::SetWhen { .. }
+                | Command::ShiftWhen { .. }
+                | Command::SetDeadline { .. }
+                | Command::ClearDeadline { .. }
+                | Command::ShiftDeadline { .. }
+                | Command::Move { .. }
+                | Command::Reorder { .. }
+                | Command::Nudge { .. }
+                | Command::Delete { .. }
+                | Command::Restore { .. }
+        );
+        let spec = commands::find(command.id()).unwrap();
+        assert_eq!(spec.batch, batch, "{}", spec.id);
+    }
 }
 
 #[test]

@@ -66,8 +66,8 @@ impl Group {
         Ok(())
     }
 
-    /// 写入撤销栈并清空重做栈。没有任何行真正改变时什么都不记，也不清重做。
-    pub(crate) fn record(self, conn: &Connection) -> Result<(), CoreError> {
+    /// 写入撤销栈并清空重做栈。没有任何行真正改变时什么都不记，也不清重做，返回 false。
+    pub(crate) fn record(self, conn: &Connection) -> Result<bool, CoreError> {
         let mut changed = Vec::with_capacity(self.rows.len());
         for row in self.rows {
             let after = image(conn, row.table, &row.id)?;
@@ -76,7 +76,7 @@ impl Group {
             }
         }
         if changed.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         conn.execute("DELETE FROM temp.undo_groups WHERE stack = 'redo'", [])?;
         let group_ref: i64 = conn.query_row(
@@ -93,7 +93,8 @@ impl Group {
         for (n, (row, after)) in changed.iter().enumerate() {
             insert.execute((group_ref, n as i64, row.table, &row.id, &row.before, after))?;
         }
-        trim(conn)
+        trim(conn)?;
+        Ok(true)
     }
 }
 
@@ -101,6 +102,27 @@ impl Group {
 pub(crate) enum Direction {
     Undo,
     Redo,
+}
+
+/// 下一步撤销或重做会改动的行 (表, ID)，按组内顺序；栈空时为空。
+/// 命令层在执行前用它取受影响项的视图成员。
+pub(crate) fn peek(
+    conn: &Connection,
+    direction: Direction,
+) -> Result<Vec<(String, String)>, CoreError> {
+    let from = match direction {
+        Direction::Undo => "undo",
+        Direction::Redo => "redo",
+    };
+    let mut stmt = conn.prepare_cached(
+        "SELECT tbl, row_id FROM temp.undo_rows WHERE group_ref =
+           (SELECT id FROM temp.undo_groups WHERE stack = ?1 ORDER BY pos DESC LIMIT 1)
+         ORDER BY n",
+    )?;
+    let rows = stmt
+        .query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
 }
 
 /// 被撤销/重做改动的一行。

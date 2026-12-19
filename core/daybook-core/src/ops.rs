@@ -1,0 +1,958 @@
+//! 领域命令（T03–T11、T21、§2.3）。每个命令一个写事务：校验期望版本 → 写入 → 记撤销组 →
+//! 重算搜索投影 → 递增 revision；受影响的视图由命令前后的成员差异得出（design.md §2.1）。
+
+use std::collections::HashMap;
+
+use rusqlite::types::Value;
+use rusqlite::{params_from_iter, Connection, OptionalExtension};
+
+use crate::date::Day;
+use crate::domain::{
+    CreateTarget, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ViewKey,
+    WhenInput,
+};
+use crate::store::{bump_revision, index_item, now_ms};
+use crate::undo;
+use crate::views::{self, parse_day};
+use crate::{Command, CoreError, Expected, View};
+
+/// 一次命令的结果：新建的 ID、改动的项与受影响的列表。`revision` 为 `None` 表示没有任何改动，
+/// 事务不提交、不进撤销栈、不发通知。
+pub(crate) struct Applied {
+    pub(crate) created: Option<String>,
+    pub(crate) ids: Vec<String>,
+    pub(crate) views: Vec<View>,
+    pub(crate) lists: Vec<ListKey>,
+    pub(crate) revision: Option<u64>,
+}
+
+/// 排序值的最小间隔：插值比这更密时重排当前列表（design.md §3）。
+const MIN_GAP: f64 = 1e-6;
+
+struct Ctx<'a> {
+    conn: &'a Connection,
+    group: undo::Group,
+    today: Day,
+    now: i64,
+    log_mode: LogMode,
+    /// 本命令改动过的项，按首次改动的顺序。
+    touched: Vec<String>,
+    /// 直接新建或改动的领域、分组标题。
+    lists: Vec<ListKey>,
+}
+
+impl<'a> Ctx<'a> {
+    fn today(&self) -> String {
+        self.today.to_string()
+    }
+
+    fn touch(&mut self, id: &str) -> Result<(), CoreError> {
+        self.group.touch(self.conn, "items", id)?;
+        if !self.touched.iter().any(|t| t == id) {
+            self.touched.push(id.to_owned());
+        }
+        Ok(())
+    }
+
+    /// 改一行的若干列：值都没变时不写，版本号也不动；否则 `version + 1`、`updated_at = now`。
+    fn set(&mut self, id: &str, cols: &[(&str, Value)]) -> Result<(), CoreError> {
+        self.touch(id)?;
+        let sets: Vec<String> = cols
+            .iter()
+            .enumerate()
+            .map(|(n, (c, _))| format!("{c} = ?{}", n + 3))
+            .collect();
+        let differs: Vec<String> = cols
+            .iter()
+            .enumerate()
+            .map(|(n, (c, _))| format!("{c} IS NOT ?{}", n + 3))
+            .collect();
+        let sql = format!(
+            "UPDATE items SET {}, version = version + 1, updated_at = ?2
+             WHERE id = ?1 AND ({})",
+            sets.join(", "),
+            differs.join(" OR ")
+        );
+        let mut values = vec![Value::Text(id.to_owned()), Value::Integer(self.now)];
+        values.extend(cols.iter().map(|(_, v)| v.clone()));
+        self.conn.execute(&sql, params_from_iter(values))?;
+        Ok(())
+    }
+
+    fn item(&self, id: &str) -> Result<views::Loaded, CoreError> {
+        let item = views::load_one(self.conn, id, self.today)?;
+        if item.deleted() {
+            return Err(CoreError::NotFound { id: id.to_owned() });
+        }
+        Ok(item)
+    }
+
+    fn next_sort(&self) -> Result<f64, CoreError> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+}
+
+fn text(s: &str) -> Value {
+    Value::Text(s.to_owned())
+}
+
+fn opt(s: Option<String>) -> Value {
+    s.map(Value::Text).unwrap_or(Value::Null)
+}
+
+/// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
+fn targets(command: &Command) -> Vec<String> {
+    match command {
+        Command::Edit { id, .. } => vec![id.clone()],
+        Command::Complete { ids }
+        | Command::Cancel { ids }
+        | Command::Reopen { ids }
+        | Command::SetWhen { ids, .. }
+        | Command::ShiftWhen { ids, .. }
+        | Command::SetDeadline { ids, .. }
+        | Command::ClearDeadline { ids }
+        | Command::ShiftDeadline { ids, .. }
+        | Command::Move { ids, .. }
+        | Command::Reorder { ids, .. }
+        | Command::Nudge { ids, .. }
+        | Command::Delete { ids }
+        | Command::Restore { ids, .. } => ids.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub(crate) fn run(
+    conn: &Connection,
+    command: &Command,
+    expected: &[Expected],
+    today: Day,
+    log_mode: LogMode,
+) -> Result<Applied, CoreError> {
+    for e in expected {
+        let actual: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM items WHERE id = ?1 AND deleted_at IS NULL",
+                [&e.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match actual {
+            None => return Err(CoreError::NotFound { id: e.id.clone() }),
+            Some(v) if v != e.version => {
+                return Err(CoreError::VersionConflict {
+                    id: e.id.clone(),
+                    expected: e.version,
+                    actual: v,
+                })
+            }
+            Some(_) => {}
+        }
+    }
+    let ids = targets(command);
+    let before = views::membership_map(conn, &ids, today)?;
+    let mut ctx = Ctx {
+        conn,
+        group: undo::Group::new(command.id()),
+        today,
+        now: now_ms(),
+        log_mode,
+        touched: Vec::new(),
+        lists: Vec::new(),
+    };
+    let created = apply(&mut ctx, command)?;
+    let Ctx {
+        group,
+        touched,
+        lists,
+        ..
+    } = ctx;
+    let mut all = ids.clone();
+    all.extend(touched.iter().cloned());
+    let after = views::membership_map(conn, &all, today)?;
+    if !group.record(conn)? {
+        return Ok(Applied {
+            created: None,
+            ids: Vec::new(),
+            views: Vec::new(),
+            lists: Vec::new(),
+            revision: None,
+        });
+    }
+    for id in &touched {
+        index_item(conn, id)?;
+    }
+    let (views, lists) = views::affected([&before, &after], &lists);
+    // 通知里的 ID：命令参数在前（按参数顺序），其余随之改动的项（重排、新建）在后。
+    let mut out = ids;
+    for id in touched {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    Ok(Applied {
+        created,
+        ids: out,
+        views,
+        lists,
+        revision: Some(bump_revision(conn)?),
+    })
+}
+
+fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
+    match command {
+        Command::CreateTodo { title } => create(
+            ctx,
+            &NewTodo {
+                title: title.clone(),
+                ..NewTodo::default()
+            },
+        ),
+        Command::Create(new) => create(ctx, new),
+        Command::CreateProject { title, notes, area } => {
+            if let Some(a) = area {
+                views::ensure_list_exists(ctx.conn, &ListKey::Area(a.clone()))?;
+            }
+            let id = uuid::Uuid::now_v7().to_string();
+            ctx.touch(&id)?;
+            ctx.conn.execute(
+                "INSERT INTO items (id, kind, title, notes, area_id, start_bucket, sort_order,
+                                    created_at, updated_at)
+                 VALUES (?1, 'project', ?2, ?3, ?4, 'anytime', ?5, ?6, ?6)",
+                rusqlite::params![id, title, notes, area, ctx.next_sort()?, ctx.now],
+            )?;
+            Ok(Some(id))
+        }
+        Command::CreateArea { title } => {
+            let id = uuid::Uuid::now_v7().to_string();
+            ctx.group.touch(ctx.conn, "areas", &id)?;
+            ctx.conn.execute(
+                "INSERT INTO areas (id, title, sort_order, created_at, updated_at)
+                 VALUES (?1, ?2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM areas), ?3, ?3)",
+                rusqlite::params![id, title, ctx.now],
+            )?;
+            ctx.lists.push(ListKey::Area(id.clone()));
+            Ok(Some(id))
+        }
+        Command::CreateHeading { project, title } => {
+            let p = ctx.item(project)?;
+            if !p.project() {
+                return Err(invalid(format!("`{project}` is not a project")));
+            }
+            let id = uuid::Uuid::now_v7().to_string();
+            ctx.group.touch(ctx.conn, "headings", &id)?;
+            ctx.conn.execute(
+                "INSERT INTO headings (id, project_id, title, sort_order, updated_at)
+                 VALUES (?1, ?2, ?3,
+                         (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4)",
+                rusqlite::params![id, project, title, ctx.now],
+            )?;
+            ctx.lists.push(ListKey::Heading(id.clone()));
+            ctx.lists.push(ListKey::Project(project.clone()));
+            Ok(Some(id))
+        }
+        Command::Edit { id, title, notes } => {
+            ctx.item(id)?;
+            let mut cols = Vec::new();
+            if let Some(t) = title {
+                cols.push(("title", text(t)));
+            }
+            if let Some(n) = notes {
+                cols.push(("notes", text(n)));
+            }
+            if !cols.is_empty() {
+                ctx.set(id, &cols)?;
+            }
+            Ok(None)
+        }
+        Command::SetWhen { ids, when } => {
+            let today = ctx.today();
+            let (bucket, date, evening) = match when {
+                WhenInput::Today => ("dated", Some(today), 0),
+                WhenInput::Evening => ("dated", Some(today), 1),
+                WhenInput::Anytime => ("anytime", None, 0),
+                WhenInput::Someday => ("someday", None, 0),
+                WhenInput::On(d) => ("dated", Some(parse_day(d)?.to_string()), 0),
+            };
+            for id in ids {
+                ctx.item(id)?;
+                let mut cols = vec![
+                    ("start_bucket", text(bucket)),
+                    ("start_date", opt(date.clone())),
+                    ("evening", Value::Integer(evening)),
+                ];
+                // 提醒挂在 When 日期上：清除排期或改成某天时一并取消（§2.2、UX06）；改日期保留时刻（UX05）。
+                if date.is_none() {
+                    cols.push(("reminder_time", Value::Null));
+                }
+                ctx.set(id, &cols)?;
+            }
+            Ok(None)
+        }
+        Command::ShiftWhen { ids, step } => {
+            for id in ids {
+                let item = ctx.item(id)?;
+                let base = item.start_day().unwrap_or(ctx.today);
+                let date = base.add_days(step.days()).to_string();
+                ctx.set(
+                    id,
+                    &[("start_bucket", text("dated")), ("start_date", text(&date))],
+                )?;
+            }
+            Ok(None)
+        }
+        Command::SetDeadline { ids, deadline } => {
+            let d = parse_day(deadline)?.to_string();
+            set_deadline(ctx, ids, Some(d))?;
+            Ok(None)
+        }
+        Command::ClearDeadline { ids } => {
+            set_deadline(ctx, ids, None)?;
+            Ok(None)
+        }
+        Command::ShiftDeadline { ids, step } => {
+            for id in ids {
+                let item = ctx.item(id)?;
+                let base = item.deadline_day().unwrap_or(ctx.today);
+                set_deadline(
+                    ctx,
+                    std::slice::from_ref(id),
+                    Some(base.add_days(step.days()).to_string()),
+                )?;
+            }
+            Ok(None)
+        }
+        Command::Complete { ids } => close(ctx, ids, ItemStatus::Completed),
+        Command::Cancel { ids } => close(ctx, ids, ItemStatus::Canceled),
+        Command::Reopen { ids } => {
+            for id in ids {
+                ctx.item(id)?;
+                ctx.set(
+                    id,
+                    &[
+                        ("status", text("open")),
+                        ("closed_at", Value::Null),
+                        ("closed_day", Value::Null),
+                        ("log_mode", Value::Null),
+                        ("logged_at", Value::Null),
+                    ],
+                )?;
+            }
+            Ok(None)
+        }
+        Command::LogCompleted => {
+            let pending: Vec<String> = ctx
+                .conn
+                .prepare_cached(
+                    "SELECT id FROM items WHERE status != 'open' AND logged_at IS NULL
+                       AND deleted_at IS NULL ORDER BY closed_at, id",
+                )?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            for id in pending {
+                ctx.set(&id, &[("logged_at", Value::Integer(ctx.now))])?;
+            }
+            Ok(None)
+        }
+        Command::Move { ids, to } => {
+            check_destination(ctx, to)?;
+            for id in ids {
+                let item = ctx.item(id)?;
+                move_to(ctx, &item, to)?;
+            }
+            Ok(None)
+        }
+        Command::Reorder {
+            ids,
+            list,
+            after,
+            before,
+        } => {
+            for id in ids {
+                ctx.item(id)?;
+            }
+            place(ctx, list, ids, after.as_deref(), before.as_deref())?;
+            Ok(None)
+        }
+        Command::Nudge {
+            ids,
+            list,
+            direction,
+        } => {
+            nudge(ctx, list, ids, *direction)?;
+            Ok(None)
+        }
+        Command::Delete { ids } => {
+            for id in ids {
+                ctx.item(id)?;
+                ctx.touch(id)?;
+                // 已在垃圾箱的不改回收时间。项目只标记自己：子项随项目不可见，恢复时原样回来。
+                ctx.conn.execute(
+                    "UPDATE items SET trashed_at = ?2, version = version + 1, updated_at = ?2
+                     WHERE id = ?1 AND trashed_at IS NULL",
+                    rusqlite::params![id, ctx.now],
+                )?;
+            }
+            Ok(None)
+        }
+        Command::Restore { ids, to } => {
+            if let Some(to) = to {
+                check_destination(ctx, to)?;
+            }
+            let mut missing = Vec::new();
+            for id in ids {
+                let item = ctx.item(id)?;
+                if !item.row.trashed {
+                    return Err(invalid(format!("`{id}` is not in the trash")));
+                }
+                if to.is_none() && !home_exists(ctx.conn, &item)? {
+                    missing.push(id.clone());
+                }
+            }
+            if !missing.is_empty() {
+                return Err(CoreError::RestoreTargetMissing { ids: missing });
+            }
+            for id in ids {
+                if let Some(to) = to {
+                    let item = ctx.item(id)?;
+                    move_to(ctx, &item, to)?;
+                }
+                ctx.set(id, &[("trashed_at", Value::Null)])?;
+                // 垃圾箱优先；恢复时重新判断是否已到归档日（§2.3）。
+                let item = ctx.item(id)?;
+                if item.row.status != ItemStatus::Open
+                    && !item.row.logged
+                    && item.log_mode() == Some(LogMode::NextDay)
+                    && item.closed().is_some_and(|d| d < ctx.today)
+                {
+                    ctx.set(id, &[("logged_at", Value::Integer(ctx.now))])?;
+                }
+            }
+            Ok(None)
+        }
+        Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
+    }
+}
+
+fn invalid(reason: String) -> CoreError {
+    CoreError::Invalid { reason }
+}
+
+/// UX01：标题只有空白时存成空标题；标题和备注都空的新建不入库、不占撤销。
+fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError> {
+    let title = if new.title.trim().is_empty() {
+        ""
+    } else {
+        new.title.as_str()
+    };
+    if title.is_empty() && new.notes.trim().is_empty() {
+        return Ok(None);
+    }
+    let today = ctx.today();
+    let (mut bucket, mut date, mut evening) = ("anytime", None, 0);
+    let (mut area, mut project, mut heading) = (None, None, None);
+    match &new.target {
+        CreateTarget::Inbox => bucket = "inbox",
+        CreateTarget::Today => (bucket, date) = ("dated", Some(today)),
+        CreateTarget::Evening => (bucket, date, evening) = ("dated", Some(today), 1),
+        CreateTarget::Upcoming => {
+            (bucket, date) = ("dated", Some(ctx.today.add_days(1).to_string()));
+        }
+        CreateTarget::Anytime => {}
+        CreateTarget::Someday => bucket = "someday",
+        CreateTarget::Area(a) => {
+            views::ensure_list_exists(ctx.conn, &ListKey::Area(a.clone()))?;
+            area = Some(a.clone());
+        }
+        CreateTarget::Project(p) => {
+            if !ctx.item(p)?.project() {
+                return Err(invalid(format!("`{p}` is not a project")));
+            }
+            project = Some(p.clone());
+        }
+        CreateTarget::Heading(h) => {
+            project = Some(heading_project(ctx.conn, h)?);
+            heading = Some(h.clone());
+        }
+    }
+    // 在选中行下方新建：放进那一行所在的分组标题。
+    if let (Some(after), CreateTarget::Project(_)) = (&new.after, &new.target) {
+        heading = ctx.item(after)?.row.heading_id;
+    }
+    let id = uuid::Uuid::now_v7().to_string();
+    ctx.touch(&id)?;
+    ctx.conn.execute(
+        "INSERT INTO items (id, kind, title, notes, area_id, project_id, heading_id, start_bucket,
+                            start_date, evening, sort_order, created_at, updated_at)
+         VALUES (?1, 'todo', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+        rusqlite::params![
+            id,
+            title,
+            new.notes,
+            area,
+            project,
+            heading,
+            bucket,
+            date,
+            evening,
+            ctx.next_sort()?,
+            ctx.now
+        ],
+    )?;
+    if let Some(after) = &new.after {
+        let list = match (&new.target, &heading) {
+            (CreateTarget::Inbox, _) => Some(OrderList::Inbox),
+            (CreateTarget::Today, _) => Some(OrderList::Today),
+            (CreateTarget::Evening, _) => Some(OrderList::Evening),
+            (CreateTarget::Anytime, _) => Some(OrderList::Anytime),
+            (CreateTarget::Someday, _) => Some(OrderList::Someday),
+            (CreateTarget::Area(a), _) => Some(OrderList::Area(a.clone())),
+            (_, Some(h)) => Some(OrderList::Heading(h.clone())),
+            (CreateTarget::Project(p), None) => Some(OrderList::Project(p.clone())),
+            // 计划按日期排，没有手动顺序。
+            _ => None,
+        };
+        if let Some(list) = list {
+            place(ctx, &list, std::slice::from_ref(&id), Some(after), None)?;
+        }
+    }
+    Ok(Some(id))
+}
+
+fn set_deadline(
+    ctx: &mut Ctx<'_>,
+    ids: &[String],
+    deadline: Option<String>,
+) -> Result<(), CoreError> {
+    for id in ids {
+        let item = ctx.item(id)?;
+        let mut cols = vec![("deadline", opt(deadline.clone()))];
+        // Daybook 边界：仅给收件箱项设截止日时转为随时（§2.2）。
+        if deadline.is_some() && item.row.when == crate::When::Inbox {
+            cols.push(("start_bucket", text("anytime")));
+        }
+        ctx.set(id, &cols)?;
+    }
+    Ok(())
+}
+
+/// 完成或取消：记录关闭时刻、关闭日和当时的入日志模式；立即模式同一事务入日志（§2.3）。
+/// 已关闭的项不改：完成与取消互不覆盖，重开走 `Reopen`。
+fn close(
+    ctx: &mut Ctx<'_>,
+    ids: &[String],
+    status: ItemStatus,
+) -> Result<Option<String>, CoreError> {
+    for id in ids {
+        let item = ctx.item(id)?;
+        if item.row.status != ItemStatus::Open {
+            continue;
+        }
+        let logged = if ctx.log_mode == LogMode::Immediate {
+            Value::Integer(ctx.now)
+        } else {
+            Value::Null
+        };
+        ctx.set(
+            id,
+            &[
+                ("status", text(status.as_str())),
+                ("closed_at", Value::Integer(ctx.now)),
+                ("closed_day", text(&ctx.today())),
+                ("log_mode", text(ctx.log_mode.as_str())),
+                ("logged_at", logged),
+            ],
+        )?;
+    }
+    Ok(None)
+}
+
+fn heading_project(conn: &Connection, heading: &str) -> Result<String, CoreError> {
+    conn.query_row(
+        "SELECT project_id FROM headings WHERE id = ?1 AND deleted_at IS NULL",
+        [heading],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound {
+        id: heading.to_owned(),
+    })
+}
+
+/// 目标列表存在且可用：回收或删除的项目不能再放东西进去。
+fn check_destination(ctx: &Ctx<'_>, to: &ListTarget) -> Result<(), CoreError> {
+    match to {
+        ListTarget::Inbox | ListTarget::NoList => Ok(()),
+        ListTarget::Area(a) => views::ensure_list_exists(ctx.conn, &ListKey::Area(a.clone())),
+        ListTarget::Project(p) => {
+            let item = ctx.item(p)?;
+            if !item.project() || item.row.trashed {
+                return Err(CoreError::NotFound { id: p.clone() });
+            }
+            Ok(())
+        }
+        ListTarget::Heading(h) => {
+            let p = heading_project(ctx.conn, h)?;
+            check_destination(ctx, &ListTarget::Project(p))
+        }
+    }
+}
+
+/// 移动到另一个列表，放在末尾。移入领域或项目且没有排期时改为随时（§2.2）。
+fn move_to(ctx: &mut Ctx<'_>, item: &views::Loaded, to: &ListTarget) -> Result<(), CoreError> {
+    let id = item.row.id.clone();
+    let is_project = item.project();
+    let inbox = item.row.when == crate::When::Inbox;
+    let unfiled = |cols: &mut Vec<(&str, Value)>| {
+        if inbox {
+            cols.push(("start_bucket", text("anytime")));
+        }
+    };
+    let mut cols: Vec<(&str, Value)> = match to {
+        ListTarget::Inbox => {
+            if is_project {
+                return Err(invalid("a project cannot go to the inbox".into()));
+            }
+            vec![
+                ("area_id", Value::Null),
+                ("project_id", Value::Null),
+                ("heading_id", Value::Null),
+                ("start_bucket", text("inbox")),
+                ("start_date", Value::Null),
+                ("evening", Value::Integer(0)),
+                ("reminder_time", Value::Null),
+            ]
+        }
+        ListTarget::NoList => vec![
+            ("area_id", Value::Null),
+            ("project_id", Value::Null),
+            ("heading_id", Value::Null),
+        ],
+        ListTarget::Area(a) => {
+            let mut c = vec![
+                ("project_id", Value::Null),
+                ("heading_id", Value::Null),
+                ("area_id", text(a)),
+            ];
+            unfiled(&mut c);
+            c
+        }
+        ListTarget::Project(p) | ListTarget::Heading(p) if is_project => {
+            return Err(invalid(format!("project `{id}` cannot move into `{p}`")));
+        }
+        ListTarget::Project(p) => {
+            let mut c = vec![
+                ("area_id", Value::Null),
+                ("heading_id", Value::Null),
+                ("project_id", text(p)),
+            ];
+            unfiled(&mut c);
+            c
+        }
+        ListTarget::Heading(h) => {
+            let p = heading_project(ctx.conn, h)?;
+            let mut c = vec![
+                ("area_id", Value::Null),
+                ("project_id", text(&p)),
+                ("heading_id", text(h)),
+            ];
+            unfiled(&mut c);
+            c
+        }
+    };
+    let same_place = match to {
+        ListTarget::Area(a) => item.row.area_id.as_deref() == Some(a),
+        ListTarget::Project(p) => {
+            item.row.project_id.as_deref() == Some(p) && item.row.heading_id.is_none()
+        }
+        ListTarget::Heading(h) => item.row.heading_id.as_deref() == Some(h),
+        _ => false,
+    };
+    if !same_place
+        && matches!(
+            to,
+            ListTarget::Area(_) | ListTarget::Project(_) | ListTarget::Heading(_)
+        )
+    {
+        cols.push(("sort_order", Value::Real(ctx.next_sort()?)));
+    }
+    ctx.set(&id, &cols)
+}
+
+/// 回收前的归属还在（UX08）：项目未回收、未删除；分组标题、领域未删除。
+fn home_exists(conn: &Connection, item: &views::Loaded) -> Result<bool, CoreError> {
+    let r = &item.row;
+    if let Some(p) = &r.project_id {
+        let ok: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND kind = 'project'
+               AND trashed_at IS NULL AND deleted_at IS NULL)",
+            [p],
+            |row| row.get(0),
+        )?;
+        if !ok {
+            return Ok(false);
+        }
+    }
+    if let Some(h) = &r.heading_id {
+        let ok: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM headings WHERE id = ?1 AND deleted_at IS NULL)",
+            [h],
+            |row| row.get(0),
+        )?;
+        if !ok {
+            return Ok(false);
+        }
+    }
+    if let Some(a) = &r.area_id {
+        let ok: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM areas WHERE id = ?1 AND deleted_at IS NULL)",
+            [a],
+            |row| row.get(0),
+        )?;
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn order_column(list: &OrderList) -> &'static str {
+    match list {
+        OrderList::Today | OrderList::Evening => "today_order",
+        _ => "sort_order",
+    }
+}
+
+/// 把 `ids` 按给定顺序放在相邻两行 `after` 与 `before` 之间（design.md §3：界面只传相邻 ID）。
+/// 两个都不传表示放到末尾。邻居不在列表里或不相邻说明界面的视图已过期，返回冲突。
+/// 今天的两组用独立的 `today_order`，不影响项目内顺序（T08）；拖进今晚即设为今晚。
+fn place(
+    ctx: &mut Ctx<'_>,
+    list: &OrderList,
+    ids: &[String],
+    after: Option<&str>,
+    before: Option<&str>,
+) -> Result<(), CoreError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    for id in ids {
+        if after == Some(id.as_str()) || before == Some(id.as_str()) {
+            return Err(invalid(format!("`{id}` cannot be its own neighbour")));
+        }
+    }
+    match list {
+        OrderList::Evening => {
+            for id in ids {
+                ctx.set(
+                    id,
+                    &[
+                        ("start_bucket", text("dated")),
+                        ("start_date", text(&ctx.today())),
+                        ("evening", Value::Integer(1)),
+                    ],
+                )?;
+            }
+        }
+        OrderList::Today => {
+            for id in ids {
+                let item = ctx.item(id)?;
+                let in_today = item
+                    .membership(ctx.today)
+                    .contains(&ViewKey::System(View::Today));
+                if !in_today || item.start_day() == Some(ctx.today) {
+                    ctx.set(
+                        id,
+                        &[
+                            ("start_bucket", text("dated")),
+                            ("start_date", text(&ctx.today())),
+                            ("evening", Value::Integer(0)),
+                        ],
+                    )?;
+                }
+            }
+        }
+        _ => {}
+    }
+    let order = views::ordered(ctx.conn, list, ctx.today)?;
+    for id in ids {
+        if !order.iter().any(|(x, _)| x == id) {
+            return Err(invalid(format!("`{id}` is not in this list")));
+        }
+    }
+    let mut rest: Vec<(String, Option<f64>)> = order
+        .into_iter()
+        .filter(|(x, _)| !ids.contains(x))
+        .collect();
+    let pos = |rest: &[(String, Option<f64>)], id: &str| rest.iter().position(|(x, _)| x == id);
+    let (lo, hi) = match (after, before) {
+        (None, None) => (rest.len().checked_sub(1), None),
+        (Some(a), None) => {
+            let i = pos(&rest, a).ok_or_else(|| conflict(a))?;
+            (Some(i), (i + 1 < rest.len()).then_some(i + 1))
+        }
+        (None, Some(b)) => {
+            let j = pos(&rest, b).ok_or_else(|| conflict(b))?;
+            (j.checked_sub(1), Some(j))
+        }
+        (Some(a), Some(b)) => {
+            let i = pos(&rest, a).ok_or_else(|| conflict(a))?;
+            let j = pos(&rest, b).ok_or_else(|| conflict(b))?;
+            if j != i + 1 {
+                return Err(conflict(b));
+            }
+            (Some(i), Some(j))
+        }
+    };
+    let column = order_column(list);
+    let n = ids.len() as f64;
+    let gap_ok = |rest: &[(String, Option<f64>)]| {
+        let lo_v = lo.and_then(|i| rest[i].1);
+        let hi_v = hi.and_then(|j| rest[j].1);
+        let needs =
+            lo.is_some_and(|i| rest[i].1.is_none()) || hi.is_some_and(|j| rest[j].1.is_none());
+        !needs
+            && match (lo_v, hi_v) {
+                (Some(l), Some(h)) => (h - l) / (n + 1.0) > MIN_GAP,
+                _ => true,
+            }
+    };
+    if !gap_ok(&rest) {
+        // 精度不足或今天组里还有没排过的行：只重排当前列表，保持显示顺序。
+        for (k, (id, value)) in rest.iter_mut().enumerate() {
+            let v = (k + 1) as f64;
+            ctx.set(id, &[(column, Value::Real(v))])?;
+            *value = Some(v);
+        }
+    }
+    let lo_v = lo.and_then(|i| rest[i].1);
+    let hi_v = hi.and_then(|j| rest[j].1);
+    let (start, step) = match (lo_v, hi_v) {
+        (Some(l), Some(h)) => (l, (h - l) / (n + 1.0)),
+        (Some(l), None) => (l, 1.0),
+        (None, Some(h)) => (h - n - 1.0, 1.0),
+        (None, None) => (0.0, 1.0),
+    };
+    for (k, id) in ids.iter().enumerate() {
+        let v = start + step * (k + 1) as f64;
+        ctx.set(id, &[(column, Value::Real(v))])?;
+    }
+    Ok(())
+}
+
+fn conflict(id: &str) -> CoreError {
+    CoreError::Conflict { id: id.to_owned() }
+}
+
+/// ⌘↑ ⌘↓ ⌥⌘↑ ⌥⌘↓：选中项作为一块挪一格或挪到两端，保持彼此的显示顺序。
+fn nudge(ctx: &mut Ctx<'_>, list: &OrderList, ids: &[String], dir: Nudge) -> Result<(), CoreError> {
+    for id in ids {
+        ctx.item(id)?;
+    }
+    let order: Vec<String> = views::ordered(ctx.conn, list, ctx.today)?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let picked: Vec<String> = order.iter().filter(|x| ids.contains(x)).cloned().collect();
+    if picked.len() != ids.len() {
+        let stray = ids
+            .iter()
+            .find(|id| !order.contains(id))
+            .expect("one is missing");
+        return Err(invalid(format!("`{stray}` is not in this list")));
+    }
+    let rest: Vec<&String> = order.iter().filter(|x| !ids.contains(x)).collect();
+    let first = order.iter().position(|x| ids.contains(x)).unwrap_or(0);
+    let last = order.iter().rposition(|x| ids.contains(x)).unwrap_or(0);
+    let (after, before) = match dir {
+        Nudge::Up => {
+            if first == 0 {
+                return Ok(());
+            }
+            let prev = &order[first - 1];
+            let j = rest
+                .iter()
+                .position(|x| *x == prev)
+                .expect("prev is not picked");
+            (
+                j.checked_sub(1).map(|i| rest[i].clone()),
+                Some(prev.clone()),
+            )
+        }
+        Nudge::Down => {
+            if last + 1 >= order.len() {
+                return Ok(());
+            }
+            let next = &order[last + 1];
+            let i = rest
+                .iter()
+                .position(|x| *x == next)
+                .expect("next is not picked");
+            (Some(next.clone()), rest.get(i + 1).map(|x| (*x).clone()))
+        }
+        Nudge::Top => (None, rest.first().map(|x| (*x).clone())),
+        Nudge::Bottom => (rest.last().map(|x| (*x).clone()), None),
+    };
+    if after.is_none() && before.is_none() {
+        return Ok(());
+    }
+    place(ctx, list, &picked, after.as_deref(), before.as_deref())
+}
+
+/// DayClock 的补归档：`next_day` 模式、关闭日早于今天的未归档项。系统维护，不进撤销栈。
+pub(crate) fn archive_due(conn: &Connection, today: Day) -> Result<Vec<String>, CoreError> {
+    let now = now_ms();
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "UPDATE items SET logged_at = ?2, version = version + 1, updated_at = ?2
+             WHERE log_mode = 'next_day' AND logged_at IS NULL AND closed_day < ?1
+               AND deleted_at IS NULL
+             RETURNING id",
+        )?
+        .query_map(rusqlite::params![today.to_string(), now], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut ids = ids;
+    ids.sort();
+    Ok(ids)
+}
+
+/// 删除前的影响：选中项、随项目回收的子任务与分组标题（UX07）。只读。
+pub(crate) fn delete_preview(
+    conn: &Connection,
+    ids: &[String],
+    today: Day,
+) -> Result<crate::DeletePreview, CoreError> {
+    let mut preview = crate::DeletePreview::default();
+    let mut seen: HashMap<String, ()> = HashMap::new();
+    for id in ids {
+        let item = views::load_one(conn, id, today)?;
+        if item.deleted() {
+            return Err(CoreError::NotFound { id: id.clone() });
+        }
+        if seen.insert(id.clone(), ()).is_none() {
+            preview.items += 1;
+        }
+        if item.project() {
+            let children: Vec<String> = conn
+                .prepare_cached(
+                    "SELECT id FROM items WHERE project_id = ?1 AND deleted_at IS NULL AND trashed_at IS NULL",
+                )?
+                .query_map([id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            for c in children {
+                if seen.insert(c, ()).is_none() {
+                    preview.items += 1;
+                }
+            }
+            preview.headings += conn.query_row(
+                "SELECT COUNT(*) FROM headings WHERE project_id = ?1 AND deleted_at IS NULL",
+                [id],
+                |r| r.get::<_, i64>(0),
+            )? as usize;
+        }
+    }
+    Ok(preview)
+}

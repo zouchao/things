@@ -1,0 +1,293 @@
+//! 领域值类型（requirements.md §2）：命令参数、视图结果的行与分组。
+//! 字段名与 design.md §3 的列一致，FFI 只做类型转换。
+
+use crate::View;
+
+/// 业务状态，含取消。`Status` 只有开放/完成两种，留给 A0 的收件箱查询和 FFI。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemStatus {
+    Open,
+    Completed,
+    Canceled,
+}
+
+impl ItemStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ItemStatus::Open => "open",
+            ItemStatus::Completed => "completed",
+            ItemStatus::Canceled => "canceled",
+        }
+    }
+
+    pub(crate) fn parse(s: &str) -> ItemStatus {
+        match s {
+            "completed" => ItemStatus::Completed,
+            "canceled" => ItemStatus::Canceled,
+            _ => ItemStatus::Open,
+        }
+    }
+}
+
+/// When（计划日期），对应 `start_bucket` + `start_date` + `evening`。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum When {
+    /// 未整理。
+    Inbox,
+    Anytime,
+    Someday,
+    /// 具体日期；`evening` 只在计划日当晚分到今晚组。
+    On {
+        date: String,
+        evening: bool,
+    },
+}
+
+/// 设置 When 的命令参数。「清除排期」就是 `Anytime`（§2.2：清除已有排期回随时，不回收件箱）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhenInput {
+    Today,
+    /// 今天的今晚组。
+    Evening,
+    Anytime,
+    Someday,
+    /// 具体日期 `YYYY-MM-DD`。今天也可以；今晚用 `Evening`。
+    On(String),
+}
+
+/// 开始日期或截止日期按天、按周微调（⌃] ⌃[ ⌃⇧] ⌃⇧[ 以及截止日的 ⌃. ⌃,）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayStep {
+    NextDay,
+    PrevDay,
+    NextWeek,
+    PrevWeek,
+}
+
+impl DayStep {
+    pub(crate) fn days(self) -> i64 {
+        match self {
+            DayStep::NextDay => 1,
+            DayStep::PrevDay => -1,
+            DayStep::NextWeek => 7,
+            DayStep::PrevWeek => -7,
+        }
+    }
+}
+
+/// 移动目标（T08、T26b）。垃圾箱不是目标：删除用 `Command::Delete`。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ListTarget {
+    /// 回收件箱：清除归属和排期，保留截止日。
+    Inbox,
+    /// 不属于任何领域或项目，排期不变（UX08 的「无项目」）。
+    NoList,
+    Area(String),
+    Project(String),
+    Heading(String),
+}
+
+/// 新建任务放在哪个列表，属性取该列表的默认值（ui-design.md §5.12）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreateTarget {
+    Inbox,
+    Today,
+    Evening,
+    /// 计划视图里新建：明天开始。
+    Upcoming,
+    Anytime,
+    Someday,
+    Area(String),
+    Project(String),
+    Heading(String),
+}
+
+/// 新建一个任务。`after` 是选中行：新任务插在它下面（Space）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTodo {
+    pub title: String,
+    pub notes: String,
+    pub target: CreateTarget,
+    pub after: Option<String>,
+}
+
+impl Default for NewTodo {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            notes: String::new(),
+            target: CreateTarget::Inbox,
+            after: None,
+        }
+    }
+}
+
+/// 命令期望的对象版本（design.md §2.1）：界面读到的 `ItemRow.version`。
+/// 不符时返回 `conflict`，不覆盖别处的新值。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expected {
+    pub id: String,
+    pub version: i64,
+}
+
+/// 可以手动排序的列表。今天用独立的 `today_order`，其余用容器内的 `sort_order`（T08）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum OrderList {
+    /// 今天的普通组。放进来的今晚项回到普通组。
+    Today,
+    /// 今天的今晚组。放进来的项改为今天今晚。
+    Evening,
+    Inbox,
+    Anytime,
+    Someday,
+    Area(String),
+    Project(String),
+    Heading(String),
+}
+
+/// 键盘挪动（⌘↑ ⌘↓ ⌥⌘↑ ⌥⌘↓）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nudge {
+    Up,
+    Down,
+    Top,
+    Bottom,
+}
+
+/// 设置「移入日志」（§2.3）。只影响之后关闭的项：关闭时把当时的模式写进 `log_mode`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LogMode {
+    Immediate,
+    #[default]
+    NextDay,
+    Manual,
+}
+
+impl LogMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LogMode::Immediate => "immediate",
+            LogMode::NextDay => "next_day",
+            LogMode::Manual => "manual",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<LogMode> {
+        match s {
+            "immediate" => Some(LogMode::Immediate),
+            "next_day" => Some(LogMode::NextDay),
+            "manual" => Some(LogMode::Manual),
+            _ => None,
+        }
+    }
+}
+
+/// 领域、项目、分组标题：系统视图以外可以查询的列表，也是 `ChangeSet.lists` 的元素。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ListKey {
+    Area(String),
+    Project(String),
+    Heading(String),
+}
+
+/// 可查询的列表：七个系统视图或一个容器。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ViewKey {
+    System(View),
+    List(ListKey),
+}
+
+/// 列表中的一行（任务或项目）。视图成员、分组、旗标都由核心算好。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemRow {
+    pub id: String,
+    /// `todo` 或 `project`。
+    pub kind: String,
+    pub title: String,
+    pub notes: String,
+    pub status: ItemStatus,
+    pub when: When,
+    pub deadline: Option<String>,
+    pub reminder_time: Option<String>,
+    pub area_id: Option<String>,
+    pub project_id: Option<String>,
+    pub heading_id: Option<String>,
+    /// 所属项目或领域的名字：今天、随时等聚合视图显示在行尾。
+    pub container_title: Option<String>,
+    pub closed_day: Option<String>,
+    pub logged: bool,
+    pub trashed: bool,
+    /// 属于今天：非今天视图据此显示星标。
+    pub in_today: bool,
+    /// 截止日已过（早于今天，或关闭项早于关闭日）。截止日就是今天不算过期。
+    pub overdue: bool,
+    /// 乐观并发：命令带上这个版本，别处改过时返回 `conflict`（design.md §2.1）。
+    pub version: i64,
+}
+
+/// 列表里的分组。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SectionKind {
+    /// 不分组的列表、今天的普通组、项目里不在分组标题下的任务。
+    Plain,
+    /// 今天的今晚组。
+    Evening,
+    /// 计划视图未来 7 天中的一天。
+    Day(String),
+    /// 计划视图 7 天之后的一个月（值为该月 1 日）。
+    Month(String),
+    /// 日志按关闭日分组。
+    ClosedOn(String),
+    /// 项目里的一个分组标题。
+    Heading { id: String, title: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Section {
+    pub kind: SectionKind,
+    pub rows: Vec<ItemRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ViewResult {
+    pub sections: Vec<Section>,
+}
+
+impl ViewResult {
+    pub fn rows(&self) -> impl Iterator<Item = &ItemRow> {
+        self.sections.iter().flat_map(|s| s.rows.iter())
+    }
+}
+
+/// 删除前的影响说明（UX07：显示受影响数量，取消不写入）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DeletePreview {
+    /// 被选中的项加上项目里随之回收的任务。
+    pub items: usize,
+    /// 随项目一起不可见的分组标题。
+    pub headings: usize,
+}
+
+/// 侧边栏：系统视图的未完成任务数、领域、可见项目（休眠和已关闭的不在其中）。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sidebar {
+    pub counts: Vec<(View, usize)>,
+    pub areas: Vec<AreaRow>,
+    pub projects: Vec<ProjectRow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaRow {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectRow {
+    pub id: String,
+    pub title: String,
+    pub area_id: Option<String>,
+    /// 进度环：已完成 / (已完成 + 未完成)，不含已取消（T07）。
+    pub open: usize,
+    pub completed: usize,
+}

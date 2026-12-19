@@ -48,6 +48,17 @@
       "batch": false,
       "enabled": true,
       "group": "create",
+      "id": "area.create",
+      "milestone": "m1",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.area.create",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "create",
       "id": "heading.create",
       "milestone": "m1",
       "requirement": "T07",
@@ -166,6 +177,17 @@
       "scope": "list"
     },
     {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "todo.reopen",
+      "milestone": "m1",
+      "requirement": "T05",
+      "requires_selection": true,
+      "resource_key": "command.todo.reopen",
+      "scope": "list"
+    },
+    {
       "batch": false,
       "enabled": true,
       "group": "edit",
@@ -185,6 +207,17 @@
       "requirement": "T03",
       "requires_selection": true,
       "resource_key": "command.todo.delete",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "todo.restore",
+      "milestone": "m1",
+      "requirement": "T21",
+      "requires_selection": true,
+      "resource_key": "command.todo.restore",
       "scope": "list"
     },
     {
@@ -312,6 +345,17 @@
       "batch": true,
       "enabled": true,
       "group": "move",
+      "id": "todo.reorder",
+      "milestone": "m1",
+      "requirement": "T08",
+      "requires_selection": true,
+      "resource_key": "command.todo.reorder",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "move",
       "id": "todo.move_up",
       "milestone": "m1",
       "requirement": "T08",
@@ -411,6 +455,17 @@
       "batch": true,
       "enabled": true,
       "group": "dates",
+      "id": "when.set",
+      "milestone": "m1",
+      "requirement": "T06",
+      "requires_selection": true,
+      "resource_key": "command.when.set",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
       "id": "when.next_day",
       "milestone": "m1",
       "requirement": "T04",
@@ -460,6 +515,17 @@
       "requirement": "T04",
       "requires_selection": true,
       "resource_key": "command.deadline.set",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
+      "id": "deadline.clear",
+      "milestone": "m1",
+      "requirement": "T04",
+      "requires_selection": true,
+      "resource_key": "command.deadline.clear",
       "scope": "list"
     },
     {
