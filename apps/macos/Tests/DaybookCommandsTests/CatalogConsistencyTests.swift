@@ -14,7 +14,9 @@ final class CatalogConsistencyTests: XCTestCase {
         for id in ["todo.create", "todo.complete", "edit.undo", "nav.quick_find"] {
             XCTAssertEqual(catalog[id]?.isEnabled, true, id)
         }
-        XCTAssertEqual(catalog["repeat.set"]?.isEnabled, false)
+        // repeat.set 随 C1 提前交付（DELIVERED_EARLY）；reminder.set 还是 M2、未启用。
+        XCTAssertEqual(catalog["repeat.set"]?.isEnabled, true)
+        XCTAssertEqual(catalog["reminder.set"]?.isEnabled, false)
         XCTAssertEqual(catalog["todo.complete"]?.scope, .list)
         XCTAssertEqual(catalog["todo.complete"]?.batch, true)
     }

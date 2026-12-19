@@ -462,7 +462,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     /// 预测行的 ID 是 `模板ID@期次`（核心约定）。
-    static func forecastKey(_ id: TaskID) -> (TaskID, LocalDay)? {
+    public static func forecastKey(_ id: TaskID) -> (TaskID, LocalDay)? {
         guard let at = id.lastIndex(of: "@"), let day = LocalDay(String(id[id.index(after: at)...])) else { return nil }
         return (String(id[..<at]), day)
     }

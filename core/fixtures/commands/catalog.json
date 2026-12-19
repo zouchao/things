@@ -574,7 +574,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.set",
       "milestone": "m2",
@@ -585,7 +585,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.edit",
       "milestone": "m2",
@@ -596,7 +596,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.pause",
       "milestone": "m2",
@@ -607,7 +607,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.resume",
       "milestone": "m2",
@@ -618,7 +618,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.stop",
       "milestone": "m2",
@@ -629,7 +629,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.create_next",
       "milestone": "m2",
@@ -640,7 +640,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.skip",
       "milestone": "m2",
@@ -651,7 +651,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.complete_occurrence",
       "milestone": "m2",

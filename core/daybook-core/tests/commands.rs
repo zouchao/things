@@ -313,8 +313,8 @@ fn m1_keyboard_loop_is_enabled() {
 
 #[test]
 fn later_commands_are_registered_but_not_enabled() {
+    // repeat.set 已随 C1 提前交付（DELIVERED_EARLY），这里只留尚未交付的例子。
     for (id, milestone) in [
-        ("repeat.set", Milestone::M2),
         ("reminder.set", Milestone::M2),
         ("tags.edit", Milestone::M2),
         ("window.new", Milestone::V1_1),
