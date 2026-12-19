@@ -9,7 +9,7 @@
 | 层 | macOS | Windows | 说明 |
 |---|---|---|---|
 | 界面 | Swift · SwiftUI + AppKit | C# · WinUI 3（Windows App SDK） | 各自原生；列表、拖拽等关键控件用平台最成熟的组件 |
-| 绑定 | UniFFI 生成 Swift 接口 | UniFFI 的 C# 绑定生成器（备选：C ABI + P/Invoke） | 界面层像调用本地库一样调用核心 |
+| 绑定 | UniFFI 生成 Swift 接口 | UniFFI 的 C# 绑定生成器 NordSecurity `uniffi-bindgen-cs`，版本随 UniFFI 小版本锁定（备选：C ABI + P/Invoke） | 界面层像调用本地库一样调用核心 |
 | 核心 | Rust 库（`core/`） | 同一份 | 数据、视图规则、重复规则、撤销、提醒排期、搜索、同步 |
 | 存储 | SQLite（rusqlite，WAL，FTS5） | 同一份 | 一个本地文件，离线可用 |
 
@@ -47,10 +47,11 @@
 2. **所有写操作走 CommandBus**，统一实现事务、撤销和变更通知。界面层不直接写库。
 3. **视图是查询，不是存储**。没有 `refresh_today()` 这类物化步骤；DayClock 只负责在日期变化时通知界面重查。
 4. **平台能力放在界面层，核心保持纯粹**。凡是要调用系统 API 的能力（通知、全局快捷键、日历读取、钥匙串），都由各平台的 Swift / C# 代码实现。核心只负责"算出该做什么"，比如 ReminderPlanner 算出未来要预约哪些通知，由界面层交给系统执行。这样核心可以在任何机器上做单元测试。
-5. **核心接口是两个界面的唯一契约**。只导出版本化 DTO、稳定命令 ID 和结构化错误（错误码、参数、可否重试），不暴露 SQL、平台对象或翻译文案。破坏性变化必须同时更新两端绑定及契约样例。
+5. **核心接口是两个界面的唯一契约**。只导出版本化 DTO、稳定命令 ID 和结构化错误（错误码、参数、可否重试），不暴露 SQL、平台对象或翻译文案。破坏性变化必须同时更新两端绑定及契约样例。UniFFI 升级受 Swift 与 C# 两个生成器共同约束：`uniffi-bindgen-cs` 每个版本只对应一个 UniFFI 小版本，要等它发版才能升。
 
 ### 2.1 并发与生命周期
 
+- 变更通知在命令提交、释放核心锁之后，于发命令的线程上同步调用；界面层自行切回主线程。监听器出错（Swift / C# 抛出的异常在 Rust 侧表现为 panic）只记日志，**不改变已提交命令的结果**，也不影响其他监听器，否则界面会把成功当失败而重试。`subscribe` 返回令牌，窗口销毁时 `unsubscribe(token)`，重复取消返回 false。
 - 每库一个写队列，读操作使用独立短快照；FFI 异步提交，主线程只应用结果。命令带 `command_id`、来源和期望对象版本；旧版本写返回冲突与最新值，不覆盖未保存输入。相同命令重试返回原结果。
 - 同一事务校验、更新领域数据与索引、写用户撤销组及递增 `revision`；提交成功才在锁外发布 `ChangeSet(revision, ids, invalidations)`，回滚不广播。回调投递主线程，窗口销毁取消订阅；漏版本重查，旧快照丢弃。搜索另带窗口内请求序号，取消慢请求，迟到结果不可覆盖新查询。
 - 原生编辑器维护草稿。停输 300ms、失焦、正常退出提交，连续输入每 2 秒保存本地恢复草稿，组合输入不提交半成品。写入失败保留草稿和错误，提供重试/另存；成功提交后才清草稿。崩溃保证已提交数据，未落盘字符不作承诺。
@@ -190,8 +191,10 @@ CREATE TABLE search_docs (
   title TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind, entity_id)
 );
 CREATE VIRTUAL TABLE items_fts USING fts5(
-  title, body, content='search_docs', content_rowid='doc_id', tokenize='trigram'
+  title, body, content='search_docs', content_rowid='doc_id',
+  tokenize='trigram case_sensitive 1'  -- 大小写折叠已在 Rust 侧按 §4.7 完成，trigram 不再二次折叠
 );
+-- meta.search_norm_version 记录规范化版本，与代码不一致时打开库即重建投影和 FTS
 ```
 
 索引：`(status, trashed_at, start_bucket, start_date)`、`(status, deadline)`、`(project_id, sort_order)`、`(area_id, sort_order)`、`(logged_at, closed_at)`。写命令还要校验引用对象类型、模板身份、真实日历日与时刻、标签层级和无环关系，导入与同步不绕过。
@@ -233,19 +236,21 @@ ORDER BY CASE WHEN i.evening=1 AND i.start_date=:today THEN 1 ELSE 0 END,
 用户命令在写事务记录逆操作，保留最近 50 个 `group_id`；批量、拖拽、派生副本及关联变更同组。撤销事务中记录对应重做操作；新的用户修改清空重做。系统维护不占用户历史；冲突时不覆盖其他窗口/远端的新值。重启与恢复清空两栈。编辑器有焦点先走原生文本撤销，合并连续输入，退出编辑后才由应用撤销。
 
 ### 4.5 快速添加
-- macOS 用启动时预先创建的 `NSPanel`（非激活浮动面板），全局快捷键只做显示和聚焦，不切换当前应用；Windows 用预先创建的置顶小窗。目标 100ms 内可输入。
+- macOS 用启动时预先创建的 `NSPanel`（非激活浮动面板），全局快捷键只做显示和聚焦，不切换当前应用；Windows 用预先创建的置顶小窗。目标 100ms 内可输入，定义为：从快捷键事件时间戳到面板成为 key、输入框持有字段编辑器。面板须为 `.nonactivatingPanel`、重写 `canBecomeKey`（无边框面板默认不能成为 key）、`hidesOnDeactivate = false`。M0 实测：中位数 4ms，首次显示 28ms（不含按键到 Carbon 回调这一段）。
 - 每次输入都调用核心的 `NlpDate.parse()`，高亮识别出的日期片段；回车调用 `create_todo`，核心发出变更通知，主窗口自动刷新。
 
 ### 4.6 提醒
 - 设置或修改 `reminder_time` 后，核心的 ReminderPlanner 算出需要新增和取消的预约，界面层的平台代码把它们**预约**给操作系统（应用退出也能触发），并记录系统通知 ID 以便取消：
   - macOS：`UNUserNotificationCenter` + `UNCalendarNotificationTrigger`
   - Windows：`ToastNotificationManager` + `ScheduledToastNotification`（需注册 AUMID，MSI 安装时写入开始菜单快捷方式）
+- 点击入口用 `UNUserNotificationCenterDelegate.didReceive`；代理必须在 `applicationWillFinishLaunching` 之前设置，否则冷启动时这次点击会丢。userInfo 同时带 `daybook://show?id=`，与 §9.1 外部入口共用解析。
+- 权限：`notDetermined` 时的请求可能无限期挂起，界面显示「等待授权」；`denied` 时显示未覆盖并引导去系统设置。触发分量用不带时区的本地墙钟 `DateComponents`，时区变化由对账重算。
 - 点击通知通过 `daybook://show?id=<uuid>` 定位；预测期次用规则和原始期次定位，先按键落实副本。
 - 期望集合包括开放任务与未来重复期次，使用稳定实体/期次键。按最近时间填充平台实测容量，不按固定 14 天截断；与系统实际预约做差，取消失效项、补缺、更新变更。写入、撤销、权限变化、启动、跨日、唤醒、时区变化和恢复后均对账，失败可重试。只承诺系统已接受的预约；显示未覆盖数量与最早未覆盖时间，长期不启动无法补位。
 - 按本地墙钟时间重算；夏令时缺失时刻顺延至首个有效分钟，重叠只触发第一次。已错过项汇总提示，不重复轰炸。M0 记录各平台版本、权限、容量和退出后的实际结果。
 
 ### 4.7 搜索
-Quick Find 默认查导航别名、项目、领域、分组标题、标签和活动标题，最多 8 条任务；继续搜索才包含备注、清单与日志。按标题优先、开放优先、稳定 ID 排序；垃圾箱和墓碑不进入结果。
+Quick Find 默认查导航别名、项目、领域、分组标题、标签和活动标题，最多 8 条任务；继续搜索才包含备注、清单与日志。按标题优先、开放优先、稳定 ID 排序；垃圾箱和墓碑不进入结果。Quick Find 用 FTS 列过滤 `title : "…"`；继续搜索的 body = 备注 + 清单（日志接入后追加）；单次搜索最多返回 200 行。
 
 - 保留原文，索引和查询同用版本化 `NFKC → Unicode full case folding → NFC`，不依赖 SQLite ASCII `NOCASE`。按规范化后 Unicode 标量数分流：≥3 用 FTS5 trigram 参数化字面短语（转义引号），1–2 用 `instr` 字面匹配；两者同一字段范围和可见性，特殊字符不当通配符。高亮回映原文的字素边界。
 - `search_docs` 每个实体一行，整数键稳定。领域写事务维护投影，外部内容表用 INSERT/UPDATE/DELETE 触发器同步 FTS（先移除旧词），关联变更同时失效。迁移、恢复、规范化版本改变或索引不一致时从领域表重建投影并执行 FTS `rebuild`，完成前回退到等价扫描。索引可丢弃，不导出。
@@ -299,17 +304,17 @@ core/                    Rust 工作区
   daybook-ffi/           UniFFI 导出层，只做类型转换，不放业务逻辑
   daybook-cli/           命令行工具（§9.1），与应用共用核心
 apps/
-  macos/                 Xcode 工程
-    Daybook/             SwiftUI App、各视图、组件
-    DaybookList/         基于 NSTableView 的任务列表
-    Platform/            通知、全局快捷键、EventKit、Spotlight
-    Generated/           UniFFI 生成的 Swift 代码（构建时生成，不提交）
-  windows/               C# 绑定冒烟（M0，macOS 可跑）+ WinUI 3 解决方案（有 Windows 机器后）
+  macos/                 Swift 包（Package.swift）；正式发布时再生成 Xcode 工程
+    Sources/DaybookCore/      UniFFI 生成的 Swift 绑定（符号链接到 Generated/）
+    Sources/DaybookList/      基于 NSTableView 的任务列表
+    Sources/DaybookPlatform/  快速添加面板、全局快捷键、通知预约
+    Generated/                XCFramework 与生成的 Swift 代码（构建时生成，不提交）
+  windows/               Daybook.Core（C# 绑定）、BindingSmoke、xUnit 测试；WinUI 3 解决方案在有 Windows 机器后加入
 docs/
 scripts/                 构建核心、生成绑定、打包
 ```
 
-macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFramework，并运行 `uniffi-bindgen` 生成 Swift 代码；Xcode 工程把这一步作为构建前脚本执行。
+macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFramework，并运行 `uniffi-bindgen` 生成 Swift 代码（`scripts/build-xcframework.sh`，`universal` 参数出双架构）。`MACOSX_DEPLOYMENT_TARGET=13.0` 与 Package.swift 一致。Rust 固定用 rustup 的工具链（`core/rust-toolchain.toml`），脚本把 rustup 的 cargo 放到 PATH 最前，避免误用 Homebrew 的 rust（不认工具链文件、不能交叉编译 x86_64、标准库按更新的 macOS 编译）。生成的 Swift 绑定过不了 Swift 6 严格并发检查，只有这个模块用 Swift 5 语言模式。`scripts/build-app.sh` 用手写 Info.plist 组装 ad-hoc 签名的 .app，供需要 bundle ID 的验证（通知权限）使用。
 
 自然语言日期解析（`NlpDate`）放在核心里，快速添加和 Jump Start 两个平台共用，原型仅展示交互。
 
@@ -322,9 +327,9 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 ## 7. 测试策略
 1. **Rust 单元测试**：视图查询（注入固定的"今天"）、重复规则边界（月底、闰年、夏令时切换日）、撤销逆操作、自然语言日期解析。
 2. **属性测试**（proptest）：不超过 50 组随机可撤销命令 → 撤销全部 → 业务投影还原（不比较版本和索引）；另测超限淘汰、撤销后分叉。
-3. **绑定测试**：在 Swift 侧（XCTest）调用 UniFFI 接口，跑一组核心冒烟用例，确保类型转换和回调正确。
+3. **绑定测试**：Swift（XCTest）与 C#（xUnit，`scripts/csharp-binding-smoke.sh`）都重放 `core/fixtures/contract/*.json`，和 Rust 的契约测试读同一批文件，确保类型转换、错误码和回调一致。
 4. **界面测试**：macOS 用 XCUITest，Windows 用 WinAppDriver（或 Appium），各跑冒烟用例。
-5. **性能基准**：固定硬件/系统标识、Release、1 万任务和 50 项目多语言种子，冷热分测；记录 p50/p95，按 p95 验收。Quick Find 从输入提交到结果绘制 <50ms，继续搜索 <150ms。
+5. **性能基准**：固定硬件/系统标识、Release、1 万任务和 50 项目多语言种子，冷热分测；记录 p50/p95，按 p95 验收。Quick Find 从输入提交到结果绘制 <50ms，继续搜索 <150ms。核心查询基准：`cargo test --release -p daybook-core --test search_bench -- --ignored --nocapture`，种子号 20261218。
 
 ## 8. 需求映射
 
@@ -423,12 +428,14 @@ struct RemoteTask { external_id, url, title, notes, deadline: Option<NaiveDate>,
 
 ## 10. 风险与 M0 验证项
 
-| 风险 | 验证方式 | 不通过时的处理 |
-|---|---|---|
-| Rust 核心 + UniFFI + Xcode 的构建链 | 跑通"Rust 函数 → XCFramework → Swift 调用 → 回调回到主线程" | 改为手写 C ABI 加 Swift 包装 |
-| `NSTableView` 嵌入 SwiftUI 的拖拽、多选、原地展开卡片 | 做出包含 1 万行、可拖拽排序、能展开编辑卡片的列表 | 卡片展开改为行内高度动画加独立编辑视图 |
-| 系统预约通知 | 预约 → 退出应用 → 到点弹出 → 点击回跳到任务 | 常驻菜单栏加开机自启，由应用内调度 |
-| 全局快捷键唤起延迟 | `NSPanel` 预先创建，测从按键到可输入的时间（目标 < 100ms） | — |
-| 中文搜索 | 1 万条中文样本测 trigram + LIKE | 引入 jieba 分词，自建倒排索引 |
-| C# 绑定（M0，A2） | 在 macOS 上用 .NET 控制台跑通 A0 样例、错误回传与回调释放 | 改用 C ABI + P/Invoke |
-| WinUI 3 集成（A2w） | 在 Windows 上用同一核心跑通最小列表与回调 | Windows 线顺延，Mac 线不受影响 |
+M0 结论（2026-12-19，Apple M5 Pro，macOS 27.2）。详细证据见 `apps/macos/A1-SPIKE-REPORT.md`、`apps/windows/A2-SPIKE-REPORT.md`、`core/A3-SPIKE-REPORT.md`。
+
+| 风险 | 验证方式 | 结论 | 不通过时的处理 |
+|---|---|---|---|
+| Rust 核心 + UniFFI + Xcode 的构建链 | 跑通"Rust 函数 → XCFramework → Swift 调用 → 回调" | ✅ 双架构 XCFramework；Swift 重放契约样例通过 | 改为手写 C ABI 加 Swift 包装 |
+| `NSTableView` 嵌入 SwiftUI 的拖拽、多选、原地展开卡片 | 1 万行、可拖拽排序、能展开编辑卡片 | ✅ 只为可见行建视图（<40）；拖放、多选、展开有真实 NSTableView 测试。拖拽手感待 B3 人工复核 | 卡片展开改为行内高度动画加独立编辑视图 |
+| 系统预约通知 | 预约 → 退出应用 → 到点弹出 → 点击回跳 | ✅ 已人工验证：退出后到点弹出，点击冷启动并读到同一任务 ID。需要人工授权和点击，不能进 CI；CI 只跑请求构建与权限映射的单测 | 常驻菜单栏加开机自启，由应用内调度 |
+| 全局快捷键唤起延迟 | `NSPanel` 预先创建，测到可输入的时间（目标 < 100ms） | ✅ 中位数 4ms，首次 28ms | — |
+| 中文搜索 | 1 万条中英文样本测 trigram + instr | ✅ Quick Find p95 1.5ms，继续搜索 p95 2.9ms；不需要 jieba | 引入 jieba 分词，自建倒排索引 |
+| C# 绑定（A2） | 在 macOS 上用 .NET 跑通契约样例、错误、回调、释放 | ✅ macOS + .NET 11，`uniffi-bindgen-cs v0.11.1+v0.31.0`；1000 次创建/释放无泄漏 | 生成器停更或跟不上 UniFFI 时改用 C ABI + P/Invoke |
+| WinUI 3 集成（A2w） | 在 Windows 上用同一核心跑通最小列表与回调 | ⏳ 待 Windows 机器 | Windows 线顺延，Mac 线不受影响 |
