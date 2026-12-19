@@ -101,6 +101,11 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             context: { [weak main] in main?.focusContext ?? FocusContext(view: .today, listFocused: false) },
             perform: { [weak main] id in main?.handler.perform(id) },
             typeTravel: { [weak main] text in main?.openQuickFind(typing: text) })
+        // ⌃ + 标签快捷键开关选中项的标签，⌃⌥ + 快捷键按标签筛选（ui-design §7 标签分组）。
+        router.unclaimed = { [weak main] press in
+            guard let main, case .character(let key) = press.key else { return false }
+            return press.modifiers.contains(.option) ? main.handler.filterTag(shortcut: key) : main.handler.toggleTag(shortcut: key)
+        }
         self.router = router
         NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
             .buildMainMenu(appName: "Daybook", router: router)

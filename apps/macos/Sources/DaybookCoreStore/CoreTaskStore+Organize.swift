@@ -5,6 +5,12 @@ import DaybookCore
 import DaybookStore
 import Foundation
 
+extension CoreTaskStore: ListOrganizing, RevisionReporting {
+    public func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
+        Self.checklistLines(fromPaste: text, into: target)
+    }
+}
+
 public extension CoreTaskStore {
     // MARK: 清单（T15）
 

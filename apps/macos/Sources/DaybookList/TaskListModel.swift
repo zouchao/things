@@ -59,6 +59,10 @@ public struct TaskListModel: Sendable {
         public var containerTitle: String?
         /// 重复样式（ui-design §5.1）：预测行虚线框、副本实线框、模板循环箭头。
         public var repeatStyle: RepeatStyle?
+        /// 任务行的「2/5」（T15）；没有清单时为 nil。
+        public var checklistText: String?
+        /// 标签名，行尾显示（T16）。
+        public var tagTitles: [String] = []
 
         public init(id: String, title: String) {
             self.id = id
@@ -79,6 +83,7 @@ public struct TaskListModel: Sendable {
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
+            checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {
@@ -110,6 +115,9 @@ public struct TaskListModel: Sendable {
     public static let headerHeight: CGFloat = 36
     /// 展开卡片的高度：标题、三行备注、芯片行。
     public static let expandedHeight: CGFloat = 140
+    public static let checklistRowHeight: CGFloat = 22
+    /// 展开的卡片里有几项清单；nil 表示不显示清单。
+    public var expandedChecklistRows: Int?
 
     public private(set) var rows: [Row]
     /// 同一时间只有一行展开（ui-design.md §5.2）。
@@ -129,10 +137,14 @@ public struct TaskListModel: Sendable {
     }
 
     /// 把数据源的查询结果铺成行：没有标题的普通组不画标题行。
-    public init(result: ViewResult, today: LocalDay) {
+    public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:]) {
         view = result.view
         rows = result.sections.flatMap { section -> [Row] in
-            let tasks = section.rows.map { Row($0, view: result.view, today: today, section: section.kind) }
+            let tasks = section.rows.map {
+                var row = Row($0, view: result.view, today: today, section: section.kind)
+                row.tagTitles = $0.tagIDs.compactMap { tagTitles[$0] }
+                return row
+            }
             return section.kind == .plain ? tasks : [Row.header(section.kind, today: today)] + tasks
         }
     }
@@ -141,7 +153,9 @@ public struct TaskListModel: Sendable {
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .header { return Self.headerHeight }
-        return rows[index].id == expandedID ? Self.expandedHeight : Self.rowHeight
+        guard rows[index].id == expandedID else { return Self.rowHeight }
+        // 清单每项一行，再加一行新建（T15）；没有清单能力的数据源不加。
+        return Self.expandedHeight + (expandedChecklistRows.map { CGFloat($0 + 1) * Self.checklistRowHeight } ?? 0)
     }
 
     // MARK: 选择与展开

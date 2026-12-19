@@ -278,14 +278,27 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
         super.init(nibName: nil, bundle: nil)
     }
 
+    /// 导航弹窗（ui-design §5.17）复用这个组件：给定目标列表和标题。
+    public init(model: QuickMoveModel, title: String, ids: [TaskID],
+                onConfirm: @escaping ([TaskID], MoveDestination) -> Void, onCancel: @escaping () -> Void = {}) {
+        self.model = model
+        self.ids = ids
+        self.onConfirm = onConfirm
+        self.onCancel = onCancel
+        customHeading = title
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    private var customHeading: String?
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     public override func loadView() {
         heading.font = Theme.Font.meta
         heading.textColor = Theme.fg2
-        heading.stringValue = model.heading
-        field.placeholderString = L10n["move.placeholder"]
+        heading.stringValue = customHeading ?? model.heading
+        field.placeholderString = customHeading ?? L10n["move.placeholder"]
         field.font = Theme.Font.body
         field.delegate = self
         field.setAccessibilityLabel(model.heading)

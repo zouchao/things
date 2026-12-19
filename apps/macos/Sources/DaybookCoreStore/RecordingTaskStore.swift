@@ -59,7 +59,46 @@ public final class RecordingTaskStore: TaskStore {
     @discardableResult
     public func createArea(_ title: String) throws -> String { try base.createArea(title) }
 
+    @discardableResult
+    public func createHeading(_ title: String, in project: String) throws -> String { try base.createHeading(title, in: project) }
+
     public static func inMemory(today: LocalDay) throws -> RecordingTaskStore {
         RecordingTaskStore(try CoreTaskStore.inMemory(today: today))
+    }
+}
+
+/// 列表的组织能力原样交给真实核心。
+extension RecordingTaskStore: RevisionReporting {
+    public var revision: UInt64 { base.revision }
+}
+
+extension RecordingTaskStore: ListOrganizing {
+    public func page(_ view: ViewID, filter: ListFilter) throws -> ListPage { try base.page(view, filter: filter) }
+    public func hideLater() throws -> Bool { try base.hideLater() }
+    public func tags() throws -> [TagInfo] { try base.tags() }
+    public func checklist(of item: TaskID) throws -> [ChecklistItem] { try base.checklist(of: item) }
+    @discardableResult
+    public func addChecklist(to item: TaskID, titles: [String], after: String?) throws -> String? {
+        try base.addChecklist(to: item, titles: titles, after: after)
+    }
+    public func renameChecklist(_ id: String, to title: String) throws { try base.renameChecklist(id, to: title) }
+    public func toggleChecklist(_ id: String) throws { try base.toggleChecklist(id) }
+    public func deleteChecklist(_ id: String) throws { try base.deleteChecklist(id) }
+    public func moveChecklist(_ id: String, after: String?, before: String?) throws {
+        try base.moveChecklist(id, after: after, before: before)
+    }
+    public func headings(in project: String) throws -> [HeadingInfo] { try base.headings(in: project) }
+    public func moveHeading(_ id: String, after: String?, before: String?) throws {
+        try base.moveHeading(id, after: after, before: before)
+    }
+    public func renameHeading(_ id: String, to title: String) throws { try base.renameHeading(id, to: title) }
+    public func archiveHeading(_ id: String, remaining: RemainingChoice?) throws {
+        try base.archiveHeading(id, remaining: remaining)
+    }
+    public func restoreHeading(_ id: String) throws { try base.restoreHeading(id) }
+    @discardableResult
+    public func convertHeading(_ id: String) throws -> String { try base.convertHeading(id) }
+    public func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
+        CoreTaskStore.checklistLines(fromPaste: text, into: target)
     }
 }
