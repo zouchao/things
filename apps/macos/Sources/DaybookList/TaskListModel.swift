@@ -1,76 +1,264 @@
-// 任务列表的交互模型：行顺序、原地展开、拖拽排序。纯 Swift，不依赖 AppKit，方便单测；
-// NSTableView 的数据源和代理只读写这个模型。
+// 任务列表的交互模型：行顺序与分组、原地展开与编辑草稿、选择、拖拽排序和它的键盘等价。
+// 纯 Swift，不依赖 AppKit，方便单测；NSTableView 的数据源和代理只读写这个模型。
 
+import DaybookStore
 import Foundation
 
-/// 一次移动的结果，交给核心的 `move` 命令。界面只传相邻行 ID，不计算排序值（design.md §3）。
+/// 一次移动的结果，交给数据源的 `move` 命令。界面只传相邻行 ID，不计算排序值（design.md §3）。
 public struct MoveResult: Equatable, Sendable {
     /// 被移动的行，按移动后的列表顺序。
     public let ids: [String]
-    /// 移动后紧挨在这批行之前的行；移到顶部时为 nil。
+    /// 移动后紧挨在这批行之前的同组任务；在分组顶部时为 nil。
     public let after: String?
-    /// 移动后紧挨在这批行之后的行；移到底部时为 nil。
+    /// 移动后紧挨在这批行之后的同组任务；在分组底部时为 nil。
     public let before: String?
+    /// 放进了哪个分组（今晚、计划中的某天等）。
+    public let section: TaskSection.Kind
 
-    public init(ids: [String], before: String?, after: String?) {
+    public init(ids: [String], before: String?, after: String?, section: TaskSection.Kind = .plain) {
         self.ids = ids
         self.before = before
         self.after = after
+        self.section = section
+    }
+}
+
+/// 卡片里要提交的修改；没改的字段为 nil。
+public struct TaskEdit: Equatable, Sendable {
+    public let id: TaskID
+    public let title: String?
+    public let notes: String?
+
+    public init(id: TaskID, title: String?, notes: String?) {
+        self.id = id
+        self.title = title
+        self.notes = notes
     }
 }
 
 public struct TaskListModel: Sendable {
     public struct Row: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable { case task, header }
+
         public let id: String
         public var title: String
+        public var kind: Kind = .task
+        public var section: TaskSection.Kind = .plain
+        public var notes: String = ""
+        public var status: TaskStatus = .open
+        /// 非今天视图里属于今天的任务显示黄星（ui-design.md §5.1）。
+        public var showsTodayStar = false
+        public var isEvening = false
+        public var deadline: RowFormat.Deadline?
+        /// 所属项目或领域，只在聚合视图里显示。
+        public var containerTitle: String?
 
         public init(id: String, title: String) {
             self.id = id
             self.title = title
         }
+
+        public init(_ row: TaskRow, view: ViewID, today: LocalDay, section: TaskSection.Kind = .plain) {
+            id = row.id
+            title = row.title
+            self.section = section
+            notes = row.notes
+            status = row.status
+            showsTodayStar = row.isInToday && view != .today && row.status == .open
+            isEvening = view != .today && ViewRules.isEvening(row.when, today: today)
+            deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
+            switch view {
+            case .project, .area: containerTitle = nil
+            default: containerTitle = row.containerTitle
+            }
+        }
+
+        static func header(_ kind: TaskSection.Kind, today: LocalDay) -> Row {
+            var row = Row(id: "header:\(TaskSection(kind: kind, rows: []).id)", title: RowFormat.title(of: kind, today: today))
+            row.kind = .header
+            row.section = kind
+            return row
+        }
+    }
+
+    /// 卡片里正在编辑的内容。`saved*` 是最近一次提交（或展开时）的值，用来判断改没改。
+    public struct Draft: Equatable, Sendable {
+        public let id: TaskID
+        public var title: String
+        public var notes: String
+        var savedTitle: String
+        var savedNotes: String
     }
 
     /// 折叠行高（ui-design.md §4.3）。
     public static let rowHeight: CGFloat = 32
-    /// 展开卡片的高度。A1 只验证展开动画和焦点，卡片内容在 B3 完善。
+    public static let headerHeight: CGFloat = 36
+    /// 展开卡片的高度：标题、三行备注、芯片行。
     public static let expandedHeight: CGFloat = 140
 
     public private(set) var rows: [Row]
     /// 同一时间只有一行展开（ui-design.md §5.2）。
     public private(set) var expandedID: String?
+    public private(set) var draft: Draft?
+    public private(set) var selectedIDs: Set<String> = []
+    public let view: ViewID?
 
     public init(rows: [Row]) {
         self.rows = rows
+        view = nil
     }
+
+    /// 把数据源的查询结果铺成行：没有标题的普通组不画标题行。
+    public init(result: ViewResult, today: LocalDay) {
+        view = result.view
+        rows = result.sections.flatMap { section -> [Row] in
+            let tasks = section.rows.map { Row($0, view: result.view, today: today, section: section.kind) }
+            return section.kind == .plain ? tasks : [Row.header(section.kind, today: today)] + tasks
+        }
+    }
+
+    public var taskRows: [Row] { rows.filter { $0.kind == .task } }
 
     public func height(ofRowAt index: Int) -> CGFloat {
-        rows[index].id == expandedID ? Self.expandedHeight : Self.rowHeight
+        if rows[index].kind == .header { return Self.headerHeight }
+        return rows[index].id == expandedID ? Self.expandedHeight : Self.rowHeight
     }
 
-    public mutating func expand(_ id: String) {
+    // MARK: 选择与展开
+
+    /// 改变选择。多选或选中别的行时收起卡片，并返回需要提交的修改（UX02）。
+    @discardableResult
+    public mutating func select(_ ids: Set<String>) -> TaskEdit? {
+        selectedIDs = ids.filter { id in rows.contains { $0.id == id && $0.kind == .task } }
+        guard let expandedID, selectedIDs != [expandedID] else { return nil }
+        return collapse()
+    }
+
+    /// 展开一行；之前展开的行先收起，返回它需要提交的修改。
+    @discardableResult
+    public mutating func expand(_ id: String) -> TaskEdit? {
+        guard let row = rows.first(where: { $0.id == id && $0.kind == .task }), id != expandedID else { return nil }
+        let edit = collapse()
         expandedID = id
+        draft = Draft(id: id, title: row.title, notes: row.notes, savedTitle: row.title, savedNotes: row.notes)
+        selectedIDs = [id]
+        return edit
     }
 
-    public mutating func collapse() {
+    /// 收起卡片，返回需要提交的修改。
+    @discardableResult
+    public mutating func collapse() -> TaskEdit? {
+        let edit = saveDraft()
         expandedID = nil
+        draft = nil
+        return edit
     }
+
+    /// 卡片里的输入变化。不提交，等停输、失焦或收起时由 `saveDraft` 取出。
+    public mutating func updateDraft(title: String?, notes: String?) {
+        if let title { draft?.title = title }
+        if let notes { draft?.notes = notes }
+    }
+
+    /// 取出未提交的修改并标记为已提交；没有修改返回 nil，所以同一份修改只会提交一次。
+    public mutating func saveDraft() -> TaskEdit? {
+        guard var d = draft else { return nil }
+        let title = d.title != d.savedTitle ? d.title : nil
+        let notes = d.notes != d.savedNotes ? d.notes : nil
+        guard title != nil || notes != nil else { return nil }
+        d.savedTitle = d.title
+        d.savedNotes = d.notes
+        draft = d
+        if let i = rows.firstIndex(where: { $0.id == d.id }) {
+            rows[i].title = d.title
+            rows[i].notes = d.notes
+        }
+        return TaskEdit(id: d.id, title: title, notes: notes)
+    }
+
+    /// 数据源发来新结果后替换行，保留选择、展开和草稿。展开的行已经不在这个列表里时收起，
+    /// 返回它未提交的修改（例如在别的窗口里被移走）。
+    @discardableResult
+    public mutating func replace(with other: TaskListModel) -> TaskEdit? {
+        rows = other.rows
+        let ids = Set(taskRows.map(\.id))
+        selectedIDs = selectedIDs.intersection(ids)
+        guard let expandedID else { return nil }
+        if ids.contains(expandedID) {
+            // 正在编辑的行显示草稿内容，不被查询结果覆盖
+            if let d = draft, let i = rows.firstIndex(where: { $0.id == expandedID }) {
+                rows[i].title = d.title
+                rows[i].notes = d.notes
+            }
+            return nil
+        }
+        return collapse()
+    }
+
+    // MARK: 移动
 
     /// 把 `ids` 移到 `toIndex`（NSTableView 的放置位置：目标行之前的下标，可以等于行数）。
-    /// 多选不连续时，被移动的行保持它们在原列表里的相对顺序。
+    /// 多选不连续时，被移动的行保持它们在原列表里的相对顺序。分组标题不会被移动；
+    /// 放在某个标题下面就进入那个分组。
     @discardableResult
     public mutating func move(ids: [String], toIndex: Int) -> MoveResult {
         let moving = Set(ids)
-        let movedRows = rows.filter { moving.contains($0.id) }
+        let isMoving = { (row: Row) in row.kind == .task && moving.contains(row.id) }
+        var movedRows = rows.filter(isMoving)
         // 放置位置之前有几行要被搬走，插入点就要往前挪几格
-        let shift = rows.prefix(toIndex).filter { moving.contains($0.id) }.count
-        var remaining = rows.filter { !moving.contains($0.id) }
-        let insertAt = toIndex - shift
+        let shift = rows.prefix(toIndex).filter(isMoving).count
+        var remaining = rows.filter { !isMoving($0) }
+        var insertAt = toIndex - shift
+        // 第一个分组有标题时，放到最顶上等于放进第一个分组
+        if insertAt == 0, remaining.first?.kind == .header { insertAt = 1 }
+
+        let section = insertAt > 0 ? remaining[insertAt - 1].section : (remaining.first?.section ?? .plain)
+        for i in movedRows.indices { movedRows[i].section = section }
         remaining.insert(contentsOf: movedRows, at: insertAt)
         rows = remaining
 
-        let after = insertAt > 0 ? rows[insertAt - 1].id : nil
+        let previous = insertAt > 0 ? rows[insertAt - 1] : nil
         let end = insertAt + movedRows.count
-        let before = end < rows.count ? rows[end].id : nil
-        return MoveResult(ids: movedRows.map(\.id), before: before, after: after)
+        let next = end < rows.count ? rows[end] : nil
+        return MoveResult(ids: movedRows.map(\.id),
+                          before: next?.kind == .task ? next?.id : nil,
+                          after: previous?.kind == .task ? previous?.id : nil,
+                          section: section)
+    }
+
+    /// ⌘↑ / ⌘↓：与把这批行拖到上一行之上、下一行之下完全相同（UI06、UX11）。
+    /// 越过分组标题就进入相邻分组。已在最边上时返回 nil。
+    @discardableResult
+    public mutating func nudge(_ ids: [String], by direction: Int) -> MoveResult? {
+        let indices = rows.indices.filter { rows[$0].kind == .task && ids.contains(rows[$0].id) }
+        guard let first = indices.first, let last = indices.last else { return nil }
+        let target = direction < 0 ? first - 1 : last + 2
+        guard target >= 0, target <= rows.count, direction < 0 || last + 1 < rows.count else { return nil }
+        return moveIfChanged(ids, toIndex: target)
+    }
+
+    /// ⌥⌘↑ / ⌥⌘↓：移到所在分组的顶部或底部。
+    @discardableResult
+    public mutating func moveToEdge(_ ids: [String], top: Bool) -> MoveResult? {
+        guard let first = rows.first(where: { $0.kind == .task && ids.contains($0.id) }) else { return nil }
+        let inSection = rows.indices.filter { rows[$0].section == first.section }
+        guard let lo = inSection.first, let hi = inSection.last else { return nil }
+        let start = rows[lo].kind == .header ? lo + 1 : lo
+        return moveIfChanged(ids, toIndex: top ? start : hi + 1)
+    }
+
+    private mutating func moveIfChanged(_ ids: [String], toIndex: Int) -> MoveResult? {
+        let before = rows
+        let result = move(ids: ids, toIndex: toIndex)
+        return rows == before ? nil : result
+    }
+
+    /// 读屏播报的新位置，例如「回复邮件，今晚第 2 项，共 3 项」（ui-design.md §9 第 3 条）。
+    public func positionDescription(of id: String) -> String? {
+        guard let row = rows.first(where: { $0.id == id }) else { return nil }
+        let siblings = taskRows.filter { $0.section == row.section }
+        guard let index = siblings.firstIndex(where: { $0.id == id }) else { return nil }
+        let group = rows.first { $0.kind == .header && $0.section == row.section }?.title ?? ""
+        return "\(row.title)，\(group)第 \(index + 1) 项，共 \(siblings.count) 项"
     }
 }

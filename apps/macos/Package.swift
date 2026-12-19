@@ -17,9 +17,9 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
-        .target(name: "DaybookList", path: "Sources/DaybookList"),
         // 列表数据源契约 TaskStore + 内存模拟端；B2 交付后换成真实核心
         .target(name: "DaybookStore", path: "Sources/DaybookStore"),
+        .target(name: "DaybookList", dependencies: ["DaybookStore"], path: "Sources/DaybookList"),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
         .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
@@ -34,7 +34,7 @@ let package = Package(
             dependencies: ["DaybookPlatform", "DaybookCore"],
             path: "Tests/DaybookPlatformTests"
         ),
-        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
+        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore"], path: "Tests/DaybookListTests"),
         .testTarget(name: "DaybookStoreTests", dependencies: ["DaybookStore"], path: "Tests/DaybookStoreTests"),
         .testTarget(
             name: "DaybookCoreTests",
