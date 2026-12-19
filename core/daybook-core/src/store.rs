@@ -303,7 +303,11 @@ impl Store {
         let sql = format!(
             "SELECT i.id, i.kind, i.title, i.status, instr(d.title, ?1) > 0 AS in_title
              FROM search_docs d JOIN items i ON i.id = d.entity_id
+             LEFT JOIN items p ON p.id = i.project_id
              WHERE {}
+               -- 垃圾箱和墓碑不进结果（§4.7）；回收项目里的任务随项目不可见。
+               AND i.trashed_at IS NULL AND i.deleted_at IS NULL
+               AND p.trashed_at IS NULL AND p.deleted_at IS NULL
              ORDER BY i.kind = 'project' DESC, in_title DESC, i.status = 'open' DESC, i.id
              LIMIT ?3",
             filter.0

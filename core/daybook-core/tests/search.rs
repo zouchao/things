@@ -228,3 +228,80 @@ fn blank_query_returns_nothing() {
     assert!(core.search("", SearchScope::Full).unwrap().is_empty());
     assert!(core.search("   ", SearchScope::Full).unwrap().is_empty());
 }
+
+/// A3 遗留：搜索不返回垃圾箱和墓碑（design.md §4.7）。instr（1–2 字）与 FTS（≥3 字）两条路径都要过滤，
+/// 回收项目里的任务也不出现；恢复后重新可查。
+#[test]
+fn search_skips_trash_and_tombstones_on_both_paths() {
+    use daybook_core::{Command, CreateTarget, NewTodo};
+    let core = core();
+    let make = |title: &str, target: CreateTarget| {
+        core.execute(Command::Create(NewTodo {
+            title: title.into(),
+            target,
+            ..NewTodo::default()
+        }))
+        .unwrap()
+        .created_id()
+        .unwrap()
+    };
+    let trashed = make("茶 trashcan", CreateTarget::Inbox);
+    let project = core
+        .execute(Command::CreateProject {
+            title: "回收项目".into(),
+            notes: String::new(),
+            area: None,
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    make("茶 inproject", CreateTarget::Project(project.clone()));
+    let kept = make("茶 kept", CreateTarget::Inbox);
+    core.execute(Command::Delete {
+        ids: vec![trashed.clone(), project.clone()],
+    })
+    .unwrap();
+    let tombstone = make("茶 tombstone", CreateTarget::Inbox);
+    core.debug_tombstone(&tombstone).unwrap();
+
+    for (query, scope) in [
+        ("茶", SearchScope::QuickFind),
+        ("茶", SearchScope::Full),
+        // ≥3 个标量走 FTS trigram：每个标题都以「茶 」开头再接一个字母。
+        ("茶 k", SearchScope::QuickFind),
+        ("茶 t", SearchScope::Full),
+        ("茶 i", SearchScope::Full),
+    ] {
+        let hits: Vec<String> = core
+            .search(query, scope)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.id)
+            .collect();
+        let expected = if query.starts_with("茶 ") && query != "茶 k" {
+            Vec::new()
+        } else {
+            vec![kept.clone()]
+        };
+        assert_eq!(hits, expected, "{query:?} {scope:?}");
+    }
+    for (query, scope) in [
+        ("trashcan", SearchScope::Full),
+        ("回收项目", SearchScope::QuickFind),
+    ] {
+        assert!(
+            core.search(query, scope).unwrap().is_empty(),
+            "{query} is in the trash"
+        );
+    }
+    core.execute(Command::Restore {
+        ids: vec![trashed],
+        to: None,
+    })
+    .unwrap();
+    assert_eq!(
+        core.search("trashcan", SearchScope::Full).unwrap().len(),
+        1,
+        "restored is searchable again"
+    );
+}

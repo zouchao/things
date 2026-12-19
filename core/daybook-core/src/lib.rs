@@ -423,6 +423,16 @@ impl Core {
         Ok(())
     }
 
+    /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。
+    #[doc(hidden)]
+    pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
+        self.store.conn().execute(
+            "UPDATE items SET deleted_at = ?2 WHERE id = ?1",
+            (id, store::now_ms()),
+        )?;
+        Ok(())
+    }
+
     /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。
     pub fn sidebar(&self) -> Result<Sidebar, CoreError> {
         views::sidebar(self.store.conn(), self.today()?)
