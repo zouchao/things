@@ -1,11 +1,27 @@
 //! UniFFI 导出层：把 daybook-core 的命令、查询、变更通知和错误转换成 Swift / C# 可用的类型。
 //! 只做类型转换，不放业务逻辑。
+//!
+//! 字符串约定（与契约样例和 Swift 的 `ViewID.description` 一致）：
+//! - 视图键：`inbox` … `trash`，或 `area:<id>` / `project:<id>` / `heading:<id>`。
+//! - 新建目标：`inbox` `today` `evening` `upcoming` `anytime` `someday` 或上面的容器键。
+//! - 移动目标：`inbox` `no_list` 或容器键；排序列表：`today` `evening` `inbox` `anytime` `someday` 或容器键。
+
+mod clock;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{ChangeSet, Command, Core, CoreError, FixedClock, Status, View};
+use daybook_core::{
+    commands, AreaRow, ChangeSet, Clock, Command, Core, CoreError, CreateTarget, DayReport,
+    DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget, LogMode,
+    ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope, Section,
+    SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
+};
+
+use clock::HandleClock;
+pub use clock::SystemClock;
 
 uniffi::setup_scaffolding!();
 
@@ -43,6 +59,8 @@ pub struct FfiChange {
     pub revision: u64,
     pub ids: Vec<String>,
     pub views: Vec<String>,
+    /// 受影响的领域、项目、分组标题列表，格式同视图键（`project:<id>`）。
+    pub lists: Vec<String>,
 }
 
 impl From<&ChangeSet> for FfiChange {
@@ -51,10 +69,12 @@ impl From<&ChangeSet> for FfiChange {
             revision: change.revision,
             ids: change.ids.clone(),
             views: change.views.iter().map(|v| v.as_str().to_owned()).collect(),
+            lists: change.lists.iter().map(list_key_str).collect(),
         }
     }
 }
 
+/// A0 契约的扁平行（`query`）。新代码用 `view` 的 `FfiItemRow`。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiTodoRow {
     pub id: String,
@@ -63,32 +83,487 @@ pub struct FfiTodoRow {
     pub closed_day: Option<String>,
 }
 
+/// 列表中的一行，字段同核心的 `ItemRow`；`when` 拆成 design.md §3 的三列。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiItemRow {
+    pub id: String,
+    /// `todo` 或 `project`。
+    pub kind: String,
+    pub title: String,
+    pub notes: String,
+    /// `open` / `completed` / `canceled`。
+    pub status: String,
+    /// `inbox` / `anytime` / `someday` / `dated`。
+    pub start_bucket: String,
+    pub start_date: Option<String>,
+    pub evening: bool,
+    pub deadline: Option<String>,
+    pub reminder_time: Option<String>,
+    pub area_id: Option<String>,
+    pub project_id: Option<String>,
+    pub heading_id: Option<String>,
+    pub container_title: Option<String>,
+    pub closed_day: Option<String>,
+    pub logged: bool,
+    pub trashed: bool,
+    pub in_today: bool,
+    pub overdue: bool,
+    pub version: i64,
+}
+
+impl From<ItemRow> for FfiItemRow {
+    fn from(r: ItemRow) -> Self {
+        let (start_bucket, start_date, evening) = match r.when {
+            When::Inbox => ("inbox", None, false),
+            When::Anytime => ("anytime", None, false),
+            When::Someday => ("someday", None, false),
+            When::On { date, evening } => ("dated", Some(date), evening),
+        };
+        FfiItemRow {
+            id: r.id,
+            kind: r.kind,
+            title: r.title,
+            notes: r.notes,
+            status: r.status.as_str().into(),
+            start_bucket: start_bucket.into(),
+            start_date,
+            evening,
+            deadline: r.deadline,
+            reminder_time: r.reminder_time,
+            area_id: r.area_id,
+            project_id: r.project_id,
+            heading_id: r.heading_id,
+            container_title: r.container_title,
+            closed_day: r.closed_day,
+            logged: r.logged,
+            trashed: r.trashed,
+            in_today: r.in_today,
+            overdue: r.overdue,
+            version: r.version,
+        }
+    }
+}
+
+/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading`；
+/// `date` 用于 day、month（该月 1 日）、closed_on。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSection {
+    pub kind: String,
+    pub date: Option<String>,
+    pub heading_id: Option<String>,
+    pub heading_title: Option<String>,
+    pub rows: Vec<FfiItemRow>,
+}
+
+impl From<Section> for FfiSection {
+    fn from(s: Section) -> Self {
+        let (kind, date, heading_id, heading_title) = match s.kind {
+            SectionKind::Plain => ("plain", None, None, None),
+            SectionKind::Evening => ("evening", None, None, None),
+            SectionKind::Day(d) => ("day", Some(d), None, None),
+            SectionKind::Month(d) => ("month", Some(d), None, None),
+            SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
+            SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
+        };
+        FfiSection {
+            kind: kind.into(),
+            date,
+            heading_id,
+            heading_title,
+            rows: s.rows.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiViewCount {
+    pub view: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiArea {
+    pub id: String,
+    pub title: String,
+}
+
+impl From<AreaRow> for FfiArea {
+    fn from(a: AreaRow) -> Self {
+        FfiArea {
+            id: a.id,
+            title: a.title,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiProject {
+    pub id: String,
+    pub title: String,
+    pub area_id: Option<String>,
+    pub open: u64,
+    /// 已完成，不含已取消（进度环）。
+    pub completed: u64,
+}
+
+impl From<ProjectRow> for FfiProject {
+    fn from(p: ProjectRow) -> Self {
+        FfiProject {
+            id: p.id,
+            title: p.title,
+            area_id: p.area_id,
+            open: p.open as u64,
+            completed: p.completed as u64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSidebar {
+    pub counts: Vec<FfiViewCount>,
+    pub areas: Vec<FfiArea>,
+    /// 侧边栏顺序：先是不属于领域的项目，再按领域顺序。
+    pub projects: Vec<FfiProject>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct FfiDeletePreview {
+    pub items: u64,
+    pub headings: u64,
+}
+
+impl From<DeletePreview> for FfiDeletePreview {
+    fn from(p: DeletePreview) -> Self {
+        FfiDeletePreview {
+            items: p.items as u64,
+            headings: p.headings as u64,
+        }
+    }
+}
+
+/// 写命令。每个变体对应核心的一个 `Command`，命令 ID 见 `command_id`。
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum FfiCommand {
+    Create {
+        title: String,
+        notes: String,
+        target: String,
+        after: Option<String>,
+    },
+    CreateProject {
+        title: String,
+        notes: String,
+        area: Option<String>,
+    },
+    CreateArea {
+        title: String,
+    },
+    CreateHeading {
+        project: String,
+        title: String,
+    },
+    Edit {
+        id: String,
+        title: Option<String>,
+        notes: Option<String>,
+    },
+    Complete {
+        ids: Vec<String>,
+    },
+    Cancel {
+        ids: Vec<String>,
+    },
+    Reopen {
+        ids: Vec<String>,
+    },
+    LogCompleted,
+    /// `when`：`today` / `evening` / `anytime` / `someday` / `on`（带 `date`）。
+    SetWhen {
+        ids: Vec<String>,
+        when: String,
+        date: Option<String>,
+    },
+    /// `step`：`next_day` / `prev_day` / `next_week` / `prev_week`。
+    ShiftWhen {
+        ids: Vec<String>,
+        step: String,
+    },
+    SetDeadline {
+        ids: Vec<String>,
+        deadline: String,
+    },
+    ClearDeadline {
+        ids: Vec<String>,
+    },
+    ShiftDeadline {
+        ids: Vec<String>,
+        step: String,
+    },
+    Move {
+        ids: Vec<String>,
+        to: String,
+    },
+    Reorder {
+        ids: Vec<String>,
+        list: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// `direction`：`up` / `down` / `top` / `bottom`。
+    Nudge {
+        ids: Vec<String>,
+        list: String,
+        direction: String,
+    },
+    Delete {
+        ids: Vec<String>,
+    },
+    /// `to` 为空时回原归属；原归属不存在返回 `restore_target_missing`。
+    Restore {
+        ids: Vec<String>,
+        to: Option<String>,
+    },
+    Undo,
+    Redo,
+}
+
+/// 命令期望的对象版本（design.md §2.1）：界面读到的 `FfiItemRow.version`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiExpected {
+    pub id: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiOutcome {
+    pub created_id: Option<String>,
+    /// 没有改动任何东西：没有提交、没有进撤销栈、没有通知。
+    pub unchanged: bool,
+    pub change: FfiChange,
+}
+
+impl From<&Outcome> for FfiOutcome {
+    fn from(o: &Outcome) -> Self {
+        FfiOutcome {
+            created_id: o.created_id(),
+            unchanged: o.unchanged(),
+            change: o.change().into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiHistory {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// 下一步撤销对应的命令 ID，界面据此生成「撤销完成」。
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+}
+
+impl From<History> for FfiHistory {
+    fn from(h: History) -> Self {
+        FfiHistory {
+            can_undo: h.can_undo(),
+            can_redo: h.can_redo(),
+            undo_label: h.undo_label().map(Into::into),
+            redo_label: h.redo_label().map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSnapshot {
+    pub path: String,
+    /// `daily` / `pre_migration` / `pre_restore`。
+    pub kind: String,
+    pub app_version: String,
+    pub schema_version: i64,
+    /// UTC 毫秒。
+    pub created_at: i64,
+    pub local_day: Option<String>,
+}
+
+impl From<SnapshotInfo> for FfiSnapshot {
+    fn from(s: SnapshotInfo) -> Self {
+        FfiSnapshot {
+            path: s.path.to_string_lossy().into_owned(),
+            kind: s.kind.as_str().into(),
+            app_version: s.app_version,
+            schema_version: s.schema_version,
+            created_at: s.created_at,
+            local_day: s.local_day,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDayReport {
+    pub previous_day: Option<String>,
+    pub today: String,
+    pub day_changed: bool,
+    pub clock_went_back: bool,
+    pub archived: Vec<String>,
+    pub generated: Vec<String>,
+    pub snapshot: Option<FfiSnapshot>,
+    pub snapshot_error: Option<String>,
+    pub reconcile_reminders: bool,
+}
+
+impl From<DayReport> for FfiDayReport {
+    fn from(r: DayReport) -> Self {
+        FfiDayReport {
+            previous_day: r.previous_day,
+            today: r.today,
+            day_changed: r.day_changed,
+            clock_went_back: r.clock_went_back,
+            archived: r.archived,
+            generated: r.generated,
+            snapshot: r.snapshot.map(Into::into),
+            snapshot_error: r.snapshot_error,
+            reconcile_reminders: r.reconcile_reminders,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSearchHit {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    /// `open` / `completed`（取消按已关闭报告）。
+    pub status: String,
+    pub in_title: bool,
+}
+
+impl From<SearchHit> for FfiSearchHit {
+    fn from(h: SearchHit) -> Self {
+        FfiSearchHit {
+            id: h.id,
+            kind: h.kind,
+            title: h.title,
+            status: status_str(h.status).into(),
+            in_title: h.in_title,
+        }
+    }
+}
+
+/// 命令目录的一条，字段同 `core/fixtures/commands/catalog.json`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiCommandSpec {
+    pub id: String,
+    pub resource_key: String,
+    pub group: String,
+    pub scope: String,
+    pub batch: bool,
+    pub requires_selection: bool,
+    pub requirement: String,
+    pub milestone: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiCommandCatalog {
+    pub current_milestone: String,
+    pub commands: Vec<FfiCommandSpec>,
+}
+
+/// 命令目录（B4）：菜单、帮助面板、键位表都从它生成。
+#[uniffi::export]
+pub fn command_catalog() -> FfiCommandCatalog {
+    FfiCommandCatalog {
+        current_milestone: commands::CURRENT_MILESTONE.as_str().into(),
+        commands: commands::catalog()
+            .iter()
+            .map(|c| FfiCommandSpec {
+                id: c.id.into(),
+                resource_key: c.resource_key.into(),
+                group: c.group.as_str().into(),
+                scope: c.scope.as_str().into(),
+                batch: c.batch,
+                requires_selection: c.requires_selection,
+                requirement: c.requirement.into(),
+                milestone: c.milestone.as_str().into(),
+                enabled: c.is_enabled(),
+            })
+            .collect(),
+    }
+}
+
+/// 全部稳定错误码。Swift / C# 的本地化表按 `error.<code>` 提供文案，测试用它检查没有漏翻。
+#[uniffi::export]
+pub fn error_codes() -> Vec<String> {
+    const ALL: [ErrorCode; 9] = [
+        ErrorCode::NotFound,
+        ErrorCode::Storage,
+        ErrorCode::SchemaTooNew,
+        ErrorCode::NothingToUndo,
+        ErrorCode::NothingToRedo,
+        ErrorCode::Conflict,
+        ErrorCode::SnapshotInvalid,
+        ErrorCode::InvalidArgument,
+        ErrorCode::RestoreTargetMissing,
+    ];
+    // 穷举 match：核心新增错误码时这里编译失败，提醒把它加进 ALL 并补上两端的文案。
+    let _exhaustive = |c: ErrorCode| match c {
+        ErrorCode::NotFound
+        | ErrorCode::Storage
+        | ErrorCode::SchemaTooNew
+        | ErrorCode::NothingToUndo
+        | ErrorCode::NothingToRedo
+        | ErrorCode::Conflict
+        | ErrorCode::SnapshotInvalid
+        | ErrorCode::InvalidArgument
+        | ErrorCode::RestoreTargetMissing => (),
+    };
+    ALL.iter().map(|c| c.as_str().to_owned()).collect()
+}
+
+/// 一个命令的稳定命令 ID（撤销菜单、契约样例用）。参数不合法时返回 `invalid_argument`。
+#[uniffi::export]
+pub fn command_id(command: FfiCommand) -> Result<String, FfiError> {
+    Ok(to_command(command)?.id().into())
+}
+
 /// 界面层实现的回调。会在任意线程调用，界面层自行切回主线程。
 #[uniffi::export(with_foreign)]
 pub trait ChangeListener: Send + Sync {
     fn on_change(&self, change: FfiChange);
 }
 
-/// 核心句柄。核心本身不是线程安全的，这里用锁串行化；
-/// 回调在释放锁之后才调用，界面层在回调里再调核心不会死锁。
+/// 核心句柄。核心本身不是线程安全的，这里用锁串行化。
+/// 核心的变更（命令、DayClock、恢复）先进待投递队列，释放核心锁之后才调用界面层的监听器，
+/// 所以界面层在回调里再调核心不会死锁。
 #[derive(uniffi::Object)]
 pub struct DaybookCore {
     core: Mutex<Core>,
+    clock: HandleClock,
+    pending: Arc<Mutex<Vec<ChangeSet>>>,
     listeners: Mutex<Vec<(u64, Arc<dyn ChangeListener>)>>,
     next_token: AtomicU64,
 }
 
 #[uniffi::export]
 impl DaybookCore {
-    /// 内存库 + 固定时钟：测试与契约样例使用。
+    /// 内存库 + 可推进的时钟：测试与契约样例使用。`time` 为 `HH:MM`，提醒排期接入后使用。
     #[uniffi::constructor]
     pub fn open_in_memory(day: String, time: String) -> Result<Arc<Self>, FfiError> {
-        let core = Core::open_in_memory(FixedClock::at(&day, &time))?;
-        Ok(Arc::new(Self {
-            core: Mutex::new(core),
-            listeners: Mutex::default(),
-            next_token: AtomicU64::new(1),
-        }))
+        let _ = time;
+        let clock = HandleClock::Manual(ManualClock::new(&day));
+        let core = Core::open_in_memory(clock.clone())?;
+        Ok(Self::wrap(core, clock))
+    }
+
+    /// 打开（或新建）磁盘库：迁移、收尾被打断的恢复。`day` 为空时读系统时间（应用用这个），
+    /// 给定时用可推进的时钟（测试用，见 `set_today`）。
+    #[uniffi::constructor]
+    pub fn open(path: String, day: Option<String>) -> Result<Arc<Self>, FfiError> {
+        let clock = match day {
+            Some(day) => HandleClock::Manual(ManualClock::new(&day)),
+            None => HandleClock::System,
+        };
+        let core = Core::open(Path::new(&path), clock.clone())?;
+        Ok(Self::wrap(core, clock))
     }
 
     /// 订阅变更通知，返回订阅令牌；窗口销毁时用它取消订阅（design.md §2.1）。
@@ -109,15 +584,35 @@ impl DaybookCore {
         listeners.len() != before
     }
 
+    /// A0：收件箱新建。
     pub fn create_todo(&self, title: String) -> Result<String, FfiError> {
-        let outcome = self.run(Command::CreateTodo { title })?;
+        let outcome = self.run(Command::CreateTodo { title }, &[])?;
         Ok(outcome.created_id().expect("create returns an id"))
     }
 
+    /// A0：完成。
     pub fn complete(&self, ids: Vec<String>) -> Result<(), FfiError> {
-        self.run(Command::Complete { ids }).map(|_| ())
+        self.run(Command::Complete { ids }, &[]).map(|_| ())
     }
 
+    /// 执行写命令。`expected` 非空时先校验对象版本，不符返回 `conflict`、不写入。
+    pub fn execute(
+        &self,
+        command: FfiCommand,
+        expected: Vec<FfiExpected>,
+    ) -> Result<FfiOutcome, FfiError> {
+        let command = to_command(command)?;
+        let expected: Vec<Expected> = expected
+            .into_iter()
+            .map(|e| Expected {
+                id: e.id,
+                version: e.version,
+            })
+            .collect();
+        Ok((&self.run(command, &expected)?).into())
+    }
+
+    /// A0 契约的扁平查询（系统视图）。
     pub fn query(&self, view: String) -> Result<Vec<FfiTodoRow>, FfiError> {
         let view =
             View::parse(&view).ok_or_else(|| invalid_argument(format!("unknown view `{view}`")))?;
@@ -127,32 +622,402 @@ impl DaybookCore {
             .map(|r| FfiTodoRow {
                 id: r.id,
                 title: r.title,
-                status: match r.status {
-                    Status::Open => "open".into(),
-                    Status::Completed => "completed".into(),
-                },
+                status: status_str(r.status).into(),
                 closed_day: r.closed_day,
             })
             .collect())
     }
+
+    /// 一个列表的分组与行，按显示顺序。
+    pub fn view(&self, key: String) -> Result<Vec<FfiSection>, FfiError> {
+        let key = view_key(&key)?;
+        let result = self.core.lock().expect("core lock").view(&key)?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// 一行的当前值（含版本号）。
+    pub fn item(&self, id: String) -> Result<FfiItemRow, FfiError> {
+        Ok(self.core.lock().expect("core lock").item(&id)?.into())
+    }
+
+    pub fn sidebar(&self) -> Result<FfiSidebar, FfiError> {
+        let sidebar = self.core.lock().expect("core lock").sidebar()?;
+        Ok(FfiSidebar {
+            counts: sidebar
+                .counts
+                .into_iter()
+                .map(|(v, n)| FfiViewCount {
+                    view: v.as_str().into(),
+                    count: n as u64,
+                })
+                .collect(),
+            areas: sidebar.areas.into_iter().map(Into::into).collect(),
+            projects: sidebar.projects.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// 删除前的影响说明（UX07），只读。
+    pub fn delete_preview(&self, ids: Vec<String>) -> Result<FfiDeletePreview, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .delete_preview(&ids)?
+            .into())
+    }
+
+    /// 搜索。`scope`：`quick_find`（标题，最多 8 条任务）或 `full`（标题、备注、清单）。
+    pub fn search(&self, query: String, scope: String) -> Result<Vec<FfiSearchHit>, FfiError> {
+        let scope = match scope.as_str() {
+            "quick_find" => SearchScope::QuickFind,
+            "full" => SearchScope::Full,
+            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
+        };
+        let hits = self.core.lock().expect("core lock").search(&query, scope)?;
+        Ok(hits.into_iter().map(Into::into).collect())
+    }
+
+    pub fn history(&self) -> FfiHistory {
+        self.core.lock().expect("core lock").history().into()
+    }
+
+    /// `immediate` / `next_day` / `manual`。只影响之后关闭的项，不发变更通知。
+    pub fn set_log_mode(&self, mode: String) -> Result<(), FfiError> {
+        let mode = LogMode::parse(&mode)
+            .ok_or_else(|| invalid_argument(format!("unknown log mode `{mode}`")))?;
+        Ok(self.core.lock().expect("core lock").set_log_mode(mode)?)
+    }
+
+    pub fn log_mode(&self) -> Result<String, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .log_mode()?
+            .as_str()
+            .into())
+    }
+
+    /// DayClock：`launch` / `tick` / `wake` / `time_zone_changed`。界面层在启动、每分钟、
+    /// 系统唤醒和时区变化时调用；日期变化时通过监听器通知受影响的视图。
+    pub fn notify_system_event(&self, event: String) -> Result<FfiDayReport, FfiError> {
+        let event = match event.as_str() {
+            "launch" => SystemEvent::Launch,
+            "tick" => SystemEvent::Tick,
+            "wake" => SystemEvent::Wake,
+            "time_zone_changed" => SystemEvent::TimeZoneChanged,
+            other => return Err(invalid_argument(format!("unknown system event `{other}`"))),
+        };
+        Ok(self.writing(|core| core.notify_system_event(event))?.into())
+    }
+
+    /// 时钟眼里的今天（`YYYY-MM-DD`）。
+    pub fn today(&self) -> String {
+        self.clock.today()
+    }
+
+    /// 测试与契约样例：把可推进的时钟改到另一天，随后用 `notify_system_event` 通知核心。
+    /// 读系统时间的句柄不能改，返回 `invalid_argument`。
+    pub fn set_today(&self, day: String) -> Result<(), FfiError> {
+        if !is_calendar_day(&day) {
+            return Err(invalid_argument(format!("`{day}` is not YYYY-MM-DD")));
+        }
+        match &self.clock {
+            HandleClock::Manual(c) => {
+                c.set(&day);
+                Ok(())
+            }
+            HandleClock::System => Err(invalid_argument(
+                "this library follows the system clock".into(),
+            )),
+        }
+    }
+
+    /// 立即做一份每日快照。内存库返回 `storage`。
+    pub fn snapshot(&self) -> Result<FfiSnapshot, FfiError> {
+        Ok(self.core.lock().expect("core lock").snapshot()?.into())
+    }
+
+    /// 今天还没有每日快照时做一份。
+    pub fn snapshot_if_due(&self) -> Result<Option<FfiSnapshot>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .snapshot_if_due()?
+            .map(Into::into))
+    }
+
+    /// 已发布的快照，按时间从旧到新。
+    pub fn snapshots(&self) -> Result<Vec<FfiSnapshot>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .snapshots()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// 用快照替换当前库（design.md §6.1）。成功后撤销栈清空，监听器收到全部视图的变更。
+    pub fn restore(&self, path: String) -> Result<FfiChange, FfiError> {
+        Ok((&self.writing(|core| core.restore(Path::new(&path)))?).into())
+    }
 }
 
 impl DaybookCore {
-    fn run(&self, command: Command) -> Result<daybook_core::Outcome, FfiError> {
-        let outcome = self.core.lock().expect("core lock").execute(command)?;
-        let change = FfiChange::from(outcome.change());
+    fn wrap(core: Core, clock: HandleClock) -> Arc<Self> {
+        let pending: Arc<Mutex<Vec<ChangeSet>>> = Arc::default();
+        let sink = pending.clone();
+        core.subscribe(Box::new(move |change| {
+            sink.lock().expect("pending lock").push(change.clone());
+        }));
+        Arc::new(Self {
+            core: Mutex::new(core),
+            clock,
+            pending,
+            listeners: Mutex::default(),
+            next_token: AtomicU64::new(1),
+        })
+    }
+
+    fn run(&self, command: Command, expected: &[Expected]) -> Result<Outcome, FfiError> {
+        Ok(self.writing(|core| core.execute_expecting(command, expected))?)
+    }
+
+    /// 在核心锁里执行一次可能产生变更的调用，在同一把锁里取走它产生的变更，
+    /// 释放锁之后在调用线程上交给监听器：每个调用只投递自己的变更，返回前投递完。
+    fn writing<T>(
+        &self,
+        f: impl FnOnce(&mut Core) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let (result, changes) = {
+            let mut core = self.core.lock().expect("core lock");
+            let result = f(&mut core);
+            let changes = std::mem::take(&mut *self.pending.lock().expect("pending lock"));
+            (result, changes)
+        };
+        self.deliver(&changes);
+        result
+    }
+
+    fn deliver(&self, changes: &[ChangeSet]) {
+        if changes.is_empty() {
+            return;
+        }
         let listeners = self.listeners.lock().expect("listeners lock").clone();
-        for (token, listener) in listeners {
-            // 命令已经提交：监听器出错（界面层抛异常在这里表现为 panic）只记日志，
-            // 不改变命令结果，也不影响其他监听器；否则调用方会以为失败而重试。
-            let delivered = catch_unwind(AssertUnwindSafe(|| listener.on_change(change.clone())));
-            if delivered.is_err() {
-                eprintln!(
-                    "daybook: listener {token} failed on revision {}; command result unchanged",
-                    change.revision
-                );
+        for change in changes {
+            let change = FfiChange::from(change);
+            for (token, listener) in &listeners {
+                // 命令已经提交：监听器出错（界面层抛异常在这里表现为 panic）只记日志，
+                // 不改变命令结果，也不影响其他监听器；否则调用方会以为失败而重试。
+                let delivered =
+                    catch_unwind(AssertUnwindSafe(|| listener.on_change(change.clone())));
+                if delivered.is_err() {
+                    eprintln!(
+                        "daybook: listener {token} failed on revision {}; command result unchanged",
+                        change.revision
+                    );
+                }
             }
         }
-        Ok(outcome)
     }
+}
+
+fn status_str(s: Status) -> &'static str {
+    match s {
+        Status::Open => "open",
+        Status::Completed => "completed",
+    }
+}
+
+fn list_key_str(key: &ListKey) -> String {
+    match key {
+        ListKey::Area(id) => format!("area:{id}"),
+        ListKey::Project(id) => format!("project:{id}"),
+        ListKey::Heading(id) => format!("heading:{id}"),
+    }
+}
+
+fn list_key(s: &str) -> Option<ListKey> {
+    let (kind, id) = s.split_once(':')?;
+    if id.is_empty() {
+        return None;
+    }
+    match kind {
+        "area" => Some(ListKey::Area(id.into())),
+        "project" => Some(ListKey::Project(id.into())),
+        "heading" => Some(ListKey::Heading(id.into())),
+        _ => None,
+    }
+}
+
+fn unknown(what: &str, value: &str) -> FfiError {
+    invalid_argument(format!("unknown {what} `{value}`"))
+}
+
+fn view_key(s: &str) -> Result<ViewKey, FfiError> {
+    View::parse(s)
+        .map(ViewKey::System)
+        .or_else(|| list_key(s).map(ViewKey::List))
+        .ok_or_else(|| unknown("view", s))
+}
+
+fn create_target(s: &str) -> Result<CreateTarget, FfiError> {
+    Ok(match s {
+        "inbox" => CreateTarget::Inbox,
+        "today" => CreateTarget::Today,
+        "evening" => CreateTarget::Evening,
+        "upcoming" => CreateTarget::Upcoming,
+        "anytime" => CreateTarget::Anytime,
+        "someday" => CreateTarget::Someday,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => CreateTarget::Area(id),
+            Some(ListKey::Project(id)) => CreateTarget::Project(id),
+            Some(ListKey::Heading(id)) => CreateTarget::Heading(id),
+            None => return Err(unknown("create target", s)),
+        },
+    })
+}
+
+fn list_target(s: &str) -> Result<ListTarget, FfiError> {
+    Ok(match s {
+        "inbox" => ListTarget::Inbox,
+        "no_list" => ListTarget::NoList,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => ListTarget::Area(id),
+            Some(ListKey::Project(id)) => ListTarget::Project(id),
+            Some(ListKey::Heading(id)) => ListTarget::Heading(id),
+            None => return Err(unknown("move target", s)),
+        },
+    })
+}
+
+fn order_list(s: &str) -> Result<OrderList, FfiError> {
+    Ok(match s {
+        "today" => OrderList::Today,
+        "evening" => OrderList::Evening,
+        "inbox" => OrderList::Inbox,
+        "anytime" => OrderList::Anytime,
+        "someday" => OrderList::Someday,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => OrderList::Area(id),
+            Some(ListKey::Project(id)) => OrderList::Project(id),
+            Some(ListKey::Heading(id)) => OrderList::Heading(id),
+            None => return Err(unknown("ordered list", s)),
+        },
+    })
+}
+
+fn when_input(when: &str, date: Option<String>) -> Result<WhenInput, FfiError> {
+    Ok(match (when, date) {
+        ("today", None) => WhenInput::Today,
+        ("evening", None) => WhenInput::Evening,
+        ("anytime", None) => WhenInput::Anytime,
+        ("someday", None) => WhenInput::Someday,
+        ("on", Some(date)) => WhenInput::On(date),
+        ("on", None) => return Err(invalid_argument("`on` needs a date".into())),
+        (other, _) => return Err(unknown("when", other)),
+    })
+}
+
+fn day_step(s: &str) -> Result<DayStep, FfiError> {
+    Ok(match s {
+        "next_day" => DayStep::NextDay,
+        "prev_day" => DayStep::PrevDay,
+        "next_week" => DayStep::NextWeek,
+        "prev_week" => DayStep::PrevWeek,
+        _ => return Err(unknown("day step", s)),
+    })
+}
+
+fn nudge(s: &str) -> Result<Nudge, FfiError> {
+    Ok(match s {
+        "up" => Nudge::Up,
+        "down" => Nudge::Down,
+        "top" => Nudge::Top,
+        "bottom" => Nudge::Bottom,
+        _ => return Err(unknown("nudge direction", s)),
+    })
+}
+
+fn is_calendar_day(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    matches!(parts.as_slice(), [y, m, d]
+        if y.len() == 4 && m.len() == 2 && d.len() == 2
+            && [y, m, d].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+            && (1..=12).contains(&m.parse::<u32>().unwrap_or(0))
+            && (1..=31).contains(&d.parse::<u32>().unwrap_or(0)))
+}
+
+fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
+    Ok(match command {
+        FfiCommand::Create {
+            title,
+            notes,
+            target,
+            after,
+        } => Command::Create(NewTodo {
+            title,
+            notes,
+            target: create_target(&target)?,
+            after,
+        }),
+        FfiCommand::CreateProject { title, notes, area } => {
+            Command::CreateProject { title, notes, area }
+        }
+        FfiCommand::CreateArea { title } => Command::CreateArea { title },
+        FfiCommand::CreateHeading { project, title } => Command::CreateHeading { project, title },
+        FfiCommand::Edit { id, title, notes } => Command::Edit { id, title, notes },
+        FfiCommand::Complete { ids } => Command::Complete { ids },
+        FfiCommand::Cancel { ids } => Command::Cancel { ids },
+        FfiCommand::Reopen { ids } => Command::Reopen { ids },
+        FfiCommand::LogCompleted => Command::LogCompleted,
+        FfiCommand::SetWhen { ids, when, date } => Command::SetWhen {
+            ids,
+            when: when_input(&when, date)?,
+        },
+        FfiCommand::ShiftWhen { ids, step } => Command::ShiftWhen {
+            ids,
+            step: day_step(&step)?,
+        },
+        FfiCommand::SetDeadline { ids, deadline } => Command::SetDeadline { ids, deadline },
+        FfiCommand::ClearDeadline { ids } => Command::ClearDeadline { ids },
+        FfiCommand::ShiftDeadline { ids, step } => Command::ShiftDeadline {
+            ids,
+            step: day_step(&step)?,
+        },
+        FfiCommand::Move { ids, to } => Command::Move {
+            ids,
+            to: list_target(&to)?,
+        },
+        FfiCommand::Reorder {
+            ids,
+            list,
+            after,
+            before,
+        } => Command::Reorder {
+            ids,
+            list: order_list(&list)?,
+            after,
+            before,
+        },
+        FfiCommand::Nudge {
+            ids,
+            list,
+            direction,
+        } => Command::Nudge {
+            ids,
+            list: order_list(&list)?,
+            direction: nudge(&direction)?,
+        },
+        FfiCommand::Delete { ids } => Command::Delete { ids },
+        FfiCommand::Restore { ids, to } => Command::Restore {
+            ids,
+            to: to.as_deref().map(list_target).transpose()?,
+        },
+        FfiCommand::Undo => Command::Undo,
+        FfiCommand::Redo => Command::Redo,
+    })
 }
