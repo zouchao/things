@@ -1,0 +1,188 @@
+// 侧边栏的纯 Swift 模型：七个系统视图 + 领域/项目树、计数、领域折叠（持久化）、拖放目标。
+
+import DaybookStore
+import Foundation
+
+/// 领域折叠状态，存在 UserDefaults（T02："折叠状态持久化"）。
+/// design.md §3 的 areas.collapsed 列是将来的归宿；核心提供后改成命令，这里只做本机偏好。
+public struct SidebarCollapseState {
+    private let defaults: UserDefaults
+    private static let key = "daybook.sidebar.collapsedAreas"
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public func isCollapsed(_ area: String) -> Bool {
+        collapsed.contains(area)
+    }
+
+    public func set(_ area: String, collapsed value: Bool) {
+        var set = collapsed
+        if value { set.insert(area) } else { set.remove(area) }
+        defaults.set(set.sorted(), forKey: Self.key)
+    }
+
+    private var collapsed: Set<String> {
+        Set(defaults.stringArray(forKey: Self.key) ?? [])
+    }
+}
+
+public struct SidebarModel {
+    public struct Item: Equatable, Sendable {
+        public let view: ViewID
+        public let title: String
+        /// 侧边栏只给收件箱和今天显示数字（ui-design.md §3 草图）；其余为 nil。
+        public let count: Int?
+        public let depth: Int
+        /// 项目进度（已完成 / 总数，不含已取消），用于进度环。
+        public let progress: Double?
+        public let isCollapsed: Bool
+        public let symbol: String
+    }
+
+    public private(set) var items: [Item] = []
+    private var snapshot: SidebarSnapshot
+    private let collapse: SidebarCollapseState
+
+    public init(snapshot: SidebarSnapshot, collapse: SidebarCollapseState) {
+        self.snapshot = snapshot
+        self.collapse = collapse
+        rebuild()
+    }
+
+    public mutating func update(_ snapshot: SidebarSnapshot) {
+        self.snapshot = snapshot
+        rebuild()
+    }
+
+    public mutating func toggle(area: String) {
+        collapse.set(area, collapsed: !collapse.isCollapsed(area))
+        rebuild()
+    }
+
+    public static let systemTitles: [ViewID: (String, String)] = [
+        .inbox: ("收件箱", "tray"),
+        .today: ("今天", "star.fill"),
+        .upcoming: ("计划", "calendar"),
+        .anytime: ("随时", "square.stack"),
+        .someday: ("某天", "archivebox"),
+        .logbook: ("日志", "checkmark.circle"),
+        .trash: ("垃圾箱", "trash"),
+    ]
+
+    /// ⌘1…⌘7（ui-design.md §7）。
+    public static func view(forShortcut key: String) -> ViewID? {
+        guard let n = Int(key), (1...ViewID.system.count).contains(n) else { return nil }
+        return ViewID.system[n - 1]
+    }
+
+    /// 拖到侧边栏某一项时的移动目标；不能放的项返回 nil。
+    public func destination(for view: ViewID) -> MoveDestination? {
+        MoveDestination(view)
+    }
+
+    /// 把任务拖到侧边栏某一项上（T08）。返回是否接受。
+    @MainActor
+    public func drop(_ ids: [TaskID], on view: ViewID, store: TaskStore) throws -> Bool {
+        guard !ids.isEmpty, let destination = destination(for: view) else { return false }
+        try store.move(ids, to: destination)
+        return true
+    }
+
+    private mutating func rebuild() {
+        var items = ViewID.system.map { view -> Item in
+            let (title, symbol) = Self.systemTitles[view]!
+            let count = view == .inbox || view == .today ? snapshot.counts[view] ?? 0 : nil
+            return Item(view: view, title: title, count: count, depth: 0, progress: nil, isCollapsed: false, symbol: symbol)
+        }
+        func project(_ p: ProjectSummary, depth: Int) -> Item {
+            let total = p.openCount + p.doneCount
+            return Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
+                        progress: total == 0 ? 0 : Double(p.doneCount) / Double(total), isCollapsed: false,
+                        symbol: "circle")
+        }
+        items += snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) }
+        for area in snapshot.areas {
+            let collapsed = collapse.isCollapsed(area.id)
+            items.append(Item(view: .area(area.id), title: area.title, count: nil, depth: 0, progress: nil,
+                              isCollapsed: collapsed, symbol: "square.grid.2x2"))
+            if !collapsed {
+                items += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
+            }
+        }
+        self.items = items
+    }
+}
+
+/// 移动弹窗（ui-design.md §5.15）：输入过滤，↑↓ 选择，Return 确认。
+public struct QuickMoveModel: Sendable {
+    public struct Target: Equatable, Sendable {
+        public let destination: MoveDestination
+        public let title: String
+        public let depth: Int
+
+        public init(destination: MoveDestination, title: String, depth: Int) {
+            self.destination = destination
+            self.title = title
+            self.depth = depth
+        }
+    }
+
+    public let targets: [Target]
+    /// 要移动的任务数，用于标题「移动 2 项到…」。
+    public let count: Int
+    public private(set) var query = ""
+    public private(set) var visible: [Target]
+    public private(set) var highlightedIndex: Int?
+
+    public init(targets: [Target], count: Int) {
+        self.targets = targets
+        self.count = count
+        visible = targets
+        highlightedIndex = targets.isEmpty ? nil : 0
+    }
+
+    /// 顺序与侧边栏一致：收件箱 → 无领域的项目 → 领域及其项目（缩进）。
+    public init(snapshot: SidebarSnapshot, count: Int) {
+        var targets = [Target(destination: .inbox, title: "收件箱", depth: 0)]
+        targets += snapshot.projects.filter { $0.areaID == nil }
+            .map { Target(destination: .project($0.id), title: $0.title, depth: 0) }
+        for area in snapshot.areas {
+            targets.append(Target(destination: .area(area.id), title: area.title, depth: 0))
+            targets += snapshot.projects.filter { $0.areaID == area.id }
+                .map { Target(destination: .project($0.id), title: $0.title, depth: 1) }
+        }
+        self.init(targets: targets, count: count)
+    }
+
+    public var heading: String { count > 1 ? "移动 \(count) 项到…" : "移动到…" }
+
+    public var highlighted: Target? { highlightedIndex.map { visible[$0] } }
+
+    /// 输入变化。输入法组字期间不过滤（§5.11），组字结束再按最终文字过滤。
+    public mutating func setQuery(_ text: String, composing: Bool) {
+        guard !composing else { return }
+        query = text
+        let needle = text.trimmingCharacters(in: .whitespaces)
+        visible = needle.isEmpty ? targets : targets.filter {
+            $0.title.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
+        }
+        highlightedIndex = visible.isEmpty ? nil : 0
+    }
+
+    public mutating func moveHighlight(by delta: Int) {
+        guard !visible.isEmpty else { return }
+        highlightedIndex = min(max((highlightedIndex ?? 0) + delta, 0), visible.count - 1)
+    }
+
+    public mutating func highlight(_ index: Int) {
+        guard visible.indices.contains(index) else { return }
+        highlightedIndex = index
+    }
+
+    /// Return：组字期间不响应。
+    public func confirm(composing: Bool) -> MoveDestination? {
+        composing ? nil : highlighted?.destination
+    }
+}

@@ -1,7 +1,12 @@
-// NSTableView 列表：原生拖拽排序、多选、键盘导航、行内展开（行高动画）。
-// 规则都在 TaskListModel 里，这里只负责把模型画出来、把用户操作翻译成模型调用。
+// NSTableView 列表：原生拖拽排序、多选、键盘导航、行内展开卡片。
+// 规则都在 TaskListModel 里，这里只负责把模型画出来、把用户操作翻译成模型调用和数据源命令。
+//
+// 两种用法：
+// - A1 的验证用法：传入一个模型，移动结果交给 onMove，不接数据源。
+// - B3：接一个 TaskStore，显示其中一个列表；命令写进数据源，收到变更通知后重查当前列表。
 
 import AppKit
+import DaybookStore
 import SwiftUI
 
 /// 拖拽时放进剪贴板的自定义类型（design.md §4.10）。
@@ -9,7 +14,7 @@ public extension NSPasteboard.PasteboardType {
     static let daybookIDs = NSPasteboard.PasteboardType("app.daybook.ids")
 }
 
-/// 在 SwiftUI 里使用的任务列表。
+/// 在 SwiftUI 里使用的任务列表（A1 用法）。
 public struct TaskListView: NSViewControllerRepresentable {
     @Binding var model: TaskListModel
     var onMove: (MoveResult) -> Void
@@ -28,53 +33,174 @@ public struct TaskListView: NSViewControllerRepresentable {
     }
 }
 
+/// 在 SwiftUI 里使用的、接数据源的任务列表。
+public struct StoreTaskListView: NSViewControllerRepresentable {
+    let store: TaskStore
+    let view: ViewID
+    var onRequestMove: ([TaskID]) -> Void
+
+    public init(store: TaskStore, view: ViewID, onRequestMove: @escaping ([TaskID]) -> Void = { _ in }) {
+        self.store = store
+        self.view = view
+        self.onRequestMove = onRequestMove
+    }
+
+    public func makeNSViewController(context: Context) -> TaskListController {
+        let controller = TaskListController(store: store, view: view)
+        controller.onRequestMove = onRequestMove
+        return controller
+    }
+
+    public func updateNSViewController(_ controller: TaskListController, context: Context) {
+        controller.onRequestMove = onRequestMove
+        if controller.currentView != view { controller.show(view) }
+    }
+}
+
+/// 列表用的 NSTableView：按键先交给控制器（⌘↑ 等列表命令），控制器不处理的再走默认行为。
+final class TaskTableView: NSTableView {
+    weak var keyHandler: TaskListController?
+
+    override func keyDown(with event: NSEvent) {
+        if keyHandler?.handleKey(event) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
 @MainActor
-public final class TaskListController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+public final class TaskListController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, TaskCardDelegate {
     private var model: TaskListModel
     private let onModelChange: (TaskListModel) -> Void
     private let onMove: (MoveResult) -> Void
-    private let table = NSTableView()
+    private let table = TaskTableView()
+
+    private let store: TaskStore?
+    private var token: UInt64?
+    private var tasks: [TaskID: TaskRow] = [:]
+    /// 正在应用模型里的选择，期间的选择变化回调不是用户操作。
+    private var applyingSelection = false
+    /// 拖动时要高亮的目标分组（计划视图拖拽改期、拖入今晚）。
+    private var dropSection: TaskSection.Kind?
+    private var draftTimer: Task<Void, Never>?
+
+    public private(set) var currentView: ViewID?
+    /// ⇧⌘M 或卡片上的移动按钮：由外层打开移动弹窗。
+    public var onRequestMove: (([TaskID]) -> Void)?
+    public var onError: ((Error) -> Void)?
+    /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
+    public private(set) var lastAnnouncement: String?
+    /// 停输多久后自动保存卡片里的修改（T03：300ms）。
+    public var draftSaveDelay: Duration = .milliseconds(300)
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
         self.onModelChange = onModelChange
         self.onMove = onMove
+        store = nil
         super.init(nibName: nil, bundle: nil)
+    }
+
+    public init(store: TaskStore, view: ViewID) {
+        self.store = store
+        model = TaskListModel(rows: [])
+        onModelChange = { _ in }
+        onMove = { _ in }
+        super.init(nibName: nil, bundle: nil)
+        token = store.subscribe { [weak self] change in self?.storeDidChange(change) }
+        show(view)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// 窗口关闭时取消订阅（design.md §2.1）。
+    public func detach() {
+        commitDraft()
+        if let token { store?.unsubscribe(token) }
+        token = nil
+    }
 
     public override func loadView() {
         let column = NSTableColumn(identifier: .init("task"))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .inset
+        table.style = .plain
+        table.backgroundColor = Theme.bg
+        table.intercellSpacing = NSSize(width: 0, height: 0)
         table.allowsMultipleSelection = true
+        table.allowsEmptySelection = true
         table.usesAutomaticRowHeights = false
         table.dataSource = self
         table.delegate = self
+        table.keyHandler = self
         table.registerForDraggedTypes([.daybookIDs])
         table.draggingDestinationFeedbackStyle = .gap
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.doubleAction = #selector(toggleExpanded)
         table.target = self
+        table.setAccessibilityLabel(currentView.map(title(of:)) ?? "任务")
 
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.bg
         view = scroll
     }
 
+    /// A1 用法：外部替换模型。
     func apply(_ newModel: TaskListModel) {
         guard newModel.rows != model.rows || newModel.expandedID != model.expandedID else { return }
         model = newModel
         table.reloadData()
     }
 
-    // MARK: 数据
+    // MARK: 数据源
+
+    /// 切换到另一个列表。切换前先提交卡片里的修改，提交到原任务（UX02）。
+    public func show(_ view: ViewID) {
+        commitDraft()
+        model.collapse()
+        model.select([])
+        currentView = view
+        _ = self.view
+        table.setAccessibilityLabel(title(of: view))
+        refresh()
+        table.scrollRowToVisible(0)
+    }
+
+    private func refresh() {
+        guard let store, let currentView else { return }
+        do {
+            let result = try store.query(currentView)
+            tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let editingField = isEditingInCard
+            if let edit = model.replace(with: TaskListModel(result: result, today: store.today)) { submit(edit) }
+            reloadPreservingScroll()
+            if editingField, let row = expandedRowIndex { focusCard(row: row) }
+        } catch {
+            onError?(error)
+        }
+    }
+
+    private func storeDidChange(_ change: StoreChange) {
+        guard let currentView, change.views.contains(currentView) || !change.ids.isDisjoint(with: tasks.keys) else { return }
+        refresh()
+    }
+
+    private func run(_ command: () throws -> Void) {
+        do {
+            try command()
+        } catch {
+            // 失败时数据源没有改动；重查一次，撤回界面上的乐观移动
+            onError?(error)
+            refresh()
+        }
+    }
+
+    // MARK: NSTableView
 
     public func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
 
@@ -82,104 +208,427 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.height(ofRowAt: row)
     }
 
+    public func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
+
+    public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        model.rows[row].kind == .task
+    }
+
+    public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rowView = TaskTableRowView()
+        rowView.isCard = model.rows[row].id == model.expandedID
+        return rowView
+    }
+
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let id = NSUserInterfaceItemIdentifier("TaskRow")
-        let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskRowView) ?? TaskRowView(identifier: id)
         let item = model.rows[row]
-        cell.configure(title: item.title, expanded: item.id == model.expandedID)
+        if item.kind == .header {
+            let id = NSUserInterfaceItemIdentifier("SectionHeader")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
+            cell.configure(title: item.title, isDropTarget: dropSection == item.section)
+            return cell
+        }
+        let id = NSUserInterfaceItemIdentifier("TaskRow")
+        let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)
+        cell.delegate = self
+        cell.notesView.onCommandReturn = { [weak self, weak cell] in
+            guard let self, let cell else { return }
+            self.cardDidRequestClose(cell.rowID)
+        }
+        let expanded = item.id == model.expandedID
+        cell.configure(item, task: tasks[item.id], expanded: expanded, draft: expanded ? model.draft : nil,
+                       today: store?.today ?? LocalDay.today())
         return cell
+    }
+
+    public func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !applyingSelection else { return }
+        let ids = Set(table.selectedRowIndexes.compactMap { $0 < model.rows.count ? model.rows[$0].id : nil })
+        let wasExpanded = model.expandedID
+        // 选中别的行或多选：收起卡片并提交修改（UX02）
+        if let edit = model.select(ids) { submit(edit) }
+        if wasExpanded != nil, model.expandedID == nil { noteExpansionChanged(wasExpanded) }
+        onModelChange(model)
     }
 
     // MARK: 展开
 
-    /// 双击或回车展开；再次触发或展开别的行时收起（ui-design.md §5.2）。
+    private var expandedRowIndex: Int? {
+        model.expandedID.flatMap { id in model.rows.firstIndex { $0.id == id } }
+    }
+
+    private var isEditingInCard: Bool {
+        guard let responder = view.window?.firstResponder as? NSView, let row = expandedRowIndex,
+              let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
+        return responder.isDescendant(of: cell)
+    }
+
+    /// 双击或回车展开；再次触发时收起（ui-design.md §5.2）。
     @objc func toggleExpanded() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-        guard row >= 0 else { return }
+        guard row >= 0, model.rows[row].kind == .task else { return }
         let id = model.rows[row].id
-        let previous = model.expandedID.flatMap { old in model.rows.firstIndex { $0.id == old } }
-        if model.expandedID == id { model.collapse() } else { model.expand(id) }
-
-        var changed = IndexSet(integer: row)
-        if let previous { changed.insert(previous) }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
-            table.noteHeightOfRows(withIndexesChanged: changed)
+        if model.expandedID == id {
+            collapseCard()
+        } else {
+            expandCard(id)
         }
-        table.reloadData(forRowIndexes: changed, columnIndexes: [0])
+    }
+
+    public func expandCard(_ id: TaskID) {
+        guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return }
+        let previous = model.expandedID
+        if let edit = model.expand(id) { submit(edit) }
+        noteExpansionChanged(previous, id)
+        applySelection()
+        focusCard(row: row)
         onModelChange(model)
     }
 
-    public override func keyDown(with event: NSEvent) {
-        // Return 展开，Esc 收起；其余交给 NSTableView（方向键、⇧ 扩展选择、⌘A）
-        switch event.keyCode {
-        case 36, 76: toggleExpanded()
-        case 53 where model.expandedID != nil: toggleExpanded()
-        default: super.keyDown(with: event)
+    public func collapseCard() {
+        let previous = model.expandedID
+        guard previous != nil else { return }
+        draftTimer?.cancel()
+        if let edit = model.collapse() { submit(edit) }
+        noteExpansionChanged(previous)
+        applySelection()
+        // 焦点回到原行（§9）
+        view.window?.makeFirstResponder(table)
+        onModelChange(model)
+    }
+
+    /// 展开 / 收起只改这一两行的高度，滚动位置不变（UI04）。
+    private func noteExpansionChanged(_ ids: String?...) {
+        let indexes = IndexSet(ids.compactMap { id in id.flatMap { id in model.rows.firstIndex { $0.id == id } } })
+        guard !indexes.isEmpty else { return }
+        let clip = (view as? NSScrollView)?.contentView
+        let origin = clip?.bounds.origin
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            table.noteHeightOfRows(withIndexesChanged: indexes)
         }
+        table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
+        for row in indexes {
+            (table.rowView(atRow: row, makeIfNecessary: false) as? TaskTableRowView)?.isCard = model.rows[row].id == model.expandedID
+        }
+        if let clip, let origin, clip.bounds.origin != origin {
+            clip.scroll(to: origin)
+            (view as? NSScrollView)?.reflectScrolledClipView(clip)
+        }
+    }
+
+    private func focusCard(row: Int) {
+        guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView else { return }
+        view.window?.makeFirstResponder(cell.titleField)
+    }
+
+    /// 数据重载时保持滚动位置和选择。
+    private func reloadPreservingScroll() {
+        let clip = (view as? NSScrollView)?.contentView
+        let origin = clip?.bounds.origin
+        table.reloadData()
+        applySelection()
+        if let clip, let origin { clip.scroll(to: origin) }
+    }
+
+    private func applySelection() {
+        applyingSelection = true
+        defer { applyingSelection = false }
+        let indexes = IndexSet(model.rows.indices.filter { model.selectedIDs.contains(model.rows[$0].id) })
+        table.selectRowIndexes(indexes, byExtendingSelection: false)
+    }
+
+    // MARK: 卡片输入
+
+    func card(_ id: TaskID, didChangeTitle title: String) {
+        guard model.draft?.id == id else { return }
+        model.updateDraft(title: title, notes: nil)
+        scheduleDraftSave()
+    }
+
+    func card(_ id: TaskID, didChangeNotes notes: String) {
+        guard model.draft?.id == id else { return }
+        model.updateDraft(title: nil, notes: notes)
+        scheduleDraftSave()
+    }
+
+    func cardDidRequestClose(_ id: TaskID) {
+        guard model.expandedID == id else { return }
+        collapseCard()
+    }
+
+    func card(_ id: TaskID, didToggleStatus alternate: Bool) {
+        let ids = model.selectedIDs.contains(id) ? model.orderedSelection : [id]
+        toggleStatus(ids, cancel: alternate)
+    }
+
+    func card(_ id: TaskID, didRemoveChip chip: TaskCellView.Chip) {
+        guard let store else { return }
+        run {
+            switch chip {
+            // 清除排期回随时（§2.2），不回收件箱
+            case .when: try store.setWhen([id], .anytime)
+            case .deadline: try store.setDeadline([id], nil)
+            }
+        }
+    }
+
+    func cardDidRequestMove(_ id: TaskID) {
+        requestMove()
+    }
+
+    /// 停输 300ms 自动保存（T03）；切列表、多选、收起会更早提交，之后这里取到的是空修改。
+    private func scheduleDraftSave() {
+        draftTimer?.cancel()
+        let delay = draftSaveDelay
+        draftTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.commitDraft()
+        }
+    }
+
+    /// 立即提交卡片里未保存的修改。
+    public func commitDraft() {
+        draftTimer?.cancel()
+        if let edit = model.saveDraft() { submit(edit) }
+    }
+
+    private func submit(_ edit: TaskEdit) {
+        guard let store else { return }
+        do {
+            try store.edit(edit.id, title: edit.title, notes: edit.notes)
+        } catch {
+            onError?(error)
+        }
+    }
+
+    // MARK: 键盘
+
+    /// 列表命令（ui-design.md §7）。返回 true 表示已处理。
+    @discardableResult
+    func handleKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let command = flags.contains(.command)
+        let option = flags.contains(.option)
+        let shift = flags.contains(.shift)
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        switch event.keyCode {
+        case 126 where command: option ? moveSelectionToEdge(top: true) : nudgeSelection(by: -1)
+        case 125 where command: option ? moveSelectionToEdge(top: false) : nudgeSelection(by: 1)
+        case 36 where !command, 76 where !command:
+            toggleExpanded()
+        case 53:
+            guard model.expandedID != nil else { return false }
+            collapseCard()
+        case 51 where !command && !option, 117 where !command && !option:
+            deleteSelection()
+        default:
+            switch key {
+            case "k" where command: toggleStatus(model.orderedSelection, cancel: option)
+            case "m" where command && shift: requestMove()
+            case "n" where command && !shift && !option: createTask()
+            case " " where flags.isEmpty: createTask()
+            default: return false
+            }
+        }
+        return true
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        if !handleKey(event) { super.keyDown(with: event) }
+    }
+
+    /// 列表能执行的命令目录 ID（core/fixtures/commands/catalog.json）。B4 的 CommandRouter
+    /// 装进主菜单后，⌘↑ 这类键由它分派，以命令 ID 调 `perform`；没装时 `handleKey` 兜底。
+    public static let commandIDs: Set<String> = [
+        "todo.create", "todo.create_below", "todo.open", "todo.save_close", "todo.complete", "todo.cancel",
+        "todo.delete", "todo.move", "todo.move_up", "todo.move_down", "todo.move_top", "todo.move_bottom",
+    ]
+
+    /// 按命令 ID 执行。返回 false 表示这个列表不处理该命令。
+    @discardableResult
+    public func perform(commandID: String) -> Bool {
+        switch commandID {
+        case "todo.create", "todo.create_below": createTask()
+        case "todo.open": toggleExpanded()
+        case "todo.save_close": collapseCard()
+        case "todo.complete": toggleStatus(model.orderedSelection, cancel: false)
+        case "todo.cancel": toggleStatus(model.orderedSelection, cancel: true)
+        case "todo.delete": deleteSelection()
+        case "todo.move": requestMove()
+        case "todo.move_up": nudgeSelection(by: -1)
+        case "todo.move_down": nudgeSelection(by: 1)
+        case "todo.move_top": moveSelectionToEdge(top: true)
+        case "todo.move_bottom": moveSelectionToEdge(top: false)
+        default: return false
+        }
+        return true
+    }
+
+    /// ⌘↑ / ⌘↓（UI06、UX11）。
+    public func nudgeSelection(by direction: Int) {
+        let ids = model.orderedSelection
+        guard !ids.isEmpty, currentView?.allowsManualOrder ?? true else { return }
+        commitDraft()
+        guard let result = model.nudge(ids, by: direction) else { return }
+        finishMove(result)
+    }
+
+    /// ⌥⌘↑ / ⌥⌘↓。
+    public func moveSelectionToEdge(top: Bool) {
+        let ids = model.orderedSelection
+        guard !ids.isEmpty, currentView?.allowsManualOrder ?? true else { return }
+        commitDraft()
+        guard let result = model.moveToEdge(ids, top: top) else { return }
+        finishMove(result)
+    }
+
+    /// 拖拽和键盘共用的收尾：写进数据源，选中原行，焦点不丢，播报新位置。
+    private func finishMove(_ result: MoveResult) {
+        table.reloadData()
+        applySelection()
+        if let first = result.ids.first, let row = model.rows.firstIndex(where: { $0.id == first }) {
+            table.scrollRowToVisible(row)
+        }
+        onModelChange(model)
+        onMove(result)
+        if let store, let currentView {
+            run { try store.move(result.ids, in: currentView, to: result.section, after: result.after, before: result.before) }
+        }
+        if let first = result.ids.first, let text = model.positionDescription(of: first) {
+            announce(result.ids.count > 1 ? "已移动 \(result.ids.count) 项，\(text)" : text)
+        }
+    }
+
+    private func announce(_ text: String) {
+        lastAnnouncement = text
+        NSAccessibility.post(element: table, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    /// ⌘K 完成选中项；全部已完成时重开。⌥⌘K 取消（T09 批量完成）。
+    public func toggleStatus(_ ids: [TaskID], cancel: Bool) {
+        guard let store, !ids.isEmpty else { return }
+        commitDraft()
+        let target: TaskStatus = cancel ? .canceled : .completed
+        let allDone = ids.allSatisfy { tasks[$0]?.status == target }
+        run { try store.setStatus(ids, allDone ? .open : target) }
+        if let first = ids.first, let title = tasks[first]?.title {
+            announce(allDone ? "已重开 \(title)" : (cancel ? "已取消" : "已完成") + (ids.count > 1 ? " \(ids.count) 项" : " \(title)"))
+        }
+    }
+
+    /// ⌫ 删除选中项（移到垃圾箱），选中下一行。
+    public func deleteSelection() {
+        guard let store, currentView != .trash else { return }
+        let ids = model.orderedSelection
+        guard !ids.isEmpty else { return }
+        commitDraft()
+        model.collapse()
+        let visible = model.taskRows.map(\.id)
+        let last = visible.lastIndex { ids.contains($0) } ?? 0
+        let next = visible.dropFirst(last + 1).first { !ids.contains($0) }
+            ?? visible.prefix(last).last { !ids.contains($0) }
+        model.select(next.map { [$0] } ?? [])
+        run { try store.delete(ids) }
+        applySelection()
+        announce(ids.count > 1 ? "已删除 \(ids.count) 项" : "已删除")
+    }
+
+    /// ⌘N / Space：新建任务，选中项存在时插在其下方，然后展开卡片编辑标题。
+    public func createTask() {
+        guard let store, let currentView, currentView.allowsCreate else { return }
+        commitDraft()
+        let after = model.orderedSelection.last
+        do {
+            let id = try store.create(title: "", notes: "", in: currentView, after: after)
+            if model.rows.contains(where: { $0.id == id }) { expandCard(id) }
+        } catch {
+            onError?(error)
+        }
+    }
+
+    /// ⇧⌘M。
+    public func requestMove() {
+        let ids = model.orderedSelection
+        guard !ids.isEmpty else { return }
+        commitDraft()
+        onRequestMove?(ids)
+    }
+
+    /// 移动弹窗确认后调用：移到另一个列表，焦点回到列表。
+    public func move(_ ids: [TaskID], to destination: MoveDestination) {
+        guard let store else { return }
+        commitDraft()
+        run { try store.move(ids, to: destination) }
+        view.window?.makeFirstResponder(table)
+        announce(ids.count > 1 ? "已移动 \(ids.count) 项" : "已移动")
     }
 
     // MARK: 拖拽排序
 
     public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard model.rows[row].kind == .task else { return nil }
         let item = NSPasteboardItem()
         item.setString(model.rows[row].id, forType: .daybookIDs)
         return item
     }
 
+    public func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
+                          willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+        commitDraft()
+    }
+
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
-        // 只允许插在行与行之间，不允许"放到某一行上"
-        if op == .on { tableView.setDropRow(row, dropOperation: .above) }
+        if let currentView, !currentView.allowsManualOrder, currentView != .upcoming { return [] }
+        // 只允许插在行与行之间；放到分组标题上等于放进这个分组的顶部
+        var target = row
+        if op == .on {
+            if row < model.rows.count, model.rows[row].kind == .header { target = row + 1 }
+            tableView.setDropRow(target, dropOperation: .above)
+        }
+        highlightDropSection(model.rows.isEmpty ? nil : model.section(forDropAt: target))
         return .move
+    }
+
+    public func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
+                          endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        highlightDropSection(nil)
+    }
+
+    private func highlightDropSection(_ section: TaskSection.Kind?) {
+        let hasHeader = section.map { s in model.rows.contains { $0.kind == .header && $0.section == s } } ?? false
+        let next = hasHeader ? section : nil
+        guard next != dropSection else { return }
+        let changed = IndexSet(model.rows.indices.filter {
+            model.rows[$0].kind == .header && (model.rows[$0].section == dropSection || model.rows[$0].section == next)
+        })
+        dropSection = next
+        table.reloadData(forRowIndexes: changed, columnIndexes: [0])
     }
 
     public func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                           dropOperation: NSTableView.DropOperation) -> Bool {
+        highlightDropSection(nil)
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
-        guard !ids.isEmpty else { return false }
-        let result = model.move(ids: ids, toIndex: row)
-        tableView.reloadData()
-        // 移动后保持选中这批行，焦点不丢（ui-design.md §9 第 3 条）
-        let selected = IndexSet(result.ids.compactMap { id in model.rows.firstIndex { $0.id == id } })
-        tableView.selectRowIndexes(selected, byExtendingSelection: false)
-        onModelChange(model)
-        onMove(result)
+        // 只接受这个列表里的行；别的窗口拖来的任务属于跨窗口拖动（V1.1）
+        let known = Set(model.taskRows.map(\.id))
+        let movable = ids.filter(known.contains)
+        guard !movable.isEmpty else { return false }
+        model.select(Set(movable))
+        let result = model.move(ids: movable, toIndex: row)
+        finishMove(result)
         return true
     }
-}
 
-/// 一行：标题 + 展开时的占位卡片。A1 只验证尺寸和动画，卡片内容在 B3 实现。
-final class TaskRowView: NSTableCellView {
-    private let title = NSTextField(labelWithString: "")
-    private let card = NSTextField(labelWithString: "备注、清单、日期芯片（B3 实现）")
-
-    init(identifier: NSUserInterfaceItemIdentifier) {
-        super.init(frame: .zero)
-        self.identifier = identifier
-        title.lineBreakMode = .byTruncatingTail
-        card.textColor = .secondaryLabelColor
-        for view in [title, card] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            title.topAnchor.constraint(equalTo: topAnchor, constant: 7),
-            card.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            card.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
-        ])
-        textField = title
+    private func title(of view: ViewID) -> String {
+        (try? store?.query(view).title) ?? "任务"
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not used") }
+    // MARK: 测试入口
 
-    func configure(title text: String, expanded: Bool) {
-        title.stringValue = text
-        card.isHidden = !expanded
-        setAccessibilityLabel(text)
-        setAccessibilityExpanded(expanded)
-    }
+    var modelForTesting: TaskListModel { model }
+    var tableForTesting: NSTableView { table }
 }

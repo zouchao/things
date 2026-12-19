@@ -17,7 +17,17 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
-        .target(name: "DaybookList", path: "Sources/DaybookList"),
+        // 列表数据源契约 TaskStore + 内存模拟端；B2 交付后换成真实核心
+        .target(name: "DaybookStore", path: "Sources/DaybookStore"),
+        .target(name: "DaybookList", dependencies: ["DaybookStore"], path: "Sources/DaybookList"),
+        // 侧边栏与移动弹窗
+        .target(name: "DaybookSidebar", dependencies: ["DaybookStore", "DaybookList"], path: "Sources/DaybookSidebar"),
+        // B3 手动复核用的演示 App：swift run ListDemo
+        .executableTarget(
+            name: "ListDemo",
+            dependencies: ["DaybookStore", "DaybookList", "DaybookSidebar"],
+            path: "Sources/ListDemo"
+        ),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
         .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
@@ -46,7 +56,13 @@ let package = Package(
             dependencies: ["DaybookQuickFind", "DaybookCommands"],
             path: "Tests/DaybookQuickFindTests"
         ),
-        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
+        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore"], path: "Tests/DaybookListTests"),
+        .testTarget(name: "DaybookStoreTests", dependencies: ["DaybookStore"], path: "Tests/DaybookStoreTests"),
+        .testTarget(
+            name: "DaybookSidebarTests",
+            dependencies: ["DaybookSidebar", "DaybookList", "DaybookStore"],
+            path: "Tests/DaybookSidebarTests"
+        ),
         .testTarget(
             name: "DaybookCoreTests",
             dependencies: ["DaybookCore"],
