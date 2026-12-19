@@ -2,6 +2,7 @@
 
 use caseless::Caseless;
 use unicode_normalization::UnicodeNormalization;
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::Status;
 
@@ -18,9 +19,9 @@ pub fn normalize_for_search(text: &str) -> String {
 /// 搜索范围。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchScope {
-    /// 标题，最多 8 条任务，项目不计入。
+    /// 活动标题：领域、项目、分组标题、标签，最多 8 条任务（列表和标签不计入）。
     QuickFind,
-    /// 标题、备注和清单。
+    /// 继续搜索：标题、备注、清单、标签名，含日志；不含垃圾箱。
     Full,
 }
 
@@ -28,10 +29,70 @@ pub enum SearchScope {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
     pub id: String,
-    /// `todo` 或 `project`。
+    /// `area`、`project`、`heading`、`tag` 或 `todo`。
     pub kind: String,
     pub title: String,
     pub status: Status,
-    /// 命中在标题（否则只在备注或清单）。
+    /// 命中在标题（否则只在备注、清单或标签名）。
     pub in_title: bool,
+    /// 分组标题所在的项目；任务所在的项目。
+    pub project_id: Option<String>,
+    /// 已在日志里（只有继续搜索会返回）。
+    pub logged: bool,
+    /// 标题里的高亮，UTF-16 偏移。
+    pub title_ranges: Vec<TextRange>,
+    /// 继续搜索只在正文命中时：命中的那一行原文和高亮。
+    pub snippet: Option<Snippet>,
+}
+
+/// 一段高亮：UTF-16 偏移和长度（Swift `NSRange`、C# `string` 直接可用），落在字素边界上。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextRange {
+    pub start: usize,
+    pub len: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snippet {
+    pub text: String,
+    pub ranges: Vec<TextRange>,
+}
+
+/// 查询在原文里的高亮（design.md §4.7「高亮回映原文的字素边界」）。
+/// 规范化会改变长度（ß → ss、ﬁ → fi、分解音符合并），所以按字素逐个规范化，记下每个字素
+/// 在规范化文本里的范围；匹配落在规范化文本上，再扩到覆盖它的完整字素。不重叠，从左到右。
+pub fn highlight_ranges(original: &str, query: &str) -> Vec<TextRange> {
+    let needle = normalize_for_search(query.trim());
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    // (规范化文本里的结束字节, 原文 UTF-16 起点, UTF-16 长度)
+    let mut map: Vec<(usize, usize, usize)> = Vec::new();
+    let mut folded = String::new();
+    let mut utf16 = 0;
+    for g in original.graphemes(true) {
+        folded.push_str(&normalize_for_search(g));
+        let units = g.encode_utf16().count();
+        map.push((folded.len(), utf16, units));
+        utf16 += units;
+    }
+    let grapheme_at = |byte: usize| map.partition_point(|(end, _, _)| *end <= byte);
+    let mut out: Vec<TextRange> = Vec::new();
+    let mut from = 0;
+    while let Some(found) = folded[from..].find(&needle) {
+        let s = from + found;
+        let e = s + needle.len();
+        let (first, last) = (grapheme_at(s), grapheme_at(e - 1));
+        let start = map[first].1;
+        let end = map[last].1 + map[last].2;
+        match out.last_mut() {
+            Some(prev) if start < prev.start + prev.len => {}
+            _ => out.push(TextRange {
+                start,
+                len: end - start,
+            }),
+        }
+        from = e;
+    }
+    out
 }

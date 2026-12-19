@@ -40,8 +40,29 @@ struct SmokeRun {
         try store.undo()
         try check(try store.task(id).status == .open, "undo reopened it")
         try check(try store.query(.today).rows.contains { $0.id == id && $0.status == .open }, "still in today after undo")
+        try organize()
         try "\(id)\n".write(to: marker, atomically: true, encoding: .utf8)
         DaybookApplication.log("smoke write done id=\(id)")
+    }
+
+    /// C3：在磁盘库（已跑第 5 版 heading_versions 迁移）上走一遍清单、标签、分组标题、关闭项目时的剩余子项、搜索。
+    private func organize() throws {
+        let p = try store.createProject("冒烟：搬家")
+        let h = try store.createHeading("打包", in: p)
+        let a = try store.create(title: "冒烟：装箱", notes: "", in: .heading(h), after: nil)
+        try store.addChecklist(to: a, titles: ["衣服", "电脑"], after: nil)
+        try check(try store.task(a).checklist == ChecklistProgress(done: 0, total: 2), "checklist shows 0/2")
+        let tag = try store.createTag("冒烟标签")
+        try store.editTags([a], add: [tag], remove: [])
+        try check(try store.page(.tag(tag), filter: ListFilter()).result.rows.map(\.id) == [a], "tag view lists the tagged to-do")
+        try check(try store.openChildren([p]) == 1, "closing the project would leave 1 open to-do")
+        try store.close([p], .completed, remaining: .cancelAll)
+        try check(try store.task(a).status == .canceled, "remaining to-do canceled with the project")
+        try store.undo()
+        try check(try store.task(a).status == .open, "one undo reopens both")
+        try check(try store.fullSearch("冒烟标签").contains { $0.id == a }, "continue search finds the to-do by its tag")
+        try store.moveHeading(h, after: nil, before: nil)
+        try check(try store.headings(in: p).first?.version ?? 0 >= 1, "heading has a version (migration 5)")
     }
 
     private func verify() throws {

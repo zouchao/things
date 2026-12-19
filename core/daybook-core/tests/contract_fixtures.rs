@@ -4,7 +4,7 @@
 //! 步骤类型：
 //! - `do`：执行一条命令（字段见 `build_command`），可带 `save_created_as`、`expect_error`、
 //!   `expect_change`（`revision`、`ids`、`lists` 可省略）、`expect_no_change`。
-//!   `todo.create` 带 `parse_title` / `when` / `deadline` / `list` / `ignored` 时是快速添加（QuickEntry）；
+//!   `todo.create` 带 `parse_title` / `when` / `deadline` / `list` / `ignored` / `tags` 时是快速添加（QuickEntry）；
 //!   `when.jump_start` 带 `ids` 和 `text`；`edit.paste` 带 `text`、`target`、可选的 `after`。
 //! - `query`：A0 的扁平查询，`expect_rows` 逐行比较四个字段。
 //! - `view`：带分组的查询，`expect_sections` 比较分组的 kind/date 与行数，行里只比较列出的字段。
@@ -15,15 +15,19 @@
 //! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 //!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
+//! - `open_children`：关闭这些项会留下的未关闭子项合计（只读），`expect` 为数量。
+//!
+//! `todo.complete` / `todo.cancel` 带 `remaining` 键（`complete_all` / `cancel_all` / `null`）时
+//! 走带剩余子项处理的关闭命令（requirements.md §2.3 末尾）。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use daybook_core::quick_entry::EntryInput;
 use daybook_core::{
-    ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ListKey, ListTarget, LogMode,
-    ManualClock, NewTodo, Outcome, RepeatMode, RepeatSpec, Section, SectionKind, Status,
-    SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
+    ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey, ListTarget,
+    LogMode, ManualClock, NewTodo, Outcome, Remaining, RepeatMode, RepeatSpec, Section,
+    SectionKind, Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -96,6 +100,16 @@ fn replay(fixture: &Value) -> Result<(), String> {
             if &got != want {
                 return Err(at(format!("history {got}, expected {want}")));
             }
+        } else if let Some(list) = step.get("open_children") {
+            let got = core
+                .open_children(&ids_of(list, &aliases))
+                .map_err(|e| at(e.to_string()))?;
+            if Some(got as u64) != step["expect"].as_u64() {
+                return Err(at(format!(
+                    "open_children {got}, expected {}",
+                    step["expect"]
+                )));
+            }
         } else if let Some(mode) = step.get("set_log_mode") {
             let mode = LogMode::parse(str_of(mode)).ok_or_else(|| at(format!("mode {mode}")))?;
             core.set_log_mode(mode).map_err(|e| at(e.to_string()))?;
@@ -156,7 +170,7 @@ fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
 fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
     let ids = || ids_of(action, aliases);
     let text = |key: &str| opt_str(action, key, aliases).unwrap_or_default();
-    let entry_keys = ["parse_title", "when", "deadline", "list", "ignored"];
+    let entry_keys = ["parse_title", "when", "deadline", "list", "ignored", "tags"];
     Ok(match str_of(&action["command"]) {
         // C2：带自然语言或外部入口字段的新建走 QuickEntry。
         "todo.create" if entry_keys.iter().any(|k| action.get(k).is_some()) => {
@@ -171,6 +185,12 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                     .get("ignored")
                     .and_then(Value::as_array)
                     .map(|a| a.iter().map(|v| str_of(v).to_owned()).collect())
+                    .unwrap_or_default(),
+                // 标签名或 `$别名`（C3）。
+                tags: action
+                    .get("tags")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().map(|v| resolve(str_of(v), aliases)).collect())
                     .unwrap_or_default(),
             })
         }
@@ -191,8 +211,42 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             notes: text("notes"),
             area: opt_str(action, "area", aliases),
         },
+        "todo.complete" | "todo.cancel" if action.get("remaining").is_some() => Command::Close {
+            ids: ids(),
+            status: if str_of(&action["command"]) == "todo.cancel" {
+                ItemStatus::Canceled
+            } else {
+                ItemStatus::Completed
+            },
+            remaining: match action["remaining"].as_str() {
+                None => None,
+                Some("complete_all") => Some(Remaining::CompleteAll),
+                Some("cancel_all") => Some(Remaining::CancelAll),
+                Some(other) => return Err(format!("unknown remaining `{other}`")),
+            },
+        },
         "todo.complete" => Command::Complete { ids: ids() },
         "todo.cancel" => Command::Cancel { ids: ids() },
+        "checklist.add" => Command::AddChecklist {
+            item: text("item"),
+            after: opt_str(action, "after", aliases),
+            titles: action["titles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| str_of(v).to_owned())
+                .collect(),
+        },
+        "checklist.toggle" => Command::ToggleChecklist { id: text("id") },
+        "tag.create" => Command::CreateTag {
+            title: text("title"),
+            parent: opt_str(action, "parent", aliases),
+        },
+        "tags.edit" => Command::SetTags {
+            ids: ids(),
+            add: ids_of(&serde_json::json!({ "ids": action["add"] }), aliases),
+            remove: ids_of(&serde_json::json!({ "ids": action["remove"] }), aliases),
+        },
         "todo.reopen" => Command::Reopen { ids: ids() },
         "todo.delete" => Command::Delete { ids: ids() },
         "todo.restore" => Command::Restore {
@@ -475,7 +529,8 @@ fn row_json(r: &ItemRow) -> Value {
         "project_id": r.project_id, "heading_id": r.heading_id,
         "container_title": r.container_title, "closed_day": r.closed_day,
         "logged": r.logged, "trashed": r.trashed, "in_today": r.in_today,
-        "overdue": r.overdue,
+        "overdue": r.overdue, "tag_ids": r.tag_ids,
+        "checklist_done": r.checklist_done, "checklist_total": r.checklist_total,
     })
 }
 

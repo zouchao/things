@@ -9,12 +9,14 @@
 use std::time::{Duration, Instant};
 
 use daybook_core::seed::{generate, SeedSpec};
-use daybook_core::{Core, FixedClock, SearchScope};
+use daybook_core::{Command, Core, FixedClock, LogMode, SearchScope};
 
 /// 1–2 个标量：走 instr 扫描。
 const SHORT: &[&str] = &["茶", "会", "审", "报", "QA", "OS", "pa", "é", "%", "不存"];
 /// ≥3 个标量：走 FTS5 trigram 短语。
 const LONG: &[&str] = &[
+    "标签1",
+    "review 4",
     "预算审批",
     "会议室",
     "周报",
@@ -30,6 +32,54 @@ const ROUNDS: usize = 30;
 
 fn open(path: &std::path::Path) -> Core {
     Core::open(path, FixedClock::at("2026-12-18", "09:00")).unwrap()
+}
+
+/// C3 的搜索范围：10 个领域、每个项目 2 个分组标题、20 个标签（每个打在 200 个任务上）、
+/// 2000 个任务完成并直接入日志。`ids` 是 `import` 返回的 ID，先项目后任务。
+fn organize(core: &Core, ids: &[String]) {
+    let spec = SeedSpec::benchmark();
+    let (projects, todos) = ids.split_at(spec.projects);
+    for n in 0..10 {
+        core.execute(Command::CreateArea {
+            title: format!("领域 {n} area"),
+        })
+        .unwrap();
+    }
+    for (n, p) in projects.iter().enumerate() {
+        for k in 0..2 {
+            core.execute(Command::CreateHeading {
+                project: p.clone(),
+                title: format!("阶段 {k} review {n}"),
+            })
+            .unwrap();
+        }
+    }
+    for n in 0..20 {
+        let tag = core
+            .execute(Command::CreateTag {
+                title: format!("标签{n} tag"),
+                parent: None,
+            })
+            .unwrap()
+            .created_id()
+            .unwrap();
+        let tagged: Vec<String> = todos
+            .iter()
+            .skip(n)
+            .step_by(50)
+            .take(200)
+            .cloned()
+            .collect();
+        core.execute(Command::SetTags {
+            ids: tagged,
+            add: vec![tag],
+            remove: vec![],
+        })
+        .unwrap();
+    }
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    let done: Vec<String> = todos.iter().step_by(5).cloned().collect();
+    core.execute(Command::Complete { ids: done }).unwrap();
 }
 
 fn percentile(sorted: &[Duration], p: f64) -> Duration {
@@ -70,8 +120,14 @@ fn baseline_10k_search() {
     let generated = start.elapsed();
     let core = open(&path);
     let start = Instant::now();
-    core.import(batch).unwrap();
+    let ids = core.import(batch).unwrap();
     let imported = start.elapsed();
+    let start = Instant::now();
+    organize(&core, &ids);
+    println!(
+        "organize (areas, headings, tags, logbook): {:.1} ms",
+        ms(start.elapsed())
+    );
     drop(core);
     let size = std::fs::metadata(&path).unwrap().len()
         + std::fs::metadata(dir.path().join("bench.sqlite-wal"))

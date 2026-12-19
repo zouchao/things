@@ -75,7 +75,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private let onMove: (MoveResult) -> Void
     private let table = TaskTableView()
 
-    private let store: TaskStore?
+    let store: TaskStore?
     private var token: UInt64?
     private var tasks: [TaskID: TaskRow] = [:]
     /// 正在应用模型里的选择，期间的选择变化回调不是用户操作。
@@ -96,6 +96,22 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
     public var draftSaveDelay: Duration = .milliseconds(300)
+    /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
+    /// 没有设置时直接改状态（B3 的列表演示和测试）。
+    public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
+    /// 列表头部变化（标签筛选条、以后的项、已归档的分组）：窗口据此重画头部。
+    public var onHeaderChange: ((ListHeader) -> Void)?
+    /// 重命名分组标题：给出当前名字，返回新名字；nil 取消。
+    public var onAskHeadingTitle: ((String) -> String?)?
+    /// 归档还有未关闭任务的分组：给出数量，外层 nil 取消（与关闭项目同一套询问）。
+    public var onConfirmRemaining: ((Int) -> RemainingChoice??)?
+    /// 当前列表的头部状态（C3，见 TaskListOrganize.swift）。
+    public internal(set) var header = ListHeader()
+    var tagFilter: String?
+    var headingInfo: [HeadingInfo] = []
+    var checklistItems: [ChecklistItem] = []
+    /// `checklistItems` 是哪一行的清单；与 `model.expandedID` 不同就必须重读。
+    var checklistOwner: TaskID?
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -139,7 +155,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.dataSource = self
         table.delegate = self
         table.owner = self
-        table.registerForDraggedTypes([.daybookIDs])
+        table.registerForDraggedTypes([.daybookIDs, .daybookHeading])
         table.draggingDestinationFeedbackStyle = .gap
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.doubleAction = #selector(toggleExpanded)
@@ -169,6 +185,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         model.collapse()
         model.select([])
+        syncCardChecklist()
+        if currentView != view { tagFilter = nil }
         currentView = view
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
@@ -176,14 +194,16 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.scrollRowToVisible(0)
     }
 
-    private func refresh() {
+    func refresh() {
         guard let store, let currentView else { return }
         do {
-            let result = try store.query(currentView)
+            let (result, tagTitles) = try loadPage(currentView, store: store)
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去
             let caret = editingCaret()
-            if let edit = model.replace(with: TaskListModel(result: result, today: store.today)) { submit(edit) }
+            let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles)
+            if let edit = model.replace(with: next) { submit(edit) }
+            reloadCardChecklist()
             reloadPreservingScroll()
             if let caret, let row = expandedRowIndex { focusCard(row: row, restoring: caret) }
         } catch {
@@ -192,7 +212,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     private func storeDidChange(_ change: StoreChange) {
-        guard let currentView, change.views.contains(currentView) || !change.ids.isDisjoint(with: tasks.keys) else { return }
+        // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
+        let filtered = tagFilter != nil || { if case .tag = currentView { true } else { false } }()
+        guard let currentView, filtered || change.views.contains(currentView)
+            || !change.ids.isDisjoint(with: tasks.keys) else { return }
         refresh()
     }
 
@@ -235,6 +258,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             cell.configure(title: item.title, isDropTarget: dropSection == item.section)
             return cell
         }
+        if item.kind == .header, case .heading(let headingID, _) = item.section {
+            return headingHeaderView(item, id: headingID, tableView: tableView)
+        }
         let id = NSUserInterfaceItemIdentifier("TaskRow")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)
         cell.delegate = self
@@ -245,6 +271,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let expanded = item.id == model.expandedID
         cell.configure(item, task: tasks[item.id], expanded: expanded, draft: expanded ? model.draft : nil,
                        today: store?.today ?? LocalDay.today())
+        if expanded { configureChecklist(in: cell) }
         return cell
     }
 
@@ -254,6 +281,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let wasExpanded = model.expandedID
         // 选中别的行或多选：收起卡片并提交修改（UX02）
         if let edit = model.select(ids) { submit(edit) }
+        syncCardChecklist()
         if wasExpanded != nil, model.expandedID == nil { noteExpansionChanged(wasExpanded) }
         onModelChange(model)
         onSelectionChange?()
@@ -287,6 +315,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return }
         let previous = model.expandedID
         if let edit = model.expand(id) { submit(edit) }
+        reloadCardChecklist()
         noteExpansionChanged(previous, id)
         applySelection()
         focusCard(row: row)
@@ -298,6 +327,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard previous != nil else { return }
         draftTimer?.cancel()
         if let edit = model.collapse() { submit(edit) }
+        syncCardChecklist()
         // 新任务第一次入库就在这一步（回车、点到别处，没等到停输保存时）：submit 把占位 ID 换成了真实 ID，
         // 按收起前的 ID 找不到这一行，它就不会被重新配置，单元格停在卡片状态——一行既没有标题也没有复选框。
         // 所以按当前的 ID 刷新：adopt 保留了这一行，入库后它就是现在选中的那行。
@@ -501,6 +531,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 选中这些行（"在所属列表中显示"、快速查找跳到任务）。
     public func selectIDs(_ ids: Set<TaskID>) {
         if let edit = model.select(ids) { submit(edit) }
+        syncCardChecklist()
         applySelection()
         if let first = model.rows.firstIndex(where: { ids.contains($0.id) }) { table.scrollRowToVisible(first) }
         onModelChange(model)
@@ -581,7 +612,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
         // 命令提交后列表立刻重查，预测行会被副本替换：先记下第一行。
         let firstRow = ids.first.flatMap { tasks[$0] }
-        run { try store.setStatus(ids, allDone ? .open : target) }
+        if !allDone, let onConfirmClose {
+            let revision = (store as? RevisionReporting)?.revision
+            onConfirmClose(ids, target)
+            // 询问框里选了「取消操作」：什么都没写，也不播报。
+            if let revision, revision == (store as? RevisionReporting)?.revision { return }
+        } else {
+            run { try store.setStatus(ids, allDone ? .open : target) }
+        }
         if let firstRow {
             let title = firstRow.title
             // 计划里勾选副本、预测行：提示提前完成了哪一期（§5.1），可撤销。
@@ -613,6 +651,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let next = visible.dropFirst(last + 1).first { !ids.contains($0) }
             ?? visible.prefix(last).last { !ids.contains($0) }
         model.select(next.map { [$0] } ?? [])
+        syncCardChecklist()
         run { try store.delete(ids) }
         applySelection()
         announce(ids.count > 1 ? L10n.format("announce.deleted_many", ids.count) : L10n["announce.deleted"])
@@ -624,6 +663,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         let after = model.orderedSelection.last.flatMap { TaskListModel.isPendingID($0) ? nil : $0 }
         if let edit = model.insertPending(after: after) { submit(edit) }
+        syncCardChecklist()
         // 新行还不在数据源里：整表重载，再把焦点放进卡片标题。
         table.reloadData()
         applySelection()
@@ -654,6 +694,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     // MARK: 拖拽排序
 
     public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        if let writer = headingPasteboardWriter(row: row) { return writer }
         guard model.rows[row].kind == .task else { return nil }
         let item = NSPasteboardItem()
         item.setString(model.rows[row].id, forType: .daybookIDs)
@@ -697,12 +738,16 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                           dropOperation: NSTableView.DropOperation) -> Bool {
         highlightDropSection(nil)
+        if let heading = info.draggingPasteboard.pasteboardItems?.first?.string(forType: .daybookHeading) {
+            return dropHeading(heading, atRow: row)
+        }
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
         // 只接受这个列表里的行；别的窗口拖来的任务属于跨窗口拖动（V1.1）
         let known = Set(model.taskRows.map(\.id))
         let movable = ids.filter(known.contains)
         guard !movable.isEmpty else { return false }
         model.select(Set(movable))
+        syncCardChecklist()
         let result = model.move(ids: movable, toIndex: row)
         finishMove(result)
         return true
@@ -723,6 +768,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     /// 切换列表后让键盘焦点落在列表上。
     public var tableForFocus: NSView { table }
+
+    /// 卡片里清单的行数变了：只改展开那一行的高度。
+    func setChecklistRows(_ n: Int?) {
+        guard model.expandedChecklistRows != n else { return }
+        model.expandedChecklistRows = n
+        if let row = expandedRowIndex { table.noteHeightOfRows(withIndexesChanged: [row]) }
+    }
 
     // MARK: 测试入口
 

@@ -39,11 +39,35 @@ public protocol AppWindowActions: AnyObject {
     func pickRepeat(for id: TaskID)
     /// 停止重复前说明模板将转为普通项（§5.7）；返回 true 表示确认。
     func confirmStopRepeat() -> Bool
+
+    // MARK: C3
+
+    /// 关闭仍有未关闭子项的项目（requirements §2.3 末尾）：外层 nil 表示「取消操作」，什么都不改。
+    func confirmClose(remaining: Int) -> RemainingChoice??
+    /// 清空垃圾箱前确认；返回 true 表示永久删除。
+    func confirmEmptyTrash(items: Int, headings: Int) -> Bool
+    /// ⌘/：Slim Mode（ui-design §5.17）。
+    func toggleSidebar()
+    /// ⇧⌘O：导航弹窗。
+    func openNavigation()
+    /// ⇧⌘T：编辑选中项的标签（UX09 的混合态在弹窗里）。
+    func editTags(for ids: [TaskID])
+    /// ⌃⌘T：标签窗口。
+    func showTagsWindow()
+    /// 继续搜索的结果页（T20）。
+    func showSearchResults(_ query: String)
 }
 
 public extension AppWindowActions {
     func pickRepeat(for id: TaskID) {}
     func confirmStopRepeat() -> Bool { true }
+    func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
+    func confirmEmptyTrash(items: Int, headings: Int) -> Bool { false }
+    func toggleSidebar() {}
+    func openNavigation() {}
+    func editTags(for ids: [TaskID]) {}
+    func showTagsWindow() {}
+    func showSearchResults(_ query: String) {}
 }
 
 @MainActor
@@ -76,7 +100,14 @@ public final class AppCommandHandler {
     ]
 
     /// 没有键位、由别的入口触发的命令：菜单项也能用，行为同入口。
-    static let indirect: Set<String> = ["todo.reorder", "when.set"]
+    /// 清单项的编辑在卡片里（复选框、输入框、拖动），分组标题的操作在标题的 ··· 菜单和拖动，
+    /// 标签的增删改在标签窗口（C3）：菜单项打开对应的地方。
+    static let indirect: Set<String> = [
+        "todo.reorder", "when.set",
+        "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder",
+        "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert",
+        "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete",
+    ]
 
     /// 这条命令有没有去处（不看当前能不能用）。
     public func handles(_ id: String) -> Bool {
@@ -92,6 +123,8 @@ public final class AppCommandHandler {
 
     static let direct: Set<String> = [
         "edit.undo", "edit.redo", "todo.log_completed", "todo.reopen", "todo.restore", "todo.duplicate",
+        "trash.empty", "window.toggle_sidebar", "nav.popover", "view.toggle_later", "tags.edit", "tags.window",
+        "tags.toggle", "tags.filter", "tags.clear_filter", "checklist.add", "search.continue",
         "project.create", "area.create", "heading.create", "heading.create_from_selection",
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
@@ -165,6 +198,27 @@ public final class AppCommandHandler {
             if !selection.isEmpty { window?.pickDeadline(for: selection) }
         case "todo.reorder":
             break // 只由拖放触发（B2 §5），键盘用 todo.move_up/down
+        case "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder":
+            // 清单的操作在打开的卡片里：菜单项把焦点放到清单（没有打开的卡片时什么都不做）。
+            list()?.addChecklistToOpenCard()
+        case "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert":
+            break // 分组标题行的 ··· 菜单和拖动（ui-design §5.16），作用于那个分组，不作用于选中的任务
+        case "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete":
+            window?.showTagsWindow()
+        case "trash.empty": try emptyTrash()
+        case "window.toggle_sidebar": window?.toggleSidebar()
+        case "nav.popover": window?.openNavigation()
+        case "view.toggle_later": try store.setHideLater(!(try store.hideLater())); list()?.reloadPage()
+        case "tags.edit":
+            if !selection.isEmpty { window?.editTags(for: selection) }
+        case "tags.window": window?.showTagsWindow()
+        case "tags.toggle", "tags.filter":
+            break // ⌃ / ⌃⌥ + 标签自己的快捷键：由 toggleTag(shortcut:) / filterTag(shortcut:) 处理
+        case "tags.clear_filter":
+            // Esc：有标签筛选时退出筛选，否则照旧收起卡片（Esc 原本的去处）。
+            if list()?.header.selectedTag != nil { list()?.setTagFilter(nil) } else { list()?.collapseCard() }
+        case "checklist.add": list()?.addChecklistToOpenCard()
+        case "search.continue": break // 快速查找的最后一行，带着查询调 continueSearch(_:)
         case "nav.quick_find": window?.openQuickFind(typing: nil)
         case "nav.reveal":
             // ⌘L：在所属列表中显示选中的任务。
@@ -267,6 +321,53 @@ public final class AppCommandHandler {
         guard let text = pasteboard.string(forType: .string), let view = window?.currentView, view.allowsCreate else { return }
         let ids = try store.paste(text, in: view, after: selection.last)
         if !ids.isEmpty { list()?.selectIDs(Set(ids)) }
+    }
+
+    /// 关闭前询问剩余子项（requirements §2.3 末尾）：列表的 ⌘K、⌥⌘K 和复选框都走这里。
+    /// 没有剩余子项时直接关闭；用户取消就什么都不写。批量只问一次，按合计数量。
+    public func confirmClose(_ ids: [TaskID], _ status: TaskStatus) {
+        do {
+            let remaining = try store.openChildren(ids)
+            if remaining == 0 {
+                try store.close(ids, status, remaining: nil)
+                return
+            }
+            guard let answer = window?.confirmClose(remaining: remaining), let choice = answer else { return }
+            try store.close(ids, status, remaining: choice)
+        } catch {
+            window?.report(error)
+        }
+    }
+
+    /// 清空垃圾箱：先确认数量，不可撤销。
+    private func emptyTrash() throws {
+        let preview = try store.emptyTrashPreview()
+        guard preview.items + preview.headings > 0 else { return }
+        guard window?.confirmEmptyTrash(items: preview.items, headings: preview.headings) == true else { return }
+        try store.emptyTrash()
+    }
+
+    /// ⌃ + 标签快捷键：开关选中项的这个标签。没有这个快捷键的标签时返回 false，按键交给别人。
+    @discardableResult
+    public func toggleTag(shortcut: String) -> Bool {
+        guard let tag = (try? store.tags())?.first(where: { $0.shortcut == shortcut.lowercased() }) else { return false }
+        let ids = selection
+        guard !ids.isEmpty else { return true }
+        do { try store.toggleTag(tag.id, on: ids) } catch { window?.report(error) }
+        return true
+    }
+
+    /// ⌃⌥ + 标签快捷键：按这个标签筛选当前列表。
+    @discardableResult
+    public func filterTag(shortcut: String) -> Bool {
+        guard let tag = (try? store.tags())?.first(where: { $0.shortcut == shortcut.lowercased() }) else { return false }
+        list()?.setTagFilter(tag.id)
+        return true
+    }
+
+    /// 快速查找的「继续搜索」：打开结果页（T20）。
+    public func continueSearch(_ query: String) {
+        window?.showSearchResults(query)
     }
 
     /// 删除：含项目时先说明影响数量，取消不写入（UX07）。

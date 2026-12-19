@@ -5,8 +5,8 @@ use std::path::Path;
 
 use daybook_core::commands::{self, Milestone, Scope};
 use daybook_core::{
-    Command, CreateTarget, DayStep, ListTarget, NewTodo, Nudge, OrderList, RepeatMode, RepeatSpec,
-    WhenInput,
+    Command, CreateTarget, DayStep, ItemStatus, ListTarget, NewTodo, Nudge, OrderList, RepeatMode,
+    RepeatSpec, WhenInput,
 };
 use serde_json::{json, Value};
 
@@ -46,6 +46,25 @@ fn every_core_command() -> Vec<Command> {
             | Command::QuickEntry(_)
             | Command::JumpStart { .. }
             | Command::CreateTodos { .. }
+            | Command::AddChecklist { .. }
+            | Command::EditChecklist { .. }
+            | Command::ToggleChecklist { .. }
+            | Command::DeleteChecklist { .. }
+            | Command::ReorderChecklist { .. }
+            | Command::CreateTag { .. }
+            | Command::RenameTag { .. }
+            | Command::SetTagParent { .. }
+            | Command::SetTagShortcut { .. }
+            | Command::DeleteTag { .. }
+            | Command::SetTags { .. }
+            | Command::ToggleTag { .. }
+            | Command::ReorderHeading { .. }
+            | Command::RenameHeading { .. }
+            | Command::ArchiveHeading { .. }
+            | Command::RestoreHeading { .. }
+            | Command::ConvertHeading { .. }
+            | Command::Close { .. }
+            | Command::EmptyTrash
             | Command::Undo
             | Command::Redo => {}
         }
@@ -143,6 +162,74 @@ fn every_core_command() -> Vec<Command> {
             target: CreateTarget::Inbox,
             after: None,
         },
+        Command::AddChecklist {
+            item: String::new(),
+            after: None,
+            titles: Vec::new(),
+        },
+        Command::EditChecklist {
+            id: String::new(),
+            title: String::new(),
+        },
+        Command::ToggleChecklist { id: String::new() },
+        Command::DeleteChecklist { id: String::new() },
+        Command::ReorderChecklist {
+            id: String::new(),
+            after: None,
+            before: None,
+        },
+        Command::CreateTag {
+            title: String::new(),
+            parent: None,
+        },
+        Command::RenameTag {
+            id: String::new(),
+            title: String::new(),
+        },
+        Command::SetTagParent {
+            id: String::new(),
+            parent: None,
+        },
+        Command::SetTagShortcut {
+            id: String::new(),
+            shortcut: None,
+        },
+        Command::DeleteTag { id: String::new() },
+        Command::SetTags {
+            ids: ids(),
+            add: Vec::new(),
+            remove: Vec::new(),
+        },
+        Command::ToggleTag {
+            ids: ids(),
+            tag: String::new(),
+        },
+        Command::ReorderHeading {
+            id: String::new(),
+            after: None,
+            before: None,
+        },
+        Command::RenameHeading {
+            id: String::new(),
+            title: String::new(),
+        },
+        Command::ArchiveHeading {
+            id: String::new(),
+            remaining: None,
+        },
+        Command::RestoreHeading { id: String::new() },
+        Command::ConvertHeading { id: String::new() },
+        Command::Close {
+            ids: ids(),
+            status: ItemStatus::Completed,
+            remaining: None,
+        },
+        Command::Close {
+            ids: ids(),
+            status: ItemStatus::Canceled,
+            remaining: None,
+        },
+        Command::EmptyTrash,
         Command::Undo,
         Command::Redo,
     ];
@@ -193,6 +280,9 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::ResumeRepeat { .. }
                 | Command::StopRepeat { .. }
                 | Command::JumpStart { .. }
+                | Command::Close { .. }
+                | Command::SetTags { .. }
+                | Command::ToggleTag { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);
@@ -336,7 +426,9 @@ fn later_commands_are_registered_but_not_enabled() {
     ] {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert_eq!(spec.milestone, milestone, "{id}");
-        assert!(!spec.is_enabled(), "{id} is not M1");
+        // 提前交付的命令（DELIVERED_EARLY）已启用，其余后续阶段的命令未启用。
+        let early = commands::DELIVERED_EARLY.contains(&id);
+        assert_eq!(spec.is_enabled(), early, "{id} is not M1");
     }
     assert!(commands::find("no.such").is_none());
 }

@@ -49,6 +49,7 @@ public final class CoreTaskStore: TaskStore {
     public var today: LocalDay { LocalDay(core.today()) ?? LocalDay.today() }
 
     public func query(_ view: ViewID) throws -> ViewResult {
+        if case .tag = view { return try page(view, filter: ListFilter()).result }
         let sections = try Self.wrap { try core.view(key: view.description) }
         let today = self.today
         return ViewResult(view: view, title: try title(of: view), sections: sections.map { Self.section($0, today: today) })
@@ -69,7 +70,7 @@ public final class CoreTaskStore: TaskStore {
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
         let target: String
         switch view {
-        case .logbook, .trash: throw StoreError.invalid("cannot create in \(view)")
+        case .logbook, .trash, .tag: throw StoreError.invalid("cannot create in \(view)")
         default: target = view.description
         }
         let outcome = try execute(.create(title: title, notes: notes, target: target, after: after))
@@ -280,12 +281,6 @@ public final class CoreTaskStore: TaskStore {
         _ = try Self.wrap { try core.restore(path: snapshot.path) }
     }
 
-    /// 快速查找（B4 的 TaskSearching）：`full` 为继续搜索。核心句柄内部有锁，可以在后台线程调用。
-    public nonisolated func search(_ query: String, full: Bool = false) throws -> [(id: String, kind: String, title: String, done: Bool, inTitle: Bool)] {
-        try Self.wrap { try core.search(query: query, scope: full ? "full" : "quick_find") }
-            .map { ($0.id, $0.kind, $0.title, $0.status != "open", $0.inTitle) }
-    }
-
     var coreForTesting: DaybookCore { core }
 
     // MARK: 重复（C1，requirements §2.4）
@@ -394,12 +389,14 @@ public final class CoreTaskStore: TaskStore {
     // MARK: 转换
 
     @discardableResult
-    private func execute(_ command: FfiCommand) throws -> FfiOutcome {
+    func execute(_ command: FfiCommand) throws -> FfiOutcome {
         try Self.wrap { try core.execute(command: command, expected: []) }
     }
 
-    private func title(of view: ViewID) throws -> String {
+    func title(of view: ViewID) throws -> String {
         switch view {
+        case .tag(let id):
+            return try tags().first { $0.id == id }?.title ?? ""
         case .project(let id), .area(let id), .heading(let id):
             // 列表标题：项目取它自己那一行，领域从侧边栏里找。
             if case .area = view { return try sidebar().areas.first { $0.id == id }?.title ?? "" }
@@ -446,7 +443,10 @@ public final class CoreTaskStore: TaskStore {
                           containerTitle: r.containerTitle, isInToday: r.inToday,
                           // 今晚组只在计划日当晚（核心的 is_evening_today 用的是同一个比较）。
                           isEveningToday: r.evening && r.startDate == today.description, version: r.version,
-                          isProject: r.kind == "project")
+                          isProject: r.kind == "project", tagIDs: r.tagIds,
+                          checklist: r.checklistTotal == 0 ? nil
+                              : ChecklistProgress(done: Int(r.checklistDone), total: Int(r.checklistTotal)),
+                          headingID: r.headingId)
         row.repeatBadge = repeatBadge(r)
         return row
     }

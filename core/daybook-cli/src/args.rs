@@ -1,7 +1,7 @@
 //! 命令行参数 → `daybook://` 链接。与 URL scheme 同一套参数名，值原样交给核心解析。
 //!
 //! ```text
-//! daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--json]
+//! daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
 //! daybook show <view> | daybook show --id <uuid>
 //! ```
 
@@ -9,7 +9,7 @@ use daybook_core::quick_entry::encode;
 
 use crate::Request;
 
-pub const USAGE: &str = "usage: daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--json]
+pub const USAGE: &str = "usage: daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
        daybook show <inbox|today|upcoming|anytime|someday|logbook|trash> | daybook show --id <uuid>";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
@@ -19,7 +19,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     };
     let (flags, positional) = split(rest)?;
     let allowed: &[&str] = match verb.as_str() {
-        "add" => &["when", "deadline", "list", "notes"],
+        "add" => &["when", "deadline", "list", "notes", "tags"],
         "show" => &["id"],
         "help" | "--help" | "-h" => return Ok(Request::Help),
         other => return Err(format!("unknown command `{other}`\n{USAGE}")),
@@ -36,7 +36,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
                 _ => return Err("add takes one title; quote it if it has spaces".into()),
             };
             query.push(format!("title={}", encode(title)));
-            for key in ["when", "deadline", "list", "notes"] {
+            for key in ["when", "deadline", "list", "notes", "tags"] {
                 if let Some((_, v)) = flags.iter().find(|(k, _)| k == key) {
                     query.push(format!("{key}={}", encode(v)));
                 }

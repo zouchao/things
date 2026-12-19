@@ -3,8 +3,8 @@
 //
 // 数据来源：
 // - 列表（系统视图）与快速跳转：平台层静态表，中英文名都参与匹配。
-// - 项目、任务：核心 `Core::search(query, QuickFind)`，经 `TaskSearching` 注入。
-// - 领域、分组标题、标签：核心还没建模（B1/B2），先由 `QuickFindSources` 提供，默认为空。
+// - 领域、项目、分组标题、标签、任务：核心 `Core::search(query, QuickFind)`，经 `TaskSearching` 注入，
+//   按 `kind` 分组（C3 换掉了 B4 的 StaticQuickFindSources 占位）。
 
 import DaybookCommands
 import Foundation
@@ -29,58 +29,24 @@ public enum QuickFindDestination: Hashable, Sendable {
 
 /// 核心搜索结果的平台层形状，与 `SearchHit` 一一对应。
 public struct TaskHit: Equatable, Sendable {
-    public enum Kind: String, Sendable { case todo, project }
+    public enum Kind: String, Sendable { case area, project, heading, tag, todo }
 
     public let id: String
     public let kind: Kind
     public let title: String
     public let isOpen: Bool
     public let inTitle: Bool
+    /// 分组标题所在的项目（跳转用）。
+    public let projectID: String?
 
-    public init(id: String, kind: Kind, title: String, isOpen: Bool, inTitle: Bool) {
+    public init(id: String, kind: Kind, title: String, isOpen: Bool, inTitle: Bool, projectID: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
         self.isOpen = isOpen
         self.inTitle = inTitle
-    }
-}
-
-/// 核心还没提供的数据：领域、分组标题、标签。B1/B2 交付后换成核心查询。
-public protocol QuickFindSources: Sendable {
-    func areas(matching needle: String) -> [QuickFindSourceItem]
-    func headings(matching needle: String) -> [QuickFindSourceItem]
-    func tags(matching needle: String) -> [QuickFindSourceItem]
-}
-
-public struct QuickFindSourceItem: Equatable, Sendable {
-    public let id: String
-    public let title: String
-    /// 分组标题所在的项目。
-    public let projectID: String?
-
-    public init(id: String, title: String, projectID: String? = nil) {
-        self.id = id
-        self.title = title
         self.projectID = projectID
     }
-}
-
-/// 占位实现：固定的数组，按标题子串匹配。默认全空。
-public struct StaticQuickFindSources: QuickFindSources {
-    public var areaItems: [QuickFindSourceItem]
-    public var headingItems: [QuickFindSourceItem]
-    public var tagItems: [QuickFindSourceItem]
-
-    public init(areas: [QuickFindSourceItem] = [], headings: [QuickFindSourceItem] = [], tags: [QuickFindSourceItem] = []) {
-        areaItems = areas
-        headingItems = headings
-        tagItems = tags
-    }
-
-    public func areas(matching needle: String) -> [QuickFindSourceItem] { areaItems.filter { matches($0.title, needle) } }
-    public func headings(matching needle: String) -> [QuickFindSourceItem] { headingItems.filter { matches($0.title, needle) } }
-    public func tags(matching needle: String) -> [QuickFindSourceItem] { tagItems.filter { matches($0.title, needle) } }
 }
 
 /// 列表名匹配用的折叠：全角→半角、大小写、重音。任务搜索的规范化在核心（design.md §4.7）。
@@ -136,7 +102,6 @@ public struct QuickFindModel: Sendable {
     ]
 
     public let localizer: Localizer
-    let sources: QuickFindSources
     let keymap: MacKeymap
     let catalog: CommandCatalog
     /// 名称匹配同时用这几种语言，所以中文界面输入 "Tomo" 也能找到明天（§5.13）。
@@ -152,10 +117,8 @@ public struct QuickFindModel: Sendable {
     /// 用户用 ↑↓ 选过的项：结果刷新后仍选中它；查询文字变了就清掉，回到第一项。
     private var picked: QuickFindDestination?
 
-    public init(localizer: Localizer, sources: QuickFindSources = StaticQuickFindSources(),
-                keymap: MacKeymap = .standard, catalog: CommandCatalog = .shared) {
+    public init(localizer: Localizer, keymap: MacKeymap = .standard, catalog: CommandCatalog = .shared) {
         self.localizer = localizer
-        self.sources = sources
         self.keymap = keymap
         self.catalog = catalog
         matchLocalizers = [localizer, Localizer(languages: ["en"]), Localizer(languages: ["zh-Hans"])]
@@ -233,14 +196,14 @@ public struct QuickFindModel: Sendable {
                 guard case .quickJump(let jump) = item.destination else { return false }
                 return nameMatches(jump.resourceKey)
             }
-            listItems += sources.areas(matching: needle).map { Item(destination: .area($0.id), title: $0.title, shortcut: nil) }
+            listItems += hits.filter { $0.kind == .area }.map { Item(destination: .area($0.id), title: $0.title, shortcut: nil) }
             listItems += hits.filter { $0.kind == .project }
                 .map { Item(destination: .project($0.id), title: $0.title, shortcut: nil) }
             add(.lists, listItems)
-            add(.headings, sources.headings(matching: needle).map {
+            add(.headings, hits.filter { $0.kind == .heading }.map {
                 Item(destination: .heading($0.id, project: $0.projectID ?? ""), title: $0.title, shortcut: nil)
             })
-            add(.tags, sources.tags(matching: needle).map { Item(destination: .tag($0.id), title: $0.title, shortcut: nil) })
+            add(.tags, hits.filter { $0.kind == .tag }.map { Item(destination: .tag($0.id), title: $0.title, shortcut: nil) })
             add(.todos, hits.filter { $0.kind == .todo }.prefix(Self.maxTodos)
                 .map { Item(destination: .todo($0.id), title: $0.title, shortcut: nil) })
             add(.continueSearch, [Item(destination: .continueSearch(query), title: localizer["quickfind.continue"], shortcut: nil)])

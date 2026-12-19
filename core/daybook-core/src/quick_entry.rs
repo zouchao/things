@@ -28,6 +28,8 @@ pub struct EntryInput {
     pub parse_title: bool,
     /// 用户撤回的识别片段，按纯文本保留（UX10）。
     pub ignored: Vec<String>,
+    /// 标签：ID 或不分大小写的完整名称（C3）。任何一个不存在就整个请求失败；外部输入不新建标签。
+    pub tags: Vec<String>,
 }
 
 /// `daybook://` 的结果。`show` 只读，由界面层负责定位。
@@ -107,6 +109,8 @@ pub(crate) fn create(
         Some(list) => resolve_list(sink.conn(), list)?,
         None => CreateTarget::Inbox,
     };
+    // 先解析标签：不合法时在写入任何东西之前失败。
+    let tags = crate::organize::resolve_tags(sink.conn(), &input.tags)?;
     let Some(id) = sink.run(&Command::Create(NewTodo {
         title,
         notes: input.notes.clone(),
@@ -123,6 +127,13 @@ pub(crate) fn create(
         sink.run(&Command::SetDeadline {
             ids: vec![id.clone()],
             deadline,
+        })?;
+    }
+    if !tags.is_empty() {
+        sink.run(&Command::SetTags {
+            ids: vec![id.clone()],
+            add: tags,
+            remove: Vec::new(),
         })?;
     }
     Ok(Some(id))
@@ -309,10 +320,6 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             _ => Err(invalid("show needs exactly one of id or view")),
         };
     }
-    if get("tags").is_some() {
-        // 标签属于 C3（T16），核心还没有标签命令。
-        return Err(invalid("tags are not supported yet"));
-    }
     let title = get("title").unwrap_or_default();
     if title.trim().is_empty() {
         return Err(invalid("add needs a non-empty title"));
@@ -325,6 +332,15 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
         list: get("list"),
         parse_title: false,
         ignored: Vec::new(),
+        // `tags=a,b`：逗号分隔（design.md §9.1 的例子 `tags=写作`）。
+        tags: get("tags")
+            .map(|t| {
+                t.split(',')
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }))
 }
 
@@ -380,6 +396,9 @@ pub fn add_url(input: &EntryInput) -> String {
     if !input.notes.is_empty() {
         parts.push(format!("notes={}", encode(&input.notes)));
     }
+    if !input.tags.is_empty() {
+        parts.push(format!("tags={}", encode(&input.tags.join(","))));
+    }
     format!("daybook://add?{}", parts.join("&"))
 }
 
@@ -404,6 +423,7 @@ mod tests {
             when: Some("fri 8pm".into()),
             deadline: Some("2027-01-08".into()),
             list: Some("工作".into()),
+            tags: vec!["写作".into(), "急".into()],
             ..EntryInput::default()
         };
         assert_eq!(parse_url(&add_url(&input)).unwrap(), UrlRequest::Add(input));

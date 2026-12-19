@@ -1,0 +1,111 @@
+{
+  "name": "organize",
+  "description": "C3 组织样例（T15、T16、requirements §2.3 末尾）：清单新增多项与勾选，任务行带「1/3」；新建标签、批量加标签、撤销；关闭仍有未关闭子项的项目：只读查询合计数量，不带剩余处理时拒绝且不写入，选「全部标为取消」后子项取消、项目完成，同一撤销组。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    {
+      "do": { "command": "todo.create", "title": "打包", "target": "anytime" },
+      "save_created_as": "t"
+    },
+    {
+      "do": { "command": "checklist.add", "item": "$t", "titles": ["衣服", "  ", "电脑", "护照"] },
+      "save_created_as": "c1",
+      "expect_change": { "ids": ["$t"], "views": ["anytime"], "lists": [] }
+    },
+    {
+      "do": { "command": "checklist.toggle", "id": "$c1" },
+      "expect_change": { "ids": ["$t"], "views": ["anytime"], "lists": [] }
+    },
+    {
+      "view": "anytime",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$t", "checklist_done": 1, "checklist_total": 3, "tag_ids": [] }] }]
+    },
+    {
+      "do": { "command": "tag.create", "title": "出行" },
+      "save_created_as": "g",
+      "expect_change": { "ids": [], "views": [], "lists": [] }
+    },
+    {
+      "do": { "command": "todo.create", "title": "订酒店", "target": "anytime" },
+      "save_created_as": "u"
+    },
+    {
+      "do": { "command": "tags.edit", "ids": ["$t", "$u"], "add": ["$g"], "remove": [] },
+      "expect_change": { "ids": ["$t", "$u"], "views": ["anytime"], "lists": [] }
+    },
+    {
+      "do": { "command": "tags.edit", "ids": ["$t", "missing"], "add": [], "remove": ["$g"] },
+      "expect_error": { "code": "not_found", "retryable": false }
+    },
+    {
+      "view": "anytime",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$t", "tag_ids": ["$g"] }, { "id": "$u", "tag_ids": ["$g"] }] }]
+    },
+    {
+      "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "tags.edit", "redo_label": null }
+    },
+    {
+      "do": { "command": "edit.undo" },
+      "expect_change": { "ids": ["$t", "$u"], "views": ["anytime"], "lists": [] }
+    },
+    {
+      "view": "anytime",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$t", "tag_ids": [] }, { "id": "$u", "tag_ids": [] }] }]
+    },
+    {
+      "do": { "command": "project.create", "title": "搬家" },
+      "save_created_as": "p"
+    },
+    {
+      "do": { "command": "todo.create", "title": "装箱", "target": "project:$p" },
+      "save_created_as": "a"
+    },
+    {
+      "do": { "command": "todo.create", "title": "退押金", "target": "project:$p" },
+      "save_created_as": "b"
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$b"] }
+    },
+    {
+      "do": { "command": "todo.create", "title": "交钥匙", "target": "project:$p" },
+      "save_created_as": "k"
+    },
+    { "open_children": { "ids": ["$p"] }, "expect": 2 },
+    { "open_children": { "ids": ["$p", "$k"] }, "expect": 1 },
+    {
+      "do": { "command": "todo.complete", "ids": ["$p"], "remaining": null },
+      "expect_error": { "code": "invalid_argument", "retryable": false }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [{ "kind": "plain", "rows": [
+        { "id": "$a", "status": "open" }, { "id": "$b", "status": "completed" }, { "id": "$k", "status": "open" }
+      ] }]
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$p"], "remaining": "cancel_all" },
+      "expect_change": { "ids": ["$p", "$a", "$k"], "views": ["anytime"], "lists": ["project:$p"] }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [{ "kind": "plain", "rows": [
+        { "id": "$a", "status": "canceled" }, { "id": "$b", "status": "completed" }, { "id": "$k", "status": "canceled" }
+      ] }]
+    },
+    {
+      "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.complete", "redo_label": null }
+    },
+    {
+      "do": { "command": "edit.undo" },
+      "expect_change": { "ids": ["$a", "$k", "$p"], "views": ["anytime"], "lists": ["project:$p"] }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [{ "kind": "plain", "rows": [
+        { "id": "$a", "status": "open" }, { "id": "$b", "status": "completed" }, { "id": "$k", "status": "open" }
+      ] }]
+    },
+    { "open_children": { "ids": ["$p"] }, "expect": 2 }
+  ]
+}

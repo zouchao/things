@@ -1,6 +1,6 @@
 {
   "name": "quick_entry",
-  "description": "C2 契约样例（步骤 item / expect_item 比较一行的字段）：快速添加的自然语言创建（标题里识别日期和时间）、无效日期保留原文、撤回识别、带 when/deadline/list 的外部入口字段、Jump Start 输入框、多行粘贴一次撤销。D = 2026-12-18（星期五）。todo.create 带 parse_title 或 when/deadline/list/ignored 字段时走 QuickEntry。",
+  "description": "C2 契约样例（步骤 item / expect_item 比较一行的字段）：快速添加的自然语言创建（标题里识别日期和时间）、无效日期保留原文、撤回识别、带 when/deadline/list 的外部入口字段、Jump Start 输入框、多行粘贴一次撤销。D = 2026-12-18（星期五）。todo.create 带 parse_title 或 when/deadline/list/ignored 字段时走 QuickEntry。 C3 追加：带 tags（标签名，不分大小写）的外部入口新建，一个命令；未知标签 not_found、不写入。",
   "clock": {
     "day": "2026-12-18",
     "time": "09:00"
@@ -293,6 +293,62 @@
         "target": "inbox"
       },
       "expect_no_change": true
+    },
+    {
+      "do": {
+        "command": "tag.create",
+        "title": "Writing"
+      },
+      "save_created_as": "g"
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "写稿",
+        "tags": [
+          "writing"
+        ]
+      },
+      "save_created_as": "t",
+      "expect_change": {
+        "ids": [
+          "$t"
+        ],
+        "views": [
+          "inbox"
+        ],
+        "lists": []
+      }
+    },
+    {
+      "item": "$t",
+      "expect_item": {
+        "title": "写稿",
+        "tag_ids": [
+          "$g"
+        ]
+      }
+    },
+    {
+      "expect_history": {
+        "can_undo": true,
+        "can_redo": false,
+        "undo_label": "todo.create",
+        "redo_label": null
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "x",
+        "tags": [
+          "no such tag"
+        ]
+      },
+      "expect_error": {
+        "code": "not_found",
+        "retryable": false
+      }
     }
   ]
 }

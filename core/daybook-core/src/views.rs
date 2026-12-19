@@ -237,7 +237,14 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        (SELECT r.template_item_id FROM repeat_rules AS r WHERE r.id = i.repeat_rule_id),
        COALESCE(p.is_template, 0),
        CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
-         WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END
+         WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END,
+       (SELECT group_concat(it.tag_id, ',' ORDER BY COALESCE(tp.sort_order, t.sort_order),
+                            t.parent_id IS NOT NULL, t.sort_order, t.id)
+          FROM item_tags it JOIN tags t ON t.id = it.tag_id LEFT JOIN tags tp ON tp.id = t.parent_id
+         WHERE it.item_id = i.id AND it.deleted_at IS NULL AND t.deleted_at IS NULL),
+       (SELECT COUNT(*) FROM checklist_items c WHERE c.item_id = i.id AND c.deleted_at IS NULL),
+       (SELECT COUNT(*) FROM checklist_items c
+         WHERE c.item_id = i.id AND c.deleted_at IS NULL AND c.done = 1)
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -296,6 +303,12 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             overdue: false,
             version: r.get(21)?,
             repeat,
+            tag_ids: r
+                .get::<_, Option<String>>(34)?
+                .map(|s| s.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            checklist_total: r.get::<_, i64>(35)? as usize,
+            checklist_done: r.get::<_, i64>(36)? as usize,
         },
         deleted: r.get(16)?,
         template,
@@ -532,9 +545,11 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
                     .heading_id
                     .as_ref()
                     .and_then(|h| headings.iter().position(|(id, _)| id == h));
-                match slot {
-                    Some(n) => by_heading.entry(n).or_default().push(l.row),
-                    None => sections[0].rows.push(l.row),
+                match (slot, &l.row.heading_id) {
+                    (Some(n), _) => by_heading.entry(n).or_default().push(l.row),
+                    // 已归档分组下的任务不在项目视图里（design.md §4.9），展开「已归档的分组」时按分组查。
+                    (None, Some(_)) => {}
+                    (None, None) => sections[0].rows.push(l.row),
                 }
             }
             for (n, (id, title)) in headings.into_iter().enumerate() {

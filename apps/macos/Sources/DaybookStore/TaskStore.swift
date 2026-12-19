@@ -54,3 +54,34 @@ public extension TaskStore {
         try move(ids, to: .trash)
     }
 }
+
+/// 列表需要的 C3 组织能力（T15、T16、T07、T26d）：真实核心（CoreTaskStore）实现它。
+/// 列表在数据源支持时才显示筛选条、清单和分组标题操作；B3 的旧测试替身不必实现。
+@MainActor
+public protocol ListOrganizing: AnyObject {
+    func page(_ view: ViewID, filter: ListFilter) throws -> ListPage
+    func hideLater() throws -> Bool
+    func tags() throws -> [TagInfo]
+    func checklist(of item: TaskID) throws -> [ChecklistItem]
+    @discardableResult
+    func addChecklist(to item: TaskID, titles: [String], after: String?) throws -> String?
+    func renameChecklist(_ id: String, to title: String) throws
+    func toggleChecklist(_ id: String) throws
+    func deleteChecklist(_ id: String) throws
+    func moveChecklist(_ id: String, after: String?, before: String?) throws
+    func headings(in project: String) throws -> [HeadingInfo]
+    func moveHeading(_ id: String, after: String?, before: String?) throws
+    func renameHeading(_ id: String, to title: String) throws
+    func archiveHeading(_ id: String, remaining: RemainingChoice?) throws
+    func restoreHeading(_ id: String) throws
+    @discardableResult
+    func convertHeading(_ id: String) throws -> String
+    /// 粘贴列表变成清单的解析（核心规则，ui-design §5.19）；nil 表示照常粘贴文本。
+    func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]?
+}
+
+/// 已提交命令的 revision：列表据此判断一次询问之后到底有没有写入。
+@MainActor
+public protocol RevisionReporting: AnyObject {
+    var revision: UInt64 { get }
+}

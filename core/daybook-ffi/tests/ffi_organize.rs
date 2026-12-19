@@ -1,0 +1,319 @@
+//! C3 导出的组织与搜索接口：从绑定层的视角跑清单、标签、分组标题、关闭项目、清空垃圾箱、
+//! 列表页筛选和搜索高亮。业务规则由 daybook-core 的 organize / search_organize 测试负责。
+
+use std::sync::Arc;
+
+use daybook_ffi::{
+    checklist_lines_from_paste, command_id, highlight_ranges, DaybookCore, FfiCommand, FfiError,
+    FfiTextRange,
+};
+
+fn core() -> Arc<DaybookCore> {
+    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+}
+
+fn run(core: &DaybookCore, command: FfiCommand) -> Option<String> {
+    core.execute(command, vec![]).unwrap().created_id
+}
+
+fn code(result: Result<daybook_ffi::FfiOutcome, FfiError>) -> String {
+    match result {
+        Err(FfiError::Failed { code, .. }) => code,
+        Ok(_) => "ok".into(),
+    }
+}
+
+fn todo(core: &DaybookCore, title: &str, target: &str) -> String {
+    run(
+        core,
+        FfiCommand::Create {
+            title: title.into(),
+            notes: String::new(),
+            target: target.into(),
+            after: None,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn checklist_through_the_binding() {
+    let core = core();
+    let t = todo(&core, "打包", "anytime");
+    let lines = checklist_lines_from_paste("- 衣服\n- 电脑".into(), "notes".into()).unwrap();
+    assert_eq!(lines, Some(vec!["衣服".to_string(), "电脑".to_string()]));
+    run(
+        &core,
+        FfiCommand::AddChecklist {
+            item: t.clone(),
+            after: None,
+            titles: lines.unwrap(),
+        },
+    );
+    let items = core.checklist(t.clone()).unwrap();
+    run(
+        &core,
+        FfiCommand::ToggleChecklist {
+            id: items[0].id.clone(),
+        },
+    );
+    let row = core.item(t.clone()).unwrap();
+    assert_eq!((row.checklist_done, row.checklist_total), (1, 2));
+    assert!(core.checklist(t).unwrap()[0].done);
+    assert_eq!(
+        command_id(FfiCommand::AddChecklist {
+            item: String::new(),
+            after: None,
+            titles: vec![]
+        })
+        .unwrap(),
+        "checklist.add"
+    );
+    assert!(checklist_lines_from_paste("x".into(), "elsewhere".into()).is_err());
+}
+
+#[test]
+fn tags_states_and_list_page_filter() {
+    let core = core();
+    let jia = run(
+        &core,
+        FfiCommand::CreateTag {
+            title: "甲".into(),
+            parent: None,
+        },
+    )
+    .unwrap();
+    let yi = run(
+        &core,
+        FfiCommand::CreateTag {
+            title: "乙".into(),
+            parent: Some(jia.clone()),
+        },
+    )
+    .unwrap();
+    run(
+        &core,
+        FfiCommand::SetTagShortcut {
+            id: jia.clone(),
+            shortcut: Some("j".into()),
+        },
+    );
+    let tags = core.tags().unwrap();
+    assert_eq!(tags[0].shortcut.as_deref(), Some("j"));
+    assert_eq!(tags[1].parent_id.as_deref(), Some(jia.as_str()));
+
+    let p = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "p".into(),
+            notes: String::new(),
+            area: None,
+        },
+    )
+    .unwrap();
+    let a = todo(&core, "A", &format!("project:{p}"));
+    let b = todo(&core, "B", &format!("project:{p}"));
+    run(
+        &core,
+        FfiCommand::SetTags {
+            ids: vec![a.clone()],
+            add: vec![yi.clone()],
+            remove: vec![],
+        },
+    );
+    let states = core.tag_states(vec![a.clone(), b.clone()]).unwrap();
+    assert_eq!(
+        (states[0].tag_id.as_str(), states[0].mixed),
+        (yi.as_str(), true)
+    );
+    assert_eq!(core.item(a.clone()).unwrap().tag_ids, vec![yi.clone()]);
+
+    let page = core
+        .list_page(format!("project:{p}"), Some(jia.clone()), false)
+        .unwrap();
+    let ids: Vec<String> = page
+        .sections
+        .iter()
+        .flat_map(|s| s.rows.iter().map(|r| r.id.clone()))
+        .collect();
+    assert_eq!(ids, vec![a.clone()], "parent tag filter includes its child");
+    assert_eq!(page.tags, vec![yi.clone()]);
+    let tagged = core.list_page(format!("tag:{yi}"), None, false).unwrap();
+    assert_eq!(tagged.sections[0].rows.len(), 1);
+    assert!(core.list_page("tag:".into(), None, false).is_err());
+
+    run(
+        &core,
+        FfiCommand::ToggleTag {
+            ids: vec![a.clone(), b.clone()],
+            tag: yi.clone(),
+        },
+    );
+    assert_eq!(core.item(b).unwrap().tag_ids, vec![yi.clone()]);
+    run(&core, FfiCommand::DeleteTag { id: jia });
+    assert!(core.tags().unwrap().is_empty());
+    assert!(!core.hide_later().unwrap());
+    core.set_hide_later(true).unwrap();
+    assert!(core.hide_later().unwrap());
+}
+
+#[test]
+fn headings_close_and_empty_trash() {
+    let core = core();
+    let p = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "p".into(),
+            notes: String::new(),
+            area: None,
+        },
+    )
+    .unwrap();
+    let h1 = run(
+        &core,
+        FfiCommand::CreateHeading {
+            project: p.clone(),
+            title: "一".into(),
+        },
+    )
+    .unwrap();
+    let h2 = run(
+        &core,
+        FfiCommand::CreateHeading {
+            project: p.clone(),
+            title: "二".into(),
+        },
+    )
+    .unwrap();
+    let t = todo(&core, "t", &format!("heading:{h1}"));
+    run(
+        &core,
+        FfiCommand::ReorderHeading {
+            id: h1.clone(),
+            after: Some(h2.clone()),
+            before: None,
+        },
+    );
+    let hs = core.headings(p.clone()).unwrap();
+    assert_eq!(
+        hs.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(),
+        ["二", "一"]
+    );
+    assert_eq!(hs[1].open, 1);
+    assert_eq!(hs[1].version, 2);
+    run(
+        &core,
+        FfiCommand::RenameHeading {
+            id: h2.clone(),
+            title: "贰".into(),
+        },
+    );
+    assert_eq!(
+        code(core.execute(
+            FfiCommand::ArchiveHeading {
+                id: h1.clone(),
+                remaining: Some("maybe".into())
+            },
+            vec![]
+        )),
+        "invalid_argument"
+    );
+    run(
+        &core,
+        FfiCommand::ArchiveHeading {
+            id: h1.clone(),
+            remaining: Some("complete_all".into()),
+        },
+    );
+    assert!(core.headings(p.clone()).unwrap()[1].archived);
+    run(&core, FfiCommand::RestoreHeading { id: h1.clone() });
+    let converted = run(&core, FfiCommand::ConvertHeading { id: h2 }).unwrap();
+    assert_eq!(core.item(converted).unwrap().kind, "project");
+
+    // 关闭项目：先查数量，再带剩余处理关闭。
+    core.execute(
+        FfiCommand::Reopen {
+            ids: vec![t.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(core.open_children(vec![p.clone()]).unwrap(), 1);
+    assert_eq!(
+        code(core.execute(
+            FfiCommand::Close {
+                ids: vec![p.clone()],
+                status: "completed".into(),
+                remaining: None
+            },
+            vec![]
+        )),
+        "invalid_argument"
+    );
+    let close = FfiCommand::Close {
+        ids: vec![p.clone()],
+        status: "canceled".into(),
+        remaining: Some("cancel_all".into()),
+    };
+    assert_eq!(command_id(close.clone()).unwrap(), "todo.cancel");
+    run(&core, close);
+    assert_eq!(core.item(t.clone()).unwrap().status, "canceled");
+    assert_eq!(core.item(p.clone()).unwrap().status, "canceled");
+
+    core.execute(
+        FfiCommand::Delete {
+            ids: vec![p.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    let preview = core.empty_trash_preview().unwrap();
+    assert_eq!((preview.items, preview.headings), (2, 1));
+    run(&core, FfiCommand::EmptyTrash);
+    assert!(core.item(p).is_err());
+}
+
+#[test]
+fn search_hits_carry_kind_project_and_highlights() {
+    let core = core();
+    let p = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "p".into(),
+            notes: String::new(),
+            area: None,
+        },
+    )
+    .unwrap();
+    run(
+        &core,
+        FfiCommand::CreateHeading {
+            project: p.clone(),
+            title: "Next Action".into(),
+        },
+    );
+    let t = todo(&core, "Straße", "anytime");
+    core.execute(
+        FfiCommand::Edit {
+            id: t,
+            title: None,
+            notes: Some("note with Straße".into()),
+        },
+        vec![],
+    )
+    .unwrap();
+    let hit = &core.search("action".into(), "quick_find".into()).unwrap()[0];
+    assert_eq!(hit.kind, "heading");
+    assert_eq!(hit.project_id.as_deref(), Some(p.as_str()));
+    assert_eq!(hit.title_ranges, vec![FfiTextRange { start: 5, len: 6 }]);
+    assert!(!hit.logged);
+    let hits = core.search("ss".into(), "full".into()).unwrap();
+    assert_eq!(
+        hits[0].title_ranges,
+        vec![FfiTextRange { start: 4, len: 1 }]
+    );
+    assert_eq!(
+        highlight_ranges("Cafe\u{301}".into(), "café".into()),
+        vec![FfiTextRange { start: 0, len: 5 }]
+    );
+}

@@ -19,6 +19,10 @@ use daybook_core::{
     ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope, Section,
     SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
+use daybook_core::{
+    ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
+    TextRange,
+};
 use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
 use daybook_core::nlp_date::{DateParse, ParsedWhen, Span};
@@ -120,6 +124,11 @@ pub struct FfiItemRow {
     pub repeat_template_id: Option<String>,
     /// 期次键（名义重复日），副本和预测行才有。
     pub occurrence_date: Option<String>,
+    /// 标签 ID，按标签窗口的顺序。
+    pub tag_ids: Vec<String>,
+    /// 任务行的「2/5」。
+    pub checklist_done: u64,
+    pub checklist_total: u64,
 }
 
 impl From<ItemRow> for FfiItemRow {
@@ -156,6 +165,9 @@ impl From<ItemRow> for FfiItemRow {
             in_today: r.in_today,
             overdue: r.overdue,
             version: r.version,
+            tag_ids: r.tag_ids,
+            checklist_done: r.checklist_done as u64,
+            checklist_total: r.checklist_total as u64,
         }
     }
 }
@@ -384,6 +396,8 @@ pub enum FfiCommand {
         list: Option<String>,
         parse_title: bool,
         ignored: Vec<String>,
+        /// 标签：ID 或不分大小写的完整名称（C3）；任何一个不存在整个命令失败，不新建标签。
+        tags: Vec<String>,
     },
     /// Jump Start 输入框：整段文字是日期，带时间时同时设置提醒。
     JumpStart {
@@ -398,6 +412,81 @@ pub enum FfiCommand {
     },
     Undo,
     Redo,
+    AddChecklist {
+        item: String,
+        after: Option<String>,
+        titles: Vec<String>,
+    },
+    EditChecklist {
+        id: String,
+        title: String,
+    },
+    ToggleChecklist {
+        id: String,
+    },
+    DeleteChecklist {
+        id: String,
+    },
+    ReorderChecklist {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    CreateTag {
+        title: String,
+        parent: Option<String>,
+    },
+    RenameTag {
+        id: String,
+        title: String,
+    },
+    SetTagParent {
+        id: String,
+        parent: Option<String>,
+    },
+    SetTagShortcut {
+        id: String,
+        shortcut: Option<String>,
+    },
+    DeleteTag {
+        id: String,
+    },
+    SetTags {
+        ids: Vec<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    ToggleTag {
+        ids: Vec<String>,
+        tag: String,
+    },
+    ReorderHeading {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    RenameHeading {
+        id: String,
+        title: String,
+    },
+    /// `remaining`：`complete_all` / `cancel_all`；分组里还有未关闭任务时必须给。
+    ArchiveHeading {
+        id: String,
+        remaining: Option<String>,
+    },
+    RestoreHeading {
+        id: String,
+    },
+    ConvertHeading {
+        id: String,
+    },
+    /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
+    Close {
+        ids: Vec<String>,
+        status: String,
+        remaining: Option<String>,
+    },
+    EmptyTrash,
 }
 
 /// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
@@ -606,18 +695,152 @@ pub struct FfiSearchHit {
     /// `open` / `completed`（取消按已关闭报告）。
     pub status: String,
     pub in_title: bool,
+    /// 分组标题或任务所在的项目。
+    pub project_id: Option<String>,
+    /// 已在日志里（只有 `full` 会返回）。
+    pub logged: bool,
+    /// 标题里的高亮（UTF-16 偏移，落在字素边界）。
+    pub title_ranges: Vec<FfiTextRange>,
+    /// 只在正文命中时：命中的那一行原文。
+    pub snippet: Option<String>,
+    pub snippet_ranges: Vec<FfiTextRange>,
 }
 
 impl From<SearchHit> for FfiSearchHit {
     fn from(h: SearchHit) -> Self {
+        let (snippet, snippet_ranges) = match h.snippet {
+            Some(s) => (Some(s.text), s.ranges.into_iter().map(Into::into).collect()),
+            None => (None, Vec::new()),
+        };
         FfiSearchHit {
             id: h.id,
             kind: h.kind,
             title: h.title,
             status: status_str(h.status).into(),
             in_title: h.in_title,
+            project_id: h.project_id,
+            logged: h.logged,
+            title_ranges: h.title_ranges.into_iter().map(Into::into).collect(),
+            snippet,
+            snippet_ranges,
         }
     }
+}
+
+/// 一段高亮：UTF-16 偏移和长度（Swift `NSRange`、C# `string` 直接可用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FfiTextRange {
+    pub start: u64,
+    pub len: u64,
+}
+
+impl From<TextRange> for FfiTextRange {
+    fn from(r: TextRange) -> Self {
+        FfiTextRange {
+            start: r.start as u64,
+            len: r.len as u64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiChecklistItem {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
+impl From<ChecklistRow> for FfiChecklistItem {
+    fn from(c: ChecklistRow) -> Self {
+        FfiChecklistItem {
+            id: c.id,
+            title: c.title,
+            done: c.done,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTag {
+    pub id: String,
+    pub title: String,
+    pub parent_id: Option<String>,
+    pub shortcut: Option<String>,
+}
+
+impl From<TagRow> for FfiTag {
+    fn from(t: TagRow) -> Self {
+        FfiTag {
+            id: t.id,
+            title: t.title,
+            parent_id: t.parent_id,
+            shortcut: t.shortcut,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTagState {
+    pub tag_id: String,
+    /// 选中项里部分有：标签窗口显示混合态（UX09）。
+    pub mixed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiHeading {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub archived: bool,
+    pub open: u64,
+    pub total: u64,
+    pub version: i64,
+}
+
+impl From<HeadingRow> for FfiHeading {
+    fn from(h: HeadingRow) -> Self {
+        FfiHeading {
+            id: h.id,
+            project_id: h.project_id,
+            title: h.title,
+            archived: h.archived,
+            open: h.open as u64,
+            total: h.total as u64,
+            version: h.version,
+        }
+    }
+}
+
+/// 列表页：分组、筛选条里的标签、以后的项的数量。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiListPage {
+    pub sections: Vec<FfiSection>,
+    pub tags: Vec<String>,
+    pub hidden_later: u64,
+}
+
+/// 粘贴列表变成清单（ui-design.md §5.19）。`target`：`checklist` 或 `notes`。
+/// 返回 `None` 表示照常粘贴文本。
+#[uniffi::export]
+pub fn checklist_lines_from_paste(
+    text: String,
+    target: String,
+) -> Result<Option<Vec<String>>, FfiError> {
+    let target = match target.as_str() {
+        "checklist" => PasteTarget::Checklist,
+        "notes" => PasteTarget::Notes,
+        other => return Err(unknown("paste target", other)),
+    };
+    Ok(daybook_core::checklist_lines_from_paste(&text, target))
+}
+
+/// 查询在原文里的高亮（UTF-16 偏移、字素边界），界面高亮自己的文本时用。
+#[uniffi::export]
+pub fn highlight_ranges(text: String, query: String) -> Vec<FfiTextRange> {
+    daybook_core::highlight_ranges(&text, &query)
+        .into_iter()
+        .map(Into::into)
+        .collect()
 }
 
 /// 命令目录的一条，字段同 `core/fixtures/commands/catalog.json`。
@@ -849,6 +1072,85 @@ impl DaybookCore {
         };
         let hits = self.core.lock().expect("core lock").search(&query, scope)?;
         Ok(hits.into_iter().map(Into::into).collect())
+    }
+
+    /// 一个任务的清单子项，按顺序。
+    pub fn checklist(&self, item: String) -> Result<Vec<FfiChecklistItem>, FfiError> {
+        let rows = self.core.lock().expect("core lock").checklist(&item)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 全部标签：父标签在前，子标签紧随。
+    pub fn tags(&self) -> Result<Vec<FfiTag>, FfiError> {
+        let rows = self.core.lock().expect("core lock").tags()?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 多选编辑标签的勾选状态（UX09），只读。
+    pub fn tag_states(&self, ids: Vec<String>) -> Result<Vec<FfiTagState>, FfiError> {
+        let states = self.core.lock().expect("core lock").tag_states(&ids)?;
+        Ok(states
+            .into_iter()
+            .map(|s| FfiTagState {
+                tag_id: s.tag_id,
+                mixed: s.mixed,
+            })
+            .collect())
+    }
+
+    /// 项目的分组标题，含已归档的。
+    pub fn headings(&self, project: String) -> Result<Vec<FfiHeading>, FfiError> {
+        let rows = self.core.lock().expect("core lock").headings(&project)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 关闭这些项会留下的未关闭子项合计（批量时只问一次），只读。
+    pub fn open_children(&self, ids: Vec<String>) -> Result<u64, FfiError> {
+        Ok(self.core.lock().expect("core lock").open_children(&ids)? as u64)
+    }
+
+    /// 「清空垃圾箱」确认框的数量，只读。
+    pub fn empty_trash_preview(&self) -> Result<FfiDeletePreview, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .empty_trash_preview()?
+            .into())
+    }
+
+    /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）。`tag` 是顶部的标签筛选，
+    /// `hide_later` 只在项目和领域里生效。
+    pub fn list_page(
+        &self,
+        key: String,
+        tag: Option<String>,
+        hide_later: bool,
+    ) -> Result<FfiListPage, FfiError> {
+        let key = match key.strip_prefix("tag:") {
+            Some("") => return Err(unknown("view", &key)),
+            Some(id) => PageKey::Tag(id.into()),
+            None => PageKey::View(view_key(&key)?),
+        };
+        let page = self.core.lock().expect("core lock").list_page(&ListQuery {
+            key,
+            tag,
+            hide_later,
+        })?;
+        Ok(FfiListPage {
+            sections: page.sections.into_iter().map(Into::into).collect(),
+            tags: page.tags,
+            hidden_later: page.hidden_later as u64,
+        })
+    }
+
+    /// ⇧⌘E 的全局偏好，不进撤销栈、不发变更通知。
+    pub fn set_hide_later(&self, hide: bool) -> Result<(), FfiError> {
+        Ok(self.core.lock().expect("core lock").set_hide_later(hide)?)
+    }
+
+    pub fn hide_later(&self) -> Result<bool, FfiError> {
+        Ok(self.core.lock().expect("core lock").hide_later()?)
     }
 
     pub fn history(&self) -> FfiHistory {
@@ -1163,6 +1465,15 @@ fn nudge(s: &str) -> Result<Nudge, FfiError> {
     })
 }
 
+fn remaining(s: Option<String>) -> Result<Option<Remaining>, FfiError> {
+    s.map(|s| match s.as_str() {
+        "complete_all" => Ok(Remaining::CompleteAll),
+        "cancel_all" => Ok(Remaining::CancelAll),
+        other => Err(unknown("remaining choice", other)),
+    })
+    .transpose()
+}
+
 fn is_calendar_day(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
     matches!(parts.as_slice(), [y, m, d]
@@ -1260,6 +1571,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             list,
             parse_title,
             ignored,
+            tags,
         } => Command::QuickEntry(EntryInput {
             title,
             notes,
@@ -1268,6 +1580,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             list,
             parse_title,
             ignored,
+            tags,
         }),
         FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
         FfiCommand::CreateTodos {
@@ -1281,6 +1594,52 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         },
         FfiCommand::Undo => Command::Undo,
         FfiCommand::Redo => Command::Redo,
+        FfiCommand::AddChecklist {
+            item,
+            after,
+            titles,
+        } => Command::AddChecklist {
+            item,
+            after,
+            titles,
+        },
+        FfiCommand::EditChecklist { id, title } => Command::EditChecklist { id, title },
+        FfiCommand::ToggleChecklist { id } => Command::ToggleChecklist { id },
+        FfiCommand::DeleteChecklist { id } => Command::DeleteChecklist { id },
+        FfiCommand::ReorderChecklist { id, after, before } => {
+            Command::ReorderChecklist { id, after, before }
+        }
+        FfiCommand::CreateTag { title, parent } => Command::CreateTag { title, parent },
+        FfiCommand::RenameTag { id, title } => Command::RenameTag { id, title },
+        FfiCommand::SetTagParent { id, parent } => Command::SetTagParent { id, parent },
+        FfiCommand::SetTagShortcut { id, shortcut } => Command::SetTagShortcut { id, shortcut },
+        FfiCommand::DeleteTag { id } => Command::DeleteTag { id },
+        FfiCommand::SetTags { ids, add, remove } => Command::SetTags { ids, add, remove },
+        FfiCommand::ToggleTag { ids, tag } => Command::ToggleTag { ids, tag },
+        FfiCommand::ReorderHeading { id, after, before } => {
+            Command::ReorderHeading { id, after, before }
+        }
+        FfiCommand::RenameHeading { id, title } => Command::RenameHeading { id, title },
+        FfiCommand::ArchiveHeading { id, remaining: r } => Command::ArchiveHeading {
+            id,
+            remaining: remaining(r)?,
+        },
+        FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
+        FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
+        FfiCommand::Close {
+            ids,
+            status,
+            remaining: r,
+        } => Command::Close {
+            ids,
+            status: match status.as_str() {
+                "completed" => ItemStatus::Completed,
+                "canceled" => ItemStatus::Canceled,
+                other => return Err(unknown("close status", other)),
+            },
+            remaining: remaining(r)?,
+        },
+        FfiCommand::EmptyTrash => Command::EmptyTrash,
     })
 }
 

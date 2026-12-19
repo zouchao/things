@@ -1,0 +1,478 @@
+// C3 的窗口层：关闭项目的询问框、清空垃圾箱确认、UX08 选新归属、Slim Mode 的导航弹窗、
+// 标签编辑（多选混合态）与标签窗口、继续搜索结果页、列表头部（标签筛选条、隐藏以后的项、
+// 已归档的分组、清空垃圾箱按钮）。规则都在核心与模型里，这里只画、只转交。
+
+import AppKit
+import DaybookCommands
+import DaybookCoreStore
+import DaybookList
+import DaybookSidebar
+import DaybookStore
+
+// MARK: - 询问框
+
+@MainActor
+enum OrganizeAlerts {
+    /// 关闭仍有未关闭子项的项目（requirements §2.3 末尾）：完成全部 / 全部标为取消 / 取消操作。
+    static func confirmClose(remaining: Int, localizer: Localizer) -> RemainingChoice?? {
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer[remaining == 1 ? "close.title_one" : "close.title_many"], remaining)
+        alert.informativeText = localizer["close.info"]
+        alert.addButton(withTitle: localizer["close.complete_all"])
+        alert.addButton(withTitle: localizer["close.cancel_all"])
+        let abort = alert.addButton(withTitle: localizer["close.abort"])
+        abort.keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .some(.completeAll)
+        case .alertSecondButtonReturn: return .some(.cancelAll)
+        default: return .none
+        }
+    }
+
+    static func confirmEmptyTrash(items: Int, headings: Int, localizer: Localizer) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["trash.empty_confirm"], items, headings)
+        alert.informativeText = localizer["trash.empty_info"]
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: localizer["trash.empty_button"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// UX08：原归属不存在时选新归属——无项目、收件箱，或从列表里挑一个项目或领域。
+    static func chooseRestoreTarget(snapshot: SidebarSnapshot, localizer: Localizer) -> RestoreTarget? {
+        let alert = NSAlert()
+        alert.messageText = localizer["restore.choose_title"]
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        var targets: [RestoreTarget] = [.noList, .inbox]
+        popup.addItem(withTitle: localizer["restore.no_list"])
+        popup.addItem(withTitle: localizer["restore.inbox"])
+        for project in snapshot.projects where project.areaID == nil {
+            popup.addItem(withTitle: project.title)
+            targets.append(.project(project.id))
+        }
+        for area in snapshot.areas {
+            popup.addItem(withTitle: area.title)
+            targets.append(.area(area.id))
+            for project in snapshot.projects where project.areaID == area.id {
+                popup.addItem(withTitle: "    \(project.title)")
+                targets.append(.project(project.id))
+            }
+        }
+        alert.accessoryView = popup
+        alert.addButton(withTitle: localizer["command.todo.restore"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return targets[popup.indexOfSelectedItem]
+    }
+}
+
+// MARK: - 导航弹窗（Slim Mode，ui-design §5.17）
+
+/// 导航弹窗复用移动弹窗的组件（§5.15）：列出系统视图、项目、领域，输入过滤，Return 跳转。
+@MainActor
+enum NavigationTargets {
+    static func targets(_ snapshot: SidebarSnapshot) -> [(ViewID, String, Int)] {
+        var out: [(ViewID, String, Int)] = ViewID.system.map { ($0, L10n["view.\($0.description)"], 0) }
+        out += snapshot.projects.filter { $0.areaID == nil }.map { (.project($0.id), $0.title, 0) }
+        for area in snapshot.areas {
+            out.append((.area(area.id), area.title, 0))
+            out += snapshot.projects.filter { $0.areaID == area.id }.map { (.project($0.id), $0.title, 1) }
+        }
+        return out
+    }
+}
+
+// MARK: - 标签编辑（⇧⌘T、UX09）
+
+/// 选中项的标签：勾选 / 混合 / 未选三态。只记用户改过的标签，未改动的保持原值；
+/// 「应用」一次提交（一个撤销组，任一失败整组回滚）。
+public struct TagEditorModel: Equatable, Sendable {
+    public enum Mark: Equatable, Sendable { case on, mixed, off }
+
+    public struct Row: Equatable, Sendable {
+        public let tag: TagInfo
+        public let depth: Int
+        public var mark: Mark
+        let original: Mark
+    }
+
+    public private(set) var rows: [Row]
+
+    public init(tags: [TagInfo], states: [TagState]) {
+        rows = tags.map { tag in
+            let mark: Mark = states.first { $0.tagID == tag.id }.map { $0.isMixed ? .mixed : .on } ?? .off
+            return Row(tag: tag, depth: tag.parentID == nil ? 0 : 1, mark: mark, original: mark)
+        }
+    }
+
+    /// 点一下：混合或未选 → 全部选上；全部选上 → 全部去掉。
+    public mutating func toggle(_ id: String) {
+        guard let i = rows.firstIndex(where: { $0.tag.id == id }) else { return }
+        rows[i].mark = rows[i].mark == .on ? .off : .on
+    }
+
+    /// 要提交的改动：没动过的标签（包括混合态）不出现。
+    public var changes: (add: [String], remove: [String]) {
+        let changed = rows.filter { $0.mark != $0.original }
+        return (changed.filter { $0.mark == .on }.map(\.tag.id), changed.filter { $0.mark == .off }.map(\.tag.id))
+    }
+}
+
+@MainActor
+final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private(set) var model: TagEditorModel
+    private let localizer: Localizer
+    private let table = NSTableView()
+    private let onApply: (TagEditorModel) -> Void
+
+    init(model: TagEditorModel, localizer: Localizer, onApply: @escaping (TagEditorModel) -> Void) {
+        self.model = model
+        self.localizer = localizer
+        self.onApply = onApply
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func loadView() {
+        table.addTableColumn(NSTableColumn(identifier: .init("tag")))
+        table.headerView = nil
+        table.rowHeight = 24
+        table.dataSource = self
+        table.delegate = self
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        let apply = NSButton(title: localizer["tags.apply"], target: self, action: #selector(applyChanges))
+        apply.keyEquivalent = "\r"
+        let stack = NSStackView(views: [scroll, apply])
+        stack.orientation = .vertical
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        view = stack
+        view.frame = NSRect(x: 0, y: 0, width: 260, height: 300)
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let r = model.rows[row]
+        let box = NSButton(checkboxWithTitle: (r.depth > 0 ? "    " : "") + r.tag.title, target: self, action: #selector(toggled(_:)))
+        box.allowsMixedState = true
+        box.state = switch r.mark { case .on: .on; case .mixed: .mixed; case .off: .off }
+        box.tag = row
+        if r.mark == .mixed { box.setAccessibilityHelp(localizer["tags.mixed"]) }
+        if let s = r.tag.shortcut { box.toolTip = "⌃\(s.uppercased())" }
+        return box
+    }
+
+    @objc private func toggled(_ sender: NSButton) {
+        model.toggle(model.rows[sender.tag].tag.id)
+        table.reloadData(forRowIndexes: [sender.tag], columnIndexes: [0])
+    }
+
+    @objc private func applyChanges() { onApply(model) }
+}
+
+/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16）。
+@MainActor
+final class TagsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
+    private let store: CoreTaskStore
+    private let localizer: Localizer
+    private let table = NSTableView()
+    private var tags: [TagInfo] = []
+    var onError: ((Error) -> Void)?
+
+    init(store: CoreTaskStore, localizer: Localizer) {
+        self.store = store
+        self.localizer = localizer
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 380),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = localizer["tags.window_title"]
+        super.init(window: window)
+        table.addTableColumn(NSTableColumn(identifier: .init("tag")))
+        table.headerView = nil
+        table.rowHeight = 24
+        table.dataSource = self
+        table.delegate = self
+        let menu = NSMenu()
+        for (key, action) in [("command.tag.rename", #selector(rename)), ("command.tag.set_parent", #selector(nest)),
+                              ("command.tag.set_shortcut", #selector(shortcut)), ("command.tag.delete", #selector(delete))] {
+            let item = NSMenuItem(title: localizer[key], action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        table.menu = menu
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        let add = NSButton(title: localizer["command.tag.create"], target: self, action: #selector(create))
+        let stack = NSStackView(views: [scroll, add])
+        stack.orientation = .vertical
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        window.contentView = stack
+        _ = store.subscribe { [weak self] _ in self?.reload() }
+        reload()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func reload() {
+        tags = (try? store.tags()) ?? []
+        table.reloadData()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { tags.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let t = tags[row]
+        let text = (t.parentID == nil ? "" : "    ") + t.title + (t.shortcut.map { "    ⌃\($0.uppercased())" } ?? "")
+        return NSTextField(labelWithString: text)
+    }
+
+    private var picked: TagInfo? { tags.indices.contains(table.clickedRow) ? tags[table.clickedRow] : nil }
+
+    private func ask(_ prompt: String, _ value: String = "") -> String? {
+        let alert = NSAlert()
+        alert.messageText = prompt
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        field.stringValue = value
+        alert.accessoryView = field
+        alert.addButton(withTitle: localizer["tags.apply"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    private func run(_ body: () throws -> Void) {
+        do { try body() } catch { onError?(error) }
+    }
+
+    @objc private func create() {
+        guard let title = ask(localizer["tags.new_placeholder"]) else { return }
+        run { _ = try store.createTag(title) }
+    }
+
+    @objc private func rename() {
+        guard let tag = picked, let title = ask(localizer["command.tag.rename"], tag.title) else { return }
+        run { try store.renameTag(tag.id, to: title) }
+    }
+
+    @objc private func nest() {
+        guard let tag = picked else { return }
+        let alert = NSAlert()
+        alert.messageText = localizer["command.tag.set_parent"]
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 26), pullsDown: false)
+        let parents = tags.filter { $0.parentID == nil && $0.id != tag.id }
+        popup.addItem(withTitle: localizer["tags.parent_none"])
+        parents.forEach { popup.addItem(withTitle: $0.title) }
+        alert.accessoryView = popup
+        alert.addButton(withTitle: localizer["tags.apply"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let parent = popup.indexOfSelectedItem == 0 ? nil : parents[popup.indexOfSelectedItem - 1].id
+        run { try store.setTagParent(tag.id, parent: parent) }
+    }
+
+    @objc private func shortcut() {
+        guard let tag = picked, let key = ask(localizer["tags.shortcut_prompt"], tag.shortcut ?? "") else { return }
+        run { try store.setTagShortcut(tag.id, key.isEmpty ? nil : key) }
+    }
+
+    @objc private func delete() {
+        guard let tag = picked else { return }
+        run { try store.deleteTag(tag.id) }
+    }
+}
+
+// MARK: - 继续搜索结果页（T20）
+
+/// 结果页的行：标题与正文高亮都来自核心（字素边界上的 UTF-16 范围），这里只排版。
+public struct SearchPageModel: Equatable, Sendable {
+    public struct Line: Equatable, Sendable {
+        public let text: String
+        public let ranges: [NSRange]
+    }
+
+    public struct Row: Equatable, Sendable {
+        public let result: SearchResult
+        public let title: Line
+        /// 正文命中的那一行；在日志里的前面标「日志」。
+        public let detail: Line?
+    }
+
+    public let query: String
+    public let rows: [Row]
+
+    public init(query: String, results: [SearchResult], localizer: Localizer) {
+        self.query = query
+        rows = results.map { r in
+            var detail = r.snippet.map { Line(text: $0, ranges: r.snippetRanges) }
+            if r.isLogged {
+                let prefix = localizer["search.in_logbook"] + (detail == nil ? "" : " · ")
+                let shift = (prefix as NSString).length
+                detail = Line(text: prefix + (detail?.text ?? ""),
+                              ranges: (detail?.ranges ?? []).map { NSRange(location: $0.location + shift, length: $0.length) })
+            }
+            return Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
+        }
+    }
+
+    @MainActor
+    static func attributed(_ line: Line) -> NSAttributedString {
+        let s = NSMutableAttributedString(string: line.text)
+        for range in line.ranges where NSMaxRange(range) <= (line.text as NSString).length {
+            s.addAttribute(.backgroundColor, value: NSColor.findHighlightColor, range: range)
+        }
+        return s
+    }
+}
+
+@MainActor
+final class SearchResultsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    private(set) var model: SearchPageModel
+    private let table = NSTableView()
+    private let onOpen: (SearchResult) -> Void
+    private let localizer: Localizer
+
+    init(model: SearchPageModel, localizer: Localizer, onOpen: @escaping (SearchResult) -> Void) {
+        self.model = model
+        self.localizer = localizer
+        self.onOpen = onOpen
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func loadView() {
+        table.addTableColumn(NSTableColumn(identifier: .init("hit")))
+        table.headerView = nil
+        table.rowHeight = 40
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(open)
+        table.setAccessibilityLabel(String(format: localizer["search.results_title"], model.query))
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        let title = NSTextField(labelWithString: String(format: localizer["search.results_title"], model.query))
+        title.font = Theme.Font.heading
+        let empty = NSTextField(labelWithString: localizer["search.empty"])
+        empty.isHidden = !model.rows.isEmpty
+        let stack = NSStackView(views: [title, empty, scroll])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        view = stack
+        view.frame = NSRect(x: 0, y: 0, width: 520, height: 420)
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let r = model.rows[row]
+        let title = NSTextField(labelWithAttributedString: SearchPageModel.attributed(r.title))
+        title.font = Theme.Font.body
+        let views: [NSView] = [title] + (r.detail.map { d -> NSView in
+            let label = NSTextField(labelWithAttributedString: SearchPageModel.attributed(d))
+            label.font = Theme.Font.meta
+            label.textColor = Theme.fg2
+            label.lineBreakMode = .byTruncatingTail
+            return label
+        }.map { [$0] } ?? [])
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 2
+        stack.setAccessibilityLabel(([r.result.title, r.result.snippet].compactMap { $0 }).joined(separator: ", "))
+        return stack
+    }
+
+    @objc private func open() {
+        guard model.rows.indices.contains(table.clickedRow) else { return }
+        onOpen(model.rows[table.clickedRow].result)
+    }
+
+    func openSelected() {
+        guard model.rows.indices.contains(table.selectedRow) else { return }
+        onOpen(model.rows[table.selectedRow].result)
+    }
+}
+
+// MARK: - 列表头部
+
+/// 列表标题下方的一行：Slim Mode 的 ▾、标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
+@MainActor
+final class ListHeaderBar: NSView {
+    var onNavigate: (() -> Void)?
+    var onFilter: ((String?) -> Void)?
+    var onToggleLater: (() -> Void)?
+    var onRestoreHeading: ((String) -> Void)?
+    var onEmptyTrash: (() -> Void)?
+    private let stack = NSStackView()
+    private let localizer: Localizer
+    private(set) var buttons: [NSButton] = []
+
+    init(localizer: Localizer) {
+        self.localizer = localizer
+        super.init(frame: .zero)
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func update(header: ListHeader, title: String, slim: Bool, isTrash: Bool, tagNames: [String: String]) {
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        buttons = []
+        func button(_ text: String, _ handler: @escaping () -> Void, on: Bool = false) {
+            let b = ClosureButton(title: text, handler: handler)
+            b.bezelStyle = .inline
+            b.setButtonType(.pushOnPushOff)
+            b.state = on ? .on : .off
+            stack.addArrangedSubview(b)
+            buttons.append(b)
+        }
+        // Slim Mode：侧边栏收起时，列表标题右侧的 ▾ 打开导航弹窗（§5.17）。
+        if slim { button("\(title) ▾") { [weak self] in self?.onNavigate?() } }
+        if !header.tags.isEmpty {
+            button(localizer["tags.filter_all"], { [weak self] in self?.onFilter?(nil) }, on: header.selectedTag == nil)
+            for tag in header.tags {
+                button(tag.title, { [weak self] in self?.onFilter?(tag.id) }, on: header.selectedTag == tag.id)
+            }
+        }
+        if let later = header.laterToggle { button(later) { [weak self] in self?.onToggleLater?() } }
+        for h in header.archivedHeadings {
+            button("\(localizer["heading.archived_section"]): \(h.title) ↺") { [weak self] in self?.onRestoreHeading?(h.id) }
+        }
+        if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
+        isHidden = buttons.isEmpty
+    }
+}
+
+/// 带闭包的按钮，省掉每个按钮一个 @objc 方法。
+final class ClosureButton: NSButton {
+    private var handler: (() -> Void)?
+
+    convenience init(title: String, handler: @escaping () -> Void) {
+        self.init(frame: .zero)
+        self.title = title
+        self.handler = handler
+        target = self
+        action = #selector(fire)
+    }
+
+    @objc private func fire() { handler?() }
+}

@@ -41,7 +41,7 @@ public extension CoreTaskStore {
     func quickEntry(title: String, notes: String = "", ignored: [String] = []) throws -> TaskID {
         let outcome = try Self.wrap {
             try core.execute(command: .quickEntry(title: title, notes: notes, when: nil, deadline: nil, list: nil,
-                                                  parseTitle: true, ignored: ignored), expected: [])
+                                                  parseTitle: true, ignored: ignored, tags: []), expected: [])
         }
         guard let id = outcome.createdId else { throw StoreError(code: "unchanged", message: "blank to-do was not stored") }
         return id

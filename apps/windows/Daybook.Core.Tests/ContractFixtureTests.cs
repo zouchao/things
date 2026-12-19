@@ -78,6 +78,11 @@ public class ContractFixtureTests
                     Assert.True(history.GetProperty("undo_label").GetString() == h.UndoLabel, $"{at}: undo_label {h.UndoLabel}");
                     Assert.True(history.GetProperty("redo_label").GetString() == h.RedoLabel, $"{at}: redo_label {h.RedoLabel}");
                 }
+                else if (step.TryGetProperty("open_children", out var list))
+                {
+                    var got = core.OpenChildren(Resolve(list.GetProperty("ids")));
+                    Assert.True(step.GetProperty("expect").GetUInt64() == got, $"{at}: open_children {got}");
+                }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
                     core.SetLogMode(mode.GetString()!);
                 else if (step.TryGetProperty("set_today", out var day))
@@ -160,11 +165,12 @@ public class ContractFixtureTests
             FfiCommand command;
             switch (id)
             {
-                case "todo.create" when new[] { "parse_title", "when", "deadline", "list", "ignored" }.Any(k => a.TryGetProperty(k, out _)):
+                case "todo.create" when new[] { "parse_title", "when", "deadline", "list", "ignored", "tags" }.Any(k => a.TryGetProperty(k, out _)):
                     // C2：带自然语言或外部入口字段的新建走 QuickEntry。
                     command = new FfiCommand.QuickEntry(Text("title"), Text("notes"), Opt("when"), Opt("deadline"), Opt("list"),
                         a.TryGetProperty("parse_title", out var parse) && parse.GetBoolean(),
-                        a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : []);
+                        a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : [],
+                        a.TryGetProperty("tags", out var tags) ? Resolve(tags) : []);
                     break;
                 case "todo.create" when Opt("target") is null:
                     // A0：没有目标时走收件箱新建。
@@ -172,7 +178,18 @@ public class ContractFixtureTests
                     return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
                 case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), Opt("target")!, Opt("after")); break;
                 case "project.create": command = new FfiCommand.CreateProject(Text("title"), Text("notes"), Opt("area")); break;
+                case "todo.complete" or "todo.cancel" when a.TryGetProperty("remaining", out var remaining):
+                    // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
+                    command = new FfiCommand.Close(Ids(), id == "todo.cancel" ? "canceled" : "completed", remaining.GetString());
+                    break;
                 case "todo.complete": command = new FfiCommand.Complete(Ids()); break;
+                case "checklist.add":
+                    command = new FfiCommand.AddChecklist(Text("item"), Opt("after"),
+                        a.GetProperty("titles").EnumerateArray().Select(t => t.GetString()!).ToArray());
+                    break;
+                case "checklist.toggle": command = new FfiCommand.ToggleChecklist(Text("id")); break;
+                case "tag.create": command = new FfiCommand.CreateTag(Text("title"), Opt("parent")); break;
+                case "tags.edit": command = new FfiCommand.SetTags(Ids(), Resolve(a.GetProperty("add")), Resolve(a.GetProperty("remove"))); break;
                 case "todo.cancel": command = new FfiCommand.Cancel(Ids()); break;
                 case "todo.reopen": command = new FfiCommand.Reopen(Ids()); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
@@ -254,6 +271,7 @@ public class ContractFixtureTests
         private string? Expected(JsonElement value) => value.ValueKind switch
         {
             JsonValueKind.String => Resolve(value.GetString()!),
+            JsonValueKind.Array => string.Join(",", Resolve(value)),
             JsonValueKind.Null => null,
             JsonValueKind.True => "true",
             JsonValueKind.False => "false",
@@ -270,6 +288,8 @@ public class ContractFixtureTests
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
             "repeat_kind" => r.RepeatKind, "repeat_rule_id" => r.RepeatRuleId,
             "repeat_template_id" => r.RepeatTemplateId, "occurrence_date" => r.OccurrenceDate,
+            "tag_ids" => string.Join(",", r.TagIds), "checklist_done" => r.ChecklistDone.ToString(),
+            "checklist_total" => r.ChecklistTotal.ToString(),
             _ => throw new Xunit.Sdk.XunitException($"unknown row field {field}"),
         };
 

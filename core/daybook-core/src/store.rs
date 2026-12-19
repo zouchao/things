@@ -7,7 +7,9 @@ use crate::backup;
 use crate::date::Day;
 use crate::migrations;
 use crate::ops;
-use crate::search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
+use crate::search::{
+    highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, NORMALIZATION_VERSION,
+};
 use crate::undo;
 use crate::views;
 use crate::{CoreError, ImportBatch, ListKey, LogMode, Status};
@@ -138,6 +140,14 @@ impl Store {
                 tx.execute("DELETE FROM search_docs WHERE entity_id = ?1", [&row.id])?;
             }
             ids.push(row.id.clone());
+        }
+        for row in &applied {
+            match row.table.as_str() {
+                "areas" => index_named(tx, "areas", "area", &row.id)?,
+                "headings" => index_named(tx, "headings", "heading", &row.id)?,
+                "tags" => index_tag(tx, &row.id)?,
+                _ => {}
+            }
         }
         // 通知里的 ID 按命令原来的顺序，不按撤销的倒序。
         if direction == undo::Direction::Undo {
@@ -278,6 +288,7 @@ impl Store {
     }
 
     /// 规范化后 ≥3 个标量走 FTS5 trigram 字面短语，1–2 个走 `instr`；两条路径同一字段范围和排序。
+    /// 结果按列表（领域、项目）→ 分组标题 → 标签 → 任务排，组内标题命中优先、开放优先、稳定 ID。
     pub(crate) fn search(
         &self,
         query: &str,
@@ -309,15 +320,36 @@ impl Store {
         } else {
             ("instr(d.title, ?1) > 0", String::new())
         };
+        // Quick Find 只查活动标题；继续搜索扩大到日志（§4.7）。
+        let logged = if in_body {
+            ""
+        } else {
+            "AND i.logged_at IS NULL"
+        };
         let sql = format!(
-            "SELECT i.id, i.kind, i.title, i.status, instr(d.title, ?1) > 0 AS in_title
-             FROM search_docs d JOIN items i ON i.id = d.entity_id
+            "SELECT d.entity_id, d.kind, COALESCE(i.title, a.title, h.title, t.title),
+                    COALESCE(i.status, 'open'), instr(d.title, ?1) > 0 AS in_title,
+                    COALESCE(h.project_id, i.project_id), i.logged_at IS NOT NULL,
+                    CASE d.kind WHEN 'area' THEN 0 WHEN 'project' THEN 1 WHEN 'heading' THEN 2
+                                WHEN 'tag' THEN 3 ELSE 4 END AS rank
+             FROM search_docs d
+             LEFT JOIN items i ON d.kind IN ('todo', 'project') AND i.id = d.entity_id
              LEFT JOIN items p ON p.id = i.project_id
+             LEFT JOIN areas a ON d.kind = 'area' AND a.id = d.entity_id
+             LEFT JOIN headings h ON d.kind = 'heading' AND h.id = d.entity_id
+             LEFT JOIN items hp ON hp.id = h.project_id
+             LEFT JOIN tags t ON d.kind = 'tag' AND t.id = d.entity_id
              WHERE {}
-               -- 垃圾箱和墓碑不进结果（§4.7）；回收项目里的任务随项目不可见。
-               AND i.trashed_at IS NULL AND i.deleted_at IS NULL
-               AND p.trashed_at IS NULL AND p.deleted_at IS NULL
-             ORDER BY i.kind = 'project' DESC, in_title DESC, i.status = 'open' DESC, i.id
+               -- 垃圾箱和墓碑不进结果（§4.7）；回收项目里的任务和分组标题随项目不可见。
+               AND CASE d.kind
+                 WHEN 'area' THEN a.id IS NOT NULL AND a.deleted_at IS NULL
+                 WHEN 'tag' THEN t.id IS NOT NULL AND t.deleted_at IS NULL
+                 WHEN 'heading' THEN h.id IS NOT NULL AND h.deleted_at IS NULL
+                   AND h.archived_at IS NULL AND hp.trashed_at IS NULL AND hp.deleted_at IS NULL
+                 ELSE i.id IS NOT NULL AND i.trashed_at IS NULL AND i.deleted_at IS NULL
+                   AND p.trashed_at IS NULL AND p.deleted_at IS NULL {logged}
+               END
+             ORDER BY rank, in_title DESC, COALESCE(i.status, 'open') = 'open' DESC, d.entity_id
              LIMIT ?3",
             filter.0
         );
@@ -329,6 +361,10 @@ impl Store {
                 title: r.get(2)?,
                 status: status_of(&r.get::<_, String>(3)?),
                 in_title: r.get(4)?,
+                project_id: r.get(5)?,
+                logged: r.get(6)?,
+                title_ranges: Vec::new(),
+                snippet: None,
             })
         })?;
         let mut hits: Vec<SearchHit> = rows.collect::<Result<_, _>>()?;
@@ -342,8 +378,59 @@ impl Store {
                 todos <= QUICK_FIND_TODOS
             });
         }
+        for hit in &mut hits {
+            hit.title_ranges = highlight_ranges(&hit.title, query);
+            if in_body && !hit.in_title && matches!(hit.kind.as_str(), "todo" | "project") {
+                hit.snippet = snippet(&self.conn, &hit.id, query)?;
+            }
+        }
         Ok(hits)
     }
+}
+
+/// 正文命中的那一行（备注的一行、一个清单项或标签名），原文加高亮。
+fn snippet(conn: &Connection, id: &str, query: &str) -> Result<Option<Snippet>, CoreError> {
+    let (notes, checklist, tags) = body_parts(conn, id)?;
+    let lines = notes
+        .lines()
+        .map(str::to_owned)
+        .chain(checklist)
+        .chain(tags);
+    for line in lines {
+        let ranges = highlight_ranges(&line, query);
+        if !ranges.is_empty() {
+            return Ok(Some(Snippet {
+                text: line.trim().to_owned(),
+                ranges: highlight_ranges(line.trim(), query),
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// 一个任务或项目的正文来源：备注、未删除的清单项、未删除的标签名。
+fn body_parts(
+    conn: &Connection,
+    id: &str,
+) -> Result<(String, Vec<String>, Vec<String>), CoreError> {
+    let notes: String =
+        conn.query_row("SELECT notes FROM items WHERE id = ?1", [id], |r| r.get(0))?;
+    let checklist: Vec<String> = conn
+        .prepare_cached(
+            "SELECT title FROM checklist_items WHERE item_id = ?1 AND deleted_at IS NULL
+             ORDER BY sort_order, id",
+        )?
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let tags: Vec<String> = conn
+        .prepare_cached(
+            "SELECT t.title FROM item_tags it JOIN tags t ON t.id = it.tag_id
+             WHERE it.item_id = ?1 AND it.deleted_at IS NULL AND t.deleted_at IS NULL
+             ORDER BY t.sort_order, t.id",
+        )?
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok((notes, checklist, tags))
 }
 
 /// 备注和清单拼成一个 body 字段：继续搜索把它们当同一范围。
@@ -357,29 +444,70 @@ fn body_text(notes: &str, checklist: &[String]) -> String {
 }
 
 /// 从领域表重算一个实体的投影；UPDATE 触发器会先从 FTS 移除旧词。
+/// 继续搜索的 body = 备注 + 清单 + 标签名（T20）。
 pub(crate) fn index_item(conn: &Connection, id: &str) -> Result<(), CoreError> {
-    let (kind, title, notes): (String, String, String) = conn.query_row(
-        "SELECT kind, title, notes FROM items WHERE id = ?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    let mut stmt = conn.prepare_cached(
-        "SELECT title FROM checklist_items WHERE item_id = ?1 ORDER BY sort_order",
-    )?;
-    let checklist: Vec<String> = stmt
-        .query_map([id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
+    let (kind, title): (String, String) =
+        conn.query_row("SELECT kind, title FROM items WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    let (notes, mut lines, tags) = body_parts(conn, id)?;
+    lines.extend(tags);
+    upsert_doc(conn, id, &kind, &title, &body_text(&notes, &lines))
+}
+
+fn upsert_doc(
+    conn: &Connection,
+    id: &str,
+    kind: &str,
+    title: &str,
+    body: &str,
+) -> Result<(), CoreError> {
     conn.execute(
         "INSERT INTO search_docs (entity_id, kind, title, body) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(kind, entity_id) DO UPDATE SET title = excluded.title, body = excluded.body",
         params![
             id,
             kind,
-            normalize_for_search(&title),
-            normalize_for_search(&body_text(&notes, &checklist))
+            normalize_for_search(title),
+            normalize_for_search(body)
         ],
     )?;
     Ok(())
+}
+
+/// 领域、分组标题、标签的投影（Quick Find 的列表、分组标题、标签结果）。
+/// 行已删除时移出投影；归档、回收项目这类可见性在查询时判断。
+fn index_named(conn: &Connection, table: &str, kind: &str, id: &str) -> Result<(), CoreError> {
+    let title: Option<String> = conn
+        .query_row(
+            &format!("SELECT title FROM {table} WHERE id = ?1 AND deleted_at IS NULL"),
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match title {
+        Some(title) => upsert_doc(conn, id, kind, &title, ""),
+        None => {
+            conn.execute(
+                "DELETE FROM search_docs WHERE kind = ?1 AND entity_id = ?2",
+                [kind, id],
+            )?;
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn index_tag(conn: &Connection, id: &str) -> Result<(), CoreError> {
+    index_named(conn, "tags", "tag", id)
+}
+
+/// 命令直接改动的列表：领域、分组标题有自己的投影；项目是 items 的一行，随改动的项重算。
+pub(crate) fn index_list(conn: &Connection, list: &ListKey) -> Result<(), CoreError> {
+    match list {
+        ListKey::Area(id) => index_named(conn, "areas", "area", id),
+        ListKey::Heading(id) => index_named(conn, "headings", "heading", id),
+        ListKey::Project(_) => Ok(()),
+    }
 }
 
 /// 规范化版本变化或索引不一致时：丢弃 FTS 与投影，从领域表重建投影，再让 FTS 整体 `rebuild`。
@@ -398,6 +526,15 @@ fn rebuild_search(conn: &Connection) -> Result<(), CoreError> {
         .collect::<Result<_, _>>()?;
     for id in ids {
         index_item(conn, &id)?;
+    }
+    for (table, kind) in [("areas", "area"), ("headings", "heading"), ("tags", "tag")] {
+        let ids: Vec<String> = conn
+            .prepare(&format!("SELECT id FROM {table} ORDER BY rowid"))?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for id in ids {
+            index_named(conn, table, kind, &id)?;
+        }
     }
     conn.execute_batch(migrations::FTS_SCHEMA)?;
     conn.execute("INSERT INTO items_fts(items_fts) VALUES ('rebuild')", [])?;

@@ -11,6 +11,7 @@ mod error;
 mod migrations;
 pub mod nlp_date;
 mod ops;
+mod organize;
 pub mod quick_entry;
 mod repeat;
 mod search;
@@ -29,13 +30,21 @@ pub use domain::{
     ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section, SectionKind, Sidebar,
     ViewKey, ViewResult, When, WhenInput,
 };
+pub use domain::{
+    ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
+    TagState,
+};
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
+pub use organize::checklist_lines_from_paste;
 pub use repeat::{
     repeat_dates, Occurrence, RepeatInfo, RepeatKind, RepeatMode, RepeatPreview, RepeatRule,
     RepeatSpec, RepeatState,
 };
-pub use search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
+pub use search::{
+    highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, TextRange,
+    NORMALIZATION_VERSION,
+};
 pub use undo::{History, UNDO_LIMIT};
 
 use store::Store;
@@ -185,6 +194,93 @@ pub enum Command {
         target: CreateTarget,
         after: Option<String>,
     },
+    /// 新增清单项（T15）：插在 `after` 之后，`None` 放到末尾。多项是粘贴多行，一个撤销组（§5.19）。
+    AddChecklist {
+        item: String,
+        after: Option<String>,
+        titles: Vec<String>,
+    },
+    EditChecklist {
+        id: String,
+        title: String,
+    },
+    /// 勾选或取消勾选；不影响主任务的状态。
+    ToggleChecklist {
+        id: String,
+    },
+    DeleteChecklist {
+        id: String,
+    },
+    /// 放在相邻两项之间；两个都不传放到末尾。
+    ReorderChecklist {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// 新建标签（T16），最多嵌套一层。
+    CreateTag {
+        title: String,
+        parent: Option<String>,
+    },
+    RenameTag {
+        id: String,
+        title: String,
+    },
+    SetTagParent {
+        id: String,
+        parent: Option<String>,
+    },
+    /// 标签快捷键：单个字符，⌃ + 它开关选中项的这个标签。
+    SetTagShortcut {
+        id: String,
+        shortcut: Option<String>,
+    },
+    /// 删除标签及其子标签，打过的项去掉这些标签。
+    DeleteTag {
+        id: String,
+    },
+    /// 多选加减标签（UX09）：只动列出的标签，任一失败整组回滚。
+    SetTags {
+        ids: Vec<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    /// ⌃ + 标签快捷键：全部选中项都有时去掉，否则给全部加上。
+    ToggleTag {
+        ids: Vec<String>,
+        tag: String,
+    },
+    /// 整组拖动分组标题：只改 `headings.sort_order`（design.md §4.9）。
+    ReorderHeading {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    RenameHeading {
+        id: String,
+        title: String,
+    },
+    /// 归档分组及其任务。还有未关闭的任务时必须带 `remaining`，否则返回 `invalid_argument`。
+    ArchiveHeading {
+        id: String,
+        remaining: Option<Remaining>,
+    },
+    RestoreHeading {
+        id: String,
+    },
+    /// 转换为项目（保留所属领域），返回新项目 ID。
+    ConvertHeading {
+        id: String,
+    },
+    /// 完成或取消，带上项目剩余子项的处理（requirements.md §2.3 末尾）：先用
+    /// `Core::open_children` 查数量，有剩余时必须带 `remaining`。命令 ID 同 `Complete` / `Cancel`。
+    Close {
+        ids: Vec<String>,
+        status: ItemStatus,
+        remaining: Option<Remaining>,
+    },
+    /// 清空垃圾箱：永久删除（墓碑）。界面先用 `empty_trash_preview` 确认。
+    EmptyTrash,
     /// 撤销最近一组用户修改。
     Undo,
     /// 重做最近一次撤销。
@@ -246,6 +342,28 @@ impl Command {
             Command::QuickEntry(_) => "todo.create",
             Command::JumpStart { .. } => "when.jump_start",
             Command::CreateTodos { .. } => "edit.paste",
+            Command::AddChecklist { .. } => "checklist.add",
+            Command::EditChecklist { .. } => "checklist.edit",
+            Command::ToggleChecklist { .. } => "checklist.toggle",
+            Command::DeleteChecklist { .. } => "checklist.delete",
+            Command::ReorderChecklist { .. } => "checklist.reorder",
+            Command::CreateTag { .. } => "tag.create",
+            Command::RenameTag { .. } => "tag.rename",
+            Command::SetTagParent { .. } => "tag.set_parent",
+            Command::SetTagShortcut { .. } => "tag.set_shortcut",
+            Command::DeleteTag { .. } => "tag.delete",
+            Command::SetTags { .. } => "tags.edit",
+            Command::ToggleTag { .. } => "tags.toggle",
+            Command::ReorderHeading { .. } => "heading.reorder",
+            Command::RenameHeading { .. } => "heading.rename",
+            Command::ArchiveHeading { .. } => "heading.archive",
+            Command::RestoreHeading { .. } => "heading.restore",
+            Command::ConvertHeading { .. } => "heading.convert",
+            Command::Close { status, .. } => match status {
+                ItemStatus::Canceled => "todo.cancel",
+                _ => "todo.complete",
+            },
+            Command::EmptyTrash => "trash.empty",
             Command::Undo => "edit.undo",
             Command::Redo => "edit.redo",
         }
@@ -532,39 +650,6 @@ impl Core {
         )
     }
 
-    /// 测试钩子：清单命令属于 C3。给一项加一条清单子项，不进撤销栈、不通知。
-    #[doc(hidden)]
-    pub fn debug_add_checklist(&self, id: &str, title: &str, done: bool) -> Result<(), CoreError> {
-        self.store.conn().execute(
-            "INSERT INTO checklist_items (id, item_id, title, done, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4,
-                     (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM checklist_items), ?5)",
-            rusqlite::params![
-                uuid::Uuid::now_v7().to_string(),
-                id,
-                title,
-                done,
-                store::now_ms()
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// 测试钩子：一项的清单子项 (标题, 已勾选)，按顺序。
-    #[doc(hidden)]
-    pub fn debug_checklist(&self, id: &str) -> Result<Vec<(String, bool)>, CoreError> {
-        let rows = self
-            .store
-            .conn()
-            .prepare(
-                "SELECT title, done FROM checklist_items WHERE item_id = ?1 AND deleted_at IS NULL
-                 ORDER BY sort_order, id",
-            )?
-            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
-    }
-
     /// 外部入口（design.md §9.1）。`add` 需要先打开「允许外部添加」，否则返回
     /// `external_add_disabled`、不写入；`show` 只读，校验目标存在后交给界面层定位。
     pub fn open_url(&self, url: &str) -> Result<quick_entry::UrlOutcome, CoreError> {
@@ -794,6 +879,52 @@ impl Core {
         self.store.search(query, scope)
     }
 
+    /// 一个任务的清单子项，按顺序（T15）。
+    pub fn checklist(&self, item: &str) -> Result<Vec<ChecklistRow>, CoreError> {
+        organize::checklist(self.store.conn(), item)
+    }
+
+    /// 全部标签，父标签在前、子标签紧随（T16）。
+    pub fn tags(&self) -> Result<Vec<TagRow>, CoreError> {
+        organize::tags(self.store.conn())
+    }
+
+    /// 多选编辑标签时的勾选状态：选中项里部分有的标签为混合态（UX09）。只读。
+    pub fn tag_states(&self, ids: &[String]) -> Result<Vec<TagState>, CoreError> {
+        organize::tag_states(self.store.conn(), ids, self.today()?)
+    }
+
+    /// 项目的分组标题，含已归档的，带任务数（ui-design.md §5.16）。
+    pub fn headings(&self, project: &str) -> Result<Vec<HeadingRow>, CoreError> {
+        organize::headings(self.store.conn(), project)
+    }
+
+    /// 关闭这些项会留下多少未关闭子项（requirements.md §2.3 末尾）：批量时是合计，
+    /// 选中项自己不算。只读；为 0 时直接关闭，否则界面询问后带 `remaining` 发 `Close`。
+    pub fn open_children(&self, ids: &[String]) -> Result<usize, CoreError> {
+        Ok(organize::remaining_children(self.store.conn(), ids)?.len())
+    }
+
+    /// 「清空垃圾箱」确认框的数量。只读。
+    pub fn empty_trash_preview(&self) -> Result<DeletePreview, CoreError> {
+        organize::empty_trash_preview(self.store.conn())
+    }
+
+    /// 列表页：视图或全应用标签视图，加上顶部标签筛选和隐藏以后的项（T16、T26d）。
+    pub fn list_page(&self, query: &ListQuery) -> Result<ListPage, CoreError> {
+        organize::list_page(self.store.conn(), query, self.today()?)
+    }
+
+    /// 「隐藏以后的项」偏好（⇧⌘E）：全局，所有项目和领域共用；不进撤销栈、不发变更通知。
+    pub fn set_hide_later(&self, hide: bool) -> Result<(), CoreError> {
+        self.store
+            .set_setting("hide_later", if hide { "1" } else { "0" })
+    }
+
+    pub fn hide_later(&self) -> Result<bool, CoreError> {
+        Ok(store::setting(self.store.conn(), "hide_later")?.as_deref() == Some("1"))
+    }
+
     /// A0 契约的扁平查询：视图里的全部行，按显示顺序。
     pub fn query(&self, view: View) -> Result<Vec<TodoRow>, CoreError> {
         Ok(self
@@ -812,3 +943,5 @@ impl Core {
             .collect())
     }
 }
+#[doc(hidden)]
+pub use migrations::create_library_at_version;

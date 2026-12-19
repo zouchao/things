@@ -186,15 +186,27 @@ fn copies_carry_notes_checklist_and_container_but_not_ticks() {
             notes: Some("型号 X".into()),
         },
     );
-    core.debug_add_checklist(&id, "拆旧", true).unwrap();
+    run(
+        &core,
+        Command::AddChecklist {
+            item: id.clone(),
+            after: None,
+            titles: vec!["拆旧".into()],
+        },
+    );
+    let item = core.checklist(&id).unwrap()[0].id.clone();
+    run(&core, Command::ToggleChecklist { id: item });
     set_repeat(&core, &id, schedule("FREQ=DAILY"));
     let c = &copies(&core, &id)[0];
     assert_eq!(c.notes, "型号 X");
     assert_eq!(c.project_id.as_deref(), Some(p.as_str()));
-    assert_eq!(
-        core.debug_checklist(&c.id).unwrap(),
-        vec![("拆旧".into(), false)]
-    );
+    let lines: Vec<(String, bool)> = core
+        .checklist(&c.id)
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.title, l.done))
+        .collect();
+    assert_eq!(lines, vec![("拆旧".into(), false)]);
     assert_ne!(c.id, id);
 }
 

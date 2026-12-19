@@ -134,9 +134,19 @@ public final class CommandRouter: NSObject, NSMenuItemValidation {
         return route(press)
     }
 
+    /// 没有命令认领的 ⌃ 组合（列表或窗口焦点、不在组字和文本编辑里）：交给应用层，
+    /// 按用户给标签定的快捷键开关或筛选标签（ui-design §7 标签分组）。返回 true 表示已消费。
+    public var unclaimed: (@MainActor (KeyPress) -> Bool)?
+
     @discardableResult
     public func route(_ press: KeyPress) -> Bool {
-        switch dispatcher.dispatch(press, in: context()) {
+        let context = context()
+        let result = dispatcher.dispatch(press, in: context)
+        if result == .unhandled, press.modifiers.contains(.control), !press.modifiers.contains(.command),
+           !context.isTextEditing, !context.isComposing, let unclaimed {
+            return unclaimed(press)
+        }
+        switch result {
         case .perform(let id, _):
             perform(id)
             return true

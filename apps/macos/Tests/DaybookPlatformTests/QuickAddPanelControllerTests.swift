@@ -18,7 +18,8 @@ final class QuickAddPanelControllerTests: XCTestCase {
         QuickAddPanelController(
             create: { draft in
                 _ = try core.execute(command: .quickEntry(title: draft.title, notes: draft.notes, when: nil, deadline: nil,
-                                                          list: nil, parseTitle: true, ignored: draft.ignored), expected: [])
+                                                          list: nil, parseTitle: true, ignored: draft.ignored, tags: []),
+                                     expected: [])
             },
             preview: { text, ignored in
                 guard let p = try? core.parseDate(text: text, ignored: ignored) else { return nil }

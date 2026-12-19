@@ -61,18 +61,20 @@ final class QuickFindModelTests: XCTestCase {
     // MARK: - 分组顺序
 
     func testQueryGroupsListsHeadingsTagsTodosThenContinueSearch() {
-        let sources = StaticQuickFindSources(
-            headings: [.init(id: "h1", title: "Next Action Steps", projectID: "p1")],
-            tags: [.init(id: "t1", title: "Next")]
-        )
-        var model = QuickFindModel(localizer: en, sources: sources)
+        // 领域、分组标题、标签都来自核心的搜索（C3 换掉了 B4 的 StaticQuickFindSources 占位）。
+        var model = QuickFindModel(localizer: en)
         let request = try! XCTUnwrap(model.setQuery("next", composing: false))
         XCTAssertEqual(request.query, "next")
-        model.receive([TaskHit(id: "p9", kind: .project, title: "Next Year", isOpen: true, inTitle: true),
+        model.receive([TaskHit(id: "a1", kind: .area, title: "Next Area", isOpen: true, inTitle: true),
+                       TaskHit(id: "p9", kind: .project, title: "Next Year", isOpen: true, inTitle: true),
+                       TaskHit(id: "h1", kind: .heading, title: "Next Action Steps", isOpen: true, inTitle: true,
+                               projectID: "p1"),
+                       TaskHit(id: "t1", kind: .tag, title: "Next", isOpen: true, inTitle: true),
                        todo("a", "Next step")], for: request)
 
         XCTAssertEqual(model.sections.map(\.kind), [.lists, .headings, .tags, .todos, .continueSearch])
-        XCTAssertEqual(model.sections[0].items.map(\.destination), [.project("p9")], "projects belong to Lists")
+        XCTAssertEqual(model.sections[0].items.map(\.destination), [.area("a1"), .project("p9")],
+                       "areas and projects belong to Lists")
         XCTAssertEqual(model.sections[1].items.map(\.destination), [.heading("h1", project: "p1")])
         XCTAssertEqual(model.sections[2].items.map(\.destination), [.tag("t1")])
         XCTAssertEqual(model.sections[3].items.map(\.destination), [.todo("a")])

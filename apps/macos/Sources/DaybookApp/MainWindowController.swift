@@ -23,6 +23,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public let dispatcher: KeyDispatcher
     private let content = ContentViewController()
     private let toolbar = BottomToolbarView()
+    let headerBar: ListHeaderBar
+    private var tagsWindow: TagsWindowController?
     private var split: NSSplitViewController!
     private var popover: NSPopover?
     private var popoverKind: PopoverKind?
@@ -41,6 +43,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         self.store = store
         self.localizer = localizer
         self.dispatcher = dispatcher
+        headerBar = ListHeaderBar(localizer: localizer)
         sidebar = SidebarController(store: store, defaults: defaults)
         list = TaskListController(store: store, view: .today)
         let window = DaybookWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
@@ -59,15 +62,30 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             localizer: localizer,
             search: { [store] query in
                 // 核心句柄内部有锁，可以在后台调用，不阻塞主线程（B4 §6 第 1 条）。
-                try await Task.detached { try store.search(query) }.value.map {
-                    TaskHit(id: $0.id, kind: $0.kind == "project" ? .project : .todo, title: $0.title,
-                            isOpen: !$0.done, inTitle: $0.inTitle)
+                try await Task.detached { try store.search(query) }.value.compactMap { hit in
+                    TaskHit.Kind(rawValue: hit.kind).map {
+                        TaskHit(id: hit.id, kind: $0, title: hit.title, isOpen: !hit.isDone, inTitle: hit.inTitle,
+                                projectID: hit.projectID)
+                    }
                 }
             },
             jump: { [weak self] destination in self?.jump(destination) })
 
         content.list = list
         content.toolbar = toolbar
+        content.header = headerBar
+        list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
+        list.onConfirmRemaining = { [weak self] n in
+            guard let self else { return .none }
+            return OrganizeAlerts.confirmClose(remaining: n, localizer: self.localizer)
+        }
+        list.onAskHeadingTitle = { [weak self] current in self?.askText(prompt: "command.heading.rename", value: current) }
+        list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
+        headerBar.onNavigate = { [weak self] in self?.openNavigation() }
+        headerBar.onFilter = { [weak self] tag in self?.list.setTagFilter(tag) }
+        headerBar.onToggleLater = { [weak self] in self?.handler.perform("view.toggle_later") }
+        headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
+        headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
         toolbar.onPress = { [weak self] id in self?.handler.perform(id) }
 
         split = NSSplitViewController()
@@ -87,7 +105,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if !restored { window.center() }
         if let frameAutosaveName { window.setFrameAutosaveName(frameAutosaveName) }
 
-        sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar() }
+        sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader() }
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
         list.onError = { [weak self] in self?.report($0) }
@@ -122,6 +140,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
+        case .tag: .filtered
         }
     }
 
@@ -139,6 +158,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 显示 / 隐藏边栏。转给分栏视图的原生动作，菜单 显示 ▸ 显示边栏 也走这里，侧边栏总能找回来。
     @IBAction public func toggleSidebar(_ sender: Any?) {
         split.toggleSidebar(sender)
+        refreshHeader()
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -155,6 +175,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if list.currentView != view { list.show(view) }
         window?.makeFirstResponder(list.tableForFocus)
         refreshToolbar()
+        refreshHeader()
     }
 
     public func moveSidebarSelection(by delta: Int) {
@@ -265,16 +286,136 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? {
-        let alert = NSAlert()
-        alert.messageText = localizer["error.restore_target_missing"]
-        alert.addButton(withTitle: localizer["restore.no_list"])
-        alert.addButton(withTitle: localizer["restore.inbox"])
-        alert.addButton(withTitle: localizer["settings.cancel"])
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return .noList
-        case .alertSecondButtonReturn: return .inbox
-        default: return nil
+        // UX08：可选无项目、收件箱或任一现有项目、领域；取消仍在垃圾箱。
+        OrganizeAlerts.chooseRestoreTarget(snapshot: (try? store.sidebar()) ?? SidebarSnapshot(counts: [:], projects: [], areas: []),
+                                           localizer: localizer)
+    }
+
+    // MARK: C3
+
+    public func confirmClose(remaining: Int) -> RemainingChoice?? {
+        OrganizeAlerts.confirmClose(remaining: remaining, localizer: localizer)
+    }
+
+    public func confirmEmptyTrash(items: Int, headings: Int) -> Bool {
+        OrganizeAlerts.confirmEmptyTrash(items: items, headings: headings, localizer: localizer)
+    }
+
+    /// ⌘/：Slim Mode（§5.17）。收起、展开交给分栏视图（窄窗口它也会自动收起），与菜单 显示 ▸ 显示边栏 同一个动作。
+    public func toggleSidebar() {
+        toggleSidebar(nil)
+    }
+
+    /// 侧边栏看不见（Slim Mode 或窄窗口）：列表标题旁出现 ▾。
+    var sidebarHidden: Bool { isSidebarCollapsed }
+
+    /// ⇧⌘O：导航弹窗（复用移动弹窗组件，§5.15/§5.17）。
+    public func openNavigation() {
+        guard let snapshot = try? store.sidebar() else { return }
+        closePopover()
+        let targets = NavigationTargets.targets(snapshot)
+        let model = QuickMoveModel(targets: targets.map {
+            QuickMoveModel.Target(destination: Self.navDestination($0.0), title: $0.1, depth: $0.2)
+        }, count: 0)
+        let nav = QuickMoveController(model: model, title: localizer["nav.popover.placeholder"], ids: [],
+                                      onConfirm: { [weak self] _, destination in
+                                          self?.closePopover()
+                                          if let view = targets.first(where: { Self.navDestination($0.0) == destination })?.0 {
+                                              self?.show(view)
+                                          }
+                                      }, onCancel: { [weak self] in self?.closePopover() })
+        present(nav, kind: .navigation, size: NSSize(width: 260, height: 320))
+    }
+
+    /// 导航弹窗用 MoveDestination 做行的身份；计划和日志不是移动目标，另行编码。
+    static func navDestination(_ view: ViewID) -> MoveDestination {
+        switch view {
+        case .inbox: .inbox
+        case .today: .today
+        case .anytime: .anytime
+        case .someday: .someday
+        case .trash: .trash
+        case .project(let id): .project(id)
+        case .area(let id): .area(id)
+        case .upcoming: .project("\u{0}upcoming")
+        case .logbook: .project("\u{0}logbook")
+        case .heading(let id), .tag(let id): .project("\u{0}\(id)")
         }
+    }
+
+    /// ⇧⌘T：编辑选中项的标签，混合态由核心算（UX09）。
+    public func editTags(for ids: [TaskID]) {
+        guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return }
+        closePopover()
+        let editor = TagEditorController(model: TagEditorModel(tags: tags, states: states), localizer: localizer) { [weak self] model in
+            self?.closePopover()
+            let (add, remove) = model.changes
+            guard !add.isEmpty || !remove.isEmpty else { return }
+            do { try self?.store.editTags(ids, add: add, remove: remove) } catch { self?.report(error) }
+        }
+        present(editor, kind: .tags, size: NSSize(width: 260, height: 300))
+    }
+
+    /// ⌃⌘T：标签窗口。
+    public func showTagsWindow() {
+        if tagsWindow == nil {
+            tagsWindow = TagsWindowController(store: store, localizer: localizer)
+            tagsWindow?.onError = { [weak self] in self?.report($0) }
+        }
+        tagsWindow?.showWindow(nil)
+    }
+
+    /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。
+    public func showSearchResults(_ query: String) {
+        let results = (try? store.fullSearch(query)) ?? []
+        closePopover()
+        let page = SearchResultsController(model: SearchPageModel(query: query, results: results, localizer: localizer),
+                                           localizer: localizer) { [weak self] hit in
+            self?.closePopover()
+            self?.open(hit)
+        }
+        present(page, kind: .quickFind, size: NSSize(width: 520, height: 420))
+    }
+
+    private func open(_ hit: SearchResult) {
+        switch hit.kind {
+        case "project": show(.project(hit.id))
+        case "area": show(.area(hit.id))
+        case "heading": if let p = hit.projectID { show(.project(p)) }
+        case "tag": show(.tag(hit.id))
+        default:
+            if hit.isLogged {
+                show(.logbook)
+                list.selectIDs([hit.id])
+            } else {
+                handlerReveal(hit.id)
+            }
+        }
+    }
+
+    func refreshHeader() {
+        let title = currentTitle
+        headerBar.update(header: list.header, title: title, slim: sidebarHidden, isTrash: currentView == .trash,
+                         tagNames: [:])
+    }
+
+    private var currentTitle: String {
+        if ViewID.system.contains(currentView) { return localizer["view.\(currentView.description)"] }
+        return (try? store.query(currentView).title) ?? ""
+    }
+
+    func askText(prompt: String, value: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = localizer[prompt]
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = value
+        alert.accessoryView = field
+        alert.addButton(withTitle: localizer["tags.apply"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     public func warnDateConflict(_ conflict: DateConflict, title: String) {
@@ -324,7 +465,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if let view = ViewID(key: kind.rawValue) { show(view) }
         case .project(let id): show(.project(id))
         case .area(let id): show(.area(id))
-        case .heading(_, let project): show(.project(project))
+        case .heading(let heading, let project):
+            show(.project(project))
+            list.scrollToHeading(heading)
         case .todo(let id):
             handlerReveal(id)
         case .quickJump(let jump):
@@ -335,8 +478,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .loggedProjects: show(.logbook)
             case .deadlines, .repeating: show(.upcoming) // 过滤视图随 C3
             }
-        case .tag, .continueSearch:
-            break // 标签随 T16；继续搜索的结果页随 C3
+        case .tag(let id): show(.tag(id))
+        case .continueSearch(let query): handler.continueSearch(query)
         }
     }
 
@@ -415,6 +558,7 @@ final class DaybookWindow: NSWindow {
 final class ContentViewController: NSViewController {
     var list: TaskListController!
     var toolbar: BottomToolbarView!
+    var header: ListHeaderBar!
 
     override func loadView() {
         let root = NSView()
@@ -424,6 +568,8 @@ final class ContentViewController: NSViewController {
         addChild(list)
         listView.translatesAutoresizingMaskIntoConstraints = false
         toolbar.translatesAutoresizingMaskIntoConstraints = false
+        header.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header)
         root.addSubview(listView)
         root.addSubview(toolbar)
         // 列表在内容区里最宽 720、居中；内容区本身随窗口变宽。
@@ -433,7 +579,11 @@ final class ContentViewController: NSViewController {
         let fill = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
         fill.priority = .defaultLow
         NSLayoutConstraint.activate([
-            listView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            header.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 4),
+            header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 28),
+            listView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             listView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             listView.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor),
             listView.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor),
