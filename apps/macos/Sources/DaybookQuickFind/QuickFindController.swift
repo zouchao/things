@@ -5,8 +5,8 @@
 import DaybookCommands
 import Foundation
 
-/// 任务与项目的标题搜索，对应 `Core::search(query, SearchScope::QuickFind)`。
-/// FFI 导出 search 之后由集成层用绑定实现；会在后台调用，不阻塞主线程。
+/// 标题搜索，对应 `Core::search(query, SearchScope::QuickFind)`：领域、项目、分组标题、标签、任务。
+/// 集成层用绑定实现；会在后台调用，不阻塞主线程。
 public typealias TaskSearching = @Sendable (String) async throws -> [TaskHit]
 
 @MainActor
@@ -17,10 +17,9 @@ public final class QuickFindController {
     private let jump: @MainActor (QuickFindDestination) -> Void
     private var inFlight: [Task<Void, Never>] = []
 
-    public init(localizer: Localizer, sources: QuickFindSources = StaticQuickFindSources(),
-                search: @escaping TaskSearching,
+    public init(localizer: Localizer, search: @escaping TaskSearching,
                 jump: @escaping @MainActor (QuickFindDestination) -> Void = { _ in }) {
-        model = QuickFindModel(localizer: localizer, sources: sources)
+        model = QuickFindModel(localizer: localizer)
         self.search = search
         self.jump = jump
     }

@@ -93,6 +93,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case project(String)
     case area(String)
     case heading(String)
+    /// 全应用范围的标签过滤视图（快速查找的标签结果，ui-design.md §5.13），只读。
+    case tag(String)
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -109,6 +111,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .project(let id): "project:\(id)"
         case .area(let id): "area:\(id)"
         case .heading(let id): "heading:\(id)"
+        case .tag(let id): "tag:\(id)"
         }
     }
 
@@ -124,6 +127,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case "project": self = .project(parts[1])
         case "area": self = .area(parts[1])
         case "heading": self = .heading(parts[1])
+        case "tag": self = .tag(parts[1])
         default: return nil
         }
     }
@@ -131,15 +135,23 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash: false
+        case .upcoming, .logbook, .trash, .tag: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash: false
+        case .logbook, .trash, .tag: false
         default: true
+        }
+    }
+
+    /// 项目和领域里才有「隐藏以后的项」（ui-design.md §5.18）。
+    public var hasLaterItems: Bool {
+        switch self {
+        case .project, .area: true
+        default: false
         }
     }
 }
@@ -165,10 +177,17 @@ public struct TaskRow: Hashable, Sendable {
     public var isProject: Bool
     /// 重复：模板、副本或计划视图里的预测行（C1）；普通项为 nil。
     public var repeatBadge: RepeatBadge? = nil
+    /// 标签，按标签窗口的顺序（T16）。
+    public var tagIDs: [String]
+    /// 清单进度，任务行显示「2/5」（T15）；没有清单时为 nil。
+    public var checklist: ChecklistProgress?
+    /// 所属分组标题（项目里）。
+    public var headingID: String?
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
-                isInToday: Bool = false, isEveningToday: Bool = false, version: Int64 = 0, isProject: Bool = false) {
+                isInToday: Bool = false, isEveningToday: Bool = false, version: Int64 = 0, isProject: Bool = false,
+                tagIDs: [String] = [], checklist: ChecklistProgress? = nil, headingID: String? = nil) {
         self.id = id
         self.title = title
         self.notes = notes
@@ -181,6 +200,9 @@ public struct TaskRow: Hashable, Sendable {
         self.isEveningToday = isEveningToday
         self.version = version
         self.isProject = isProject
+        self.tagIDs = tagIDs
+        self.checklist = checklist
+        self.headingID = headingID
     }
 
     /// 开始日晚于截止日（requirements §2.2：提示冲突，确认后两个值都保留）。核心保留两个值，
@@ -270,7 +292,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading: return nil
+        case .upcoming, .logbook, .heading, .tag: return nil
         }
     }
 }
@@ -428,5 +450,147 @@ public struct StoreError: Error, Hashable, Sendable {
 
     public static func notFound(_ id: String) -> StoreError {
         StoreError(code: "not_found", message: "no task or list `\(id)`")
+    }
+}
+
+// MARK: - 组织（C3）
+
+/// 任务行的「2/5」。
+public struct ChecklistProgress: Hashable, Sendable {
+    public let done: Int
+    public let total: Int
+
+    public init(done: Int, total: Int) {
+        self.done = done
+        self.total = total
+    }
+}
+
+public struct ChecklistItem: Hashable, Sendable, Identifiable {
+    public let id: String
+    public var title: String
+    public var isDone: Bool
+
+    public init(id: String, title: String, isDone: Bool) {
+        self.id = id
+        self.title = title
+        self.isDone = isDone
+    }
+}
+
+/// 粘贴到哪里（ui-design.md §5.19）。
+public enum PasteTarget: String, Sendable {
+    case checklist, notes
+}
+
+/// 一个标签：最多嵌套一层，`shortcut` 是单个小写字符（⌃ + 它开关标签）。
+public struct TagInfo: Hashable, Sendable, Identifiable {
+    public let id: String
+    public var title: String
+    public var parentID: String?
+    public var shortcut: String?
+
+    public init(id: String, title: String, parentID: String? = nil, shortcut: String? = nil) {
+        self.id = id
+        self.title = title
+        self.parentID = parentID
+        self.shortcut = shortcut
+    }
+}
+
+/// 多选编辑标签时一个标签的状态（UX09）。
+public struct TagState: Hashable, Sendable {
+    public let tagID: String
+    /// 选中项里部分有：标签窗口显示混合态。
+    public let isMixed: Bool
+
+    public init(tagID: String, isMixed: Bool) {
+        self.tagID = tagID
+        self.isMixed = isMixed
+    }
+}
+
+/// 项目里的一个分组标题，含已归档的（ui-design.md §5.16）。
+public struct HeadingInfo: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let projectID: String
+    public var title: String
+    public var isArchived: Bool
+    /// 未关闭的任务数；为 0 且有任务时标题右侧常驻「归档」。
+    public var open: Int
+    public var total: Int
+    public var version: Int64
+
+    public init(id: String, projectID: String, title: String, isArchived: Bool, open: Int, total: Int, version: Int64) {
+        self.id = id
+        self.projectID = projectID
+        self.title = title
+        self.isArchived = isArchived
+        self.open = open
+        self.total = total
+        self.version = version
+    }
+}
+
+/// 关闭项目或归档分组时，剩余未关闭子项怎么处理（requirements.md §2.3 末尾）。
+/// 「取消操作」就是不发命令。
+public enum RemainingChoice: String, Sendable {
+    case completeAll = "complete_all"
+    case cancelAll = "cancel_all"
+}
+
+/// 列表顶部的标签筛选和隐藏以后的项。
+public struct ListFilter: Hashable, Sendable {
+    public var tag: String?
+    public var hideLater: Bool
+
+    public init(tag: String? = nil, hideLater: Bool = false) {
+        self.tag = tag
+        self.hideLater = hideLater
+    }
+}
+
+/// 一页列表：查询结果、筛选条里的标签、以后的项的数量。
+public struct ListPage: Hashable, Sendable {
+    public var result: ViewResult
+    public var tags: [String]
+    public var hiddenLater: Int
+
+    public init(result: ViewResult, tags: [String] = [], hiddenLater: Int = 0) {
+        self.result = result
+        self.tags = tags
+        self.hiddenLater = hiddenLater
+    }
+}
+
+/// 一条搜索结果（核心的 SearchHit）。`kind`：`area` `project` `heading` `tag` `todo`。
+public struct SearchResult: Hashable, Sendable {
+    public let id: String
+    public let kind: String
+    public let title: String
+    public let isDone: Bool
+    public let inTitle: Bool
+    /// 分组标题所在的项目，或任务所在的项目。
+    public let projectID: String?
+    public let isLogged: Bool
+    /// 标题里的高亮（UTF-16，字素边界）。
+    public let titleRanges: [NSRange]
+    /// 正文命中：命中的那一行原文与高亮。
+    public let snippet: String?
+    public let snippetRanges: [NSRange]
+
+    public init(id: String, kind: String, title: String, isDone: Bool = false, inTitle: Bool = true,
+                projectID: String? = nil, isLogged: Bool = false, titleRanges: [NSRange] = [],
+                snippet: String? = nil, snippetRanges: [NSRange] = []) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.isDone = isDone
+        self.inTitle = inTitle
+        self.projectID = projectID
+        self.isLogged = isLogged
+        self.titleRanges = titleRanges
+        self.snippet = snippet
+        self.snippetRanges = snippetRanges
     }
 }

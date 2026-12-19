@@ -59,9 +59,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             localizer: localizer,
             search: { [store] query in
                 // 核心句柄内部有锁，可以在后台调用，不阻塞主线程（B4 §6 第 1 条）。
-                try await Task.detached { try store.search(query) }.value.map {
-                    TaskHit(id: $0.id, kind: $0.kind == "project" ? .project : .todo, title: $0.title,
-                            isOpen: !$0.done, inTitle: $0.inTitle)
+                try await Task.detached { try store.search(query) }.value.compactMap { hit in
+                    TaskHit.Kind(rawValue: hit.kind).map {
+                        TaskHit(id: hit.id, kind: $0, title: hit.title, isOpen: !hit.isDone, inTitle: hit.inTitle,
+                                projectID: hit.projectID)
+                    }
                 }
             },
             jump: { [weak self] destination in self?.jump(destination) })
@@ -122,6 +124,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
+        case .tag: .filtered
         }
     }
 
