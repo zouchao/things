@@ -54,6 +54,16 @@ public class ContractFixtureTests
                     CheckRows(core.Query(view.GetString()!), step.GetProperty("expect_rows"), at);
                 else if (step.TryGetProperty("view", out var key))
                     CheckSections(core.View(Resolve(key.GetString()!)), step.GetProperty("expect_sections"), at);
+                else if (step.TryGetProperty("item", out var itemId))
+                {
+                    var row = core.Item(Resolve(itemId.GetString()!));
+                    foreach (var field in step.GetProperty("expect_item").EnumerateObject())
+                    {
+                        var got = Field(row, field.Name);
+                        var w = Expected(field.Value);
+                        Assert.True(w == got, $"{at}: item {field.Name} = {got ?? "null"}, expected {w ?? "null"}");
+                    }
+                }
                 else if (step.TryGetProperty("expect_history", out var history))
                 {
                     var h = core.History();
@@ -125,7 +135,8 @@ public class ContractFixtureTests
             var change = got[0];
             if (expected.TryGetProperty("revision", out var revision))
                 Assert.True(revision.GetUInt64() == change.Revision, $"{at}: revision {change.Revision}, expected {revision}");
-            Same(Resolve(expected.GetProperty("ids")), change.Ids, $"{at}: change ids");
+            if (expected.TryGetProperty("ids", out var ids))
+                Same(Resolve(ids), change.Ids, $"{at}: change ids");
             Same(Resolve(expected.GetProperty("views")), change.Views, $"{at}: change views");
             if (expected.TryGetProperty("lists", out var lists))
                 Same(Resolve(lists), change.Lists, $"{at}: change lists");
@@ -141,6 +152,12 @@ public class ContractFixtureTests
             FfiCommand command;
             switch (id)
             {
+                case "todo.create" when new[] { "parse_title", "when", "deadline", "list", "ignored" }.Any(k => a.TryGetProperty(k, out _)):
+                    // C2：带自然语言或外部入口字段的新建走 QuickEntry。
+                    command = new FfiCommand.QuickEntry(Text("title"), Text("notes"), Opt("when"), Opt("deadline"), Opt("list"),
+                        a.TryGetProperty("parse_title", out var parse) && parse.GetBoolean(),
+                        a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : []);
+                    break;
                 case "todo.create" when Opt("target") is null:
                     // A0：没有目标时走收件箱新建。
                     var created = core.CreateTodo(Text("title"));
@@ -153,6 +170,8 @@ public class ContractFixtureTests
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
                 case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
                 case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;
+                case "when.jump_start": command = new FfiCommand.JumpStart(Ids(), Text("text")); break;
+                case "edit.paste": command = new FfiCommand.CreateTodos(Text("text"), Text("target"), Opt("after")); break;
                 case "edit.undo": command = new FfiCommand.Undo(); break;
                 case "edit.redo": command = new FfiCommand.Redo(); break;
                 default: throw new Xunit.Sdk.XunitException($"{at}: unknown command id `{id}`");
@@ -195,25 +214,27 @@ public class ContractFixtureTests
                     foreach (var field in fields.EnumerateObject())
                     {
                         var got = Field(row, field.Name);
-                        var w = field.Value.ValueKind switch
-                        {
-                            JsonValueKind.String => Resolve(field.Value.GetString()!),
-                            JsonValueKind.Null => null,
-                            JsonValueKind.True => "true",
-                            JsonValueKind.False => "false",
-                            _ => field.Value.ToString(),
-                        };
+                        var w = Expected(field.Value);
                         Assert.True(w == got, $"{where} row {row.Id} {field.Name} = {got ?? "null"}, expected {w ?? "null"}");
                     }
             }
         }
+
+        private string? Expected(JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.String => Resolve(value.GetString()!),
+            JsonValueKind.Null => null,
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            _ => value.ToString(),
+        };
 
         /// 行字段的名字与 FfiItemRow / 样例一致。
         private static string? Field(FfiItemRow r, string field) => field switch
         {
             "id" => r.Id, "kind" => r.Kind, "title" => r.Title, "notes" => r.Notes, "status" => r.Status,
             "start_bucket" => r.StartBucket, "start_date" => r.StartDate, "evening" => B(r.Evening),
-            "deadline" => r.Deadline, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
+            "deadline" => r.Deadline, "reminder_time" => r.ReminderTime, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
             "container_title" => r.ContainerTitle, "closed_day" => r.ClosedDay, "logged" => B(r.Logged),
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
             _ => throw new Xunit.Sdk.XunitException($"unknown row field {field}"),

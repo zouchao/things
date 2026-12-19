@@ -1,0 +1,298 @@
+{
+  "name": "quick_entry",
+  "description": "C2 契约样例（步骤 item / expect_item 比较一行的字段）：快速添加的自然语言创建（标题里识别日期和时间）、无效日期保留原文、撤回识别、带 when/deadline/list 的外部入口字段、Jump Start 输入框、多行粘贴一次撤销。D = 2026-12-18（星期五）。todo.create 带 parse_title 或 when/deadline/list/ignored 字段时走 QuickEntry。",
+  "clock": {
+    "day": "2026-12-18",
+    "time": "09:00"
+  },
+  "steps": [
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "写周报 fri 8pm",
+        "parse_title": true
+      },
+      "save_created_as": "a",
+      "expect_change": {
+        "revision": 1,
+        "ids": [
+          "$a"
+        ],
+        "views": [
+          "upcoming"
+        ]
+      }
+    },
+    {
+      "item": "$a",
+      "expect_item": {
+        "title": "写周报",
+        "start_bucket": "dated",
+        "start_date": "2026-12-25",
+        "evening": false,
+        "reminder_time": "20:00"
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "今晚 看书",
+        "parse_title": true
+      },
+      "save_created_as": "b",
+      "expect_change": {
+        "ids": [
+          "$b"
+        ],
+        "views": [
+          "today",
+          "anytime"
+        ]
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "2月30日交报告",
+        "parse_title": true
+      },
+      "save_created_as": "c",
+      "expect_change": {
+        "ids": [
+          "$c"
+        ],
+        "views": [
+          "inbox"
+        ]
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "tom",
+        "parse_title": true,
+        "ignored": [
+          "tom"
+        ]
+      },
+      "save_created_as": "d",
+      "expect_change": {
+        "ids": [
+          "$d"
+        ],
+        "views": [
+          "inbox"
+        ]
+      }
+    },
+    {
+      "view": "inbox",
+      "expect_sections": [
+        {
+          "kind": "plain",
+          "rows": [
+            {
+              "id": "$c",
+              "title": "2月30日交报告",
+              "start_bucket": "inbox",
+              "reminder_time": null
+            },
+            {
+              "id": "$d",
+              "title": "tom",
+              "start_bucket": "inbox",
+              "reminder_time": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "item": "$b",
+      "expect_item": {
+        "title": "看书",
+        "start_date": "2026-12-18",
+        "evening": true,
+        "in_today": true
+      }
+    },
+    {
+      "do": {
+        "command": "project.create",
+        "title": "工作"
+      },
+      "save_created_as": "p"
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "交税",
+        "deadline": "dec 31",
+        "list": "工作"
+      },
+      "save_created_as": "e",
+      "expect_change": {
+        "ids": [
+          "$e"
+        ],
+        "views": [
+          "upcoming",
+          "anytime"
+        ],
+        "lists": [
+          "project:$p"
+        ]
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "x",
+        "when": "fri lunch"
+      },
+      "expect_error": {
+        "code": "invalid_argument",
+        "retryable": false
+      }
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "x",
+        "list": "没有这个"
+      },
+      "expect_error": {
+        "code": "not_found",
+        "retryable": false
+      }
+    },
+    {
+      "do": {
+        "command": "when.jump_start",
+        "ids": [
+          "$c",
+          "$d"
+        ],
+        "text": "wed 8pm"
+      },
+      "expect_change": {
+        "ids": [
+          "$c",
+          "$d"
+        ],
+        "views": [
+          "inbox",
+          "upcoming"
+        ]
+      }
+    },
+    {
+      "item": "$d",
+      "expect_item": {
+        "title": "tom",
+        "start_date": "2026-12-23",
+        "reminder_time": "20:00"
+      }
+    },
+    {
+      "do": {
+        "command": "when.jump_start",
+        "ids": [
+          "$c"
+        ],
+        "text": "2月30日"
+      },
+      "expect_error": {
+        "code": "invalid_argument",
+        "retryable": false
+      }
+    },
+    {
+      "do": {
+        "command": "edit.paste",
+        "text": "- 打包\n* 订车\n1. 退押金\n\n[ ] 交钥匙",
+        "target": "project:$p"
+      },
+      "save_created_as": "f",
+      "expect_change": {
+        "views": [
+          "anytime"
+        ],
+        "lists": [
+          "project:$p"
+        ]
+      }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        {
+          "kind": "plain",
+          "rows": [
+            {
+              "id": "$e",
+              "title": "交税",
+              "deadline": "2026-12-31"
+            },
+            {
+              "id": "$f",
+              "title": "打包"
+            },
+            {
+              "title": "订车"
+            },
+            {
+              "title": "退押金"
+            },
+            {
+              "title": "交钥匙"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "expect_history": {
+        "can_undo": true,
+        "can_redo": false,
+        "undo_label": "edit.paste",
+        "redo_label": null
+      }
+    },
+    {
+      "do": {
+        "command": "edit.undo"
+      },
+      "expect_change": {
+        "views": [
+          "anytime"
+        ],
+        "lists": [
+          "project:$p"
+        ]
+      }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        {
+          "kind": "plain",
+          "rows": [
+            {
+              "id": "$e",
+              "title": "交税"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "do": {
+        "command": "edit.paste",
+        "text": " \n - \n",
+        "target": "inbox"
+      },
+      "expect_no_change": true
+    }
+  ]
+}
