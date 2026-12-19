@@ -1,0 +1,209 @@
+//! C2 导出：自然语言创建、Jump Start 文本、多行粘贴、日期预览、`daybook://` 与 CLI 的本地 socket。
+//! 只验证类型转换；业务规则在 daybook-core/tests/quick_entry.rs 和 nlp_date.rs。
+
+use std::sync::{Arc, Mutex};
+
+use daybook_ffi::{ChangeListener, DaybookCore, FfiChange, FfiCommand, FfiError};
+
+fn core() -> Arc<DaybookCore> {
+    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+}
+
+fn code(err: FfiError) -> String {
+    let FfiError::Failed { code, .. } = err;
+    code
+}
+
+struct Recorder(Mutex<Vec<FfiChange>>);
+
+impl ChangeListener for Recorder {
+    fn on_change(&self, change: FfiChange) {
+        self.0.lock().unwrap().push(change);
+    }
+}
+
+#[test]
+fn quick_entry_creates_with_the_parsed_date() {
+    let core = core();
+    let out = core
+        .execute(
+            FfiCommand::QuickEntry {
+                title: "写周报 fri 8pm".into(),
+                notes: String::new(),
+                when: None,
+                deadline: None,
+                list: None,
+                parse_title: true,
+                ignored: vec![],
+            },
+            vec![],
+        )
+        .unwrap();
+    let row = core.item(out.created_id.unwrap()).unwrap();
+    assert_eq!(row.title, "写周报");
+    assert_eq!(row.start_bucket, "dated");
+    assert_eq!(row.start_date.as_deref(), Some("2026-12-25"));
+    assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    assert_eq!(core.history().undo_label.as_deref(), Some("todo.create"));
+}
+
+#[test]
+fn jump_start_and_paste_are_single_commands() {
+    let core = core();
+    let out = core
+        .execute(
+            FfiCommand::CreateTodos {
+                text: "- a\n- b".into(),
+                target: "today".into(),
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap();
+    assert_eq!(out.change.ids.len(), 2);
+    let ids = out.change.ids.clone();
+    core.execute(
+        FfiCommand::JumpStart {
+            ids: ids.clone(),
+            text: "tom".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    for id in &ids {
+        assert_eq!(
+            core.item(id.clone()).unwrap().start_date.as_deref(),
+            Some("2026-12-19")
+        );
+    }
+    assert_eq!(
+        core.history().undo_label.as_deref(),
+        Some("when.jump_start")
+    );
+    let err = core
+        .execute(
+            FfiCommand::JumpStart {
+                ids,
+                text: "banana".into(),
+            },
+            vec![],
+        )
+        .unwrap_err();
+    assert_eq!(code(err), "invalid_argument");
+    assert_eq!(
+        daybook_ffi::command_id(FfiCommand::CreateTodos {
+            text: String::new(),
+            target: "inbox".into(),
+            after: None
+        })
+        .unwrap(),
+        "edit.paste"
+    );
+}
+
+/// 范围按 UTF-16 计（Swift 的 NSString、C# 的 string 都按 UTF-16 下标）。
+#[test]
+fn parse_date_reports_utf16_ranges() {
+    let core = core();
+    let p = core
+        .parse_date("买牛奶 明天 下午3点".into(), vec![])
+        .unwrap();
+    assert_eq!(p.title, "买牛奶");
+    assert_eq!(p.when.as_deref(), Some("on"));
+    assert_eq!(p.date.as_deref(), Some("2026-12-19"));
+    assert_eq!(p.reminder_time.as_deref(), Some("15:00"));
+    let spans: Vec<(u32, u32, &str)> = p
+        .spans
+        .iter()
+        .map(|s| (s.start, s.end, s.text.as_str()))
+        .collect();
+    assert_eq!(spans, [(4, 6, "明天"), (7, 11, "下午3点")]);
+
+    let p = core.parse_date("2月30日交报告".into(), vec![]).unwrap();
+    assert_eq!(p.when, None);
+    assert_eq!(p.rejected.len(), 1);
+    assert_eq!((p.rejected[0].start, p.rejected[0].end), (0, 5));
+
+    let p = core.parse_date("tom".into(), vec!["tom".into()]).unwrap();
+    assert_eq!((p.when, p.title.as_str()), (None, "tom"));
+    let p = core.parse_date("tonight".into(), vec![]).unwrap();
+    assert_eq!(p.when.as_deref(), Some("evening"));
+    assert_eq!(p.date, None);
+}
+
+#[test]
+fn open_url_respects_the_setting_and_notifies() {
+    let core = core();
+    let rec = Arc::new(Recorder(Mutex::new(vec![])));
+    core.subscribe(rec.clone());
+    assert!(!core.external_add_allowed().unwrap());
+    let err = core.open_url("daybook://add?title=x".into()).unwrap_err();
+    assert_eq!(code(err), "external_add_disabled");
+    assert!(rec.0.lock().unwrap().is_empty());
+
+    core.set_external_add_allowed(true).unwrap();
+    let out = core
+        .open_url("daybook://add?title=x&when=today".into())
+        .unwrap();
+    assert_eq!(out.kind, "created");
+    let id = out.id.unwrap();
+    assert_eq!(rec.0.lock().unwrap().len(), 1);
+    assert_eq!(
+        core.item(id.clone()).unwrap().start_date.as_deref(),
+        Some("2026-12-18")
+    );
+
+    let out = core.open_url(format!("daybook://show?id={id}")).unwrap();
+    assert_eq!((out.kind.as_str(), out.id), ("show_item", Some(id)));
+    let out = core
+        .open_url("daybook://show?view=upcoming".into())
+        .unwrap();
+    assert_eq!(
+        (out.kind.as_str(), out.view.as_deref()),
+        ("show_view", Some("upcoming"))
+    );
+    assert_eq!(
+        code(core.open_url("daybook://nope".into()).unwrap_err()),
+        "invalid_argument"
+    );
+    assert!(daybook_ffi::error_codes().contains(&"external_add_disabled".to_owned()));
+}
+
+/// 应用持有 socket，CLI 只是客户端：经 socket 的新建和应用内的一样会通知界面。
+#[test]
+fn ipc_server_forwards_cli_requests_to_the_open_core() {
+    let core = core();
+    core.set_external_add_allowed(true).unwrap();
+    let rec = Arc::new(Recorder(Mutex::new(vec![])));
+    core.subscribe(rec.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock");
+    let server = core
+        .clone()
+        .start_ipc(socket.to_string_lossy().into_owned())
+        .unwrap();
+    let reply =
+        daybook_cli::client::send(&socket, "daybook://add?title=%E5%86%99&when=tom").unwrap();
+    let daybook_cli::Reply::Ok {
+        kind, id: Some(id), ..
+    } = reply
+    else {
+        panic!("{reply:?}")
+    };
+    assert_eq!(kind, "created");
+    assert_eq!(
+        core.item(id).unwrap().start_date.as_deref(),
+        Some("2026-12-19")
+    );
+    assert_eq!(rec.0.lock().unwrap().len(), 1);
+
+    // 已经有一个应用在服务这个 socket：第二个不能再接管（不另开写者）。
+    let err = core
+        .clone()
+        .start_ipc(socket.to_string_lossy().into_owned())
+        .unwrap_err();
+    assert_eq!(code(err), "already_running");
+
+    server.stop();
+    assert!(daybook_cli::client::send(&socket, "daybook://show?view=today").is_err());
+}

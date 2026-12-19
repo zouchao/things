@@ -11,6 +11,7 @@ name = "daybook_ffi"
 
 [dependencies]
 daybook-core = { path = "../daybook-core" }
+daybook-cli = { path = "../daybook-cli" }
 libc = "0.2"
 thiserror = "2"
 uniffi = { version = "=0.31.1", features = ["cli"] }

@@ -261,6 +261,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "daybook-cli"
+version = "0.1.0"
+dependencies = [
+ "daybook-core",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "daybook-core"
 version = "0.1.0"
 dependencies = [
@@ -278,6 +287,7 @@ dependencies = [
 name = "daybook-ffi"
 version = "0.1.0"
 dependencies = [
+ "daybook-cli",
  "daybook-core",
  "libc",
  "tempfile",

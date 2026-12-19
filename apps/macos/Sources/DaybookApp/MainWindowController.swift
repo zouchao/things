@@ -190,19 +190,26 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func pickWhen(for ids: [TaskID]) {
-        let picker = DatePickerController(localizer: localizer, mode: .when, today: store.today) { [weak self] choice in
+        let picker = DatePickerController(localizer: localizer, mode: .when, today: store.today,
+                                          preview: { [store] in try? store.parseDate($0) }) { [weak self] choice in
             guard let self else { return }
             self.closePopover()
             guard let choice else { return }
-            do {
-                switch choice {
-                case .when(let when): try self.store.setWhen(ids, when)
-                case .deadline: break
-                }
-                self.handler.warnConflicts(ids)
-            } catch { self.report(error) }
+            self.apply(choice, toWhenOf: ids)
         }
-        present(picker, kind: .jumpStart, size: NSSize(width: 300, height: 320))
+        present(picker, kind: .jumpStart, size: NSSize(width: 300, height: 380))
+    }
+
+    /// Jump Start 的选择：按钮和日历走 setWhen；输入框的文字交给核心的 JumpStart（同一个日期解析）。
+    func apply(_ choice: DatePickerController.Choice, toWhenOf ids: [TaskID]) {
+        do {
+            switch choice {
+            case .when(let when): try store.setWhen(ids, when)
+            case .text(let text): try store.jumpStart(ids, text: text)
+            case .deadline: return
+            }
+            handler.warnConflicts(ids)
+        } catch { report(error) }
     }
 
     public func pickDeadline(for ids: [TaskID]) {
@@ -333,12 +340,25 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
+    /// 不属于项目和领域的任务在哪个系统视图里：收件箱、今天、计划（开始日在以后）、某天，其余随时。
+    static func home(of row: TaskRow, today: LocalDay) -> ViewID {
+        switch row.when {
+        case .inbox: .inbox
+        case .someday: .someday
+        case .on(let day, _) where day > today: .upcoming
+        default: row.isInToday ? .today : .anytime
+        }
+    }
+
+    /// 在所属列表里选中一个任务（快速查找、`daybook://show?id=`、外部新建之后）。
+    public func reveal(_ id: TaskID) { handlerReveal(id) }
+
     private func handlerReveal(_ id: TaskID) {
         guard let row = try? store.task(id) else { return }
         let home: ViewID = switch row.container {
         case .project(let p): .project(p)
         case .area(let a): .area(a)
-        case .none: row.when == .inbox ? .inbox : (row.isInToday ? .today : .anytime)
+        case .none: Self.home(of: row, today: store.today)
         }
         show(home)
         list.selectIDs([id])

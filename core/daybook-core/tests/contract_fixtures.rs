@@ -3,11 +3,14 @@
 //!
 //! 步骤类型：
 //! - `do`：执行一条命令（字段见 `build_command`），可带 `save_created_as`、`expect_error`、
-//!   `expect_change`（`revision` 可省略，`lists` 可省略）、`expect_no_change`。
+//!   `expect_change`（`revision`、`ids`、`lists` 可省略）、`expect_no_change`。
+//!   `todo.create` 带 `parse_title` / `when` / `deadline` / `list` / `ignored` 时是快速添加（QuickEntry）；
+//!   `when.jump_start` 带 `ids` 和 `text`；`edit.paste` 带 `text`、`target`、可选的 `after`。
 //! - `query`：A0 的扁平查询，`expect_rows` 逐行比较四个字段。
 //! - `view`：带分组的查询，`expect_sections` 比较分组的 kind/date 与行数，行里只比较列出的字段。
 //!   或者用 `expect_rows_where`（字段 → 值）筛出行，`expect_dates` 按显示顺序比较它们的开始日，
 //!   `save_first_id_as` 把第一行的 ID 存成别名（C1）。
+//! - `item`：一行的当前值，`expect_item` 只比较列出的字段（字段名同 `view`）。
 //! - `expect_history`：撤销/重做菜单状态。
 //! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
@@ -16,6 +19,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use daybook_core::quick_entry::EntryInput;
 use daybook_core::{
     ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ListKey, ListTarget, LogMode,
     ManualClock, NewTodo, Outcome, RepeatMode, RepeatSpec, Section, SectionKind, Status,
@@ -69,6 +73,17 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 check_dates(step, filter, &result.sections, &mut aliases).map_err(at)?;
             } else {
                 check_sections(&step["expect_sections"], &result.sections, &aliases).map_err(at)?;
+            }
+        } else if let Some(id) = step.get("item") {
+            let row = core
+                .item(&resolve(str_of(id), &aliases))
+                .map_err(|e| at(e.to_string()))?;
+            let got = row_json(&row);
+            for (field, want) in step["expect_item"].as_object().unwrap() {
+                let want = resolve_value(want, &aliases);
+                if got[field] != want {
+                    return Err(at(format!("item {field} {}, expected {want}", got[field])));
+                }
             }
         } else if let Some(want) = step.get("expect_history") {
             let h = core.history();
@@ -141,7 +156,24 @@ fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
 fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
     let ids = || ids_of(action, aliases);
     let text = |key: &str| opt_str(action, key, aliases).unwrap_or_default();
+    let entry_keys = ["parse_title", "when", "deadline", "list", "ignored"];
     Ok(match str_of(&action["command"]) {
+        // C2：带自然语言或外部入口字段的新建走 QuickEntry。
+        "todo.create" if entry_keys.iter().any(|k| action.get(k).is_some()) => {
+            Command::QuickEntry(EntryInput {
+                title: text("title"),
+                notes: text("notes"),
+                when: opt_str(action, "when", aliases),
+                deadline: opt_str(action, "deadline", aliases),
+                list: opt_str(action, "list", aliases),
+                parse_title: action["parse_title"].as_bool().unwrap_or(false),
+                ignored: action
+                    .get("ignored")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().map(|v| str_of(v).to_owned()).collect())
+                    .unwrap_or_default(),
+            })
+        }
         "todo.create" => match opt_str(action, "target", aliases) {
             // A0：没有目标时走收件箱新建。
             None => Command::CreateTodo {
@@ -203,6 +235,15 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "repeat.complete_occurrence" => Command::CompleteOccurrence {
             id: text("id"),
             date: text("date"),
+        },
+        "when.jump_start" => Command::JumpStart {
+            ids: ids(),
+            text: text("text"),
+        },
+        "edit.paste" => Command::CreateTodos {
+            text: text("text"),
+            target: create_target(&text("target"))?,
+            after: opt_str(action, "after", aliases),
         },
         "edit.undo" => Command::Undo,
         "edit.redo" => Command::Redo,
@@ -339,7 +380,7 @@ fn check_change(step: &Value, got: &[ChangeSet], aliases: &Aliases) -> Result<()
             .collect()
     };
     let got_views: Vec<String> = change.views.iter().map(|v| v.as_str().to_owned()).collect();
-    if change.ids != strings("ids") {
+    if expected.get("ids").is_some() && change.ids != strings("ids") {
         return Err(format!(
             "change ids {:?}, expected {:?}",
             change.ids,
@@ -429,7 +470,8 @@ fn row_json(r: &ItemRow) -> Value {
         "occurrence_date": repeat.and_then(|x| x.occurrence_date.clone()),
         "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes,
         "status": r.status.as_str(), "start_bucket": bucket, "start_date": date,
-        "evening": evening, "deadline": r.deadline, "area_id": r.area_id,
+        "evening": evening, "deadline": r.deadline, "reminder_time": r.reminder_time,
+        "area_id": r.area_id,
         "project_id": r.project_id, "heading_id": r.heading_id,
         "container_title": r.container_title, "closed_day": r.closed_day,
         "logged": r.logged, "trashed": r.trashed, "in_today": r.in_today,

@@ -21,6 +21,9 @@ use daybook_core::{
 };
 use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
+use daybook_core::nlp_date::{DateParse, ParsedWhen, Span};
+use daybook_core::quick_entry::{EntryInput, UrlOutcome};
+
 use clock::HandleClock;
 pub use clock::SystemClock;
 
@@ -371,6 +374,28 @@ pub enum FfiCommand {
         id: String,
         date: String,
     },
+    /// 快速添加、URL、CLI 的新建（C2）：`parse_title` 时从标题里识别日期；`when` / `deadline` 是
+    /// 自然语言或 `YYYY-MM-DD`；`list` 是项目、领域的 ID 或名称；`ignored` 是用户撤回的识别片段。
+    QuickEntry {
+        title: String,
+        notes: String,
+        when: Option<String>,
+        deadline: Option<String>,
+        list: Option<String>,
+        parse_title: bool,
+        ignored: Vec<String>,
+    },
+    /// Jump Start 输入框：整段文字是日期，带时间时同时设置提醒。
+    JumpStart {
+        ids: Vec<String>,
+        text: String,
+    },
+    /// 列表中粘贴多行：每行一个任务，`target` 同 `Create`；一个撤销组。
+    CreateTodos {
+        text: String,
+        target: String,
+        after: Option<String>,
+    },
     Undo,
     Redo,
 }
@@ -640,7 +665,7 @@ pub fn command_catalog() -> FfiCommandCatalog {
 /// 全部稳定错误码。Swift / C# 的本地化表按 `error.<code>` 提供文案，测试用它检查没有漏翻。
 #[uniffi::export]
 pub fn error_codes() -> Vec<String> {
-    const ALL: [ErrorCode; 9] = [
+    const ALL: [ErrorCode; 10] = [
         ErrorCode::NotFound,
         ErrorCode::Storage,
         ErrorCode::SchemaTooNew,
@@ -650,6 +675,7 @@ pub fn error_codes() -> Vec<String> {
         ErrorCode::SnapshotInvalid,
         ErrorCode::InvalidArgument,
         ErrorCode::RestoreTargetMissing,
+        ErrorCode::ExternalAddDisabled,
     ];
     // 穷举 match：核心新增错误码时这里编译失败，提醒把它加进 ALL 并补上两端的文案。
     let _exhaustive = |c: ErrorCode| match c {
@@ -661,7 +687,8 @@ pub fn error_codes() -> Vec<String> {
         | ErrorCode::Conflict
         | ErrorCode::SnapshotInvalid
         | ErrorCode::InvalidArgument
-        | ErrorCode::RestoreTargetMissing => (),
+        | ErrorCode::RestoreTargetMissing
+        | ErrorCode::ExternalAddDisabled => (),
     };
     ALL.iter().map(|c| c.as_str().to_owned()).collect()
 }
@@ -1225,7 +1252,186 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::CreateNextOccurrence { id } => Command::CreateNextOccurrence { id },
         FfiCommand::SkipOccurrence { id, date } => Command::SkipOccurrence { id, date },
         FfiCommand::CompleteOccurrence { id, date } => Command::CompleteOccurrence { id, date },
+        FfiCommand::QuickEntry {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+        } => Command::QuickEntry(EntryInput {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+        }),
+        FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
+        FfiCommand::CreateTodos {
+            text,
+            target,
+            after,
+        } => Command::CreateTodos {
+            text,
+            target: create_target(&target)?,
+            after,
+        },
         FfiCommand::Undo => Command::Undo,
         FfiCommand::Redo => Command::Redo,
     })
+}
+
+// ---- C2：录入 ----
+
+/// 原文里的一段，下标按 UTF-16（Swift `NSString`、C# `string` 的下标）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSpan {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+}
+
+/// 日期预览（快速添加、Jump Start 边输入边显示）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDateParse {
+    /// 去掉识别片段后的标题。
+    pub title: String,
+    /// `on`（带 `date`）/ `evening` / `someday` / `anytime`；没有识别出日期为空。
+    pub when: Option<String>,
+    pub date: Option<String>,
+    pub reminder_time: Option<String>,
+    /// 识别出的片段：界面高亮，用户可以逐段撤回（放进 `ignored` 重新解析）。
+    pub spans: Vec<FfiSpan>,
+    /// 写法像日期但不存在（2 月 30 日）：留在标题里，界面提示（UX10）。
+    pub rejected: Vec<FfiSpan>,
+}
+
+/// `daybook://` 的结果。`kind`：`created` / `show_item` / `show_view`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiUrlOutcome {
+    pub kind: String,
+    pub id: Option<String>,
+    pub view: Option<String>,
+}
+
+impl From<UrlOutcome> for FfiUrlOutcome {
+    fn from(o: UrlOutcome) -> Self {
+        let (kind, id, view) = match o {
+            UrlOutcome::Created { id } => ("created", Some(id), None),
+            UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
+            UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
+        };
+        FfiUrlOutcome {
+            kind: kind.into(),
+            id,
+            view,
+        }
+    }
+}
+
+fn utf16_span(text: &str, s: &Span) -> FfiSpan {
+    let at = |byte: usize| text[..byte].encode_utf16().count() as u32;
+    FfiSpan {
+        start: at(s.start),
+        end: at(s.end),
+        text: text[s.start..s.end].to_owned(),
+    }
+}
+
+fn date_parse(text: &str, p: DateParse) -> FfiDateParse {
+    let (when, date) = match p.when {
+        Some(ParsedWhen::On(d)) => (Some("on"), Some(d)),
+        Some(ParsedWhen::Evening) => (Some("evening"), None),
+        Some(ParsedWhen::Someday) => (Some("someday"), None),
+        Some(ParsedWhen::Anytime) => (Some("anytime"), None),
+        None => (None, None),
+    };
+    FfiDateParse {
+        title: p.title,
+        when: when.map(Into::into),
+        date,
+        reminder_time: p.reminder_time,
+        spans: p.spans.iter().map(|s| utf16_span(text, s)).collect(),
+        rejected: p.rejected.iter().map(|s| utf16_span(text, s)).collect(),
+    }
+}
+
+/// 应用持有的 CLI socket（design.md §9.1）。`stop` 或释放时关闭并删除 socket 文件。
+#[derive(Debug, uniffi::Object)]
+pub struct IpcServer {
+    server: Mutex<Option<daybook_cli::server::Server>>,
+}
+
+#[uniffi::export]
+impl IpcServer {
+    pub fn stop(&self) {
+        if let Some(s) = self.server.lock().expect("ipc lock").take() {
+            s.stop();
+        }
+    }
+}
+
+#[uniffi::export]
+impl DaybookCore {
+    /// 按核心时钟的今天解析输入，只读。`ignored`：用户撤回的识别片段。
+    pub fn parse_date(&self, text: String, ignored: Vec<String>) -> Result<FfiDateParse, FfiError> {
+        let p = self
+            .core
+            .lock()
+            .expect("core lock")
+            .parse_date(&text, &ignored)?;
+        Ok(date_parse(&text, p))
+    }
+
+    /// 外部入口 `daybook://add?…` / `daybook://show?…`。新建需要先打开「允许外部添加」，
+    /// 否则返回 `external_add_disabled`；成功的新建和应用内一样通知监听器、进撤销栈。
+    pub fn open_url(&self, url: String) -> Result<FfiUrlOutcome, FfiError> {
+        Ok(self.writing(|core| core.open_url(&url))?.into())
+    }
+
+    pub fn set_external_add_allowed(&self, allowed: bool) -> Result<(), FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .set_external_add_allowed(allowed)?)
+    }
+
+    pub fn external_add_allowed(&self) -> Result<bool, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .external_add_allowed()?)
+    }
+
+    /// 在 `socket` 上服务 `daybook` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
+    /// 返回 `already_running`：同一数据目录只有一个写入宿主。
+    pub fn start_ipc(self: Arc<Self>, socket: String) -> Result<Arc<IpcServer>, FfiError> {
+        let core = Arc::downgrade(&self);
+        let server = daybook_cli::server::Server::start(Path::new(&socket), move |url| match core
+            .upgrade()
+        {
+            Some(core) => daybook_cli::Reply::from_result(core.writing(|c| c.open_url(url))),
+            None => daybook_cli::Reply::Error {
+                code: "storage".into(),
+                message: "library is closed".into(),
+            },
+        })
+        .map_err(|e| FfiError::Failed {
+            code: if e.kind() == std::io::ErrorKind::AddrInUse {
+                "already_running".into()
+            } else {
+                "storage".into()
+            },
+            message: e.to_string(),
+            retryable: false,
+        })?;
+        Ok(Arc::new(IpcServer {
+            server: Mutex::new(Some(server)),
+        }))
+    }
 }

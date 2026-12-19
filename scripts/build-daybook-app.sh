@@ -33,6 +33,13 @@ BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$NAME" "$APP/Contents/MacOS/$NAME"
+# 命令行工具 daybook（design.md §9.1）：连正在运行的应用，不自己打开数据库。
+# 用法：ln -s "$APP/Contents/MacOS/daybook-cli" ~/bin/daybook
+for dir in "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/.rsvm/current/cargo/bin"; do
+  if [[ -x "$dir/rustup" ]]; then PATH="$dir:$PATH"; break; fi
+done
+(cd "$ROOT/core" && if [[ "$CONFIG" == release ]]; then cargo build -q -p daybook-cli --release; else cargo build -q -p daybook-cli; fi)
+cp "$ROOT/core/target/$CONFIG/daybook" "$APP/Contents/MacOS/daybook-cli"
 # SwiftPM 的资源包（命令目录、本地化表）：Bundle.module 在可执行文件旁边或 Resources 里找它。
 for bundle in "$BIN_DIR"/*.bundle; do
   [[ -e "$bundle" ]] || continue
@@ -79,6 +86,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$BUNDLE_ID</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>daybook</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

@@ -5,7 +5,8 @@ use std::path::Path;
 
 use daybook_core::commands::{self, Milestone, Scope};
 use daybook_core::{
-    Command, DayStep, ListTarget, NewTodo, Nudge, OrderList, RepeatMode, RepeatSpec, WhenInput,
+    Command, CreateTarget, DayStep, ListTarget, NewTodo, Nudge, OrderList, RepeatMode, RepeatSpec,
+    WhenInput,
 };
 use serde_json::{json, Value};
 
@@ -42,6 +43,9 @@ fn every_core_command() -> Vec<Command> {
             | Command::CreateNextOccurrence { .. }
             | Command::SkipOccurrence { .. }
             | Command::CompleteOccurrence { .. }
+            | Command::QuickEntry(_)
+            | Command::JumpStart { .. }
+            | Command::CreateTodos { .. }
             | Command::Undo
             | Command::Redo => {}
         }
@@ -129,6 +133,16 @@ fn every_core_command() -> Vec<Command> {
             id: String::new(),
             date: String::new(),
         },
+        Command::QuickEntry(Default::default()),
+        Command::JumpStart {
+            ids: ids(),
+            text: String::new(),
+        },
+        Command::CreateTodos {
+            text: String::new(),
+            target: CreateTarget::Inbox,
+            after: None,
+        },
         Command::Undo,
         Command::Redo,
     ];
@@ -178,6 +192,7 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::PauseRepeat { .. }
                 | Command::ResumeRepeat { .. }
                 | Command::StopRepeat { .. }
+                | Command::JumpStart { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);

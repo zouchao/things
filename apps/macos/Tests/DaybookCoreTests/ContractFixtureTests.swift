@@ -88,6 +88,12 @@ private final class Replayer {
                 } else {
                     checkSections(sections, step["expect_sections"] as! [[String: Any]], at)
                 }
+            } else if let id = step["item"] as? String {
+                let got = Self.json(try core.item(id: resolve(id)))
+                for (field, want) in step["expect_item"] as! [String: Any] {
+                    let want = (want as? String).map(resolve) ?? want
+                    XCTAssertTrue(same(got[field] ?? NSNull(), want), "\(at): item \(field) = \(String(describing: got[field])), expected \(want)")
+                }
             } else if let want = step["expect_history"] as? [String: Any] {
                 let h = core.history()
                 XCTAssertEqual(h.canUndo, want["can_undo"] as? Bool, at)
@@ -129,7 +135,7 @@ private final class Replayer {
         if let revision = expected["revision"] as? NSNumber {
             XCTAssertEqual(change.revision, revision.uint64Value, at)
         }
-        XCTAssertEqual(change.ids, strings(expected["ids"]), "\(at): ids")
+        if expected["ids"] != nil { XCTAssertEqual(change.ids, strings(expected["ids"]), "\(at): ids") }
         XCTAssertEqual(change.views, strings(expected["views"]), "\(at): views")
         if expected["lists"] != nil { XCTAssertEqual(change.lists, strings(expected["lists"]), "\(at): lists") }
     }
@@ -170,7 +176,7 @@ private final class Replayer {
         return [
             "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes, "status": r.status,
             "start_bucket": r.startBucket, "start_date": opt(r.startDate), "evening": r.evening,
-            "deadline": opt(r.deadline), "area_id": opt(r.areaId), "project_id": opt(r.projectId),
+            "deadline": opt(r.deadline), "reminder_time": opt(r.reminderTime), "area_id": opt(r.areaId), "project_id": opt(r.projectId),
             "heading_id": opt(r.headingId), "container_title": opt(r.containerTitle),
             "closed_day": opt(r.closedDay), "logged": r.logged, "trashed": r.trashed,
             "in_today": r.inToday, "overdue": r.overdue,
@@ -197,7 +203,13 @@ private final class Replayer {
         func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
         let ids = strings(a["ids"])
         let command: FfiCommand
+        let entryKeys = ["parse_title", "when", "deadline", "list", "ignored"]
         switch a["command"] as! String {
+        case "todo.create" where entryKeys.contains { a[$0] != nil }:
+            // C2：带自然语言或外部入口字段的新建走 QuickEntry。
+            command = .quickEntry(title: text("title"), notes: text("notes"), when: opt("when"), deadline: opt("deadline"),
+                                  list: opt("list"), parseTitle: a["parse_title"] as? Bool ?? false,
+                                  ignored: (a["ignored"] as? [String]) ?? [])
         case "todo.create":
             // A0：没有目标时走收件箱新建。
             guard let target = opt("target") else {
@@ -223,6 +235,8 @@ private final class Replayer {
         case "repeat.create_next": command = .createNextOccurrence(id: text("id"))
         case "repeat.skip": command = .skipOccurrence(id: text("id"), date: text("date"))
         case "repeat.complete_occurrence": command = .completeOccurrence(id: text("id"), date: text("date"))
+        case "when.jump_start": command = .jumpStart(ids: ids, text: text("text"))
+        case "edit.paste": command = .createTodos(text: text("text"), target: text("target"), after: opt("after"))
         case "edit.undo": command = .undo
         case "edit.redo": command = .redo
         case let other:

@@ -9,7 +9,9 @@ mod day_clock;
 mod domain;
 mod error;
 mod migrations;
+pub mod nlp_date;
 mod ops;
+pub mod quick_entry;
 mod repeat;
 mod search;
 pub mod seed;
@@ -169,6 +171,20 @@ pub enum Command {
         id: String,
         date: String,
     },
+    /// 快速添加、URL scheme、CLI 的新建（C2）：标题里的自然语言日期、`when`、`deadline`、`list`
+    /// 都由核心解析，四个入口得到同样的任务字段。任何一项不合法都不写。
+    QuickEntry(quick_entry::EntryInput),
+    /// Jump Start 输入框（ui-design §5.3）：整段文字是日期，带时间时同时设置提醒。
+    JumpStart {
+        ids: Vec<String>,
+        text: String,
+    },
+    /// 列表中粘贴多行（T26 前半句）：每行一个任务，归属当前列表；一个命令、一个撤销组。
+    CreateTodos {
+        text: String,
+        target: CreateTarget,
+        after: Option<String>,
+    },
     /// 撤销最近一组用户修改。
     Undo,
     /// 重做最近一次撤销。
@@ -227,6 +243,9 @@ impl Command {
             Command::CreateNextOccurrence { .. } => "repeat.create_next",
             Command::SkipOccurrence { .. } => "repeat.skip",
             Command::CompleteOccurrence { .. } => "repeat.complete_occurrence",
+            Command::QuickEntry(_) => "todo.create",
+            Command::JumpStart { .. } => "when.jump_start",
+            Command::CreateTodos { .. } => "edit.paste",
             Command::Undo => "edit.undo",
             Command::Redo => "edit.redo",
         }
@@ -544,6 +563,53 @@ impl Core {
             .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
         Ok(rows)
+    }
+
+    /// 外部入口（design.md §9.1）。`add` 需要先打开「允许外部添加」，否则返回
+    /// `external_add_disabled`、不写入；`show` 只读，校验目标存在后交给界面层定位。
+    pub fn open_url(&self, url: &str) -> Result<quick_entry::UrlOutcome, CoreError> {
+        use quick_entry::{UrlOutcome, UrlRequest};
+        match quick_entry::parse_url(url)? {
+            UrlRequest::Add(input) => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let outcome = self.execute(Command::QuickEntry(input))?;
+                let id = outcome.created_id().ok_or_else(|| CoreError::Invalid {
+                    reason: "add needs a non-empty title".into(),
+                })?;
+                Ok(UrlOutcome::Created { id })
+            }
+            UrlRequest::ShowItem(id) => {
+                self.item(&id)?;
+                Ok(UrlOutcome::ShowItem { id })
+            }
+            UrlRequest::ShowView(view) => match View::parse(&view) {
+                Some(_) => Ok(UrlOutcome::ShowView { view }),
+                None => Err(CoreError::Invalid {
+                    reason: format!("unknown view `{view}`"),
+                }),
+            },
+        }
+    }
+
+    /// 「允许外部添加」（设置 → 集成），默认关闭，防止网页任意注入任务。不进撤销栈、不发通知。
+    pub fn set_external_add_allowed(&self, allowed: bool) -> Result<(), CoreError> {
+        self.store
+            .set_setting("external_add", if allowed { "on" } else { "off" })
+    }
+
+    pub fn external_add_allowed(&self) -> Result<bool, CoreError> {
+        Ok(store::setting(self.store.conn(), "external_add")?.as_deref() == Some("on"))
+    }
+
+    /// 按核心时钟的今天解析一段输入：快速添加和 Jump Start 边输入边预览。
+    pub fn parse_date(
+        &self,
+        text: &str,
+        ignored: &[String],
+    ) -> Result<nlp_date::DateParse, CoreError> {
+        nlp_date::parse_ignoring(text, &self.clock.today(), ignored)
     }
 
     /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。

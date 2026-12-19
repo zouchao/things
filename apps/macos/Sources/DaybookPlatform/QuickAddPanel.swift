@@ -1,17 +1,61 @@
 // 快速添加面板（design.md §4.5、ui-design.md §5.5）。启动时创建一次，之后只显示 / 隐藏。
 // 非激活浮动面板：成为 key 接收键盘输入，但不激活本应用、不切走用户当前的应用。
-// A1 只有单行标题；NlpDate 高亮、备注、⌘↩ 保存并继续在 B 阶段补上。
+//
+// 屏幕上 1/3 处居中，宽 560：单行标题 + 备注；输入中识别的日期片段以 accent 底色高亮，点一下高亮
+// 就按纯文本保留（UX10）；下方显示"→ 周五 · 提醒 20:00"预览。回车保存并关闭，⌘回车保存并继续，
+// Esc 隐藏但保留草稿（UX04），「丢弃草稿」才清空。
+//
+// 本模块不依赖核心：预览和创建由调用方注入（应用里接核心的 parse_date 与 QuickEntry）。
 
 import AppKit
 
-/// 无边框面板默认不能成为 key，输入框就拿不到键盘；这里显式允许。
+/// 无边框面板默认不能成为 key，输入框就拿不到键盘；这里显式允许。⌘回车在这里截住：
+/// 输入框的字段编辑器不把它当作命令发给代理。
 final class QuickAddPanelWindow: NSPanel {
+    var onCommandReturn: (() -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.keyCode == 36 || event.keyCode == 76, // Return / keypad Enter
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           onCommandReturn?() == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// 核心对当前输入的解析：识别出的片段、无效片段（UTF-16 范围）和一行预览。
+public struct QuickAddPreview: Equatable, Sendable {
+    public var spans: [NSRange]
+    public var rejected: [NSRange]
+    /// "→ 周五 · 提醒 20:00"，由调用方本地化。
+    public var summary: String
+
+    public init(spans: [NSRange], rejected: [NSRange], summary: String) {
+        self.spans = spans
+        self.rejected = rejected
+        self.summary = summary
+    }
+}
+
+/// 面板上的文案；应用从本地化表填，默认值给 Spike 和测试用。
+public struct QuickAddTexts: Sendable {
+    public var placeholder = "新待办"
+    public var notes = "备注"
+    public var hint = "回车保存 · ⌘回车保存并继续 · Esc 隐藏"
+    public var draftKept = "草稿已保留"
+    public var discard = "丢弃草稿"
+    public var invalid: @Sendable (String) -> String = { "「\($0)」不是有效日期，会留在标题里" }
+    public var saveFailed: @Sendable (String) -> String = { "没有保存：\($0)" }
+
+    public init() {}
 }
 
 @MainActor
-public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
+public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTextViewDelegate {
     /// 一次显示的耗时。`focus`：请求显示 → 面板为 key 且输入框持有字段编辑器（可以接收按键）。
     /// `painted`：请求显示 → 下一轮主线程循环（AppKit 已提交这一帧的绘制）。
     public struct Latency: Sendable {
@@ -23,23 +67,38 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
 
     let panel: QuickAddPanelWindow
     let field = NSTextField()
+    let notes = NSTextView()
+    let previewLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(labelWithString: "")
+    private let hintLabel = NSTextField(labelWithString: "")
     private var state = QuickAddState()
-    private let create: @MainActor (String) throws -> Void
+    private let create: @MainActor (QuickAddDraft) throws -> Void
+    private let preview: @MainActor (String, [String]) -> QuickAddPreview?
     private let onLatency: @MainActor (Latency) -> Void
+    private let texts: QuickAddTexts
     private var requestedAt: TimeInterval = 0
+    private var current: QuickAddPreview?
+    /// 隐藏时要把焦点还给的应用（UX04「焦点返回原应用」）。非激活面板本来就不抢激活，这里只是兜底。
+    public var onHide: (@MainActor () -> Void)?
 
     public var isVisible: Bool { panel.isVisible }
+    public var hasDraft: Bool { state.hasDraft }
 
-    /// - Parameter create: 把标题交给核心（`createTodo`）；抛错时面板保留输入并显示错误。
+    /// - Parameters:
+    ///   - create: 把草稿交给核心；抛错时面板保留输入并显示错误。
+    ///   - preview: 每次输入调用一次（核心的 `parse_date`）；nil 表示不显示预览。
     public init(
-        create: @escaping @MainActor (String) throws -> Void,
+        create: @escaping @MainActor (QuickAddDraft) throws -> Void,
+        preview: @escaping @MainActor (String, [String]) -> QuickAddPreview? = { _, _ in nil },
+        texts: QuickAddTexts = QuickAddTexts(),
         onLatency: @escaping @MainActor (Latency) -> Void = { _ in }
     ) {
         self.create = create
+        self.preview = preview
+        self.texts = texts
         self.onLatency = onLatency
         panel = QuickAddPanelWindow(
-            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 64),
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 150),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
         )
@@ -55,6 +114,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
+        panel.onCommandReturn = { [weak self] in self?.saveAndContinue() ?? false }
+        panel.setAccessibilityLabel(texts.placeholder)
 
         let background = NSVisualEffectView()
         background.material = .popover
@@ -63,25 +124,47 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
 
-        field.placeholderString = "新待办"
+        field.placeholderString = texts.placeholder
         field.font = .systemFont(ofSize: 18)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
+        field.allowsEditingTextAttributes = true
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.delegate = self
         field.setAccessibilityIdentifier("quickadd.title")
+
+        notes.font = .systemFont(ofSize: 13)
+        notes.drawsBackground = false
+        notes.isRichText = false
+        notes.textColor = .secondaryLabelColor
+        notes.delegate = self
+        notes.setAccessibilityIdentifier("quickadd.notes")
+        notes.setAccessibilityLabel(texts.notes)
+        let notesScroll = NSScrollView()
+        notesScroll.documentView = notes
+        notesScroll.drawsBackground = false
+        notesScroll.hasVerticalScroller = true
+        notes.autoresizingMask = [.width]
+        notesScroll.heightAnchor.constraint(equalToConstant: 40).isActive = true
+
+        previewLabel.font = .systemFont(ofSize: 12)
+        previewLabel.textColor = .secondaryLabelColor
+        previewLabel.setAccessibilityIdentifier("quickadd.preview")
         errorLabel.textColor = .systemRed
         errorLabel.font = .systemFont(ofSize: 11)
         errorLabel.isHidden = true
+        hintLabel.stringValue = texts.hint
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textColor = .tertiaryLabelColor
 
-        let stack = NSStackView(views: [field, errorLabel])
+        let stack = NSStackView(views: [field, notesScroll, previewLabel, errorLabel, hintLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 2
-        stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 14, right: 18)
+        stack.spacing = 4
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 12, right: 18)
         stack.translatesAutoresizingMaskIntoConstraints = false
         background.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -90,12 +173,21 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
             stack.topAnchor.constraint(equalTo: background.topAnchor),
             stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
+            notesScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
         ])
         panel.contentView = background
 
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: panel
         )
+    }
+
+    /// A1 的接口：只有标题、不识别日期。
+    public convenience init(
+        create: @escaping @MainActor (String) throws -> Void,
+        onLatency: @escaping @MainActor (Latency) -> Void = { _ in }
+    ) {
+        self.init(create: { try create($0.title) }, onLatency: onLatency)
     }
 
     public func requestShow(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -107,19 +199,60 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
         apply(state.cancel())
     }
 
-    // MARK: - NSTextFieldDelegate
+    /// 明确丢弃草稿（UX04）。面板开着时一并隐藏。
+    public func discardDraft() {
+        apply(state.discard())
+        fill(QuickAddDraft())
+    }
+
+    /// ⌘回车：保存并继续。没在编辑时返回 false，让按键照常传下去。
+    @discardableResult
+    public func saveAndContinue() -> Bool {
+        guard state.phase == .editing else { return false }
+        syncDraft()
+        apply(state.submit(keepOpen: true))
+        return true
+    }
+
+    /// 撤回字符位置 `index` 所在的高亮片段（UTF-16 下标）。
+    public func revertHighlight(at index: Int) {
+        guard let range = current?.spans.first(where: { NSLocationInRange(index, $0) }) else { return }
+        let text = (field.stringValue as NSString).substring(with: range)
+        state.revert(text)
+        refreshPreview()
+    }
+
+    // MARK: - NSTextFieldDelegate / NSTextViewDelegate
+
+    public func controlTextDidChange(_ obj: Notification) {
+        syncDraft()
+        errorLabel.isHidden = true
+        refreshPreview()
+    }
+
+    public func textDidChange(_ notification: Notification) {
+        syncDraft()
+    }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            apply(state.submit(field.stringValue))
+            syncDraft()
+            apply(state.submit())
             return true
         case #selector(NSResponder.cancelOperation(_:)):
+            syncDraft()
             apply(state.cancel())
             return true
         default:
             return false
         }
+    }
+
+    /// 字段编辑器里点到高亮片段（链接属性）：撤回这一段。
+    public func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        revertHighlight(at: charIndex)
+        return true
     }
 
     // MARK: - 状态机副作用
@@ -128,8 +261,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
         switch effect {
         case .none:
             break
-        case .show:
-            field.stringValue = ""
+        case .show(let draft):
+            fill(draft)
             errorLabel.isHidden = true
             position()
             panel.orderFrontRegardless()
@@ -141,18 +274,73 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate {
             panel.makeFirstResponder(field)
         case .hide:
             panel.orderOut(nil)
-        case .create(let title):
+            onHide?()
+        case .clearForNext:
+            fill(QuickAddDraft())
+            panel.makeFirstResponder(field)
+        case .create(let draft):
             do {
-                try create(title)
+                try create(draft)
                 apply(state.didCreate())
             } catch {
                 apply(state.didFailToCreate(message: String(describing: error)))
             }
         case .showError(let message):
-            errorLabel.stringValue = "没有保存：\(message)"
+            errorLabel.stringValue = texts.saveFailed(message)
             errorLabel.isHidden = false
         }
     }
+
+    private func syncDraft() {
+        state.edit(title: field.stringValue, notes: notes.string)
+    }
+
+    private func fill(_ draft: QuickAddDraft) {
+        field.stringValue = draft.title
+        notes.string = draft.notes
+        refreshPreview()
+    }
+
+    /// 重新解析并高亮：识别片段用 accent 底色（可点，撤回），无效日期加红色下划线并在预览里说明。
+    private func refreshPreview() {
+        let text = field.stringValue
+        current = text.isEmpty ? nil : preview(text, state.draft.ignored)
+        let attributed = NSMutableAttributedString(string: text, attributes: [
+            .font: field.font ?? .systemFont(ofSize: 18), .foregroundColor: NSColor.labelColor,
+        ])
+        for range in current?.spans ?? [] where NSMaxRange(range) <= attributed.length {
+            attributed.addAttributes([
+                .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.25),
+                .link: "daybook-revert:\(range.location)",
+            ], range: range)
+        }
+        for range in current?.rejected ?? [] where NSMaxRange(range) <= attributed.length {
+            attributed.addAttributes([
+                .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NSColor.systemRed,
+            ], range: range)
+        }
+        highlighted = current?.spans ?? []
+        rejected = current?.rejected ?? []
+        // 字段编辑器正在编辑时改它的文本存储，否则改输入框本身；都保留光标位置。
+        if let editor = field.currentEditor() as? NSTextView, let storage = editor.textStorage {
+            let selection = editor.selectedRanges
+            storage.setAttributedString(attributed)
+            editor.selectedRanges = selection
+            editor.delegate = self
+        } else {
+            field.attributedStringValue = attributed
+        }
+        var lines: [String] = []
+        if let current, !current.summary.isEmpty { lines.append(current.summary) }
+        for range in rejected where NSMaxRange(range) <= (text as NSString).length {
+            lines.append(texts.invalid((text as NSString).substring(with: range)))
+        }
+        previewLabel.stringValue = lines.joined(separator: "  ·  ")
+        previewLabel.isHidden = lines.isEmpty
+    }
+
+    private var highlighted: [NSRange] = []
+    private var rejected: [NSRange] = []
 
     /// 屏幕上 1/3 处居中（ui-design.md §5.5），跟随鼠标所在的屏幕。
     private func position() {
@@ -191,6 +379,14 @@ extension QuickAddPanelController {
         _ = state.didFocusInput(at: 0)
     }
 
+    /// 测试用：再次唤起（填入草稿），但不上屏。
+    func showOffscreenForTesting() {
+        if case .show(let draft) = state.requestShow(at: 0) { fill(draft) }
+        _ = state.didFocusInput(at: 0)
+    }
+
     var phaseForTesting: QuickAddState.Phase { state.phase }
+    var highlightedRangesForTesting: [NSRange] { highlighted }
+    var rejectedRangesForTesting: [NSRange] { rejected }
 }
 #endif

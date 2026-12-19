@@ -35,7 +35,7 @@ let package = Package(
         .target(
             name: "DaybookApp",
             dependencies: ["DaybookCoreStore", "DaybookStore", "DaybookList", "DaybookSidebar", "DaybookCommands",
-                           "DaybookQuickFind"],
+                           "DaybookQuickFind", "DaybookPlatform"],
             path: "Sources/DaybookApp"
         ),
         .executableTarget(name: "Daybook", dependencies: ["DaybookApp"], path: "Sources/Daybook"),
@@ -76,7 +76,7 @@ let package = Package(
         .testTarget(
             name: "DaybookAppTests",
             dependencies: ["DaybookApp", "DaybookCoreStore", "DaybookStore", "DaybookList", "DaybookSidebar",
-                           "DaybookCommands", "DaybookQuickFind", "DaybookCore"],
+                           "DaybookCommands", "DaybookQuickFind", "DaybookCore", "DaybookPlatform"],
             path: "Tests/DaybookAppTests"
         ),
         .testTarget(

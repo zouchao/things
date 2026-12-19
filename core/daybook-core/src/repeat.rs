@@ -806,6 +806,7 @@ pub(crate) fn check(
         | Command::SetDeadline { .. }
         | Command::ClearDeadline { .. }
         | Command::ShiftDeadline { .. }
+        | Command::JumpStart { .. }
         | Command::Cancel { .. }
         | Command::Reopen { .. } => {
             if let Some(t) = template_ids()?.first() {

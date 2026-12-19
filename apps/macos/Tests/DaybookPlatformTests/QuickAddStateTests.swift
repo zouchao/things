@@ -1,4 +1,5 @@
-// 快速添加面板的状态机：显示请求、聚焦计时、回车创建、Esc 取消、创建失败保留输入。
+// 快速添加面板的状态机：显示请求、聚焦计时、回车创建、⌘回车保存并继续、Esc 隐藏但保留草稿（UX04）、
+// 明确丢弃才清空、创建失败保留输入、撤回识别。
 
 import XCTest
 @testable import DaybookPlatform
@@ -6,7 +7,7 @@ import XCTest
 final class QuickAddStateTests: XCTestCase {
     func testShowRequestFromHiddenOpensAndMeasuresUntilFocus() {
         var state = QuickAddState()
-        XCTAssertEqual(state.requestShow(at: 10.000), .show)
+        XCTAssertEqual(state.requestShow(at: 10.000), .show(draft: QuickAddDraft()))
         XCTAssertEqual(state.phase, .opening(requestedAt: 10.000))
 
         let latency = state.didFocusInput(at: 10.025)
@@ -27,43 +28,92 @@ final class QuickAddStateTests: XCTestCase {
 
     func testReturnWithTitleAsksToCreateTrimmedTitleThenHidesOnSuccess() {
         var state = editingState()
+        state.edit(title: "  买猫粮 \n")
 
-        XCTAssertEqual(state.submit("  买猫粮 \n"), .create(title: "买猫粮"))
-        XCTAssertEqual(state.phase, .creating)
+        XCTAssertEqual(state.submit(), .create(QuickAddDraft(title: "买猫粮")))
+        XCTAssertEqual(state.phase, .creating(keepOpen: false))
 
         XCTAssertEqual(state.didCreate(), .hide)
         XCTAssertEqual(state.phase, .hidden)
+        XCTAssertEqual(state.draft, QuickAddDraft(), "a saved draft is gone")
+    }
+
+    func testCommandReturnSavesAndStaysOpenWithAnEmptyField() {
+        var state = editingState()
+        state.edit(title: "一")
+        XCTAssertEqual(state.submit(keepOpen: true), .create(QuickAddDraft(title: "一")))
+        XCTAssertEqual(state.didCreate(), .clearForNext)
+        XCTAssertEqual(state.phase, .editing)
+        XCTAssertEqual(state.draft, QuickAddDraft())
     }
 
     func testReturnWithBlankTitleHidesWithoutCreating() {
         var state = editingState()
-        XCTAssertEqual(state.submit("   "), .hide)
+        state.edit(title: "   ")
+        XCTAssertEqual(state.submit(), .hide)
         XCTAssertEqual(state.phase, .hidden)
     }
 
     func testFailedCreateKeepsPanelOpenWithError() {
         var state = editingState()
-        _ = state.submit("买猫粮")
+        state.edit(title: "买猫粮")
+        _ = state.submit()
 
         XCTAssertEqual(state.didFailToCreate(message: "storage_full"), .showError("storage_full"))
         XCTAssertEqual(state.phase, .editing, "input must stay so the user can retry (design.md §2.1)")
+        XCTAssertEqual(state.draft.title, "买猫粮")
     }
 
-    func testEscapeHidesWithoutCreating() {
+    /// UX04：Esc 隐藏但保留本次会话的草稿，不创建；再次唤起时草稿还在。
+    func testEscapeHidesAndKeepsTheDraftForTheNextShow() {
         var state = editingState()
+        state.edit(title: "周五 交周报", notes: "带上数据")
+        state.revert("周五")
+
         XCTAssertEqual(state.cancel(), .hide)
         XCTAssertEqual(state.phase, .hidden)
+        XCTAssertTrue(state.hasDraft)
+
+        let draft = QuickAddDraft(title: "周五 交周报", notes: "带上数据", ignored: ["周五"])
+        XCTAssertEqual(state.requestShow(at: 3), .show(draft: draft))
+    }
+
+    /// UX04：明确丢弃后再打开为空。
+    func testDiscardClearsTheDraftAndHides() {
+        var state = editingState()
+        state.edit(title: "不要了")
+        XCTAssertEqual(state.discard(), .hide)
+        XCTAssertFalse(state.hasDraft)
+        XCTAssertEqual(state.requestShow(at: 4), .show(draft: QuickAddDraft()))
+
+        // 隐藏状态下也能丢弃（菜单「丢弃草稿」）。
+        state = editingState()
+        state.edit(title: "x")
+        _ = state.cancel()
+        XCTAssertEqual(state.discard(), .none)
+        XCTAssertFalse(state.hasDraft)
+    }
+
+    func testEditingTheTitleDropsRevertsThatNoLongerApply() {
+        var state = editingState()
+        state.edit(title: "tom call")
+        state.revert("tom")
+        state.edit(title: "tom call mom")
+        XCTAssertEqual(state.draft.ignored, ["tom"])
+        state.edit(title: "call mom")
+        XCTAssertEqual(state.draft.ignored, [], "the reverted text is gone from the title")
     }
 
     func testRepeatedReturnWhileCreatingIsIgnored() {
         var state = editingState()
-        _ = state.submit("一")
-        XCTAssertEqual(state.submit("一"), .none, "a second Return must not create a duplicate")
+        state.edit(title: "一")
+        _ = state.submit()
+        XCTAssertEqual(state.submit(), .none, "a second Return must not create a duplicate")
     }
 
     func testEventsWhileHiddenAreIgnored() {
         var state = QuickAddState()
-        XCTAssertEqual(state.submit("x"), .none)
+        XCTAssertEqual(state.submit(), .none)
         XCTAssertEqual(state.cancel(), .none)
         XCTAssertNil(state.didFocusInput(at: 1))
     }

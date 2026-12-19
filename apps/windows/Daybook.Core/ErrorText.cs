@@ -15,6 +15,7 @@ public static class ErrorText
         ["snapshot_invalid"] = "This backup can't be used. Your current data was not changed.",
         ["invalid_argument"] = "This action isn't possible here.",
         ["restore_target_missing"] = "The original list no longer exists. Choose where to put it back.",
+        ["external_add_disabled"] = "Adding from other apps is turned off. Turn on Allow external add in Settings.",
     };
 
     private static readonly Dictionary<string, string> ZhHans = new()
@@ -28,6 +29,7 @@ public static class ErrorText
         ["snapshot_invalid"] = "这份备份无法使用，当前数据没有改动。",
         ["invalid_argument"] = "这里不能执行这个操作。",
         ["restore_target_missing"] = "原来的列表已不存在，请选择放回哪里。",
+        ["external_add_disabled"] = "已关闭从其他应用添加。请在设置中打开「允许外部添加」。",
     };
 
     /// 中文界面（zh、zh-Hans、zh-CN 等简体）用中文表，其余用英文；缺键时回退英文，再缺显示错误码本身。

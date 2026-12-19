@@ -99,6 +99,9 @@ pub const DELIVERED_EARLY: &[&str] = &[
     "repeat.create_next",
     "repeat.skip",
     "repeat.complete_occurrence",
+    // C2：全局快速添加、列表中粘贴多行。
+    "quick_add.show",
+    "edit.paste",
 ];
 
 /// 一条命令。
