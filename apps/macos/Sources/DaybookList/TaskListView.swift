@@ -311,11 +311,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard !indexes.isEmpty else { return }
         let clip = (view as? NSScrollView)?.contentView
         let origin = clip?.bounds.origin
+        // 先重新配置单元格、再动画改高度。反过来的话，重载时新建的单元格已经是新高度，
+        // 行视图接着从旧高度缩过去，单元格按自动缩放跟着缩同样多：收起时 32 − 108 被压成 0，
+        // 那一行有单元格却没有高度，什么都不画——用户看到的空白行。
+        table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
             table.noteHeightOfRows(withIndexesChanged: indexes)
         }
-        table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
         for row in indexes {
             (table.rowView(atRow: row, makeIfNecessary: false) as? TaskTableRowView)?.isCard = model.rows[row].id == model.expandedID
         }
