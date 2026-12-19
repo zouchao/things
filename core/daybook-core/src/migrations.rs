@@ -33,6 +33,10 @@ const MIGRATIONS: &[Migration] = &[
         name: "skipped_occurrence_ids",
         sql: V5_SKIPPED_OCCURRENCE_IDS,
     },
+    Migration {
+        name: "heading_versions",
+        sql: V5_HEADING_VERSIONS,
+    },
 ];
 
 /// 跳过单次要能撤销：撤销栈按 `id` 列记录整行镜像，`skipped_occurrences` 原来只有复合主键。
@@ -40,6 +44,16 @@ const MIGRATIONS: &[Migration] = &[
 const V5_SKIPPED_OCCURRENCE_IDS: &str = "
 ALTER TABLE skipped_occurrences ADD COLUMN id TEXT;
 CREATE UNIQUE INDEX skipped_occurrences_id ON skipped_occurrences(id);
+";
+
+/// C3（schema 第 5 版，排在 C1 的 skipped_occurrence_ids 之后）：分组标题带版本号做冲突检测（design.md §2.1，B2 报告 §8 第 3 条）；
+/// item_tags 加 `id`，撤销栈按 `id` 记行镜像，打标签、去标签才能撤销。旧行按随机值回填。
+const V5_HEADING_VERSIONS: &str = "
+ALTER TABLE headings ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE item_tags ADD COLUMN id TEXT;
+UPDATE item_tags SET id = lower(hex(randomblob(16))) WHERE id IS NULL;
+CREATE UNIQUE INDEX item_tags_id ON item_tags(id);
+CREATE INDEX item_tags_by_tag ON item_tags(tag_id);
 ";
 
 /// 偏好与 DayClock 的状态：入日志模式（§2.3）、上次处理到的本地日（跨日与日期回拨判断）。
@@ -267,6 +281,23 @@ pub(crate) fn migrate(conn: &Connection, snapshot_from: Option<&Path>) -> Result
 }
 
 fn run_pending(conn: &Connection) -> Result<(), CoreError> {
+    run_pending_up_to(conn, SCHEMA_VERSION)
+}
+
+/// 测试钩子：建一个停在旧版本的库，验证旧库升级（例如第 4 号迁移）。
+#[doc(hidden)]
+pub fn create_library_at_version(path: &Path, version: i64) -> Result<(), CoreError> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    run_pending_up_to(&conn, version.min(SCHEMA_VERSION))?;
+    conn.execute(
+        "INSERT INTO meta (revision, search_norm_version) SELECT 0, 1 WHERE NOT EXISTS (SELECT 1 FROM meta)",
+        [],
+    )?;
+    Ok(())
+}
+
+fn run_pending_up_to(conn: &Connection, target: i64) -> Result<(), CoreError> {
     loop {
         // IMMEDIATE：两个连接同时打开时，只有一个执行迁移；另一个拿到锁后重读版本。
         let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
@@ -276,6 +307,9 @@ fn run_pending(conn: &Connection) -> Result<(), CoreError> {
                 found: version,
                 supported: SCHEMA_VERSION,
             });
+        }
+        if version >= target {
+            return Ok(());
         }
         let Some(migration) = MIGRATIONS.get(version as usize) else {
             return Ok(());

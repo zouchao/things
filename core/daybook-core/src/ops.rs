@@ -39,7 +39,7 @@ pub(crate) struct Ctx<'a> {
     /// 本命令改动过的项，按首次改动的顺序。
     pub(crate) touched: Vec<String>,
     /// 直接新建或改动的领域、分组标题。
-    lists: Vec<ListKey>,
+    pub(crate) lists: Vec<ListKey>,
     /// 成员推导看不出来、但内容变了的系统视图（重复规则改变了计划视图的预测行）。
     pub(crate) views: Vec<View>,
 }
@@ -113,7 +113,7 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn text(s: &str) -> Value {
+pub(crate) fn text(s: &str) -> Value {
     Value::Text(s.to_owned())
 }
 
@@ -158,6 +158,10 @@ fn targets(command: &Command) -> Vec<String> {
         Command::PauseRepeat { ids }
         | Command::ResumeRepeat { ids, .. }
         | Command::StopRepeat { ids } => ids.clone(),
+        Command::Close { ids, .. }
+        | Command::SetTags { ids, .. }
+        | Command::ToggleTag { ids, .. } => ids.clone(),
+        Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
 }
@@ -177,6 +181,10 @@ pub(crate) fn run(
                 |r| r.get(0),
             )
             .optional()?;
+        let actual = match actual {
+            Some(v) => Some(v),
+            None => crate::organize::heading_version(conn, &e.id)?,
+        };
         match actual {
             None => return Err(CoreError::NotFound { id: e.id.clone() }),
             Some(v) if v != e.version => {
@@ -194,6 +202,7 @@ pub(crate) fn run(
     // ⇧⌘Y 不带 ID：变更前成员要取将被归档的项，否则通知漏掉它们离开的今天、随时和项目。
     let watched = match command {
         Command::LogCompleted => pending_log(conn)?,
+        Command::EmptyTrash => crate::organize::trash_contents(conn)?,
         _ => ids.clone(),
     };
     let before = views::membership_map(conn, &watched, today)?;
@@ -229,6 +238,9 @@ pub(crate) fn run(
     }
     for id in &touched {
         index_item(conn, id)?;
+    }
+    for list in &lists {
+        crate::store::index_list(conn, list)?;
     }
     let (mut views, lists) = views::affected([&before, &after], &lists);
     for v in extra_views {
@@ -491,6 +503,25 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             target,
             after,
         } => quick_entry::paste(ctx, text, target, after.as_deref()),
+        Command::AddChecklist { .. }
+        | Command::EditChecklist { .. }
+        | Command::ToggleChecklist { .. }
+        | Command::DeleteChecklist { .. }
+        | Command::ReorderChecklist { .. }
+        | Command::CreateTag { .. }
+        | Command::RenameTag { .. }
+        | Command::SetTagParent { .. }
+        | Command::SetTagShortcut { .. }
+        | Command::DeleteTag { .. }
+        | Command::SetTags { .. }
+        | Command::ToggleTag { .. }
+        | Command::ReorderHeading { .. }
+        | Command::RenameHeading { .. }
+        | Command::ArchiveHeading { .. }
+        | Command::RestoreHeading { .. }
+        | Command::ConvertHeading { .. }
+        | Command::Close { .. }
+        | Command::EmptyTrash => crate::organize::apply(ctx, command),
         Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
     }
 }
@@ -514,7 +545,7 @@ impl quick_entry::Sink for Ctx<'_> {
     }
 }
 
-fn invalid(reason: String) -> CoreError {
+pub(crate) fn invalid(reason: String) -> CoreError {
     CoreError::Invalid { reason }
 }
 
@@ -655,7 +686,7 @@ pub(crate) fn close(
     Ok(None)
 }
 
-fn heading_project(conn: &Connection, heading: &str) -> Result<String, CoreError> {
+pub(crate) fn heading_project(conn: &Connection, heading: &str) -> Result<String, CoreError> {
     conn.query_row(
         "SELECT project_id FROM headings WHERE id = ?1 AND deleted_at IS NULL",
         [heading],
@@ -928,7 +959,7 @@ fn place(
     Ok(())
 }
 
-fn conflict(id: &str) -> CoreError {
+pub(crate) fn conflict(id: &str) -> CoreError {
     CoreError::Conflict { id: id.to_owned() }
 }
 

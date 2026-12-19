@@ -412,3 +412,64 @@ fn failed_pre_migration_snapshot_stops_the_migration() {
     drop(raw);
     assert_eq!(legacy_rows(&path), before);
 }
+
+/// 第 4 号迁移（C3）：版本 3 的旧库升级后，分组标题有版本号，item_tags 每行有唯一 `id`，
+/// 原有数据不丢，新命令可以直接在升级后的库上运行。
+#[test]
+fn version_3_library_upgrades_to_heading_versions_and_item_tag_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("daybook.sqlite");
+    daybook_core::create_library_at_version(&path, 3).unwrap();
+    {
+        let raw = Connection::open(&path).unwrap();
+        assert!(!columns(&raw, "headings").contains(&"version".to_owned()));
+        raw.execute_batch(
+            "INSERT INTO items (id, kind, title, start_bucket, sort_order, created_at, updated_at)
+               VALUES ('p', 'project', '旧项目', 'anytime', 1, 0, 0),
+                      ('t', 'todo', '旧任务', 'anytime', 2, 0, 0);
+             INSERT INTO headings (id, project_id, title, sort_order, updated_at)
+               VALUES ('h', 'p', '旧分组', 1, 0);
+             INSERT INTO tags (id, title, sort_order, updated_at) VALUES ('g1', '甲', 1, 0), ('g2', '乙', 2, 0);
+             INSERT INTO item_tags (item_id, tag_id, updated_at) VALUES ('t', 'g1', 0), ('t', 'g2', 0);",
+        )
+        .unwrap();
+    }
+    assert_eq!(versions(&path), vec![1, 2, 3]);
+
+    let core = open(&path).expect("version 3 library opens");
+    assert_eq!(versions(&path), (1..=SCHEMA_VERSION).collect::<Vec<_>>());
+    const { assert!(SCHEMA_VERSION >= 4) };
+    let raw = Connection::open(&path).unwrap();
+    let heading_version: i64 = raw
+        .query_row("SELECT version FROM headings WHERE id = 'h'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(heading_version, 1);
+    let ids: Vec<Option<String>> = raw
+        .prepare("SELECT id FROM item_tags ORDER BY tag_id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(ids.len(), 2, "rows kept");
+    assert!(ids.iter().all(Option::is_some), "ids backfilled");
+    assert_ne!(ids[0], ids[1], "ids are unique");
+    let dup = raw.execute(
+        "INSERT INTO item_tags (item_id, tag_id, updated_at, id) VALUES ('p', 'g1', 0, ?1)",
+        [ids[0].clone().unwrap()],
+    );
+    assert!(dup.is_err(), "unique index on item_tags.id");
+    drop(raw);
+
+    assert_eq!(core.item("t").unwrap().tag_ids, vec!["g1", "g2"]);
+    core.execute(Command::RenameHeading {
+        id: "h".into(),
+        title: "新分组".into(),
+    })
+    .unwrap();
+    assert_eq!(core.headings("p").unwrap()[0].version, 2);
+    core.execute(Command::Undo).unwrap();
+    assert_eq!(core.headings("p").unwrap()[0].title, "旧分组");
+}

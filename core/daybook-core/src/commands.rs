@@ -150,10 +150,19 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.create", Create, Window, false, false, "T03", M1;
     "todo.create_below", Create, List, false, false, "T03", M1;
     "checklist.add", Create, TextEditing, false, false, "T15", M2;
+    "checklist.edit", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.toggle", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.delete", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.reorder", Edit, TextEditing, false, false, "T15", M2;
     "project.create", Create, Window, false, false, "T07", M1;
     "area.create", Create, Window, false, false, "T07", M1;
     "heading.create", Create, List, false, false, "T07", M1;
     "heading.create_from_selection", Create, List, true, true, "T07", M1;
+    "heading.reorder", Move, List, false, false, "T07", M2;
+    "heading.rename", Edit, List, false, false, "T07", M2;
+    "heading.archive", Edit, List, false, false, "T07", M2;
+    "heading.restore", Edit, List, false, false, "T07", M2;
+    "heading.convert", Edit, List, false, false, "T07", M2;
     "quick_add.show", Create, Window, false, false, "T18", M2;
     "quick_add.autofill", Create, Window, false, false, "T18", M2;
 
@@ -168,6 +177,7 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.log_completed", Edit, Window, false, false, "T05", M1;
     "todo.delete", Edit, List, true, true, "T03", M1;
     "todo.restore", Edit, List, true, true, "T21", M1;
+    "trash.empty", Edit, Window, false, false, "T21", M2;
     "edit.undo", Edit, Window, false, false, "T10", M1;
     "edit.redo", Edit, Window, false, false, "T10", M1;
 
@@ -218,8 +228,14 @@ static CATALOG: &[CommandSpec] = commands![
     "tags.toggle", Tags, List, true, true, "T16", M2;
     "tags.filter", Tags, Window, false, false, "T16", M2;
     "tags.clear_filter", Tags, Window, false, false, "T16", M2;
+    "tag.create", Tags, Window, false, false, "T16", M2;
+    "tag.rename", Tags, Window, false, false, "T16", M2;
+    "tag.set_parent", Tags, Window, false, false, "T16", M2;
+    "tag.set_shortcut", Tags, Window, false, false, "T16", M2;
+    "tag.delete", Tags, Window, false, false, "T16", M2;
 
     "nav.quick_find", Navigate, Window, false, false, "T20b", M1;
+    "search.continue", Navigate, Window, false, false, "T20", M2;
     "nav.popover", Navigate, Window, false, false, "T26c", M2;
     "nav.inbox", Navigate, Window, false, false, "T02", M1;
     "nav.today", Navigate, Window, false, false, "T02", M1;

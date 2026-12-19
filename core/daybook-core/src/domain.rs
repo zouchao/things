@@ -225,6 +225,11 @@ pub struct ItemRow {
     pub version: i64,
     /// 重复：模板、副本或计划视图里的预测行；普通项为 `None`（requirements §2.4）。
     pub repeat: Option<crate::RepeatInfo>,
+    /// 标签 ID，按标签窗口的顺序（T16）。
+    pub tag_ids: Vec<String>,
+    /// 任务行的「2/5」：已勾选的清单项 / 全部清单项（T15）。
+    pub checklist_done: usize,
+    pub checklist_total: usize,
 }
 
 /// 列表里的分组。
@@ -292,4 +297,89 @@ pub struct ProjectRow {
     /// 进度环：已完成 / (已完成 + 未完成)，不含已取消（T07）。
     pub open: usize,
     pub completed: usize,
+}
+
+/// 一个清单子项（T15）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChecklistRow {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
+/// 一个标签（T16）：最多嵌套一层；`shortcut` 是单个小写字符。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagRow {
+    pub id: String,
+    pub title: String,
+    pub parent_id: Option<String>,
+    pub shortcut: Option<String>,
+}
+
+/// 多选编辑标签时每个标签的状态（UX09）：选中项里有的有、有的没有就是混合态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagState {
+    pub tag_id: String,
+    pub mixed: bool,
+}
+
+/// 项目里的一个分组标题，含已归档的（ui-design.md §5.16）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeadingRow {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub archived: bool,
+    /// 未关闭的任务数；为 0 时界面常驻「归档」按钮。
+    pub open: usize,
+    /// 不含垃圾箱里的任务；「已归档的分组」一栏显示它。
+    pub total: usize,
+    pub version: i64,
+}
+
+/// 关闭项目（或归档分组）时剩余未关闭子项怎么处理（requirements.md §2.3 末尾）。
+/// 「取消操作」就是界面不发命令。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Remaining {
+    CompleteAll,
+    CancelAll,
+}
+
+/// 粘贴到哪里（ui-design.md §5.19）：清单里每行一项；备注里只有带列表符号的多行才转换。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteTarget {
+    Checklist,
+    Notes,
+}
+
+/// 列表页的数据源：一个视图，或全应用范围的标签过滤视图（ui-design.md §5.13 的标签结果）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PageKey {
+    View(ViewKey),
+    Tag(String),
+}
+
+/// 列表页查询：顶部的标签筛选（T16）和隐藏以后的项（T26d）都在核心里算，两端一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListQuery {
+    pub key: PageKey,
+    /// 只显示带这个标签（或它的子标签）的行。
+    pub tag: Option<String>,
+    /// 只在项目和领域里生效：隐藏开始日期在未来或标记为某天的任务。
+    pub hide_later: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListPage {
+    pub sections: Vec<Section>,
+    /// 不加标签筛选时这一页出现过的标签，按标签窗口的顺序：列表顶部的筛选条。
+    pub tags: Vec<String>,
+    /// 「以后的项」的数量（不论是否隐藏）；系统视图为 0。
+    pub hidden_later: usize,
+}
+
+impl ListPage {
+    pub fn rows(&self) -> impl Iterator<Item = &ItemRow> {
+        self.sections.iter().flat_map(|s| s.rows.iter())
+    }
 }
