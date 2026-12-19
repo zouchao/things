@@ -212,6 +212,8 @@ pub struct ItemRow {
     pub area_id: Option<String>,
     pub project_id: Option<String>,
     pub heading_id: Option<String>,
+    /// 所属项目或领域的名字：今天、随时等聚合视图显示在行尾。
+    pub container_title: Option<String>,
     pub closed_day: Option<String>,
     pub logged: bool,
     pub trashed: bool,

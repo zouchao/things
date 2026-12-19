@@ -468,3 +468,20 @@ fn unknown_list_is_not_found() {
         .unwrap_err();
     assert_eq!(err.code().as_str(), "not_found");
 }
+
+/// 聚合视图（今天、随时等）在行尾显示所属项目或领域的名字（B3 契约的 `containerTitle`）。
+#[test]
+fn rows_carry_their_container_title() {
+    let (core, _) = core();
+    let a = area(&core, "家");
+    let p = project(&core, "装修");
+    let in_project = new_in(&core, "买油漆", CreateTarget::Project(p));
+    let in_area = new_in(&core, "交水费", CreateTarget::Area(a));
+    let loose = anytime(&core, "散件");
+    assert_eq!(
+        row(&core, &in_project).container_title.as_deref(),
+        Some("装修")
+    );
+    assert_eq!(row(&core, &in_area).container_title.as_deref(), Some("家"));
+    assert_eq!(row(&core, &loose).container_title, None);
+}

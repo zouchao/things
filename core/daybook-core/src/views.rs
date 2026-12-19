@@ -222,8 +222,9 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        i.sort_order, i.today_order, i.closed_at, i.version,
        p.id IS NOT NULL, p.status = 'open',
        (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
-       i.log_mode
-FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
+       i.log_mode, COALESCE(p.title, a.title)
+FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
+LEFT JOIN areas AS a ON a.id = i.area_id";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
@@ -268,6 +269,7 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             area_id: r.get(10)?,
             project_id: r.get(11)?,
             heading_id: r.get(12)?,
+            container_title: r.get(28)?,
             closed_day: closed_day.clone(),
             logged: r.get(14)?,
             trashed: trashed_at.is_some(),
