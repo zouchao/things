@@ -7,6 +7,7 @@ import DaybookCommands
 import DaybookCoreStore
 import DaybookList
 import DaybookStore
+import AppKit
 import Foundation
 
 /// 窗口层动作：需要视图、弹窗或确认框的部分。
@@ -41,6 +42,10 @@ public final class AppCommandHandler {
     public let store: CoreTaskStore
     public weak var window: AppWindowActions?
     public var list: () -> TaskListController?
+    /// ⌘V 读取的剪贴板；测试换成私有剪贴板。
+    public var pasteboard: NSPasteboard = .general
+    /// 快速添加（全局面板）；应用启动后设置。
+    public var showQuickAdd: (() -> Void)?
 
     public init(store: CoreTaskStore, window: AppWindowActions?, list: @escaping () -> TaskListController?) {
         self.store = store
@@ -75,6 +80,7 @@ public final class AppCommandHandler {
         "project.create", "area.create", "heading.create", "heading.create_from_selection",
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
+        "edit.paste", "quick_add.show",
     ]
 
     /// 执行一条命令。
@@ -163,6 +169,8 @@ public final class AppCommandHandler {
         case "window.toggle_toolbar": window?.toggleToolbar()
         case "app.settings": window?.showSettings()
         case "help.shortcuts": window?.showShortcutHelp()
+        case "edit.paste": try paste()
+        case "quick_add.show": showQuickAdd?()
         default:
             break
         }
@@ -196,6 +204,14 @@ public final class AppCommandHandler {
             guard let row = try? store.task(id), let conflict = row.dateConflict else { continue }
             window?.warnDateConflict(conflict, title: row.title)
         }
+    }
+
+    /// ⌘V（T26 前半句）：剪贴板文字每行一个任务，归属当前列表，放在选中行下面；一个撤销组。
+    /// 粘贴出来的行被选中，⌘Z 一次全部撤回。
+    private func paste() throws {
+        guard let text = pasteboard.string(forType: .string), let view = window?.currentView, view.allowsCreate else { return }
+        let ids = try store.paste(text, in: view, after: selection.last)
+        if !ids.isEmpty { list()?.selectIDs(Set(ids)) }
     }
 
     /// 删除：含项目时先说明影响数量，取消不写入（UX07）。

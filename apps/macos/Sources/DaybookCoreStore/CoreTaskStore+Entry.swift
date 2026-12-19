@@ -1,0 +1,112 @@
+// C2 的数据源入口（追加在 CoreTaskStore 上）：快速添加、Jump Start 输入框、多行粘贴、日期预览、
+// `daybook://` 外部入口与 CLI 的本地 socket。解析与规则都在核心（nlp_date、quick_entry），
+// 这里只做类型转换：四个入口调同一个核心函数，所以同一输入得到同样的任务（C2 退出条件）。
+
+import DaybookCore
+import DaybookStore
+import Foundation
+
+/// 核心对一段输入的日期解析（预览用）。范围按 UTF-16，可以直接用在 NSString / NSAttributedString 上。
+public struct DatePreview: Equatable, Sendable {
+    /// 去掉识别片段后的标题。
+    public let title: String
+    /// 识别出的 When；没识别出为 nil。`.anytime` 只在 Jump Start 里出现（"随时"、"anytime"）。
+    public let when: When?
+    public let reminderTime: String?
+    public let spans: [NSRange]
+    /// 写法像日期但不存在（2 月 30 日，UX10）。
+    public let rejected: [NSRange]
+}
+
+/// `daybook://` 的结果。
+public enum URLOutcome: Equatable, Sendable {
+    case created(TaskID)
+    case showItem(TaskID)
+    case showView(ViewID)
+}
+
+/// 应用持有的 CLI socket；`stop` 或释放时关闭并删除 socket 文件。
+public final class IPCServerHandle: @unchecked Sendable {
+    private let server: IpcServer
+
+    init(_ server: IpcServer) { self.server = server }
+
+    public func stop() { server.stop() }
+}
+
+public extension CoreTaskStore {
+    /// 快速添加：标题里的自然语言日期和时间由核心识别；`ignored` 是用户撤回的片段（按纯文本保存）。
+    /// 没识别出日期时放进收件箱。返回新任务 ID。
+    @discardableResult
+    func quickEntry(title: String, notes: String = "", ignored: [String] = []) throws -> TaskID {
+        let outcome = try Self.wrap {
+            try core.execute(command: .quickEntry(title: title, notes: notes, when: nil, deadline: nil, list: nil,
+                                                  parseTitle: true, ignored: ignored), expected: [])
+        }
+        guard let id = outcome.createdId else { throw StoreError(code: "unchanged", message: "blank to-do was not stored") }
+        return id
+    }
+
+    /// Jump Start 输入框：整段文字是日期（tom、wed 8pm、4天后）；带时间时同时设置提醒。一个撤销组。
+    func jumpStart(_ ids: [TaskID], text: String) throws {
+        _ = try Self.wrap { try core.execute(command: .jumpStart(ids: ids, text: text), expected: []) }
+    }
+
+    /// 列表中粘贴多行（T26 前半句）：每行一个任务，去掉列表符号，归属 `view`；有 `after` 时依次放在它下面。
+    /// 一个命令、一个撤销组。没有可建的行时返回空数组、不进撤销栈。
+    @discardableResult
+    func paste(_ text: String, in view: ViewID, after: TaskID?) throws -> [TaskID] {
+        guard view.allowsCreate else { throw StoreError.invalid("cannot paste into \(view)") }
+        let outcome = try Self.wrap {
+            try core.execute(command: .createTodos(text: text, target: view.description, after: after), expected: [])
+        }
+        return outcome.unchanged ? [] : outcome.change.ids
+    }
+
+    /// 任务的提醒时刻（`HH:MM`）。TaskRow 没有这个字段（B3 的契约），快速添加和 Jump Start 的结果要用。
+    func reminderTime(of id: TaskID) throws -> String? {
+        try Self.wrap { try core.item(id: id) }.reminderTime
+    }
+
+    /// 按核心时钟的今天解析输入，只读：快速添加和 Jump Start 边输入边预览。
+    func parseDate(_ text: String, ignored: [String] = []) throws -> DatePreview {
+        let p = try Self.wrap { try core.parseDate(text: text, ignored: ignored) }
+        let today = self.today
+        let when: When? = switch p.when {
+        case "on": p.date.flatMap(LocalDay.init).map { .on($0, evening: false) }
+        case "evening": .on(today, evening: true)
+        case "someday": .someday
+        case "anytime": .anytime
+        default: nil
+        }
+        let range = { (s: FfiSpan) in NSRange(location: Int(s.start), length: Int(s.end - s.start)) }
+        return DatePreview(title: p.title, when: when, reminderTime: p.reminderTime,
+                           spans: p.spans.map(range), rejected: p.rejected.map(range))
+    }
+
+    /// 外部入口。新建需要先打开「允许外部添加」，否则抛 `external_add_disabled`。
+    func openURL(_ url: String) throws -> URLOutcome {
+        let o = try Self.wrap { try core.openUrl(url: url) }
+        switch (o.kind, o.id, o.view.flatMap(ViewID.init(key:))) {
+        case ("created", let id?, _): return .created(id)
+        case ("show_item", let id?, _): return .showItem(id)
+        case ("show_view", _, let view?): return .showView(view)
+        default: throw StoreError.invalid("unexpected url outcome \(o.kind)")
+        }
+    }
+
+    /// 「允许外部添加」（设置 → 集成），默认关闭。
+    func setExternalAddAllowed(_ allowed: Bool) throws {
+        try Self.wrap { try core.setExternalAddAllowed(allowed: allowed) }
+    }
+
+    func externalAddAllowed() throws -> Bool {
+        try Self.wrap { try core.externalAddAllowed() }
+    }
+
+    /// 在 `socket` 上服务 `daybook` 命令行。已有一个 Daybook 在服务同一个 socket 时抛 `already_running`。
+    /// 请求在后台线程执行，变更由回调桥切回主线程投递。
+    func startIPC(socket: URL) throws -> IPCServerHandle {
+        IPCServerHandle(try Self.wrap { try core.startIpc(socket: socket.path) })
+    }
+}

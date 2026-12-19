@@ -1,9 +1,11 @@
-// 设置（⌘,，ui-design §5.10）。M1 有「常规」的移入日志和「高级」的数据位置、备份与恢复；
-// 其余分页（提醒、日历事件、快速添加、集成）随对应功能交付，这里先不放空页面。
+// 设置（⌘,，ui-design §5.10）。「常规」的移入日志，「快速添加」的全局快捷键录制（C2），
+// 「集成」的允许外部添加（C2，design.md §9.1），「高级」的数据位置、备份与恢复；
+// 其余分页（提醒、日历事件）随对应功能交付，这里先不放空页面。
 
 import AppKit
 import DaybookCommands
 import DaybookCoreStore
+import DaybookPlatform
 import DaybookStore
 
 @MainActor
@@ -26,11 +28,17 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         return alert.runModal() == .alertFirstButtonReturn
     }
     public var onError: ((Error) -> Void)?
+    private let quickAdd: QuickAddCoordinator?
+    let externalAddToggle = NSButton()
+    private let hotKeyLabel = NSTextField(labelWithString: "")
+    private let hotKeyStatus = NSTextField(wrappingLabelWithString: "")
+    private var recorder: Any?
 
-    public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer) {
+    public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil) {
         self.store = store
         self.paths = paths
         self.localizer = localizer
+        self.quickAdd = quickAdd
         backups = BackupListModel(store: store, localizer: { localizer[$0] })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
@@ -40,6 +48,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(item("settings.tab.general", "gearshape", generalPane()))
+        if quickAdd != nil {
+            tabs.addTabViewItem(item("settings.tab.quick_add", "keyboard", quickAddPane()))
+        }
+        tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
         window.setContentSize(NSSize(width: 560, height: 440))
@@ -84,6 +96,89 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     @objc private func logModeChanged() {
         guard let raw = logMode.selectedItem?.representedObject as? String, let mode = LogMode(rawValue: raw) else { return }
         do { try store.setLogMode(mode) } catch { onError?(error) }
+    }
+
+    // MARK: 快速添加：全局快捷键（ui-design §7 规则 3）
+
+    private func quickAddPane() -> NSView {
+        let record = NSButton(title: localizer["settings.hotkey.record"], target: self, action: #selector(startRecording))
+        let clear = NSButton(title: localizer["settings.hotkey.clear"], target: self, action: #selector(clearHotKey))
+        let row = NSStackView(views: [NSTextField(labelWithString: localizer["settings.hotkey"]), hotKeyLabel, record, clear])
+        hotKeyStatus.textColor = .secondaryLabelColor
+        hotKeyStatus.stringValue = localizer["settings.hotkey.note"]
+        refreshHotKey()
+        return pane([row, hotKeyStatus])
+    }
+
+    private func refreshHotKey() {
+        hotKeyLabel.stringValue = quickAdd?.binding.combo?.display ?? localizer["settings.hotkey.none"]
+        hotKeyLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+    }
+
+    /// 下一次按键就是新的快捷键；Esc 取消。录制期间本窗口的按键不往下传。
+    @objc private func startRecording() {
+        hotKeyStatus.stringValue = localizer["settings.hotkey.recording"]
+        recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.recorded(event) }
+            return nil
+        }
+    }
+
+    private func recorded(_ event: NSEvent) {
+        if let recorder { NSEvent.removeMonitor(recorder) }
+        recorder = nil
+        guard event.keyCode != 53, let quickAdd else { // Esc
+            hotKeyStatus.stringValue = localizer["settings.hotkey.note"]
+            return
+        }
+        show(quickAdd.binding.record(HotKeyCombo(event: event)))
+    }
+
+    func show(_ outcome: HotKeyBinding.Outcome) {
+        switch outcome {
+        case .bound: hotKeyStatus.stringValue = localizer["settings.hotkey.note"]
+        case .conflict(let combo, _): hotKeyStatus.stringValue = String(format: localizer["settings.hotkey.conflict"], combo.display)
+        case .needsModifier: hotKeyStatus.stringValue = localizer["settings.hotkey.needs_modifier"]
+        }
+        refreshHotKey()
+    }
+
+    @objc private func clearHotKey() {
+        quickAdd?.binding.clear()
+        refreshHotKey()
+    }
+
+    // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）
+
+    private func integrationsPane() -> NSView {
+        externalAddToggle.setButtonType(.switch)
+        externalAddToggle.title = localizer["settings.external_add"]
+        externalAddToggle.state = ((try? store.externalAddAllowed()) ?? false) ? .on : .off
+        externalAddToggle.target = self
+        externalAddToggle.action = #selector(externalAddChanged)
+        let note = NSTextField(wrappingLabelWithString: localizer["settings.external_add.note"])
+        note.textColor = .secondaryLabelColor
+        let cli = NSTextField(labelWithString: localizer["settings.cli"])
+        cli.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        cli.isSelectable = true
+        return pane([externalAddToggle, note, cli])
+    }
+
+    @objc private func externalAddChanged() {
+        do { try store.setExternalAddAllowed(externalAddToggle.state == .on) } catch { onError?(error) }
+    }
+
+    private func pane(_ views: [NSView]) -> NSView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        stack.frame = NSRect(x: 0, y: 0, width: 560, height: 380)
+        for v in views where v is NSTextField {
+            v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true
+        }
+        return stack
     }
 
     // MARK: 高级

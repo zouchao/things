@@ -89,7 +89,11 @@ pub const CURRENT_MILESTONE: Milestone = Milestone::M1;
 /// 下一阶段里已经做完、提前启用的命令。阶段开发期间做完一条就加一条，
 /// 不必等整个阶段交付才出现在菜单里；`CURRENT_MILESTONE` 前移时清空这个列表。
 /// 只能列下一阶段的命令（测试会检查）。
-pub const DELIVERED_EARLY: &[&str] = &[];
+pub const DELIVERED_EARLY: &[&str] = &[
+    // C2：全局快速添加、列表中粘贴多行。
+    "quick_add.show",
+    "edit.paste",
+];
 
 /// 一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -79,7 +79,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "create",
       "id": "quick_add.show",
       "milestone": "m2",
@@ -145,7 +145,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "edit",
       "id": "edit.paste",
       "milestone": "m2",
