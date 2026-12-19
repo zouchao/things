@@ -202,6 +202,31 @@ fn undoing_a_completion_reopens_and_undoing_log_completed_unlogs() {
     assert_eq!(row(&core, &a).status, ItemStatus::Open);
 }
 
+/// ⇧⌘Y 的变更必须列出被归档项离开的视图和列表（B3 契约：ChangeSet 覆盖变更前后），
+/// 否则只按视图刷新的界面会留下已经进了日志的划线项。
+#[test]
+fn log_completed_names_the_views_and_lists_items_leave() {
+    let (core, _) = core();
+    core.set_log_mode(LogMode::Manual).unwrap();
+    let p = project(&core, "P");
+    let a = new_in(&core, "a", CreateTarget::Project(p.clone()));
+    set_when(&core, &[&a], WhenInput::Today);
+    complete(&core, &[&a]);
+    let seen = record(&core);
+
+    run(&core, Command::LogCompleted);
+
+    let changes = seen.lock().unwrap();
+    let change = changes.last().expect("a change");
+    assert_eq!(change.ids, vec![a.clone()]);
+    assert_eq!(
+        change.views,
+        vec![View::Today, View::Anytime, View::Logbook],
+        "views before and after archiving"
+    );
+    assert_eq!(change.lists, vec![ListKey::Project(p)]);
+}
+
 /// UX07：删除含两个任务和一个分组的项目。界面先用 `delete_preview` 显示受影响数量，取消不写入；
 /// 确认后项目及子树整体回收，撤销还原原顺序、归属和提醒。
 #[test]
