@@ -172,6 +172,37 @@ public final class CoreTaskStore: TaskStore {
         return id
     }
 
+    @discardableResult
+    public func createHeading(_ title: String, in project: String) throws -> String {
+        let outcome = try execute(.createHeading(project: project, title: title))
+        guard let id = outcome.createdId else { throw StoreError.invalid("blank heading title") }
+        return id
+    }
+
+    /// 移到项目里的某个分组标题下（放在末尾）。
+    public func move(_ ids: [TaskID], toHeading heading: String) throws {
+        try execute(.move(ids: ids, to: "heading:\(heading)"))
+    }
+
+    /// 开始日期 ±1 天 / ±1 周（⌃] ⌃[ ⌃⇧] ⌃⇧[）；没有开始日期的从今天算。
+    public func shiftWhen(_ ids: [TaskID], days: Int) throws {
+        try execute(.shiftWhen(ids: ids, step: Self.step(days)))
+    }
+
+    /// 截止日期 ±1 天 / ±1 周（⌃. ⌃, ⌃⇧. ⌃⇧,）。
+    public func shiftDeadline(_ ids: [TaskID], days: Int) throws {
+        try execute(.shiftDeadline(ids: ids, step: Self.step(days)))
+    }
+
+    private static func step(_ days: Int) -> String {
+        switch days {
+        case 1: "next_day"
+        case -1: "prev_day"
+        case 7: "next_week"
+        default: "prev_week"
+        }
+    }
+
     /// 一行的当前值（含版本号）。
     public func task(_ id: TaskID) throws -> TaskRow {
         Self.row(try Self.wrap { try core.item(id: id) }, today: today)
@@ -313,7 +344,8 @@ public final class CoreTaskStore: TaskStore {
                        when: when, deadline: r.deadline.flatMap(LocalDay.init), container: container,
                        containerTitle: r.containerTitle, isInToday: r.inToday,
                        // 今晚组只在计划日当晚（核心的 is_evening_today 用的是同一个比较）。
-                       isEveningToday: r.evening && r.startDate == today.description, version: r.version)
+                       isEveningToday: r.evening && r.startDate == today.description, version: r.version,
+                       isProject: r.kind == "project")
     }
 
     static func snapshot(_ s: FfiSnapshot) -> SnapshotRecord {

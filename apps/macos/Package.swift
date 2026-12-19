@@ -30,6 +30,15 @@ let package = Package(
             dependencies: ["DaybookStore", "DaybookCoreStore", "DaybookList", "DaybookSidebar"],
             path: "Sources/ListDemo"
         ),
+        // Daybook 应用：窗口、菜单、DayClock、快速查找、帮助面板、设置与备份恢复。可测部分在库里，
+        // 可执行目标只有 main.swift；scripts/build-app.sh 组装成 Daybook.app
+        .target(
+            name: "DaybookApp",
+            dependencies: ["DaybookCoreStore", "DaybookStore", "DaybookList", "DaybookSidebar", "DaybookCommands",
+                           "DaybookQuickFind"],
+            path: "Sources/DaybookApp"
+        ),
+        .executableTarget(name: "Daybook", dependencies: ["DaybookApp"], path: "Sources/Daybook"),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
         .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
@@ -58,7 +67,18 @@ let package = Package(
             dependencies: ["DaybookQuickFind", "DaybookCommands"],
             path: "Tests/DaybookQuickFindTests"
         ),
-        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore", "DaybookCoreStore"], path: "Tests/DaybookListTests"),
+        // 列表的按键测试经过真实的 CommandRouter + AppCommandHandler（列表自己不再拦截快捷键）
+        .testTarget(
+            name: "DaybookListTests",
+            dependencies: ["DaybookList", "DaybookStore", "DaybookCoreStore", "DaybookCommands", "DaybookApp"],
+            path: "Tests/DaybookListTests"
+        ),
+        .testTarget(
+            name: "DaybookAppTests",
+            dependencies: ["DaybookApp", "DaybookCoreStore", "DaybookStore", "DaybookList", "DaybookSidebar",
+                           "DaybookCommands", "DaybookQuickFind", "DaybookCore"],
+            path: "Tests/DaybookAppTests"
+        ),
         .testTarget(
             name: "DaybookCoreStoreTests",
             dependencies: ["DaybookCoreStore", "DaybookStore", "DaybookCore"],

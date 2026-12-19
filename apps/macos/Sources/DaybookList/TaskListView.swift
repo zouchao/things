@@ -57,13 +57,14 @@ public struct StoreTaskListView: NSViewControllerRepresentable {
     }
 }
 
-/// 列表用的 NSTableView：按键先交给控制器（⌘↑ 等列表命令），控制器不处理的再走默认行为。
+/// 列表用的 NSTableView。快捷键不在这里处理：主菜单的 CommandRouter 按焦点上下文分派
+/// （ui-design §7 规则 1），再以命令 ID 调 `TaskListController.perform(commandID:)`，一个键只有一处处理。
+/// 路由器不认领的键（↑↓ 移动选中、Esc）照常走 AppKit 的响应链：Esc 是标准的 cancelOperation，收起卡片。
 final class TaskTableView: NSTableView {
-    weak var keyHandler: TaskListController?
+    weak var owner: TaskListController?
 
-    override func keyDown(with event: NSEvent) {
-        if keyHandler?.handleKey(event) == true { return }
-        super.keyDown(with: event)
+    override func cancelOperation(_ sender: Any?) {
+        owner?.collapseCard()
     }
 }
 
@@ -87,6 +88,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// ⇧⌘M 或卡片上的移动按钮：由外层打开移动弹窗。
     public var onRequestMove: (([TaskID]) -> Void)?
     public var onError: ((Error) -> Void)?
+    /// 选中变化：窗口据此刷新工具栏按钮的可用状态。
+    public var onSelectionChange: (() -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
@@ -133,7 +136,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.usesAutomaticRowHeights = false
         table.dataSource = self
         table.delegate = self
-        table.keyHandler = self
+        table.owner = self
         table.registerForDraggedTypes([.daybookIDs])
         table.draggingDestinationFeedbackStyle = .gap
         table.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -249,6 +252,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if let edit = model.select(ids) { submit(edit) }
         if wasExpanded != nil, model.expandedID == nil { noteExpansionChanged(wasExpanded) }
         onModelChange(model)
+        onSelectionChange?()
     }
 
     // MARK: 展开
@@ -411,45 +415,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     // MARK: 键盘
 
-    /// 列表命令（ui-design.md §7）。返回 true 表示已处理。
-    @discardableResult
-    func handleKey(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let command = flags.contains(.command)
-        let option = flags.contains(.option)
-        let shift = flags.contains(.shift)
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        switch event.keyCode {
-        case 126 where command: option ? moveSelectionToEdge(top: true) : nudgeSelection(by: -1)
-        case 125 where command: option ? moveSelectionToEdge(top: false) : nudgeSelection(by: 1)
-        case 36 where !command, 76 where !command:
-            toggleExpanded()
-        case 53:
-            guard model.expandedID != nil else { return false }
-            collapseCard()
-        case 51 where !command && !option, 117 where !command && !option:
-            deleteSelection()
-        default:
-            switch key {
-            case "k" where command: toggleStatus(model.orderedSelection, cancel: option)
-            case "m" where command && shift: requestMove()
-            case "n" where command && !shift && !option: createTask()
-            case " " where flags.isEmpty: createTask()
-            default: return false
-            }
-        }
-        return true
-    }
-
-    public override func keyDown(with event: NSEvent) {
-        if !handleKey(event) { super.keyDown(with: event) }
-    }
-
-    /// 列表能执行的命令目录 ID（core/fixtures/commands/catalog.json）。B4 的 CommandRouter
-    /// 装进主菜单后，⌘↑ 这类键由它分派，以命令 ID 调 `perform`；没装时 `handleKey` 兜底。
+    /// 列表能执行的命令目录 ID（core/fixtures/commands/catalog.json）。按键由 B4 的 CommandRouter
+    /// 分派，以命令 ID 调 `perform`；列表自己不再拦截快捷键。
     public static let commandIDs: Set<String> = [
         "todo.create", "todo.create_below", "todo.open", "todo.save_close", "todo.complete", "todo.cancel",
         "todo.delete", "todo.move", "todo.move_up", "todo.move_down", "todo.move_top", "todo.move_bottom",
+        "select.first", "select.last", "select.extend_up", "select.extend_down", "select.extend_top",
+        "select.extend_bottom", "select.all",
     ]
 
     /// 按命令 ID 执行。返回 false 表示这个列表不处理该命令。
@@ -467,9 +439,53 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         case "todo.move_down": nudgeSelection(by: 1)
         case "todo.move_top": moveSelectionToEdge(top: true)
         case "todo.move_bottom": moveSelectionToEdge(top: false)
+        case "select.first": selectEdge(top: true, extend: false)
+        case "select.last": selectEdge(top: false, extend: false)
+        case "select.extend_up": extendSelection(by: -1)
+        case "select.extend_down": extendSelection(by: 1)
+        case "select.extend_top": selectEdge(top: true, extend: true)
+        case "select.extend_bottom": selectEdge(top: false, extend: true)
+        case "select.all": selectIDs(Set(model.taskRows.map(\.id)))
         default: return false
         }
         return true
+    }
+
+    /// 选中的任务，按列表顺序（批量命令用）。
+    public var selection: [TaskID] { model.orderedSelection }
+
+    /// 选中这些行（"在所属列表中显示"、快速查找跳到任务）。
+    public func selectIDs(_ ids: Set<TaskID>) {
+        if let edit = model.select(ids) { submit(edit) }
+        applySelection()
+        if let first = model.rows.firstIndex(where: { ids.contains($0.id) }) { table.scrollRowToVisible(first) }
+        onModelChange(model)
+    }
+
+    /// ⌥↑ / ⌥↓ 选第一项 / 最后一项；⌥⇧↑ / ⌥⇧↓ 从当前选中扩展到顶部 / 底部。
+    private func selectEdge(top: Bool, extend: Bool) {
+        let ids = model.taskRows.map(\.id)
+        guard let edge = top ? ids.first : ids.last else { return }
+        guard extend, let anchor = (top ? model.orderedSelection.last : model.orderedSelection.first),
+              let from = ids.firstIndex(of: anchor), let to = ids.firstIndex(of: edge) else {
+            selectIDs([edge])
+            return
+        }
+        selectIDs(Set(ids[min(from, to)...max(from, to)]))
+    }
+
+    /// ⇧↑ / ⇧↓：向上 / 向下多选一行。
+    private func extendSelection(by delta: Int) {
+        let ids = model.taskRows.map(\.id)
+        let selected = model.orderedSelection
+        guard let first = selected.first.flatMap(ids.firstIndex(of:)),
+              let last = selected.last.flatMap(ids.firstIndex(of:)) else {
+            if let start = delta < 0 ? ids.last : ids.first { selectIDs([start]) }
+            return
+        }
+        let next = delta < 0 ? first - 1 : last + 1
+        guard ids.indices.contains(next) else { return }
+        selectIDs(Set(selected).union([ids[next]]))
     }
 
     /// ⌘↑ / ⌘↓（UI06、UX11）。
@@ -635,6 +651,18 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func title(of view: ViewID) -> String {
         (try? store?.query(view).title) ?? "任务"
     }
+
+    /// 应用层（窗口控制器、测试）读模型。
+    public var modelForApp: TaskListModel { model }
+
+    /// 应用层测试：模拟在卡片里打字。
+    public func updateDraftForApp(title: String) {
+        guard let id = model.draft?.id else { return }
+        card(id, didChangeTitle: title)
+    }
+
+    /// 切换列表后让键盘焦点落在列表上。
+    public var tableForFocus: NSView { table }
 
     // MARK: 测试入口
 

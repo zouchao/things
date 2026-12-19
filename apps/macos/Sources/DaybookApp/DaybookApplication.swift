@@ -1,0 +1,137 @@
+// 应用启动（design.md §5、§6.1、§4.2）：
+// 1. 建数据目录，打开磁盘库（迁移、收尾被打断的恢复由核心负责）；
+// 2. 装主菜单（B4 的 CommandMenuBuilder）和按键监视器，FocusContext 由主窗口填写；
+// 3. DayClock：Launch（补归档、每日快照）、每分钟 Tick、唤醒、时区变化；
+// 4. 显示主窗口，但不激活应用、不抢前台。
+// 启动日志写到 stderr（`daybook:` 前缀），开发包验证和人工排查都看它。
+
+import AppKit
+import DaybookCommands
+import DaybookCoreStore
+import DaybookStore
+
+@MainActor
+public final class DaybookApplication: NSObject, NSApplicationDelegate {
+    public let paths: AppPaths
+    public let localizer: Localizer
+    public private(set) var store: CoreTaskStore?
+    public private(set) var main: MainWindowController?
+    public private(set) var router: CommandRouter?
+    private var keyMonitor: Any?
+    private var dayClock: DayClockDriver?
+    private var settings: SettingsWindowController?
+    private var help: ShortcutHelpWindowController?
+    /// `--smoke`：打开库、跑一遍完整流程后退出（开发包验证用，不显示窗口）。
+    private let smoke: Bool
+
+    public init(paths: AppPaths = .standard(), localizer: Localizer = .system,
+                arguments: [String] = CommandLine.arguments) {
+        self.paths = paths
+        self.localizer = localizer
+        smoke = arguments.contains { $0.hasPrefix("--smoke") }
+        super.init()
+    }
+
+    public static func log(_ message: String) {
+        FileHandle.standardError.write(Data("daybook: \(message)\n".utf8))
+    }
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            try launch()
+        } catch {
+            Self.log("launch failed: \(error)")
+            let alert = NSAlert()
+            let code = (error as? StoreError)?.code ?? "unknown"
+            alert.messageText = localizer["error.\(code)"] == "error.\(code)" ? localizer["error.unknown"] : localizer["error.\(code)"]
+            alert.informativeText = paths.library.path
+            if !smoke { alert.runModal() }
+            NSApp.terminate(nil)
+        }
+    }
+
+    func launch() throws {
+        try paths.prepare()
+        let store = try CoreTaskStore.open(at: paths.library)
+        self.store = store
+        Self.log("opened \(paths.library.path) today=\(store.today)")
+        if smoke {
+            try SmokeRun(store: store).run()
+            NSApp.terminate(nil)
+            return
+        }
+
+        let catalog = CommandCatalog.shared
+        let keymap = MacKeymap.standard
+        let dispatcher = KeyDispatcher(catalog: catalog, keymap: keymap)
+        let main = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher)
+        self.main = main
+        main.onSettings = { [weak self] in self?.showSettings() }
+        main.onShortcutHelp = { [weak self] in self?.showHelp() }
+
+        let router = CommandRouter(
+            dispatcher: dispatcher,
+            context: { [weak main] in main?.focusContext ?? FocusContext(view: .today, listFocused: false) },
+            perform: { [weak main] id in main?.handler.perform(id) },
+            typeTravel: { [weak main] text in main?.openQuickFind(typing: text) })
+        self.router = router
+        NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
+            .buildMainMenu(appName: "Daybook", router: router)
+        keyMonitor = router.installKeyMonitor()
+
+        let clock = DayClockDriver { [weak self] event in self?.dayClockEvent(event) }
+        dayClock = clock
+        clock.start()
+
+        // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
+        main.window?.orderFront(nil)
+    }
+
+    private func dayClockEvent(_ event: SystemEvent) {
+        guard let store else { return }
+        do {
+            let report = try store.notify(event)
+            if event != .tick || report.dayChanged {
+                Self.log("day clock \(event.rawValue): today=\(report.today) changed=\(report.dayChanged) "
+                    + "archived=\(report.archived.count) snapshot=\(report.snapshot?.path ?? "-")"
+                    + (report.snapshotError.map { " snapshot_error=\($0)" } ?? ""))
+            }
+            if let error = report.snapshotError {
+                main?.report(StoreError(code: error, message: "daily snapshot failed", retryable: true))
+            }
+        } catch {
+            Self.log("day clock \(event.rawValue) failed: \(error)")
+        }
+    }
+
+    private func showSettings() {
+        guard let store else { return }
+        if settings == nil {
+            let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer)
+            settings.onError = { [weak self] in self?.main?.report($0) }
+            self.settings = settings
+        }
+        settings?.showWindow(nil)
+        settings?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func showHelp() {
+        if help == nil {
+            let catalog = CommandCatalog.shared
+            help = ShortcutHelpWindowController(help: ShortcutHelp(catalog: catalog, keymap: .standard), localizer: localizer)
+        }
+        help?.window?.center()
+        help?.showWindow(nil)
+    }
+
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        // 正常退出：先把卡片里的修改提交（T03 "正常退出刷盘"），再断开核心。
+        main?.list.commitDraft()
+        dayClock?.stop()
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        store?.close()
+        Self.log("quit")
+    }
+}

@@ -47,24 +47,20 @@ final class TaskListControllerTests: XCTestCase {
         XCTAssertEqual(op, .move)
     }
 
-    func testReturnExpandsSelectedRowAndEscCollapsesIt() throws {
+    func testOpenExpandsSelectedRowAndSaveCloseCollapsesIt() throws {
         let (controller, table, latest) = makeController(3)
         table.selectRowIndexes([1], byExtendingSelection: false)
 
-        controller.keyDown(with: try key(36))
+        // 按键由主菜单的 CommandRouter 分派成命令 ID（见 KeyRouting）；这个不接数据源的 A1 控制器直接用 ID。
+        controller.perform(commandID: "todo.open")
         XCTAssertEqual(latest().expandedID, "t1")
         XCTAssertEqual(controller.tableView(table, heightOfRow: 1), TaskListModel.expandedHeight)
 
-        controller.keyDown(with: try key(53))
+        controller.perform(commandID: "todo.save_close")
         XCTAssertNil(latest().expandedID)
         XCTAssertEqual(controller.tableView(table, heightOfRow: 1), TaskListModel.rowHeight)
     }
 
-    private func key(_ code: UInt16) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                       windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
-                                       isARepeat: false, keyCode: code))
-    }
 }
 
 /// 只提供拖放回调会读的那部分 NSDraggingInfo。

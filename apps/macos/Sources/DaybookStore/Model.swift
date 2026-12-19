@@ -161,10 +161,12 @@ public struct TaskRow: Hashable, Sendable {
     public var isEveningToday: Bool
     /// 乐观并发的对象版本（design.md §2.1），写命令可以带上它。
     public var version: Int64
+    /// 项目本身也会作为一行出现在随时、某天、垃圾箱等列表里。
+    public var isProject: Bool
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
-                isInToday: Bool = false, isEveningToday: Bool = false, version: Int64 = 0) {
+                isInToday: Bool = false, isEveningToday: Bool = false, version: Int64 = 0, isProject: Bool = false) {
         self.id = id
         self.title = title
         self.notes = notes
@@ -176,6 +178,7 @@ public struct TaskRow: Hashable, Sendable {
         self.isInToday = isInToday
         self.isEveningToday = isEveningToday
         self.version = version
+        self.isProject = isProject
     }
 
     /// 开始日晚于截止日（requirements §2.2：提示冲突，确认后两个值都保留）。核心保留两个值，
