@@ -27,6 +27,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     public private(set) var quickAdd: QuickAddCoordinator?
     private var urls: URLHandler?
     private var ipc: IPCServerHandle?
+    /// C4：通知中心与提醒对账。代理在 applicationWillFinishLaunching 里装上（design.md §4.6）。
+    public private(set) var reminders: ReminderService?
     /// 启动完成前到达的链接（冷启动时系统先发 kAEGetURL），启动后依次处理。
     private var pendingURLs: [String] = []
     /// `--smoke`：打开库、跑一遍完整流程后退出（开发包验证用，不显示窗口）。
@@ -64,6 +66,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
 
     /// 链接事件在 didFinishLaunching 之前就会到，处理者必须更早装上（design.md §4.6 同理）。
     public func applicationWillFinishLaunching(_ notification: Notification) {
+        // 冒烟测试不碰通知中心：不装代理、不读权限、不弹授权请求。
+        if !smoke { reminders = ReminderService() }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleURL(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
@@ -116,6 +120,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         clock.start()
 
         startEntryPoints(store: store, main: main)
+        startReminders(store: store, main: main)
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
         main.window?.orderFront(nil)
@@ -144,6 +149,20 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 提醒对账（C4）：启动后第一次对账不请求权限；点击通知定位到任务。
+    private func startReminders(store: CoreTaskStore, main: MainWindowController) {
+        guard let reminders else { return }
+        reminders.reveal = { [weak main] id in main?.reveal(id) }
+        reminders.report = { [weak main] in main?.report($0) }
+        reminders.onStatus = { [weak self] status in
+            self?.main?.showReminderStatus(status)
+            self?.settings?.showReminderStatus(status)
+        }
+        main.reminders = reminders
+        main.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
+        reminders.start(store: store)
+    }
+
     /// 首次启用：用户切到 Daybook 时提示录制全局快捷键，可跳过（ui-design §7）。启动时不弹，免得抢前台。
     public func applicationDidBecomeActive(_ notification: Notification) {
         guard let quickAdd, quickAdd.binding.shouldOfferFirstRecording, let window = main?.window else { return }
@@ -167,6 +186,11 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         guard let store else { return }
         do {
             let report = try store.notify(event)
+            // 跨日、唤醒、时区变化即使没有数据变更也要重算触发时刻（design.md §4.2 第 2 步）。
+            if report.reconcileReminders {
+                reminders?.trigger(event == .timeZoneChanged ? .timeZone : event == .wake ? .wake
+                    : report.dayChanged ? .dayChanged : .launch)
+            }
             if event != .tick || report.dayChanged {
                 Self.log("day clock \(event.rawValue): today=\(report.today) changed=\(report.dayChanged) "
                     + "archived=\(report.archived.count) snapshot=\(report.snapshot?.path ?? "-")"
@@ -183,7 +207,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     private func showSettings(tab: String? = nil) {
         guard let store else { return }
         if settings == nil {
-            let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd)
+            let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
+                                                    reminders: reminders)
             settings.onError = { [weak self] in self?.main?.report($0) }
             self.settings = settings
         }
@@ -207,6 +232,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         // 正常退出：先把卡片里的修改提交（T03 "正常退出刷盘"），再断开核心。
         main?.list.commitDraft()
         dayClock?.stop()
+        reminders?.stop()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         ipc?.stop()
         store?.close()

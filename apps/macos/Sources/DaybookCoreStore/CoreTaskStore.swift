@@ -256,6 +256,7 @@ public final class CoreTaskStore: TaskStore {
         var report = DayReport(today: LocalDay(r.today) ?? today, dayChanged: r.dayChanged, archived: r.archived,
                                snapshot: r.snapshot.map(Self.snapshot), snapshotError: r.snapshotError)
         report.generated = r.generated
+        report.reconcileReminders = r.reconcileReminders
         return report
     }
 
@@ -448,6 +449,7 @@ public final class CoreTaskStore: TaskStore {
                               : ChecklistProgress(done: Int(r.checklistDone), total: Int(r.checklistTotal)),
                           headingID: r.headingId)
         row.repeatBadge = repeatBadge(r)
+        row.reminderTime = r.reminderTime
         return row
     }
 

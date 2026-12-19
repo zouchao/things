@@ -26,6 +26,8 @@ public protocol AppWindowActions: AnyObject {
     /// 选日期（Jump Start 的 M1 简化版：今天/今晚/明天/某天/随时与日期选择器）。
     func pickWhen(for ids: [TaskID])
     func pickDeadline(for ids: [TaskID])
+    /// ⇧⌘A：ReminderPicker（§5.8）。
+    func pickReminder(for ids: [TaskID])
     /// 删除项目前显示影响数量（UX07）；返回 true 表示用户确认。
     func confirmDelete(items: Int, headings: Int) -> Bool
     /// 原归属不存在：让用户选新归属（UX08）；nil 表示取消。
@@ -60,6 +62,7 @@ public protocol AppWindowActions: AnyObject {
 
 public extension AppWindowActions {
     func pickRepeat(for id: TaskID) {}
+    func pickReminder(for ids: [TaskID]) {}
     func confirmStopRepeat() -> Bool { true }
     func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
     func confirmEmptyTrash(items: Int, headings: Int) -> Bool { false }
@@ -128,7 +131,7 @@ public final class AppCommandHandler {
         "project.create", "area.create", "heading.create", "heading.create_from_selection",
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
-        "edit.paste", "quick_add.show",
+        "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
     ]
 
     /// 执行一条命令。
@@ -196,6 +199,15 @@ public final class AppCommandHandler {
             if !selection.isEmpty { window?.pickWhen(for: selection) }
         case "deadline.set":
             if !selection.isEmpty { window?.pickDeadline(for: selection) }
+        case "reminder.set":
+            // 预测行没有任务：提醒随规则（RepeatPicker），这里只对真实的项。
+            let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+            if !ids.isEmpty { window?.pickReminder(for: ids) }
+        case "reminder.clear":
+            let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+            if !ids.isEmpty { try store.clearReminder(ids) }
+        case "repeat.materialise":
+            break // 点击预测期次的通知时由 ReminderService 发出，作用于那一期，不作用于选中项
         case "todo.reorder":
             break // 只由拖放触发（B2 §5），键盘用 todo.move_up/down
         case "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder":

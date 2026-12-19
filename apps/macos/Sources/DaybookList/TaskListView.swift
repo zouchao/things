@@ -436,6 +436,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             // 清除排期回随时（§2.2），不回收件箱
             case .when: try store.setWhen([id], .anytime)
             case .deadline: try store.setDeadline([id], nil)
+            case .reminder: try (store as? ReminderEditing)?.clearReminder([id])
             }
         }
     }

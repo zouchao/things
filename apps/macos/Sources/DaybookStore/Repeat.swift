@@ -115,3 +115,46 @@ public struct RepeatOccurrence: Hashable, Sendable {
         self.reminderTime = reminderTime
     }
 }
+
+// MARK: - 提醒对账（C4、design.md §4.6）
+
+/// 核心 `plan_reminders` 的一条预约：键是 `item:<id>` 或 `occurrence:<rule>:<date>`，`fire` 是本地墙钟。
+public struct ReminderPlanEntry: Hashable, Sendable {
+    public let key: String
+    public let title: String
+    public let fire: String
+
+    public init(key: String, title: String, fire: String) {
+        self.key = key
+        self.title = title
+        self.fire = fire
+    }
+}
+
+/// 核心 `plan_reminders` 的结果。
+public struct ReminderPlanSummary: Hashable, Sendable {
+    public let add: [ReminderPlanEntry]
+    public let remove: [String]
+    public let update: [ReminderPlanEntry]
+    public let desired: Int
+    public let covered: Int
+    public let uncovered: Int
+    public let earliestUncovered: String?
+    public let beyondCapacity: Int
+    public let missed: Int
+    public let earliestMissed: String?
+
+    public init(add: [ReminderPlanEntry], remove: [String], update: [ReminderPlanEntry], desired: Int, covered: Int,
+                uncovered: Int, earliestUncovered: String?, beyondCapacity: Int, missed: Int, earliestMissed: String?) {
+        self.add = add
+        self.remove = remove
+        self.update = update
+        self.desired = desired
+        self.covered = covered
+        self.uncovered = uncovered
+        self.earliestUncovered = earliestUncovered
+        self.beyondCapacity = beyondCapacity
+        self.missed = missed
+        self.earliestMissed = earliestMissed
+    }
+}

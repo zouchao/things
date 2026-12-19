@@ -62,7 +62,7 @@ protocol TaskCardDelegate: AnyObject {
 
 /// 一行任务。折叠时是一行（复选框、星标、标题、备注图标、元信息），展开时变成卡片。
 final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelegate {
-    enum Chip { case when, deadline }
+    enum Chip { case when, deadline, reminder }
 
     weak var delegate: TaskCardDelegate?
     private(set) var rowID: TaskID = ""
@@ -78,6 +78,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private let meta = NSStackView()
     private let deadlineLabel = NSTextField(labelWithString: "")
     private let deadlineFlag = NSImageView()
+    /// 铃铛 + HH:MM（ui-design §5.8）。
+    private let reminderIcon = NSImageView()
+    private let reminderLabel = NSTextField(labelWithString: "")
     private let containerLabel = NSTextField(labelWithString: "")
     /// 「2/5」与标签名（T15、T16）。
     let checklistLabel = NSTextField(labelWithString: "")
@@ -101,6 +104,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private let notesScroll = NSScrollView()
     let whenChip = NSButton()
     let deadlineChip = NSButton()
+    let reminderChip = NSButton()
     let moveButton = NSButton()
     private var collapsedConstraints: [NSLayoutConstraint] = []
     private var expandedConstraints: [NSLayoutConstraint] = []
@@ -136,12 +140,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         repeatIcon.contentTintColor = Theme.fg2
         deadlineFlag.image = symbol("flag.fill", L10n["row.deadline"])
         deadlineFlag.contentTintColor = Theme.deadlineIcon
+        reminderIcon.image = symbol("bell", L10n["reminder.picker.title"])
+        reminderIcon.contentTintColor = Theme.fg2
 
         titleLabel.font = Theme.Font.body
         titleLabel.textColor = Theme.fg
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for label in [deadlineLabel, containerLabel, checklistLabel, tagsLabel] {
+        for label in [deadlineLabel, containerLabel, checklistLabel, tagsLabel, reminderLabel] {
             label.font = Theme.Font.meta
             label.textColor = Theme.fg2
         }
@@ -151,6 +157,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         meta.setCustomSpacing(12, after: checklistLabel)
         meta.addArrangedSubview(tagsLabel)
         meta.setCustomSpacing(12, after: tagsLabel)
+        meta.addArrangedSubview(reminderIcon)
+        meta.addArrangedSubview(reminderLabel)
+        meta.setCustomSpacing(12, after: reminderLabel)
         meta.addArrangedSubview(deadlineFlag)
         meta.addArrangedSubview(deadlineLabel)
         meta.setCustomSpacing(12, after: deadlineLabel)
@@ -190,13 +199,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesScroll.hasVerticalScroller = true
         notesScroll.autohidesScrollers = true
 
-        for chip in [whenChip, deadlineChip, moveButton, repeatChip] {
+        for chip in [whenChip, deadlineChip, reminderChip, moveButton, repeatChip] {
             chip.bezelStyle = .inline
             chip.font = Theme.Font.meta
             chip.target = self
         }
         whenChip.action = #selector(removeWhen)
         deadlineChip.action = #selector(removeDeadline)
+        reminderChip.action = #selector(removeReminder)
         moveButton.image = symbol("arrow.right", L10n["command.todo.move"])
         moveButton.title = ""
         moveButton.toolTip = "\(L10n["command.todo.move"])  ⇧⌘M"
@@ -221,7 +231,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         newChecklistField.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
         notesView.onPaste = { [weak self] text in self?.onPaste?(text, .notes) ?? false }
-        for view in [titleField, notesScroll, checklistStack, whenChip, deadlineChip, moveButton, repeatChip] as [NSView] {
+        for view in [titleField, notesScroll, checklistStack, whenChip, deadlineChip, reminderChip, moveButton, repeatChip] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -265,6 +275,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             whenChip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
             deadlineChip.leadingAnchor.constraint(equalTo: whenChip.trailingAnchor, constant: 8),
             deadlineChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            reminderChip.leadingAnchor.constraint(equalTo: deadlineChip.trailingAnchor, constant: 8),
+            reminderChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
             moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
             moveButton.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
             repeatChip.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -8),
@@ -278,7 +290,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // Tab 顺序（UI04）：标题 → 备注 →（清单，T15 再加）→ 芯片 → 按钮。
         // 标题和备注里的 Tab 由 focusNext 按 cardTabOrder 处理；按钮之间靠 key view 链
         whenChip.nextKeyView = deadlineChip
-        deadlineChip.nextKeyView = repeatChip
+        deadlineChip.nextKeyView = reminderChip
+        reminderChip.nextKeyView = repeatChip
         repeatChip.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
     }
@@ -298,6 +311,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if !checklistStack.isHidden { order += checklistRows.map(\.field) + [newChecklistField] }
         if !whenChip.isHidden { order.append(whenChip) }
         if !deadlineChip.isHidden { order.append(deadlineChip) }
+        if !reminderChip.isHidden { order.append(reminderChip) }
         if !repeatChip.isHidden { order.append(repeatChip) }
         order.append(moveButton)
         return order
@@ -344,6 +358,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             deadlineFlag.isHidden = true
             deadlineLabel.isHidden = true
         }
+        reminderIcon.isHidden = row.reminderTime == nil
+        reminderLabel.isHidden = row.reminderTime == nil
+        reminderLabel.stringValue = row.reminderTime ?? ""
         containerLabel.isHidden = row.containerTitle == nil
         containerLabel.stringValue = row.containerTitle ?? ""
         checklistLabel.isHidden = row.checklistText == nil
@@ -359,6 +376,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         case nil: nil
         }
         let parts = [title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+                     row.reminderTime.map { L10n.format("row.reminder_spoken", $0) },
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle,
                      row.checklistText.map { "\(L10n["card.checklist"]) \($0)" },
                      row.tagTitles.isEmpty ? nil : "\(L10n["card.tags"]) \(row.tagTitles.joined(separator: ", "))"]
@@ -413,6 +431,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         deadlineChip.isHidden = deadline == nil
         deadlineChip.title = deadline.map { "⚑ \($0) ×" } ?? ""
         deadlineChip.setAccessibilityLabel(deadline.map { L10n.format("card.remove_deadline", $0) })
+        // 日期芯片旁的铃铛 + HH:MM（§5.8），× 只移除提醒、不动日期。
+        let reminder = task?.status == .open ? task?.reminderTime : nil
+        reminderChip.isHidden = reminder == nil
+        reminderChip.title = reminder.map { "\(L10n.format("reminder.chip", $0)) ×" } ?? ""
+        reminderChip.setAccessibilityLabel(reminder.map { L10n.format("card.remove_reminder", $0) })
     }
 
     /// 卡片里的清单；nil 表示数据源不支持清单（不显示）。
@@ -470,6 +493,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     @objc private func removeWhen() { delegate?.card(rowID, didRemoveChip: .when) }
     @objc private func removeDeadline() { delegate?.card(rowID, didRemoveChip: .deadline) }
+    @objc private func removeReminder() { delegate?.card(rowID, didRemoveChip: .reminder) }
     @objc private func requestMove() { delegate?.cardDidRequestMove(rowID) }
     @objc private func openTemplate() { delegate?.cardDidRequestTemplate(rowID) }
 

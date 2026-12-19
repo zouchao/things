@@ -1,0 +1,236 @@
+// C4：提醒的应用层接线（design.md §4.6、ui-design §5.8）。真实核心（内存库）+ 假的通知中心：
+// ⇧⌘A 打开 ReminderPicker、设置后行上显示铃铛、撤销后对账回到原预约、关闭停止预约、
+// 点击通知（普通项与预测期次）定位、启动对账不弹权限请求、权限被拒时提示未覆盖。
+
+import AppKit
+import DaybookCommands
+import DaybookCoreStore
+import DaybookList
+import DaybookPlatform
+import DaybookStore
+import XCTest
+@testable import DaybookApp
+
+/// 假的通知中心：权限、待触发的预约和上限都可控。
+@MainActor
+final class FakeCenter: NotificationCenterClient {
+    var status: NotificationPermission = .authorized
+    var pending: [ScheduledNotification] = []
+    var limit = 64
+    var requested = 0
+
+    func permission() async -> NotificationPermission { status }
+    func requestPermission() async -> Bool {
+        requested += 1
+        status = .authorized
+        return true
+    }
+    func pendingNotifications() async -> [ScheduledNotification] { pending }
+    func add(_ n: ScheduledNotification) async throws {
+        guard status.allowsBooking else { throw StoreError.invalid("not allowed") }
+        pending.removeAll { $0.identifier == n.identifier }
+        guard pending.count < limit else { throw StoreError.invalid("full") }
+        pending.append(n)
+    }
+    func remove(_ identifiers: [String]) { pending.removeAll { identifiers.contains($0.identifier) } }
+}
+
+@MainActor
+private final class PickerWindow: AppWindowActions {
+    var currentView: ViewID = .today
+    var reminderPicks: [[TaskID]] = []
+    func show(_ view: ViewID) {}
+    func moveSidebarSelection(by delta: Int) {}
+    func openQuickFind(typing: String?) {}
+    func showShortcutHelp() {}
+    func showSettings() {}
+    func toggleToolbar() {}
+    func showMove(_ ids: [TaskID]) {}
+    func pickWhen(for ids: [TaskID]) {}
+    func pickDeadline(for ids: [TaskID]) {}
+    func pickReminder(for ids: [TaskID]) { reminderPicks.append(ids) }
+    func confirmDelete(items: Int, headings: Int) -> Bool { true }
+    func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? { nil }
+    func warnDateConflict(_ conflict: DateConflict, title: String) {}
+    func report(_ error: Error) {}
+    func askTitle(prompt: String) -> String? { nil }
+}
+
+@MainActor
+final class ReminderWiringTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+
+    /// 等对账跑完：对账在 Task 里异步执行。
+    private func settle(_ service: ReminderService, _ center: FakeCenter, until done: () -> Bool = { false }) async {
+        for _ in 0..<200 {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 1_000_000)
+            if done() { return }
+        }
+    }
+
+    /// 本地 2026-12-18 08:00，和内存库的今天一致。
+    private var morning: Date {
+        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 8))!
+    }
+
+    private func service(_ store: CoreTaskStore, _ center: FakeCenter) -> ReminderService {
+        let morning = self.morning
+        let s = ReminderService(center: center, clock: { morning })
+        s.start(store: store)
+        return s
+    }
+
+    func testReminderCommandsAreHandledEnabledAndBound() {
+        let handler = AppCommandHandler(store: try! CoreTaskStore.inMemory(today: d), window: nil, list: { nil })
+        for id in ["reminder.set", "reminder.clear", "repeat.materialise"] {
+            XCTAssertTrue(handler.handles(id), id)
+            XCTAssertEqual(CommandCatalog.shared[id]?.isEnabled, true, "\(id) is delivered early")
+        }
+        XCTAssertEqual(MacKeymap.standard.binding(for: "reminder.set")?.chords.first?.display, "⇧⌘A")
+    }
+
+    func testShiftCommandAOpensThePickerForRealRowsOnly() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let list = TaskListController(store: store, view: .today)
+        _ = list.view
+        let window = PickerWindow()
+        let handler = AppCommandHandler(store: store, window: window, list: { list })
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        list.selectIDs([a])
+        handler.perform("reminder.set")
+        XCTAssertEqual(window.reminderPicks, [[a]])
+        try store.setReminder([a], time: "18:00")
+        handler.perform("reminder.clear")
+        XCTAssertNil(try store.task(a).reminderTime)
+    }
+
+    func testPickerSetsTheTimeAndSchedulesAnUndatedItemForToday() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
+        var result: ReminderPickerController.Result?
+        let picker = ReminderPickerController(localizer: Localizer(languages: ["zh-Hans"]),
+                                              model: ReminderPickerModel(rows: [try store.task(a)])) { result = $0 }
+        _ = picker.view
+        picker.input.stringValue = "25:00"
+        picker.confirm()
+        XCTAssertNil(result, "invalid time keeps the picker open")
+        XCTAssertNotNil(picker.hintText)
+        picker.input.stringValue = "930"
+        picker.confirm()
+        XCTAssertEqual(result, .set("09:30"))
+        try store.setReminder([a], time: "09:30")
+        let row = try store.task(a)
+        XCTAssertEqual(row.reminderTime, "09:30")
+        XCTAssertEqual(row.when, .on(d, evening: false), "no date → scheduled for today (§5.8)")
+        // 行上显示铃铛 + HH:MM。
+        XCTAssertEqual(TaskListModel.Row(row, view: .today, today: d).reminderTime, "09:30")
+        try store.setStatus([a], .completed)
+        XCTAssertNil(TaskListModel.Row(try store.task(a), view: .today, today: d).reminderTime, "closed rows show no bell")
+    }
+
+    func testJumpStartHasTheAddReminderRow() {
+        var choice: DatePickerController.Choice?
+        let picker = DatePickerController(localizer: Localizer(languages: ["zh-Hans"]), mode: .when, today: d) { choice = $0 }
+        _ = picker.view
+        picker.pickReminder()
+        XCTAssertEqual(choice, .reminder)
+    }
+
+    func testStoreChangesAndUndoAreReconciledWithoutAskingForPermission() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let center = FakeCenter()
+        center.status = .authorized
+        let a = try store.create(title: "牙医", notes: "", in: .today, after: nil)
+        let s = service(store, center)
+        try store.setReminder([a], time: "23:30")
+        await settle(s, center) { center.pending.count == 1 }
+        XCTAssertEqual(center.pending.map(\.identifier), ["item:\(a)"])
+        XCTAssertEqual(center.pending.first?.userInfo["url"], "daybook://show?id=\(a)")
+
+        try store.setStatus([a], .completed)
+        await settle(s, center) { center.pending.isEmpty }
+        XCTAssertTrue(center.pending.isEmpty, "closing stops the reminder")
+        try store.undo()
+        await settle(s, center) { center.pending.count == 1 }
+        XCTAssertEqual(center.pending.map(\.identifier), ["item:\(a)"], "undo brings it back")
+        XCTAssertEqual(center.requested, 0)
+    }
+
+    func testLaunchNeverRequestsPermissionAndDeniedShowsUncovered() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        try store.setReminder([a], time: "23:30")
+        for status in [NotificationPermission.notDetermined, .denied] {
+            let center = FakeCenter()
+            center.status = status
+            let s = service(store, center)
+            await settle(s, center) { s.status.uncovered == 1 }
+            XCTAssertEqual(center.requested, 0, "\(status): no prompt on launch")
+            XCTAssertTrue(center.pending.isEmpty)
+            XCTAssertEqual(s.status.permission, status)
+            XCTAssertEqual(s.status.uncovered, 1)
+            s.stop()
+        }
+    }
+
+    func testBannerShowsUncoveredCountAndEarliest() throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        var status = ReminderStatus()
+        status.permission = .denied
+        status.desired = 2
+        status.uncovered = 2
+        status.earliestUncovered = "2026-12-18T20:00"
+        main.showReminderStatus(status)
+        XCTAssertEqual(main.reminderBanner.text, "2 个提醒未能交给系统，最早 今天 20:00")
+        status.uncovered = 0
+        main.showReminderStatus(status)
+        XCTAssertNil(main.reminderBanner.text)
+        status.missed = 1
+        status.earliestMissed = "2026-12-18T09:00"
+        main.showReminderStatus(status)
+        XCTAssertEqual(main.reminderBanner.text, "错过了 1 个提醒，最早 今天 09:00")
+        main.window?.close()
+    }
+
+    func testClickingAnItemOrAnOccurrenceReveals() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let center = FakeCenter()
+        let s = service(store, center)
+        var revealed: [TaskID] = []
+        s.reveal = { revealed.append($0) }
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        s.clicked(["key": "item:\(a)", "url": "daybook://show?id=\(a)"])
+        XCTAssertEqual(revealed, [a])
+
+        let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO", reminderTime: "09:30"))
+        let rule = try store.repeatRule(t).id
+        s.clicked(["key": "occurrence:\(rule):2026-12-28"])
+        XCTAssertEqual(revealed.count, 2)
+        let copy = try store.task(revealed[1])
+        XCTAssertEqual(copy.repeatBadge?.occurrence, LocalDay(year: 2026, month: 12, day: 28))
+        XCTAssertEqual(copy.status, .open, "materialised, not completed")
+        // 再点一次同一期：不再生成第二份。
+        s.clicked(["key": "occurrence:\(rule):2026-12-28"])
+        XCTAssertEqual(revealed[2], revealed[1])
+        XCTAssertEqual(try store.repeatCopies(of: t).filter { $0.repeatBadge?.occurrence?.description == "2026-12-28" }.count, 1)
+    }
+
+    func testClicksBeforeTheLibraryOpensAreKept() throws {
+        let center = FakeCenter()
+        let morning = self.morning
+        let s = ReminderService(center: center, clock: { morning })
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        var revealed: [TaskID] = []
+        s.reveal = { revealed.append($0) }
+        s.clicked(["key": "item:\(a)"])
+        XCTAssertTrue(revealed.isEmpty)
+        s.start(store: store)
+        XCTAssertEqual(revealed, [a], "a cold-start click is delivered once the library is open")
+    }
+}

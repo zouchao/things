@@ -15,6 +15,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
         case deadline(LocalDay?)
         /// Jump Start 输入框里的文字，交给核心解析。
         case text(String)
+        /// Jump Start 的「添加提醒」（ui-design §5.3）：关掉日期弹窗，打开 ReminderPicker。
+        case reminder
     }
 
     private let localizer: Localizer
@@ -70,6 +72,11 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
         row.alignment = .leading
         var views: [NSView] = [row, picker, ok]
         if mode == .when {
+            // 日历下面：🔔 添加提醒（§5.3）。
+            let reminder = NSButton(title: "🔔 " + localizer["reminder.jump_start"], target: self, action: #selector(pickReminder))
+            reminder.bezelStyle = .recessed
+            reminder.setAccessibilityIdentifier("jumpstart.reminder")
+            views.append(reminder)
             input.placeholderString = localizer["jump_start.placeholder"]
             input.delegate = self
             input.setAccessibilityLabel(localizer["command.when.jump_start"])
@@ -159,6 +166,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     @objc private func pickSomeday() { done(.when(.someday)) }
     @objc private func pickAnytime() { done(.when(.anytime)) }
     @objc private func clearDeadline() { done(.deadline(nil)) }
+    @objc func pickReminder() { done(.reminder) }
 
     @objc private func pickDate() {
         let day = LocalDay.today(now: picker.dateValue)

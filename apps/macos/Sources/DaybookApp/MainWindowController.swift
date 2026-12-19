@@ -10,6 +10,7 @@ import AppKit
 import DaybookCommands
 import DaybookCoreStore
 import DaybookList
+import DaybookPlatform
 import DaybookQuickFind
 import DaybookSidebar
 import DaybookStore
@@ -32,6 +33,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 打开设置、帮助面板：交给 AppDelegate（它持有这些窗口）。
     public var onSettings: (() -> Void)?
     public var onShortcutHelp: (() -> Void)?
+    /// 提醒（C4）：对账与权限请求；应用启动后设置。
+    public var reminders: ReminderService?
+    public var onReminderSettings: (() -> Void)?
+    let reminderBanner: ReminderBanner
+    /// 用户点了「知道了」时的状态：同样的未覆盖数量不再提示，错过汇总只显示一次。
+    private var dismissedReminderStatus: ReminderStatus?
     public var handler: AppCommandHandler!
 
     public static let defaultContentSize = NSSize(width: 960, height: 640)
@@ -44,6 +51,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         self.localizer = localizer
         self.dispatcher = dispatcher
         headerBar = ListHeaderBar(localizer: localizer)
+        reminderBanner = ReminderBanner(localizer: localizer)
         sidebar = SidebarController(store: store, defaults: defaults)
         list = TaskListController(store: store, view: .today)
         let window = DaybookWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
@@ -74,6 +82,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         content.list = list
         content.toolbar = toolbar
         content.header = headerBar
+        content.banner = reminderBanner
+        reminderBanner.onSettings = { [weak self] in self?.onReminderSettings?() }
+        reminderBanner.onDismiss = { [weak self] in
+            guard let self else { return }
+            self.dismissedReminderStatus = self.reminders?.status
+            self.reminderBanner.show(nil)
+        }
         list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
         list.onConfirmRemaining = { [weak self] n in
             guard let self else { return .none }
@@ -227,10 +242,49 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             switch choice {
             case .when(let when): try store.setWhen(ids, when)
             case .text(let text): try store.jumpStart(ids, text: text)
+            case .reminder: pickReminder(for: ids); return
             case .deadline: return
             }
             handler.warnConflicts(ids)
         } catch { report(error) }
+    }
+
+    /// ⇧⌘A：ReminderPicker（§5.8）。没有计划日期的项同时安排到今天，标题提示。
+    /// 第一次设置提醒时请求通知权限（用户操作之后，不在启动时）。
+    public func pickReminder(for ids: [TaskID]) {
+        let rows = ids.compactMap { try? store.task($0) }
+        guard !rows.isEmpty else { return }
+        let picker = ReminderPickerController(localizer: localizer, model: ReminderPickerModel(rows: rows)) { [weak self] result in
+            guard let self else { return }
+            self.closePopover()
+            guard let result else { return }
+            do {
+                switch result {
+                case .set(let time):
+                    try self.store.setReminder(ids, time: time)
+                    if self.reminders?.status.permission == .notDetermined { self.reminders?.requestPermission() }
+                case .remove: try self.store.clearReminder(ids)
+                }
+            } catch { self.report(error) }
+        }
+        present(picker, kind: .reminder, size: NSSize(width: 340, height: 160))
+    }
+
+    /// 对账状态：未覆盖时在列表上方提示数量与最早时刻；错过的汇总一次（design.md §4.6）。
+    func showReminderStatus(_ status: ReminderStatus) {
+        let today = store.today
+        if status.missed > 0 {
+            reminderBanner.show(ReminderBannerText.missed(count: status.missed, earliest: status.earliestMissed, today: today))
+            return
+        }
+        if let dismissed = dismissedReminderStatus, dismissed.uncovered == status.uncovered,
+           dismissed.earliestUncovered == status.earliestUncovered {
+            return
+        }
+        // 权限尚未决定时不提示：用户还没设置过提醒或还没被请求过。
+        let text = status.permission == .notDetermined && status.desired == 0 ? nil
+            : ReminderBannerText.uncovered(count: status.uncovered, earliest: status.earliestUncovered, today: today)
+        reminderBanner.show(text)
     }
 
     public func pickDeadline(for ids: [TaskID]) {
@@ -559,6 +613,7 @@ final class ContentViewController: NSViewController {
     var list: TaskListController!
     var toolbar: BottomToolbarView!
     var header: ListHeaderBar!
+    var banner: ReminderBanner!
 
     override func loadView() {
         let root = NSView()
@@ -570,6 +625,8 @@ final class ContentViewController: NSViewController {
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         header.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(header)
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(banner)
         root.addSubview(listView)
         root.addSubview(toolbar)
         // 列表在内容区里最宽 720、居中；内容区本身随窗口变宽。
@@ -583,7 +640,10 @@ final class ContentViewController: NSViewController {
             header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: 28),
-            listView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            banner.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            banner.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 8),
+            banner.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -8),
+            listView.topAnchor.constraint(equalTo: banner.bottomAnchor),
             listView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             listView.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor),
             listView.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor),
