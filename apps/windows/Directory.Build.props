@@ -1,0 +1,11 @@
+<Project>
+  <!-- apps/windows 下所有 C# 项目的公共设置。 -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- Rust 核心动态库所在目录；脚本用 cargo build 生成，可用 -p:DaybookNativeDir=... 覆盖 -->
+    <DaybookNativeDir Condition="'$(DaybookNativeDir)' == ''">$(MSBuildThisFileDirectory)../../core/target/debug/</DaybookNativeDir>
+  </PropertyGroup>
+</Project>

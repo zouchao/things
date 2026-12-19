@@ -1,0 +1,5 @@
+# uniffi-bindgen-cs 的配置（scripts/csharp-binding-smoke.sh 用 --config 传入）。
+[bindings.csharp]
+namespace = "Daybook.Core"
+# 默认生成 internal；WinUI 应用在另一个程序集里，所以导出 public。
+access_modifier = "public"

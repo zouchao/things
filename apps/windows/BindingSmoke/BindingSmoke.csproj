@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 最小控制台：C# 调用 Rust 核心走一遍创建 → 完成 → 查询 → 错误，对应 apps/macos/BindingSmoke。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Daybook.Core/Daybook.Core.csproj" />
+  </ItemGroup>
+</Project>
