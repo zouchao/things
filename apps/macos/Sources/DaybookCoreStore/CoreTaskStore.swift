@@ -85,7 +85,13 @@ public final class CoreTaskStore: TaskStore {
     public func setStatus(_ ids: [TaskID], _ status: TaskStatus) throws {
         switch status {
         case .open: try execute(.reopen(ids: ids))
-        case .completed: try execute(.complete(ids: ids))
+        case .completed:
+            // 计划视图里的预测行（`模板ID@期次`）没有对应的任务：勾选即「按期次取出或建副本 + 完成」（C1）。
+            if ids.count == 1, let (template, day) = Self.forecastKey(ids[0]) {
+                try execute(.completeOccurrence(id: template, date: day.description))
+            } else {
+                try execute(.complete(ids: ids))
+            }
         case .canceled: try execute(.cancel(ids: ids))
         }
     }
@@ -246,8 +252,10 @@ public final class CoreTaskStore: TaskStore {
     @discardableResult
     public func notify(_ event: SystemEvent) throws -> DayReport {
         let r = try Self.wrap { try core.notifySystemEvent(event: event.rawValue) }
-        return DayReport(today: LocalDay(r.today) ?? today, dayChanged: r.dayChanged, archived: r.archived,
-                         snapshot: r.snapshot.map(Self.snapshot), snapshotError: r.snapshotError)
+        var report = DayReport(today: LocalDay(r.today) ?? today, dayChanged: r.dayChanged, archived: r.archived,
+                               snapshot: r.snapshot.map(Self.snapshot), snapshotError: r.snapshotError)
+        report.generated = r.generated
+        return report
     }
 
     /// 测试：把时钟改到 `day` 再发一次 Tick（跨零点、唤醒后的效果）。
@@ -279,6 +287,99 @@ public final class CoreTaskStore: TaskStore {
     }
 
     var coreForTesting: DaybookCore { core }
+
+    // MARK: 重复（C1，requirements §2.4）
+
+    /// 设置重复：任务或项目变成模板（⇧⌘R）。今天就有的期次随命令一起生成。
+    public func setRepeat(_ id: TaskID, _ setting: RepeatSetting) throws {
+        try execute(.setRepeat(id: id, spec: Self.spec(setting)))
+    }
+
+    /// 改规则（模板或副本均可），只影响未生成的期次。不能批量（§2.4）。
+    public func editRepeat(_ id: TaskID, _ setting: RepeatSetting) throws {
+        try execute(.editRepeat(id: id, spec: Self.spec(setting)))
+    }
+
+    public func pauseRepeat(_ ids: [TaskID]) throws { try execute(.pauseRepeat(ids: ids)) }
+
+    /// 恢复。`next`：完成后模式取消后暂停的，恢复时选的下一日（默认今天）。
+    public func resumeRepeat(_ ids: [TaskID], next: LocalDay? = nil) throws {
+        try execute(.resumeRepeat(ids: ids, next: next?.description))
+    }
+
+    /// 停止：模板转普通项，保留已有副本。
+    public func stopRepeat(_ ids: [TaskID]) throws { try execute(.stopRepeat(ids: ids)) }
+
+    /// 创建下一份，返回副本 ID。
+    @discardableResult
+    public func createNextOccurrence(_ id: TaskID) throws -> TaskID {
+        guard let made = try execute(.createNextOccurrence(id: id)).createdId else {
+            throw StoreError.invalid("no next occurrence")
+        }
+        return made
+    }
+
+    /// 跳过期次 `day`（期次键，不是出现日）。
+    public func skipOccurrence(_ id: TaskID, on day: LocalDay) throws {
+        try execute(.skipOccurrence(id: id, date: day.description))
+    }
+
+    /// 提前完成期次 `day`：按期次键取出或建副本并完成，返回副本 ID。
+    @discardableResult
+    public func completeOccurrence(_ id: TaskID, on day: LocalDay) throws -> TaskID? {
+        try execute(.completeOccurrence(id: id, date: day.description)).createdId
+    }
+
+    /// 模板或副本的规则；普通项抛 `not_found`。
+    public func repeatRule(_ id: TaskID) throws -> RepeatRuleInfo {
+        let r = try Self.wrap { try core.repeatRule(id: id) }
+        return RepeatRuleInfo(
+            id: r.id, templateID: r.templateId, state: RepeatState(rawValue: r.state) ?? .active,
+            setting: RepeatSetting(mode: RepeatMode(rawValue: r.mode) ?? .schedule, rule: r.rrule,
+                                   anchor: LocalDay(r.anchorDate), leadDays: r.leadDays.map(Int.init), reminderTime: r.reminderTime),
+            until: r.untilDate.flatMap(LocalDay.init), remaining: r.remainingCount.map(Int.init),
+            nextDate: r.nextDate.flatMap(LocalDay.init))
+    }
+
+    /// 一个模板（或副本所属模板）已生成的副本，按期次。
+    public func repeatCopies(of id: TaskID) throws -> [TaskRow] {
+        let rule = try repeatRule(id)
+        let today = self.today
+        return try Self.wrap { try core.repeatCopies(ruleId: rule.id) }.map { Self.row($0, today: today) }
+    }
+
+    /// 「重复任务」列表：未回收的模板。
+    public func repeatTemplates() throws -> [TaskRow] {
+        let today = self.today
+        return try Self.wrap { try core.repeatTemplates() }.map { Self.row($0, today: today) }
+    }
+
+    /// RepeatPicker 实时预览：固定日程最多 4 次；完成后模式一次（今天完成 → 下次）。
+    public func repeatPreview(_ setting: RepeatSetting) throws -> [RepeatPreviewItem] {
+        try Self.wrap { try core.repeatPreview(spec: Self.spec(setting)) }.compactMap { p in
+            guard let o = LocalDay(p.occurrenceDate), let a = LocalDay(p.appear) else { return nil }
+            return RepeatPreviewItem(occurrence: o, appear: a, deadline: p.deadline.flatMap(LocalDay.init))
+        }
+    }
+
+    /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未生成也未跳过的期次。
+    public func occurrences(from: LocalDay, to: LocalDay) throws -> [RepeatOccurrence] {
+        try Self.wrap { try core.occurrencesBetween(from: from.description, to: to.description) }.compactMap { o in
+            guard let key = LocalDay(o.occurrenceDate), let appear = LocalDay(o.appear) else { return nil }
+            return RepeatOccurrence(ruleID: o.ruleId, templateID: o.templateId, title: o.title, occurrence: key, appear: appear,
+                                    deadline: o.deadline.flatMap(LocalDay.init), reminderTime: o.reminderTime)
+        }
+    }
+
+    /// 测试：只改时钟，不发 DayClock 事件。
+    public func setToday(_ day: LocalDay) throws {
+        try Self.wrap { try core.setToday(day: day.description) }
+    }
+
+    private static func spec(_ s: RepeatSetting) -> FfiRepeatSpec {
+        FfiRepeatSpec(mode: s.mode.rawValue, rrule: s.rule, anchor: s.anchor?.description,
+                      leadDays: s.leadDays.map(Int64.init), reminderTime: s.reminderTime)
+    }
 
     // MARK: 变更投递
 
@@ -340,12 +441,30 @@ public final class CoreTaskStore: TaskStore {
         default: .inbox
         }
         let container: Container = if let p = r.projectId { .project(p) } else if let a = r.areaId { .area(a) } else { .none }
-        return TaskRow(id: r.id, title: r.title, notes: r.notes, status: TaskStatus(rawValue: r.status) ?? .open,
-                       when: when, deadline: r.deadline.flatMap(LocalDay.init), container: container,
-                       containerTitle: r.containerTitle, isInToday: r.inToday,
-                       // 今晚组只在计划日当晚（核心的 is_evening_today 用的是同一个比较）。
-                       isEveningToday: r.evening && r.startDate == today.description, version: r.version,
-                       isProject: r.kind == "project")
+        var row = TaskRow(id: r.id, title: r.title, notes: r.notes, status: TaskStatus(rawValue: r.status) ?? .open,
+                          when: when, deadline: r.deadline.flatMap(LocalDay.init), container: container,
+                          containerTitle: r.containerTitle, isInToday: r.inToday,
+                          // 今晚组只在计划日当晚（核心的 is_evening_today 用的是同一个比较）。
+                          isEveningToday: r.evening && r.startDate == today.description, version: r.version,
+                          isProject: r.kind == "project")
+        row.repeatBadge = repeatBadge(r)
+        return row
+    }
+
+    static func repeatBadge(_ r: FfiItemRow) -> RepeatBadge? {
+        let occurrence = r.occurrenceDate.flatMap(LocalDay.init)
+        switch (r.repeatKind, r.repeatTemplateId, occurrence) {
+        case ("template", _, _): return r.repeatRuleId.map { .template(ruleID: $0) }
+        case ("copy", let t?, let d?): return .copy(templateID: t, occurrence: d)
+        case ("forecast", let t?, let d?): return .forecast(templateID: t, occurrence: d)
+        default: return nil
+        }
+    }
+
+    /// 预测行的 ID 是 `模板ID@期次`（核心约定）。
+    static func forecastKey(_ id: TaskID) -> (TaskID, LocalDay)? {
+        guard let at = id.lastIndex(of: "@"), let day = LocalDay(String(id[id.index(after: at)...])) else { return nil }
+        return (String(id[..<at]), day)
     }
 
     static func snapshot(_ s: FfiSnapshot) -> SnapshotRecord {

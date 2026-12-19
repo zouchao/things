@@ -57,6 +57,8 @@ public struct TaskListModel: Sendable {
         public var deadline: RowFormat.Deadline?
         /// 所属项目或领域，只在聚合视图里显示。
         public var containerTitle: String?
+        /// 重复样式（ui-design §5.1）：预测行虚线框、副本实线框、模板循环箭头。
+        public var repeatStyle: RepeatStyle?
 
         public init(id: String, title: String) {
             self.id = id
@@ -76,6 +78,7 @@ public struct TaskListModel: Sendable {
             case .project, .area: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
+            repeatStyle = row.repeatBadge.map(RepeatStyle.init)
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {
