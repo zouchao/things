@@ -1,15 +1,28 @@
 //! 重放 `core/fixtures/contract/*.json`。样例只用稳定字符串（命令 ID、视图名、错误码），
 //! 所以 Swift / C# 绑定可以写同样的重放器、读同一批文件。
+//!
+//! 步骤类型：
+//! - `do`：执行一条命令（字段见 `build_command`），可带 `save_created_as`、`expect_error`、
+//!   `expect_change`（`revision` 可省略，`lists` 可省略）、`expect_no_change`。
+//! - `query`：A0 的扁平查询，`expect_rows` 逐行比较四个字段。
+//! - `view`：带分组的查询，`expect_sections` 比较分组的 kind/date 与行数，行里只比较列出的字段。
+//! - `expect_history`：撤销/重做菜单状态。
+//! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
+//! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use daybook_core::{Command, Core, CoreError, FixedClock, Outcome, Status, TodoRow, View};
+use daybook_core::{
+    ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ListKey, ListTarget, LogMode,
+    ManualClock, NewTodo, Outcome, Section, SectionKind, Status, SystemEvent, TodoRow, View,
+    ViewKey, When,
+};
 use serde_json::Value;
 
 #[test]
 fn every_contract_fixture_replays() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/contract");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/contract");
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .expect("fixture dir")
         .map(|e| e.unwrap().path())
@@ -23,17 +36,19 @@ fn every_contract_fixture_replays() {
     }
 }
 
+type Aliases = HashMap<String, String>;
+
 fn replay(fixture: &Value) -> Result<(), String> {
-    let clock = &fixture["clock"];
-    let core = Core::open_in_memory(FixedClock::at(
-        str_of(&clock["day"]),
-        str_of(&clock["time"]),
-    ))
-    .map_err(|e| e.to_string())?;
-    let mut aliases: HashMap<String, String> = HashMap::new();
+    let clock = ManualClock::new(str_of(&fixture["clock"]["day"]));
+    let core = Core::open_in_memory(clock.clone()).map_err(|e| e.to_string())?;
+    let changes: Arc<Mutex<Vec<ChangeSet>>> = Arc::default();
+    let sink = changes.clone();
+    core.subscribe(Box::new(move |c| sink.lock().unwrap().push(c.clone())));
+    let mut aliases = Aliases::new();
 
     for (n, step) in fixture["steps"].as_array().unwrap().iter().enumerate() {
         let at = |msg: String| format!("step {n}: {msg}");
+        let before = changes.lock().unwrap().len();
         if let Some(action) = step.get("do") {
             let command = build_command(action, &aliases).map_err(at)?;
             check_command_id(action, &command).map_err(at)?;
@@ -44,28 +59,167 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 .query(view_of(str_of(view)).map_err(at)?)
                 .map_err(|e| at(e.to_string()))?;
             check_rows(&step["expect_rows"], &rows, &aliases).map_err(at)?;
+        } else if let Some(key) = step.get("view") {
+            let key = view_key(&resolve(str_of(key), &aliases)).map_err(at)?;
+            let result = core.view(&key).map_err(|e| at(e.to_string()))?;
+            check_sections(&step["expect_sections"], &result.sections, &aliases).map_err(at)?;
+        } else if let Some(want) = step.get("expect_history") {
+            let h = core.history();
+            let got = serde_json::json!({
+                "can_undo": h.can_undo(),
+                "can_redo": h.can_redo(),
+                "undo_label": h.undo_label(),
+                "redo_label": h.redo_label(),
+            });
+            if &got != want {
+                return Err(at(format!("history {got}, expected {want}")));
+            }
+        } else if let Some(mode) = step.get("set_log_mode") {
+            let mode = LogMode::parse(str_of(mode)).ok_or_else(|| at(format!("mode {mode}")))?;
+            core.set_log_mode(mode).map_err(|e| at(e.to_string()))?;
+        } else if let Some(day) = step.get("set_today") {
+            clock.set(str_of(day));
+        } else if let Some(event) = step.get("system_event") {
+            let event = match str_of(event) {
+                "launch" => SystemEvent::Launch,
+                "tick" => SystemEvent::Tick,
+                "wake" => SystemEvent::Wake,
+                "time_zone_changed" => SystemEvent::TimeZoneChanged,
+                other => return Err(at(format!("unknown system event `{other}`"))),
+            };
+            let report = core
+                .notify_system_event(event)
+                .map_err(|e| at(e.to_string()))?;
+            if let Some(want) = step.get("expect_report") {
+                let got = serde_json::json!({
+                    "day_changed": report.day_changed,
+                    "previous_day": report.previous_day,
+                    "today": report.today,
+                    "archived": report.archived,
+                });
+                for (field, w) in want.as_object().unwrap() {
+                    let w = resolve_value(w, &aliases);
+                    if got[field] != w {
+                        return Err(at(format!("report {field} {}, expected {w}", got[field])));
+                    }
+                }
+            }
         } else {
-            return Err(at("step needs `do` or `query`".into()));
+            return Err(at("unknown step".into()));
         }
+        let got = &changes.lock().unwrap()[before..];
+        check_change(step, got, &aliases).map_err(at)?;
     }
     Ok(())
 }
 
-fn build_command(action: &Value, aliases: &HashMap<String, String>) -> Result<Command, String> {
-    match str_of(&action["command"]) {
-        "todo.create" => Ok(Command::CreateTodo {
-            title: str_of(&action["title"]).to_owned(),
-        }),
-        "todo.complete" => Ok(Command::Complete {
-            ids: action["ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| resolve(str_of(v), aliases))
-                .collect(),
-        }),
-        other => Err(format!("unknown command id `{other}`")),
+fn ids_of(action: &Value, aliases: &Aliases) -> Vec<String> {
+    action["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| resolve(str_of(v), aliases))
+        .collect()
+}
+
+fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
+    action
+        .get(key)
+        .and_then(Value::as_str)
+        .map(|s| resolve(s, aliases))
+}
+
+fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
+    let ids = || ids_of(action, aliases);
+    let text = |key: &str| opt_str(action, key, aliases).unwrap_or_default();
+    Ok(match str_of(&action["command"]) {
+        "todo.create" => match opt_str(action, "target", aliases) {
+            // A0：没有目标时走收件箱新建。
+            None => Command::CreateTodo {
+                title: text("title"),
+            },
+            Some(target) => Command::Create(NewTodo {
+                title: text("title"),
+                notes: text("notes"),
+                target: create_target(&target)?,
+                after: opt_str(action, "after", aliases),
+            }),
+        },
+        "project.create" => Command::CreateProject {
+            title: text("title"),
+            notes: text("notes"),
+            area: opt_str(action, "area", aliases),
+        },
+        "todo.complete" => Command::Complete { ids: ids() },
+        "todo.cancel" => Command::Cancel { ids: ids() },
+        "todo.reopen" => Command::Reopen { ids: ids() },
+        "todo.delete" => Command::Delete { ids: ids() },
+        "todo.restore" => Command::Restore {
+            ids: ids(),
+            to: opt_str(action, "to", aliases)
+                .map(|t| list_target(&t))
+                .transpose()?,
+        },
+        "todo.log_completed" => Command::LogCompleted,
+        "edit.undo" => Command::Undo,
+        "edit.redo" => Command::Redo,
+        other => return Err(format!("unknown command id `{other}`")),
+    })
+}
+
+fn list_key(s: &str) -> Option<ListKey> {
+    let (kind, id) = s.split_once(':')?;
+    match kind {
+        "area" => Some(ListKey::Area(id.into())),
+        "project" => Some(ListKey::Project(id.into())),
+        "heading" => Some(ListKey::Heading(id.into())),
+        _ => None,
     }
+}
+
+fn list_key_str(key: &ListKey) -> String {
+    match key {
+        ListKey::Area(id) => format!("area:{id}"),
+        ListKey::Project(id) => format!("project:{id}"),
+        ListKey::Heading(id) => format!("heading:{id}"),
+    }
+}
+
+fn view_key(s: &str) -> Result<ViewKey, String> {
+    View::parse(s)
+        .map(ViewKey::System)
+        .or_else(|| list_key(s).map(ViewKey::List))
+        .ok_or_else(|| format!("unknown view `{s}`"))
+}
+
+fn create_target(s: &str) -> Result<CreateTarget, String> {
+    Ok(match s {
+        "inbox" => CreateTarget::Inbox,
+        "today" => CreateTarget::Today,
+        "evening" => CreateTarget::Evening,
+        "upcoming" => CreateTarget::Upcoming,
+        "anytime" => CreateTarget::Anytime,
+        "someday" => CreateTarget::Someday,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => CreateTarget::Area(id),
+            Some(ListKey::Project(id)) => CreateTarget::Project(id),
+            Some(ListKey::Heading(id)) => CreateTarget::Heading(id),
+            None => return Err(format!("unknown create target `{s}`")),
+        },
+    })
+}
+
+fn list_target(s: &str) -> Result<ListTarget, String> {
+    Ok(match s {
+        "inbox" => ListTarget::Inbox,
+        "no_list" => ListTarget::NoList,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => ListTarget::Area(id),
+            Some(ListKey::Project(id)) => ListTarget::Project(id),
+            Some(ListKey::Heading(id)) => ListTarget::Heading(id),
+            None => return Err(format!("unknown move target `{s}`")),
+        },
+    })
 }
 
 /// 样例里的命令 ID 必须和核心导出的稳定 ID 一致，界面层的菜单和快捷键也靠它。
@@ -83,7 +237,7 @@ fn check_command_id(action: &Value, command: &Command) -> Result<(), String> {
 fn check_result(
     step: &Value,
     result: Result<Outcome, CoreError>,
-    aliases: &mut HashMap<String, String>,
+    aliases: &mut Aliases,
 ) -> Result<(), String> {
     match (result, step.get("expect_error")) {
         (Err(err), Some(expected)) => {
@@ -106,49 +260,68 @@ fn check_result(
                 let id = outcome.created_id().ok_or("command created nothing")?;
                 aliases.insert(str_of(name).to_owned(), id);
             }
-            if let Some(expected) = step.get("expect_change") {
-                let change = outcome.change();
-                let want_ids: Vec<String> = expected["ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| resolve(str_of(v), aliases))
-                    .collect();
-                let want_views: Vec<&str> = expected["views"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(str_of)
-                    .collect();
-                let got_views: Vec<&str> = change.views.iter().map(|v| v.as_str()).collect();
-                if change.revision != expected["revision"].as_u64().unwrap() {
-                    return Err(format!(
-                        "revision {}, expected {}",
-                        change.revision, expected["revision"]
-                    ));
-                }
-                if change.ids != want_ids {
-                    return Err(format!(
-                        "change ids {:?}, expected {want_ids:?}",
-                        change.ids
-                    ));
-                }
-                if got_views != want_views {
-                    return Err(format!(
-                        "change views {got_views:?}, expected {want_views:?}"
-                    ));
-                }
+            if step.get("expect_no_change").is_some() && !outcome.unchanged() {
+                return Err("expected no change, command changed something".into());
             }
             Ok(())
         }
     }
 }
 
-fn check_rows(
-    expected: &Value,
-    rows: &[TodoRow],
-    aliases: &HashMap<String, String>,
-) -> Result<(), String> {
+/// 通知：失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
+fn check_change(step: &Value, got: &[ChangeSet], aliases: &Aliases) -> Result<(), String> {
+    if step.get("expect_error").is_some() || step.get("expect_no_change").is_some() {
+        return match got.len() {
+            0 => Ok(()),
+            n => Err(format!("{n} change notifications, expected none")),
+        };
+    }
+    let Some(expected) = step.get("expect_change") else {
+        return Ok(());
+    };
+    let [change] = got else {
+        return Err(format!("{} change notifications, expected 1", got.len()));
+    };
+    if let Some(rev) = expected.get("revision") {
+        if change.revision != rev.as_u64().unwrap() {
+            return Err(format!("revision {}, expected {rev}", change.revision));
+        }
+    }
+    let strings = |key: &str| -> Vec<String> {
+        expected[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| resolve(str_of(v), aliases))
+            .collect()
+    };
+    let got_views: Vec<String> = change.views.iter().map(|v| v.as_str().to_owned()).collect();
+    if change.ids != strings("ids") {
+        return Err(format!(
+            "change ids {:?}, expected {:?}",
+            change.ids,
+            strings("ids")
+        ));
+    }
+    if got_views != strings("views") {
+        return Err(format!(
+            "change views {got_views:?}, expected {:?}",
+            strings("views")
+        ));
+    }
+    if expected.get("lists").is_some() {
+        let got_lists: Vec<String> = change.lists.iter().map(list_key_str).collect();
+        if got_lists != strings("lists") {
+            return Err(format!(
+                "change lists {got_lists:?}, expected {:?}",
+                strings("lists")
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_rows(expected: &Value, rows: &[TodoRow], aliases: &Aliases) -> Result<(), String> {
     let expected = expected.as_array().unwrap();
     if expected.len() != rows.len() {
         return Err(format!("{} rows, expected {}", rows.len(), expected.len()));
@@ -185,16 +358,102 @@ fn check_rows(
     Ok(())
 }
 
+/// 绑定层看到的分组：kind 字符串与 date（与 FfiSection 相同）。
+fn section_kind(kind: &SectionKind) -> (&'static str, Option<&str>) {
+    match kind {
+        SectionKind::Plain => ("plain", None),
+        SectionKind::Evening => ("evening", None),
+        SectionKind::Day(d) => ("day", Some(d)),
+        SectionKind::Month(d) => ("month", Some(d)),
+        SectionKind::ClosedOn(d) => ("closed_on", Some(d)),
+        SectionKind::Heading { .. } => ("heading", None),
+    }
+}
+
+/// 绑定层看到的行（与 FfiItemRow 同名的字段）。
+fn row_json(r: &ItemRow) -> Value {
+    let (bucket, date, evening) = match &r.when {
+        When::Inbox => ("inbox", None, false),
+        When::Anytime => ("anytime", None, false),
+        When::Someday => ("someday", None, false),
+        When::On { date, evening } => ("dated", Some(date.clone()), *evening),
+    };
+    serde_json::json!({
+        "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes,
+        "status": r.status.as_str(), "start_bucket": bucket, "start_date": date,
+        "evening": evening, "deadline": r.deadline, "area_id": r.area_id,
+        "project_id": r.project_id, "heading_id": r.heading_id,
+        "container_title": r.container_title, "closed_day": r.closed_day,
+        "logged": r.logged, "trashed": r.trashed, "in_today": r.in_today,
+        "overdue": r.overdue,
+    })
+}
+
+fn check_sections(expected: &Value, got: &[Section], aliases: &Aliases) -> Result<(), String> {
+    let expected = expected.as_array().unwrap();
+    if expected.len() != got.len() {
+        return Err(format!(
+            "{} sections, expected {}",
+            got.len(),
+            expected.len()
+        ));
+    }
+    for (i, (want, section)) in expected.iter().zip(got).enumerate() {
+        let (kind, date) = section_kind(&section.kind);
+        if str_of(&want["kind"]) != kind || want.get("date").and_then(Value::as_str) != date {
+            return Err(format!(
+                "section {i} is {kind} {date:?}, expected {} {}",
+                want["kind"], want["date"]
+            ));
+        }
+        let rows = want["rows"].as_array().unwrap();
+        let got_ids: Vec<&str> = section.rows.iter().map(|r| r.id.as_str()).collect();
+        if rows.len() != section.rows.len() {
+            return Err(format!(
+                "section {i} has rows {got_ids:?}, expected {} rows",
+                rows.len()
+            ));
+        }
+        for (w, r) in rows.iter().zip(&section.rows) {
+            let r = row_json(r);
+            for (field, value) in w.as_object().unwrap() {
+                let value = resolve_value(value, aliases);
+                if r[field] != value {
+                    return Err(format!(
+                        "section {i} row {} field {field} = {}, expected {value}",
+                        r["id"], r[field]
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn view_of(name: &str) -> Result<View, String> {
     View::parse(name).ok_or_else(|| format!("unknown view `{name}`"))
 }
 
-fn resolve(token: &str, aliases: &HashMap<String, String>) -> String {
+/// `$a` 换成保存的 ID；`project:$p` 这类键里的别名也换。
+fn resolve(token: &str, aliases: &Aliases) -> String {
+    if let Some((prefix, alias)) = token.split_once(":$") {
+        if let Some(id) = aliases.get(alias) {
+            return format!("{prefix}:{id}");
+        }
+    }
     token
         .strip_prefix('$')
         .and_then(|k| aliases.get(k))
         .cloned()
         .unwrap_or_else(|| token.to_owned())
+}
+
+fn resolve_value(v: &Value, aliases: &Aliases) -> Value {
+    match v {
+        Value::String(s) => Value::String(resolve(s, aliases)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| resolve_value(x, aliases)).collect()),
+        other => other.clone(),
+    }
 }
 
 fn str_of(v: &Value) -> &str {
