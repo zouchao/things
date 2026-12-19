@@ -1,9 +1,16 @@
 // 列表交互规则：选择、拖拽排序、原地展开。NSTableView 只负责绘制，这些规则在模型里测。
 
+import DaybookCommands
 import XCTest
 @testable import DaybookList
 
 final class TaskListModelTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private func model(_ titles: [String]) -> TaskListModel {
         TaskListModel(rows: titles.enumerated().map { TaskListModel.Row(id: "t\($0.offset)", title: $0.element) })
     }

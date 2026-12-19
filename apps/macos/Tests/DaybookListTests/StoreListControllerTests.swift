@@ -4,26 +4,35 @@
 // - 切列表和多选不丢编辑：testTitleEditCommitsOnceToTheOriginalTaskWhenSwitchingListsWithin100ms 等
 
 import AppKit
+import DaybookCoreStore
 import DaybookStore
+import DaybookCommands
 import XCTest
 @testable import DaybookList
 
 @MainActor
 final class StoreListControllerTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private struct Fixture {
-        let store: MockTaskStore
+        let store: RecordingTaskStore
         let controller: TaskListController
         let table: NSTableView
         let project: String
         let ids: [TaskID]
+        let keys: KeyRouting
     }
 
     /// 项目 P 里有 A…E，都排在今天；收件箱另有 X。
     private func fixture(view: ViewID? = nil, count: Int = 5) throws -> Fixture {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let p = try store.createProject("P")
         var ids: [TaskID] = []
         for i in 0..<count {
             ids.append(try store.create(title: String(UnicodeScalar(65 + i)!), notes: "", in: .project(p), after: ids.last))
@@ -33,10 +42,11 @@ final class StoreListControllerTests: XCTestCase {
         let controller = TaskListController(store: store, view: view ?? .project(p))
         controller.view.frame = NSRect(x: 0, y: 0, width: 480, height: 600)
         controller.tableForTesting.layoutSubtreeIfNeeded()
-        return Fixture(store: store, controller: controller, table: controller.tableForTesting, project: p, ids: ids)
+        return Fixture(store: store, controller: controller, table: controller.tableForTesting, project: p, ids: ids,
+                       keys: KeyRouting(controller: controller, store: store.base))
     }
 
-    private func titles(_ store: MockTaskStore, _ view: ViewID) throws -> [String] {
+    private func titles(_ store: RecordingTaskStore, _ view: ViewID) throws -> [String] {
         try store.query(view).rows.map(\.title)
     }
 
@@ -65,8 +75,8 @@ final class StoreListControllerTests: XCTestCase {
 
         let keyed = try fixture()
         select(keyed, rows: [3])
-        keyed.controller.keyDown(with: try key(126, .command))
-        keyed.controller.keyDown(with: try key(126, .command))
+        keyed.keys.press(try key(126, .command))
+        keyed.keys.press(try key(126, .command))
 
         XCTAssertEqual(try titles(dragged.store, .project(dragged.project)), ["A", "D", "B", "C", "E"])
         XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), try titles(dragged.store, .project(dragged.project)))
@@ -79,14 +89,14 @@ final class StoreListControllerTests: XCTestCase {
     func testMoveToTopAndBottomMatchDraggingToTheEnds() throws {
         let keyed = try fixture()
         select(keyed, rows: [1, 3])
-        keyed.controller.keyDown(with: try key(125, [.command, .option]))
+        keyed.keys.press(try key(125, [.command, .option]))
         let dragged = try fixture()
         XCTAssertTrue(drag(dragged, rows: [1, 3], to: 5))
         XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), ["A", "C", "E", "B", "D"])
         XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), try titles(dragged.store, .project(dragged.project)))
         XCTAssertEqual(keyed.table.selectedRowIndexes, [3, 4])
 
-        keyed.controller.keyDown(with: try key(126, [.command, .option]))
+        keyed.keys.press(try key(126, [.command, .option]))
         XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), ["B", "D", "A", "C", "E"])
         XCTAssertEqual(keyed.controller.lastAnnouncement, "已移动 2 项，B，第 1 项，共 5 项")
     }
@@ -97,7 +107,7 @@ final class StoreListControllerTests: XCTestCase {
         // 今天：A B C D | 今晚 | E
         XCTAssertEqual(keyed.controller.modelForTesting.rows.map(\.kind), [.task, .task, .task, .task, .header, .task])
         select(keyed, rows: [3])
-        keyed.controller.keyDown(with: try key(125, .command))
+        keyed.keys.press(try key(125, .command))
 
         let dragged = try fixture(view: .today)
         try dragged.store.setWhen([dragged.ids[4]], .on(d, evening: true))
@@ -113,7 +123,7 @@ final class StoreListControllerTests: XCTestCase {
     func testReorderingTodayDoesNotChangeTheProjectOrder() throws {
         let f = try fixture(view: .today)
         select(f, rows: [4])
-        f.controller.keyDown(with: try key(126, [.command, .option]))
+        f.keys.press(try key(126, [.command, .option]))
         XCTAssertEqual(try titles(f.store, .today), ["E", "A", "B", "C", "D"])
         XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "B", "C", "D", "E"])
     }
@@ -156,7 +166,7 @@ final class StoreListControllerTests: XCTestCase {
         let f = try fixture()
         f.controller.draftSaveDelay = .seconds(10) // 停输保存还没触发：只靠切列表提交
         select(f, rows: [1])
-        f.controller.keyDown(with: try key(36))
+        f.keys.press(try key(36))
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? TaskCellView)
         cell.titleField.stringValue = "B 改过"
         cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
@@ -233,11 +243,11 @@ final class StoreListControllerTests: XCTestCase {
         let origin = scroll.contentView.bounds.origin
 
         select(f, rows: [24])
-        f.controller.keyDown(with: try key(36))
+        f.keys.press(try key(36))
         XCTAssertEqual(f.controller.modelForTesting.expandedID, f.ids[24])
         XCTAssertEqual(scroll.contentView.bounds.origin, origin)
 
-        f.controller.keyDown(with: try key(53))
+        f.keys.press(try key(53))
         XCTAssertNil(f.controller.modelForTesting.expandedID)
         XCTAssertEqual(scroll.contentView.bounds.origin, origin)
     }
@@ -290,7 +300,7 @@ final class StoreListControllerTests: XCTestCase {
     func testCompletedRowUsesTheCompletedTokenAndStrikethrough() throws {
         let f = try fixture()
         select(f, rows: [0])
-        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        f.keys.press(try key(40, .command, chars: "k"))
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
         let attrs = cell.titleLabel.attributedStringValue.attributes(at: 0, effectiveRange: nil)
         XCTAssertEqual(attrs[.strikethroughStyle] as? Int, NSUnderlineStyle.single.rawValue)
@@ -300,7 +310,9 @@ final class StoreListControllerTests: XCTestCase {
 
     func testAggregateRowShowsStarAndProjectName() throws {
         let f = try fixture(view: .anytime)
-        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        // 真实核心把项目 P 本身也列在随时里（第 0 行）；A 是它后面的第一个任务。
+        let row = try XCTUnwrap(f.controller.modelForTesting.rows.firstIndex { $0.id == f.ids[0] })
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
         XCTAssertEqual(cell.accessibilityLabel(), "A，未完成，今天，P")
     }
 
@@ -310,21 +322,21 @@ final class StoreListControllerTests: XCTestCase {
         let f = try fixture()
         select(f, rows: [0, 2])
         let before = f.store.commandCount
-        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        f.keys.press(try key(40, .command, chars: "k"))
         XCTAssertEqual(f.store.commandCount, before + 1)
         XCTAssertEqual(try f.store.task(f.ids[0]).status, .completed)
         XCTAssertEqual(try f.store.task(f.ids[2]).status, .completed)
         XCTAssertEqual(try f.store.task(f.ids[1]).status, .open)
         XCTAssertEqual(f.table.selectedRowIndexes, [0, 2], "selection survives the refresh")
 
-        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        f.keys.press(try key(40, .command, chars: "k"))
         XCTAssertEqual(try f.store.task(f.ids[0]).status, .open)
     }
 
     func testDeleteMovesSelectionToTrashAndSelectsTheNextRow() throws {
         let f = try fixture()
         select(f, rows: [1, 2])
-        f.controller.keyDown(with: try key(51))
+        f.keys.press(try key(51))
         XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "D", "E"])
         XCTAssertEqual(try titles(f.store, .trash).sorted(), ["B", "C"])
         XCTAssertEqual(f.controller.modelForTesting.selectedIDs, [f.ids[3]])
@@ -333,11 +345,37 @@ final class StoreListControllerTests: XCTestCase {
     func testCommandNCreatesBelowTheSelectionAndOpensTheCard() throws {
         let f = try fixture()
         select(f, rows: [1])
-        f.controller.keyDown(with: try key(45, .command, chars: "n"))
+        f.keys.press(try key(45, .command, chars: "n"))
         let rows = f.controller.modelForTesting.taskRows
         XCTAssertEqual(rows.count, 6)
         XCTAssertEqual(rows[2].title, "")
         XCTAssertEqual(f.controller.modelForTesting.expandedID, rows[2].id)
+    }
+
+    /// UX01：⌘N 后什么都没写就收起，不入库、不占撤销；写了标题才建，而且只建一次、插在选中行下面。
+    func testBlankNewTaskIsNotStoredAndTypedOneIsCreatedOnceBelowTheSelection() throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .seconds(10)
+        let before = f.store.commandCount
+        select(f, rows: [1])
+        f.keys.press(try key(45, .command, chars: "n"))
+        f.controller.collapseCard()
+        XCTAssertEqual(f.store.commandCount, before, "blank new to-do is not stored")
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.count, 5)
+        XCTAssertFalse(f.store.base.history.undoCommandID == "todo.create")
+
+        select(f, rows: [1])
+        f.keys.press(try key(45, .command, chars: "n"))
+        let row = try XCTUnwrap(f.controller.modelForTesting.rows.firstIndex { $0.id == f.controller.modelForTesting.expandedID })
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        cell.titleField.stringValue = "新的"
+        cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        f.controller.collapseCard()
+        XCTAssertEqual(f.store.commandCount, before + 1)
+        XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "B", "新的", "C", "D", "E"])
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.map(\.title), ["A", "B", "新的", "C", "D", "E"])
+        f.controller.show(.inbox)
+        XCTAssertEqual(f.store.commandCount, before + 1, "no second create")
     }
 
     func testShiftCommandMAsksForTheMovePopoverWithTheSelection() throws {
@@ -345,7 +383,7 @@ final class StoreListControllerTests: XCTestCase {
         var requested: [TaskID]?
         f.controller.onRequestMove = { requested = $0 }
         select(f, rows: [3, 1])
-        f.controller.keyDown(with: try key(46, [.command, .shift], chars: "m"))
+        f.keys.press(try key(46, [.command, .shift], chars: "m"))
         XCTAssertEqual(requested, [f.ids[1], f.ids[3]])
     }
 
@@ -380,7 +418,7 @@ final class StoreListControllerTests: XCTestCase {
     func testCommandIDsDoTheSameAsTheirKeys() throws {
         let keyed = try fixture()
         select(keyed, rows: [3])
-        keyed.controller.keyDown(with: try key(126, .command))
+        keyed.keys.press(try key(126, .command))
         let routed = try fixture()
         select(routed, rows: [3])
         XCTAssertTrue(routed.controller.perform(commandID: "todo.move_up"))

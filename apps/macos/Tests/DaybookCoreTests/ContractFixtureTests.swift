@@ -1,5 +1,6 @@
 // 绑定测试：在 Swift 侧重放 core/fixtures/contract/*.json，和 Rust 的
-// contract_fixtures.rs 读同一批文件。样例只用稳定字符串（命令 ID、视图名、错误码）。
+// contract_fixtures.rs、C# 的 ContractFixtureTests.cs 读同一批文件。样例只用稳定字符串
+// （命令 ID、视图名、错误码）。步骤类型见 contract_fixtures.rs 的文件头。
 
 import Foundation
 import XCTest
@@ -29,38 +30,43 @@ private final class Recorder: ChangeListener, @unchecked Sendable {
         lock.withLock { changes.append(change) }
     }
 
-    func last() -> FfiChange? {
-        lock.withLock { changes.last }
+    var count: Int { lock.withLock { changes.count } }
+
+    func since(_ n: Int) -> [FfiChange] {
+        lock.withLock { Array(changes[n...]) }
     }
 }
 
-private struct Replayer {
+private final class Replayer {
     let name: String
     let fixture: [String: Any]
+    var aliases: [String: String] = [:]
+
+    init(name: String, fixture: [String: Any]) {
+        self.name = name
+        self.fixture = fixture
+    }
 
     func run() throws {
         let clock = fixture["clock"] as! [String: String]
         let core = try DaybookCore.openInMemory(day: clock["day"]!, time: clock["time"]!)
         let recorder = Recorder()
         _ = core.subscribe(listener: recorder)
-        var aliases: [String: String] = [:]
 
         for (n, step) in (fixture["steps"] as! [[String: Any]]).enumerated() {
             let at = "\(name) step \(n)"
+            let before = recorder.count
+            var failed = false
             if let action = step["do"] as? [String: Any] {
                 do {
-                    let created = try perform(action, on: core, aliases: aliases)
+                    let outcome = try perform(action, on: core, at: at)
                     XCTAssertNil(step["expect_error"], "\(at): expected an error, command succeeded")
                     if let alias = step["save_created_as"] as? String {
-                        aliases[alias] = try XCTUnwrap(created, "\(at): command created nothing")
+                        aliases[alias] = try XCTUnwrap(outcome.createdId, "\(at): command created nothing")
                     }
-                    if let expected = step["expect_change"] as? [String: Any] {
-                        let change = try XCTUnwrap(recorder.last(), "\(at): no change callback")
-                        XCTAssertEqual(change.revision, (expected["revision"] as! NSNumber).uint64Value, at)
-                        XCTAssertEqual(change.ids, resolve(expected["ids"], aliases), at)
-                        XCTAssertEqual(change.views, expected["views"] as! [String], at)
-                    }
+                    if step["expect_no_change"] != nil { XCTAssertTrue(outcome.unchanged, "\(at): expected no change") }
                 } catch let FfiError.Failed(code, _, retryable) {
+                    failed = true
                     let expected = try XCTUnwrap(step["expect_error"] as? [String: Any], "\(at): unexpected error \(code)")
                     XCTAssertEqual(code, expected["code"] as? String, at)
                     XCTAssertEqual(retryable, expected["retryable"] as? Bool, at)
@@ -70,32 +76,140 @@ private struct Replayer {
                 let expected = step["expect_rows"] as! [[String: Any]]
                 XCTAssertEqual(rows.count, expected.count, "\(at): row count")
                 for (got, want) in zip(rows, expected) {
-                    XCTAssertEqual(got.id, resolve([want["id"] as! String], aliases)[0], at)
+                    XCTAssertEqual(got.id, resolve(want["id"] as! String), at)
                     XCTAssertEqual(got.title, want["title"] as? String, at)
                     XCTAssertEqual(got.status, want["status"] as? String, at)
                     XCTAssertEqual(got.closedDay, want["closed_day"] as? String, at)
                 }
+            } else if let key = step["view"] as? String {
+                try checkSections(core.view(key: resolve(key)), step["expect_sections"] as! [[String: Any]], at)
+            } else if let want = step["expect_history"] as? [String: Any] {
+                let h = core.history()
+                XCTAssertEqual(h.canUndo, want["can_undo"] as? Bool, at)
+                XCTAssertEqual(h.canRedo, want["can_redo"] as? Bool, at)
+                XCTAssertEqual(h.undoLabel, want["undo_label"] as? String, at)
+                XCTAssertEqual(h.redoLabel, want["redo_label"] as? String, at)
+            } else if let mode = step["set_log_mode"] as? String {
+                try core.setLogMode(mode: mode)
+            } else if let day = step["set_today"] as? String {
+                try core.setToday(day: day)
+            } else if let event = step["system_event"] as? String {
+                let report = try core.notifySystemEvent(event: event)
+                let got: [String: Any] = [
+                    "day_changed": report.dayChanged, "previous_day": report.previousDay ?? NSNull(),
+                    "today": report.today, "archived": report.archived,
+                ]
+                for (field, want) in step["expect_report"] as? [String: Any] ?? [:] {
+                    XCTAssertTrue(same(got[field], want), "\(at): report \(field) \(String(describing: got[field])), expected \(want)")
+                }
             } else {
-                XCTFail("\(at): step needs `do` or `query`")
+                XCTFail("\(at): unknown step")
+            }
+            checkChanges(step, recorder.since(before), failed: failed, at)
+        }
+    }
+
+    /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
+    private func checkChanges(_ step: [String: Any], _ got: [FfiChange], failed: Bool, _ at: String) {
+        if failed || step["expect_no_change"] != nil {
+            XCTAssertEqual(got.count, 0, "\(at): unexpected change notification")
+            return
+        }
+        guard let expected = step["expect_change"] as? [String: Any] else { return }
+        guard got.count == 1, let change = got.first else {
+            XCTFail("\(at): \(got.count) change notifications, expected 1")
+            return
+        }
+        if let revision = expected["revision"] as? NSNumber {
+            XCTAssertEqual(change.revision, revision.uint64Value, at)
+        }
+        XCTAssertEqual(change.ids, strings(expected["ids"]), "\(at): ids")
+        XCTAssertEqual(change.views, strings(expected["views"]), "\(at): views")
+        if expected["lists"] != nil { XCTAssertEqual(change.lists, strings(expected["lists"]), "\(at): lists") }
+    }
+
+    private func checkSections(_ sections: [FfiSection], _ expected: [[String: Any]], _ at: String) {
+        XCTAssertEqual(sections.count, expected.count, "\(at): section count")
+        for (i, (section, want)) in zip(sections, expected).enumerated() {
+            XCTAssertEqual(section.kind, want["kind"] as? String, "\(at): section \(i) kind")
+            XCTAssertEqual(section.date, want["date"] as? String, "\(at): section \(i) date")
+            let rows = want["rows"] as! [[String: Any]]
+            XCTAssertEqual(section.rows.count, rows.count, "\(at): section \(i) rows \(section.rows.map(\.id))")
+            for (row, fields) in zip(section.rows, rows) {
+                let got = Self.json(row)
+                for (field, value) in fields {
+                    let value = (value as? String).map(resolve) ?? value
+                    XCTAssertTrue(same(got[field] ?? NSNull(), value), "\(at): row \(row.id) \(field) = \(String(describing: got[field])), expected \(value)")
+                }
             }
         }
     }
 
-    /// 按稳定命令 ID 分派到绑定方法；返回创建出的 ID。
-    private func perform(_ action: [String: Any], on core: DaybookCore, aliases: [String: String]) throws -> String? {
-        switch action["command"] as! String {
-        case "todo.create":
-            return try core.createTodo(title: action["title"] as! String)
-        case "todo.complete":
-            try core.complete(ids: resolve(action["ids"], aliases))
-            return nil
-        case let other:
-            XCTFail("\(name): unknown command id `\(other)`")
-            return nil
+    /// 行字段的名字与 FfiItemRow / 样例一致。
+    private static func json(_ r: FfiItemRow) -> [String: Any] {
+        func opt(_ s: String?) -> Any { s ?? NSNull() }
+        return [
+            "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes, "status": r.status,
+            "start_bucket": r.startBucket, "start_date": opt(r.startDate), "evening": r.evening,
+            "deadline": opt(r.deadline), "area_id": opt(r.areaId), "project_id": opt(r.projectId),
+            "heading_id": opt(r.headingId), "container_title": opt(r.containerTitle),
+            "closed_day": opt(r.closedDay), "logged": r.logged, "trashed": r.trashed,
+            "in_today": r.inToday, "overdue": r.overdue,
+        ]
+    }
+
+    private func same(_ got: Any?, _ want: Any) -> Bool {
+        switch (got, want) {
+        case (nil, is NSNull), (is NSNull, is NSNull): true
+        case let (g as String, w as String): g == resolve(w)
+        case let (g as Bool, w as Bool): g == w
+        case let (g as Bool, w as NSNumber): g == w.boolValue
+        case let (g as [String], w as [Any]): g == strings(w)
+        default: false
         }
     }
 
-    private func resolve(_ tokens: Any?, _ aliases: [String: String]) -> [String] {
-        (tokens as! [String]).map { $0.hasPrefix("$") ? aliases[String($0.dropFirst()), default: $0] : $0 }
+    /// 按稳定命令 ID 分派到 `execute`。
+    private func perform(_ a: [String: Any], on core: DaybookCore, at: String) throws -> FfiOutcome {
+        func text(_ key: String) -> String { (a[key] as? String).map(resolve) ?? "" }
+        func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
+        let ids = strings(a["ids"])
+        let command: FfiCommand
+        switch a["command"] as! String {
+        case "todo.create":
+            // A0：没有目标时走收件箱新建。
+            guard let target = opt("target") else {
+                let id = try core.createTodo(title: text("title"))
+                return FfiOutcome(createdId: id, unchanged: false, change: FfiChange(revision: 0, ids: [id], views: [], lists: []))
+            }
+            command = .create(title: text("title"), notes: text("notes"), target: target, after: opt("after"))
+        case "project.create": command = .createProject(title: text("title"), notes: text("notes"), area: opt("area"))
+        case "todo.complete": command = .complete(ids: ids)
+        case "todo.cancel": command = .cancel(ids: ids)
+        case "todo.reopen": command = .reopen(ids: ids)
+        case "todo.delete": command = .delete(ids: ids)
+        case "todo.restore": command = .restore(ids: ids, to: opt("to"))
+        case "todo.log_completed": command = .logCompleted
+        case "edit.undo": command = .undo
+        case "edit.redo": command = .redo
+        case let other:
+            XCTFail("\(at): unknown command id `\(other)`")
+            throw FfiError.Failed(code: "unknown_command", message: other, retryable: false)
+        }
+        XCTAssertEqual(try commandId(command: command), a["command"] as? String, "\(at): command id")
+        return try core.execute(command: command, expected: [])
+    }
+
+    private func strings(_ tokens: Any?) -> [String] {
+        ((tokens as? [Any]) ?? []).map { resolve($0 as! String) }
+    }
+
+    /// `$a` 换成保存的 ID；`project:$p` 这类键里的别名也换。
+    private func resolve(_ token: String) -> String {
+        if let range = token.range(of: ":$"), let id = aliases[String(token[range.upperBound...])] {
+            return token[..<range.lowerBound] + ":" + id
+        }
+        if token.hasPrefix("$"), let id = aliases[String(token.dropFirst())] { return id }
+        return token
     }
 }

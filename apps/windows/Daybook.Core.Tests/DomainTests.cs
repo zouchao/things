@@ -1,0 +1,120 @@
+using Daybook.Core;
+
+namespace Daybook.Core.Tests;
+
+/// B5 导出的领域接口：带分组的视图、完整行、期望版本、撤销、垃圾箱恢复和新错误码都原样到达 C#。
+public class DomainTests
+{
+    private static string Create(DaybookCore core, string title, string target) =>
+        core.Execute(new FfiCommand.Create(title, "", target, null), []).CreatedId!;
+
+    [Fact]
+    public void ViewReturnsSectionsAndFullRows()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var a = Create(core, "a", "today");
+        var b = Create(core, "b", "evening");
+        var today = core.View("today");
+        Assert.Equal(["plain", "evening"], today.Select(s => s.Kind));
+        var row = today[0].Rows.Single();
+        Assert.Equal((a, "dated", "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
+        Assert.True(row.InToday);
+        Assert.Equal(b, today[1].Rows.Single().Id);
+        var upcoming = core.View("upcoming");
+        Assert.Equal(("day", "2026-12-19"), (upcoming[0].Kind, upcoming[0].Date));
+    }
+
+    [Fact]
+    public void ChangeCarriesLists()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var recorder = new Recorder();
+        core.Subscribe(recorder);
+        var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
+        var a = Create(core, "a", "inbox");
+        core.Execute(new FfiCommand.Move([a], $"project:{p}"), []);
+        Assert.Equal([$"project:{p}"], recorder.Last()!.Lists);
+        Assert.Contains("inbox", recorder.Last()!.Views);
+    }
+
+    [Fact]
+    public void StaleExpectedVersionIsAConflictAndCanceledIsReported()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var a = Create(core, "a", "inbox");
+        var version = core.Item(a).Version;
+        core.Execute(new FfiCommand.Edit(a, "b", null), [new FfiExpected(a, version)]);
+        var err = Assert.Throws<FfiException.Failed>(() =>
+            core.Execute(new FfiCommand.Edit(a, "c", null), [new FfiExpected(a, version)]));
+        Assert.Equal("conflict", err.code);
+        core.Execute(new FfiCommand.Cancel([a]), []);
+        Assert.Equal(("b", "canceled"), (core.Item(a).Title, core.Item(a).Status));
+    }
+
+    [Fact]
+    public void UndoRedoAndEmptyHistoryCodes()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        Assert.Equal("nothing_to_undo", Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Undo(), [])).code);
+        var a = Create(core, "a", "inbox");
+        core.Execute(new FfiCommand.Complete([a]), []);
+        Assert.Equal("todo.complete", core.History().UndoLabel);
+        core.Execute(new FfiCommand.Undo(), []);
+        Assert.Equal("open", core.Item(a).Status);
+        core.Execute(new FfiCommand.Redo(), []);
+        Assert.Equal("nothing_to_redo", Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Redo(), [])).code);
+    }
+
+    [Fact]
+    public void RestoreTargetMissingThenNoList()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
+        var a = Create(core, "a", $"project:{p}");
+        core.Execute(new FfiCommand.Delete([a]), []);
+        core.Execute(new FfiCommand.Delete([p]), []);
+        var err = Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Restore([a], null), []));
+        Assert.Equal("restore_target_missing", err.code);
+        core.Execute(new FfiCommand.Restore([a], "no_list"), []);
+        Assert.Equal([a], core.View("anytime").SelectMany(s => s.Rows).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void DayClockTickArchivesAndNotifies()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var recorder = new Recorder();
+        core.Subscribe(recorder);
+        var a = Create(core, "a", "today");
+        core.Execute(new FfiCommand.Complete([a]), []);
+        core.NotifySystemEvent("launch");
+        core.SetToday("2026-12-19");
+        var report = core.NotifySystemEvent("tick");
+        Assert.True(report.DayChanged);
+        Assert.Equal([a], report.Archived);
+        Assert.Contains("logbook", recorder.Last()!.Views);
+    }
+
+    [Fact]
+    public void EveryErrorCodeHasTextInBothLanguages()
+    {
+        foreach (var code in DaybookFfiMethods.ErrorCodes())
+        {
+            Assert.True(ErrorText.Has(code, "en"), $"en is missing {code}");
+            Assert.True(ErrorText.Has(code, "zh-Hans"), $"zh-Hans is missing {code}");
+        }
+        Assert.Equal("没有可撤销的操作。", ErrorText.For("nothing_to_undo", "zh-CN"));
+        Assert.Equal("unknown_code", ErrorText.For("unknown_code", "en"));
+    }
+
+    [Fact]
+    public void CatalogAndSearchAreExported()
+    {
+        var catalog = DaybookFfiMethods.CommandCatalog();
+        Assert.Equal("m1", catalog.CurrentMilestone);
+        Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var a = Create(core, "Buy milk", "inbox");
+        Assert.Equal([a], core.Search("milk", "quick_find").Select(h => h.Id));
+    }
+}

@@ -1,19 +1,28 @@
 // 侧边栏（T02、UI02）与移动弹窗（T26b、UI19）的纯 Swift 规则。
 
+import DaybookCoreStore
 import DaybookStore
+import DaybookCommands
+import DaybookList
 import XCTest
 @testable import DaybookSidebar
 
 @MainActor
 final class SidebarModelTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
-    private func store() throws -> (MockTaskStore, work: String, p1: String, p2: String, loose: String) {
-        let store = MockTaskStore(today: d)
-        let loose = store.addProject("读书")
-        let work = store.addArea("工作")
-        let p1 = store.addProject("发布 1.0", area: work)
-        let p2 = store.addProject("搬家", area: work)
+    private func store() throws -> (RecordingTaskStore, work: String, p1: String, p2: String, loose: String) {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let loose = try store.createProject("读书")
+        let work = try store.createArea("工作")
+        let p1 = try store.createProject("发布 1.0", area: work)
+        let p2 = try store.createProject("搬家", area: work)
         _ = try store.create(title: "a", notes: "", in: .inbox, after: nil)
         _ = try store.create(title: "b", notes: "", in: .today, after: nil)
         _ = try store.create(title: "c", notes: "", in: .project(p1), after: nil)
@@ -88,6 +97,12 @@ final class SidebarModelTests: XCTestCase {
 }
 
 final class QuickMoveModelTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let targets: [QuickMoveModel.Target] = [
         .init(destination: .inbox, title: "收件箱", depth: 0),
         .init(destination: .project("r"), title: "读书", depth: 0),
@@ -145,10 +160,10 @@ final class QuickMoveModelTests: XCTestCase {
 
     @MainActor
     func testTargetsComeFromTheSidebarInTheSameOrder() throws {
-        let store = MockTaskStore(today: LocalDay(year: 2026, month: 12, day: 18))
-        let loose = store.addProject("读书")
-        let work = store.addArea("工作")
-        let p = store.addProject("搬家", area: work)
+        let store = try RecordingTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
+        let loose = try store.createProject("读书")
+        let work = try store.createArea("工作")
+        let p = try store.createProject("搬家", area: work)
         let m = QuickMoveModel(snapshot: try store.sidebar(), count: 1)
         XCTAssertEqual(m.visible.map(\.destination), [.inbox, .project(loose), .area(work), .project(p)])
         XCTAssertEqual(m.visible.map(\.depth), [0, 0, 0, 1])

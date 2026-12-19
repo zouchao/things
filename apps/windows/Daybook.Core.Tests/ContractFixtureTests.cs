@@ -1,5 +1,6 @@
 // 绑定测试：在 C# 侧重放 core/fixtures/contract/*.json，和 Rust 的 contract_fixtures.rs、
-// Swift 的 ContractFixtureTests.swift 读同一批文件。样例只用稳定字符串（命令 ID、视图名、错误码）。
+// Swift 的 ContractFixtureTests.swift 读同一批文件。样例只用稳定字符串（命令 ID、视图名、错误码）；
+// 步骤类型见 contract_fixtures.rs 的文件头。
 
 using System.Reflection;
 using System.Text.Json;
@@ -45,60 +46,119 @@ public class ContractFixtureTests
             foreach (var step in fixture.GetProperty("steps").EnumerateArray())
             {
                 var at = $"{name} step {n++}";
+                var before = recorder.Count;
+                var failed = false;
                 if (step.TryGetProperty("do", out var action))
-                    Do(core, recorder, step, action, at);
+                    failed = Do(core, step, action, at);
                 else if (step.TryGetProperty("query", out var view))
                     CheckRows(core.Query(view.GetString()!), step.GetProperty("expect_rows"), at);
+                else if (step.TryGetProperty("view", out var key))
+                    CheckSections(core.View(Resolve(key.GetString()!)), step.GetProperty("expect_sections"), at);
+                else if (step.TryGetProperty("expect_history", out var history))
+                {
+                    var h = core.History();
+                    Assert.True(history.GetProperty("can_undo").GetBoolean() == h.CanUndo, $"{at}: can_undo");
+                    Assert.True(history.GetProperty("can_redo").GetBoolean() == h.CanRedo, $"{at}: can_redo");
+                    Assert.True(history.GetProperty("undo_label").GetString() == h.UndoLabel, $"{at}: undo_label {h.UndoLabel}");
+                    Assert.True(history.GetProperty("redo_label").GetString() == h.RedoLabel, $"{at}: redo_label {h.RedoLabel}");
+                }
+                else if (step.TryGetProperty("set_log_mode", out var mode))
+                    core.SetLogMode(mode.GetString()!);
+                else if (step.TryGetProperty("set_today", out var day))
+                    core.SetToday(day.GetString()!);
+                else if (step.TryGetProperty("system_event", out var ev))
+                {
+                    var report = core.NotifySystemEvent(ev.GetString()!);
+                    if (step.TryGetProperty("expect_report", out var want))
+                        foreach (var field in want.EnumerateObject())
+                        {
+                            var ok = field.Name switch
+                            {
+                                "day_changed" => field.Value.GetBoolean() == report.DayChanged,
+                                "previous_day" => field.Value.GetString() == report.PreviousDay,
+                                "today" => field.Value.GetString() == report.Today,
+                                "archived" => Resolve(field.Value).SequenceEqual(report.Archived),
+                                _ => throw new Xunit.Sdk.XunitException($"{at}: unknown report field {field.Name}"),
+                            };
+                            Assert.True(ok, $"{at}: report {field.Name}");
+                        }
+                }
                 else
-                    Assert.Fail($"{at}: step needs `do` or `query`");
+                    Assert.Fail($"{at}: unknown step");
+                CheckChanges(step, recorder.Snapshot().Skip(before).Select(c => c.Change).ToArray(), failed, at);
             }
         }
 
-        private void Do(DaybookCore core, Recorder recorder, JsonElement step, JsonElement action, string at)
+        /// 执行一条命令；返回是否按预期失败。
+        private bool Do(DaybookCore core, JsonElement step, JsonElement action, string at)
         {
-            var before = recorder.Count;
-            string? created;
+            FfiOutcome outcome;
             try
             {
-                created = Perform(core, action, at);
+                outcome = Perform(core, action, at);
             }
             catch (FfiException.Failed err)
             {
                 Assert.True(step.TryGetProperty("expect_error", out var want), $"{at}: unexpected error {err.code}: {err.message}");
                 Assert.True(Str(want, "code") == err.code, $"{at}: error code `{err.code}`, expected `{Str(want, "code")}`");
                 Assert.True(want.GetProperty("retryable").GetBoolean() == err.retryable, $"{at}: retryable = {err.retryable}");
-                // 失败的命令不提交，也不广播
-                Assert.True(before == recorder.Count, $"{at}: failed command sent a change notification");
-                return;
+                return true;
             }
             Assert.False(step.TryGetProperty("expect_error", out _), $"{at}: expected an error, command succeeded");
             if (step.TryGetProperty("save_created_as", out var alias))
-                _aliases[alias.GetString()!] = created ?? throw new Xunit.Sdk.XunitException($"{at}: command created nothing");
-            if (step.TryGetProperty("expect_change", out var expected))
-            {
-                var change = recorder.Last() ?? throw new Xunit.Sdk.XunitException($"{at}: no change callback");
-                Assert.True(recorder.Count == before + 1, $"{at}: {recorder.Count - before} change callbacks, expected 1");
-                var revision = expected.GetProperty("revision").GetUInt64();
-                Assert.True(revision == change.Revision, $"{at}: revision {change.Revision}, expected {revision}");
-                Same(Resolve(expected.GetProperty("ids")), change.Ids, $"{at}: change ids");
-                Same(expected.GetProperty("views").EnumerateArray().Select(v => v.GetString()!).ToArray(), change.Views, $"{at}: change views");
-            }
+                _aliases[alias.GetString()!] = outcome.CreatedId ?? throw new Xunit.Sdk.XunitException($"{at}: command created nothing");
+            if (step.TryGetProperty("expect_no_change", out _))
+                Assert.True(outcome.Unchanged, $"{at}: expected no change");
+            return false;
         }
 
-        /// 按稳定命令 ID 分派到绑定方法；返回创建出的 ID。
-        private string? Perform(DaybookCore core, JsonElement action, string at)
+        /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
+        private void CheckChanges(JsonElement step, FfiChange[] got, bool failed, string at)
         {
-            switch (Str(action, "command"))
+            if (failed || step.TryGetProperty("expect_no_change", out _))
             {
-                case "todo.create":
-                    return core.CreateTodo(Str(action, "title"));
-                case "todo.complete":
-                    core.Complete(Resolve(action.GetProperty("ids")));
-                    return null;
-                case var other:
-                    Assert.Fail($"{at}: unknown command id `{other}`");
-                    return null;
+                Assert.True(got.Length == 0, $"{at}: {got.Length} change notifications, expected none");
+                return;
             }
+            if (!step.TryGetProperty("expect_change", out var expected)) return;
+            Assert.True(got.Length == 1, $"{at}: {got.Length} change callbacks, expected 1");
+            var change = got[0];
+            if (expected.TryGetProperty("revision", out var revision))
+                Assert.True(revision.GetUInt64() == change.Revision, $"{at}: revision {change.Revision}, expected {revision}");
+            Same(Resolve(expected.GetProperty("ids")), change.Ids, $"{at}: change ids");
+            Same(Resolve(expected.GetProperty("views")), change.Views, $"{at}: change views");
+            if (expected.TryGetProperty("lists", out var lists))
+                Same(Resolve(lists), change.Lists, $"{at}: change lists");
+        }
+
+        /// 按稳定命令 ID 分派到 `Execute`。
+        private FfiOutcome Perform(DaybookCore core, JsonElement a, string at)
+        {
+            string Text(string key) => Opt(key) ?? "";
+            string? Opt(string key) => a.TryGetProperty(key, out var v) ? Resolve(v.GetString()!) : null;
+            string[] Ids() => Resolve(a.GetProperty("ids"));
+            var id = Str(a, "command");
+            FfiCommand command;
+            switch (id)
+            {
+                case "todo.create" when Opt("target") is null:
+                    // A0：没有目标时走收件箱新建。
+                    var created = core.CreateTodo(Text("title"));
+                    return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
+                case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), Opt("target")!, Opt("after")); break;
+                case "project.create": command = new FfiCommand.CreateProject(Text("title"), Text("notes"), Opt("area")); break;
+                case "todo.complete": command = new FfiCommand.Complete(Ids()); break;
+                case "todo.cancel": command = new FfiCommand.Cancel(Ids()); break;
+                case "todo.reopen": command = new FfiCommand.Reopen(Ids()); break;
+                case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
+                case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
+                case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;
+                case "edit.undo": command = new FfiCommand.Undo(); break;
+                case "edit.redo": command = new FfiCommand.Redo(); break;
+                default: throw new Xunit.Sdk.XunitException($"{at}: unknown command id `{id}`");
+            }
+            Assert.True(DaybookFfiMethods.CommandId(command) == id, $"{at}: command id");
+            return core.Execute(command, []);
         }
 
         private void CheckRows(FfiTodoRow[] rows, JsonElement expected, string at)
@@ -108,7 +168,7 @@ public class ContractFixtureTests
             {
                 var fields = new (string Name, string? Want, string? Got)[]
                 {
-                    ("id", Resolve([Str(want, "id")])[0], got.Id),
+                    ("id", Resolve(Str(want, "id")), got.Id),
                     ("title", Str(want, "title"), got.Title),
                     ("status", Str(want, "status"), got.Status),
                     ("closed_day", want.GetProperty("closed_day").GetString(), got.ClosedDay),
@@ -118,14 +178,62 @@ public class ContractFixtureTests
             }
         }
 
+        private void CheckSections(FfiSection[] sections, JsonElement expected, string at)
+        {
+            Assert.True(expected.GetArrayLength() == sections.Length, $"{at}: {sections.Length} sections, expected {expected.GetArrayLength()}");
+            var i = 0;
+            foreach (var (section, want) in sections.Zip(expected.EnumerateArray()))
+            {
+                var where = $"{at}: section {i++}";
+                Assert.True(Str(want, "kind") == section.Kind, $"{where} kind {section.Kind}");
+                var date = want.TryGetProperty("date", out var d) ? d.GetString() : null;
+                Assert.True(date == section.Date, $"{where} date {section.Date}");
+                var rows = want.GetProperty("rows");
+                Assert.True(rows.GetArrayLength() == section.Rows.Length,
+                    $"{where} rows [{string.Join(", ", section.Rows.Select(r => r.Id))}], expected {rows.GetArrayLength()}");
+                foreach (var (row, fields) in section.Rows.Zip(rows.EnumerateArray()))
+                    foreach (var field in fields.EnumerateObject())
+                    {
+                        var got = Field(row, field.Name);
+                        var w = field.Value.ValueKind switch
+                        {
+                            JsonValueKind.String => Resolve(field.Value.GetString()!),
+                            JsonValueKind.Null => null,
+                            JsonValueKind.True => "true",
+                            JsonValueKind.False => "false",
+                            _ => field.Value.ToString(),
+                        };
+                        Assert.True(w == got, $"{where} row {row.Id} {field.Name} = {got ?? "null"}, expected {w ?? "null"}");
+                    }
+            }
+        }
+
+        /// 行字段的名字与 FfiItemRow / 样例一致。
+        private static string? Field(FfiItemRow r, string field) => field switch
+        {
+            "id" => r.Id, "kind" => r.Kind, "title" => r.Title, "notes" => r.Notes, "status" => r.Status,
+            "start_bucket" => r.StartBucket, "start_date" => r.StartDate, "evening" => B(r.Evening),
+            "deadline" => r.Deadline, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
+            "container_title" => r.ContainerTitle, "closed_day" => r.ClosedDay, "logged" => B(r.Logged),
+            "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
+            _ => throw new Xunit.Sdk.XunitException($"unknown row field {field}"),
+        };
+
+        private static string B(bool b) => b ? "true" : "false";
+
         private static void Same(string[] want, string[] got, string what) =>
             Assert.True(want.SequenceEqual(got), $"{what} [{string.Join(", ", got)}], expected [{string.Join(", ", want)}]");
 
         private string[] Resolve(JsonElement tokens) =>
-            Resolve(tokens.EnumerateArray().Select(t => t.GetString()!).ToArray());
+            tokens.EnumerateArray().Select(t => Resolve(t.GetString()!)).ToArray();
 
-        private string[] Resolve(string[] tokens) =>
-            tokens.Select(t => t.StartsWith('$') && _aliases.TryGetValue(t[1..], out var id) ? id : t).ToArray();
+        /// `$a` 换成保存的 ID；`project:$p` 这类键里的别名也换。
+        private string Resolve(string token)
+        {
+            var at = token.IndexOf(":$", StringComparison.Ordinal);
+            if (at >= 0 && _aliases.TryGetValue(token[(at + 2)..], out var listId)) return $"{token[..at]}:{listId}";
+            return token.StartsWith('$') && _aliases.TryGetValue(token[1..], out var id) ? id : token;
+        }
 
         private static string Str(JsonElement obj, string key) =>
             obj.GetProperty(key).GetString() ?? throw new Xunit.Sdk.XunitException($"`{key}` is not a string");

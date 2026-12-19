@@ -104,6 +104,17 @@ fn opt(s: Option<String>) -> Value {
     s.map(Value::Text).unwrap_or(Value::Null)
 }
 
+/// 已关闭未归档的项，按关闭时间：⇧⌘Y 要归档的就是这些。
+fn pending_log(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE status != 'open' AND logged_at IS NULL
+               AND deleted_at IS NULL ORDER BY closed_at, id",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
 fn targets(command: &Command) -> Vec<String> {
     match command {
@@ -153,7 +164,12 @@ pub(crate) fn run(
         }
     }
     let ids = targets(command);
-    let before = views::membership_map(conn, &ids, today)?;
+    // ⇧⌘Y 不带 ID：变更前成员要取将被归档的项，否则通知漏掉它们离开的今天、随时和项目。
+    let watched = match command {
+        Command::LogCompleted => pending_log(conn)?,
+        _ => ids.clone(),
+    };
+    let before = views::membership_map(conn, &watched, today)?;
     let mut ctx = Ctx {
         conn,
         group: undo::Group::new(command.id()),
@@ -344,15 +360,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             Ok(None)
         }
         Command::LogCompleted => {
-            let pending: Vec<String> = ctx
-                .conn
-                .prepare_cached(
-                    "SELECT id FROM items WHERE status != 'open' AND logged_at IS NULL
-                       AND deleted_at IS NULL ORDER BY closed_at, id",
-                )?
-                .query_map([], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            for id in pending {
+            for id in pending_log(ctx.conn)? {
                 ctx.set(&id, &[("logged_at", Value::Integer(ctx.now))])?;
             }
             Ok(None)

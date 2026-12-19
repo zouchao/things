@@ -1,0 +1,84 @@
+{
+  "name": "log_modes",
+  "description": "B2 入日志样例（§2.3、UX13）：立即模式完成即入日志；次日模式留在今天划线，跨日后由 DayClock 补归档；手动模式跨日仍保留，⇧⌘Y 归档，重复执行没有改动也不通知。日志按关闭日分组、组内按关闭时间倒序。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    {
+      "system_event": "launch",
+      "expect_report": { "day_changed": true, "previous_day": null, "today": "2026-12-18", "archived": [] }
+    },
+    { "set_log_mode": "immediate" },
+    {
+      "do": { "command": "todo.create", "title": "立即", "target": "today" },
+      "save_created_as": "a",
+      "expect_change": { "ids": ["$a"], "views": ["today", "anytime"], "lists": [] }
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$a"] },
+      "expect_change": { "ids": ["$a"], "views": ["today", "anytime", "logbook"], "lists": [] }
+    },
+    {
+      "view": "logbook",
+      "expect_sections": [{ "kind": "closed_on", "date": "2026-12-18", "rows": [{ "id": "$a", "status": "completed", "logged": true }] }]
+    },
+    { "set_log_mode": "next_day" },
+    {
+      "do": { "command": "todo.create", "title": "次日", "target": "today" },
+      "save_created_as": "b"
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$b"] },
+      "expect_change": { "ids": ["$b"], "views": ["today", "anytime"], "lists": [] }
+    },
+    { "set_log_mode": "manual" },
+    {
+      "do": { "command": "todo.create", "title": "手动", "target": "today" },
+      "save_created_as": "c"
+    },
+    {
+      "do": { "command": "todo.cancel", "ids": ["$c"] }
+    },
+    {
+      "view": "today",
+      "expect_sections": [{ "kind": "plain", "rows": [
+        { "id": "$b", "status": "completed", "logged": false, "closed_day": "2026-12-18" },
+        { "id": "$c", "status": "canceled", "logged": false, "closed_day": "2026-12-18" }
+      ] }]
+    },
+    { "set_today": "2026-12-19" },
+    {
+      "system_event": "tick",
+      "expect_report": { "day_changed": true, "previous_day": "2026-12-18", "today": "2026-12-19", "archived": ["$b"] },
+      "expect_change": { "ids": ["$b"], "views": ["today", "upcoming", "anytime", "logbook"], "lists": [] }
+    },
+    {
+      "system_event": "tick",
+      "expect_report": { "day_changed": false, "archived": [] },
+      "expect_no_change": true
+    },
+    {
+      "view": "today",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$c", "status": "canceled", "logged": false }] }]
+    },
+    {
+      "view": "logbook",
+      "expect_sections": [{ "kind": "closed_on", "date": "2026-12-18", "rows": [{ "id": "$b" }, { "id": "$a" }] }]
+    },
+    {
+      "do": { "command": "todo.log_completed" },
+      "expect_change": { "ids": ["$c"], "views": ["today", "anytime", "logbook"], "lists": [] }
+    },
+    {
+      "do": { "command": "todo.log_completed" },
+      "expect_no_change": true
+    },
+    {
+      "view": "logbook",
+      "expect_sections": [{ "kind": "closed_on", "date": "2026-12-18", "rows": [{ "id": "$c" }, { "id": "$b" }, { "id": "$a" }] }]
+    },
+    {
+      "view": "today",
+      "expect_sections": [{ "kind": "plain", "rows": [] }]
+    }
+  ]
+}

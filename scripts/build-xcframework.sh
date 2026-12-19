@@ -33,6 +33,12 @@ esac
 
 # uniffi-bindgen 用 cargo metadata 找 crate，必须在 workspace 目录里运行
 cd "$CORE"
+if [[ "$PROFILE" == "release" ]]; then
+  # release 下宿主机的过程宏（serde_derive、thiserror-impl…）如果带着 MACOSX_DEPLOYMENT_TARGET 编，
+  # 当前 Xcode 的 ld 产出的 dylib 无法 dlopen（mis-aligned LINKEDIT string pool）。先不带它编一遍
+  # 宿主依赖，下面的 --target 构建会复用这些过程宏；目标库本身仍按 13.0 编。
+  env -u MACOSX_DEPLOYMENT_TARGET cargo build -q -p daybook-ffi --release
+fi
 LIBS=()
 for target in "${TARGETS[@]}"; do
   cargo build -q -p daybook-ffi --target "$target" "${CARGO_FLAGS[@]}"

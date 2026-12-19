@@ -1,5 +1,6 @@
 // 侧边栏的纯 Swift 模型：七个系统视图 + 领域/项目树、计数、领域折叠（持久化）、拖放目标。
 
+import DaybookList
 import DaybookStore
 import Foundation
 
@@ -61,15 +62,15 @@ public struct SidebarModel {
         rebuild()
     }
 
-    public static let systemTitles: [ViewID: (String, String)] = [
-        .inbox: ("收件箱", "tray"),
-        .today: ("今天", "star.fill"),
-        .upcoming: ("计划", "calendar"),
-        .anytime: ("随时", "square.stack"),
-        .someday: ("某天", "archivebox"),
-        .logbook: ("日志", "checkmark.circle"),
-        .trash: ("垃圾箱", "trash"),
-    ]
+    public static var systemTitles: [ViewID: (String, String)] { [
+        .inbox: (L10n["view.inbox"], "tray"),
+        .today: (L10n["view.today"], "star.fill"),
+        .upcoming: (L10n["view.upcoming"], "calendar"),
+        .anytime: (L10n["view.anytime"], "square.stack"),
+        .someday: (L10n["view.someday"], "archivebox"),
+        .logbook: (L10n["view.logbook"], "checkmark.circle"),
+        .trash: (L10n["view.trash"], "trash"),
+    ] }
 
     /// ⌘1…⌘7（ui-design.md §7）。
     public static func view(forShortcut key: String) -> ViewID? {
@@ -145,7 +146,7 @@ public struct QuickMoveModel: Sendable {
 
     /// 顺序与侧边栏一致：收件箱 → 无领域的项目 → 领域及其项目（缩进）。
     public init(snapshot: SidebarSnapshot, count: Int) {
-        var targets = [Target(destination: .inbox, title: "收件箱", depth: 0)]
+        var targets = [Target(destination: .inbox, title: L10n["view.inbox"], depth: 0)]
         targets += snapshot.projects.filter { $0.areaID == nil }
             .map { Target(destination: .project($0.id), title: $0.title, depth: 0) }
         for area in snapshot.areas {
@@ -156,7 +157,7 @@ public struct QuickMoveModel: Sendable {
         self.init(targets: targets, count: count)
     }
 
-    public var heading: String { count > 1 ? "移动 \(count) 项到…" : "移动到…" }
+    public var heading: String { count > 1 ? L10n.format("move.heading_many", count) : L10n["command.todo.move"] }
 
     public var highlighted: Target? { highlightedIndex.map { visible[$0] } }
 

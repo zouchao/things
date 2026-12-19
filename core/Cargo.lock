@@ -279,6 +279,8 @@ name = "daybook-ffi"
 version = "0.1.0"
 dependencies = [
  "daybook-core",
+ "libc",
+ "tempfile",
  "thiserror",
  "uniffi",
 ]

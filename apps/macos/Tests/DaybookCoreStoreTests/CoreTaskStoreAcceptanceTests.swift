@@ -1,26 +1,46 @@
-// 模拟端的命令与查询。规则来自 requirements.md §2.2/§2.3、ui-design.md §5.14，
-// 这些测试同时是交给 B2 的行为样例：真实核心接上后，同样的断言应当成立。
+// B3 交给 B5 的 27 个验收用例（原 DaybookStoreTests/MockTaskStoreTests.swift），改为对真实核心运行。
+// 断言与原文件逐条相同；模拟端独有的辅助方法换成了核心调用（见 B5-REPORT §4）：
+// - addProject / addArea → CoreTaskStore.createProject / createArea（project.create / area.create）
+// - task(_:) → CoreTaskStore.task(_:)（核心 item）
+// - advance(to:) → 时钟改到那天 + DayClock Tick（notify_system_event）
+// - commandCount → 核心的 revision（每个提交的命令加一，失败不加；比模拟端的计数更严格）
+// - edits → 订阅里 ids 含该任务的变更（edit 命令只改一行）
+// - MockTaskStore(logMode:) → setLogMode
 
 import XCTest
-@testable import DaybookStore
+import DaybookStore
+@testable import DaybookCoreStore
 
 @MainActor
-final class MockTaskStoreTests: XCTestCase {
+final class CoreTaskStoreAcceptanceTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
-    private func ids(_ store: MockTaskStore, _ view: ViewID) throws -> [TaskID] {
-        try store.query(view).rows.map(\.id)
+    private func makeStore(logMode: LogMode = .nextDay) throws -> CoreTaskStore {
+        let store = try CoreTaskStore.inMemory(today: d)
+        try store.setLogMode(logMode)
+        return store
     }
 
-    private func titles(_ store: MockTaskStore, _ view: ViewID) throws -> [String] {
+    /// 列表里的任务。核心把项目本身也作为一行放进随时、某天等聚合视图（Things 同样如此），
+    /// 模拟端没有这一行；这些用例只比较任务，项目行另有断言。
+    private func ids(_ store: CoreTaskStore, _ view: ViewID) throws -> [TaskID] {
+        try tasks(store, view).map(\.id)
+    }
+
+    private func tasks(_ store: CoreTaskStore, _ view: ViewID) throws -> [TaskRow] {
+        let projects = Set(try store.sidebar().projects.map(\.id))
+        return try store.query(view).rows.filter { !projects.contains($0.id) }
+    }
+
+    private func titles(_ store: CoreTaskStore, _ view: ViewID) throws -> [String] {
         try store.query(view).rows.map(\.title)
     }
 
     // MARK: 创建
 
     func testCreateUsesTheListDefaults() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("搬家")
+        let store = try makeStore()
+        let p = try store.createProject("搬家")
         let a = try store.create(title: "收", notes: "", in: .inbox, after: nil)
         let t = try store.create(title: "今", notes: "", in: .today, after: nil)
         let s = try store.create(title: "某", notes: "", in: .someday, after: nil)
@@ -31,18 +51,19 @@ final class MockTaskStoreTests: XCTestCase {
         XCTAssertEqual(try ids(store, .someday), [s])
         XCTAssertEqual(try ids(store, .project(p)), [x])
         XCTAssertEqual(try ids(store, .anytime).sorted(), [t, x].sorted())
+        XCTAssertEqual(try store.query(.anytime).rows.filter { $0.id == p }.count, 1, "the project itself is an anytime row")
     }
 
     func testCreateAfterASelectedRowInsertsBelowIt() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         let c = try store.create(title: "C", notes: "", in: .inbox, after: a)
         let b = try store.create(title: "B", notes: "", in: .inbox, after: a)
         XCTAssertEqual(try ids(store, .inbox), [a, b, c])
     }
 
-    func testCreateIsRefusedInLogbookAndTrash() {
-        let store = MockTaskStore(today: d)
+    func testCreateIsRefusedInLogbookAndTrash() throws {
+        let store = try makeStore()
         XCTAssertThrowsError(try store.create(title: "x", notes: "", in: .logbook, after: nil))
         XCTAssertThrowsError(try store.create(title: "x", notes: "", in: .trash, after: nil))
     }
@@ -50,7 +71,7 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 排期（T04）
 
     func testSettingWhenMovesTheTaskBetweenViewsImmediately() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let id = try store.create(title: "A", notes: "", in: .inbox, after: nil)
 
         try store.setWhen([id], .on(d.adding(days: 3), evening: false))
@@ -64,23 +85,23 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testDeadlineOnAnInboxTaskTurnsItIntoAnytime() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let id = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         try store.setDeadline([id], d.adding(days: 6))
         XCTAssertEqual(try store.task(id).when, .anytime)
         XCTAssertEqual(try ids(store, .anytime), [id])
         XCTAssertEqual(try ids(store, .upcoming), [id])
-        XCTAssertEqual(try store.query(.anytime).rows[0].deadline, d.adding(days: 6))
+        XCTAssertEqual(try tasks(store, .anytime)[0].deadline, d.adding(days: 6))
     }
 
     func testCrossingMidnightMovesDatedTaskIntoTodayAndNotifies() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let id = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         try store.setWhen([id], .on(d.adding(days: 1), evening: false))
         var changes: [StoreChange] = []
         _ = store.subscribe { changes.append($0) }
 
-        store.advance(to: d.adding(days: 1))
+        try store.advance(to: d.adding(days: 1))
 
         XCTAssertEqual(try ids(store, .today), [id])
         XCTAssertTrue(changes.last?.views.contains(.today) ?? false)
@@ -89,7 +110,7 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 计划视图（T06）
 
     func testUpcomingHasSevenDayGroupsThenMonthsIncludingTwoEmptyOnes() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let late = try store.create(title: "late", notes: "", in: .anytime, after: nil)
         try store.setWhen([late], .on(LocalDay(year: 2027, month: 4, day: 2), evening: false))
 
@@ -104,14 +125,14 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testDroppingIntoAnUpcomingGroupReschedulesAllSelectedTasks() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         let b = try store.create(title: "B", notes: "", in: .anytime, after: nil)
         try store.setDeadline([b], d.adding(days: 20))
 
-        let before = store.commandCount
+        let before = store.revision
         try store.move([a, b], in: .upcoming, to: .day(d.adding(days: 2)), after: nil, before: nil)
-        XCTAssertEqual(store.commandCount, before + 1, "a multi-row drop is one command")
+        XCTAssertEqual(store.revision, before + 1, "a multi-row drop is one command")
 
         XCTAssertEqual(try store.task(a).when, .on(d.adding(days: 2), evening: false))
         XCTAssertEqual(try store.task(b).deadline, d.adding(days: 20), "deadline does not follow the drag")
@@ -123,8 +144,8 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 排序（T08）
 
     func testTodayOrderAndProjectOrderAreIndependent() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try makeStore()
+        let p = try store.createProject("P")
         let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
         let b = try store.create(title: "B", notes: "", in: .project(p), after: a)
         let c = try store.create(title: "C", notes: "", in: .project(p), after: b)
@@ -140,7 +161,7 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testMoveWithOnlyABeforeNeighbourGoesToTheTop() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         let b = try store.create(title: "B", notes: "", in: .inbox, after: a)
         let c = try store.create(title: "C", notes: "", in: .inbox, after: b)
@@ -149,23 +170,23 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testDroppingIntoTheEveningGroupSetsEveningInOneCommand() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         let b = try store.create(title: "B", notes: "", in: .today, after: a)
-        let before = store.commandCount
+        let before = store.revision
 
         try store.move([a], in: .today, to: .evening, after: nil, before: nil)
 
         XCTAssertEqual(try store.task(a).when, .on(d, evening: true))
         XCTAssertEqual(try store.query(.today).sections.map { $0.rows.map(\.id) }, [[b], [a]])
-        XCTAssertEqual(store.commandCount, before + 1)
+        XCTAssertEqual(store.revision, before + 1)
 
         try store.move([a], in: .today, to: .plain, after: nil, before: b)
         XCTAssertEqual(try store.query(.today).sections.map { $0.rows.map(\.id) }, [[a, b]])
     }
 
     func testMovingWithinAReadOnlyListIsRefused() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         try store.setStatus([a], .completed)
         try store.archiveCompleted()
@@ -175,8 +196,8 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 移动到列表（T08 拖到侧边栏、T26b）
 
     func testMovingAnInboxTaskIntoAProjectMakesItAnytime() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try makeStore()
+        let p = try store.createProject("P")
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         try store.move([a], to: .project(p))
         XCTAssertEqual(try store.task(a).when, .anytime)
@@ -185,8 +206,8 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testMovingToInboxClearsContainerAndSchedule() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try makeStore()
+        let p = try store.createProject("P")
         let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
         try store.setWhen([a], .on(d, evening: true))
         try store.move([a], to: .inbox)
@@ -196,8 +217,8 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testMovingToTodayKeepsTheContainer() throws {
-        let store = MockTaskStore(today: d)
-        let area = store.addArea("工作")
+        let store = try makeStore()
+        let area = try store.createArea("工作")
         let a = try store.create(title: "A", notes: "", in: .area(area), after: nil)
         try store.move([a], to: .today)
         XCTAssertEqual(try ids(store, .today), [a])
@@ -205,7 +226,7 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testMovingToTrashOnlyShowsInTrash() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.move([a], to: .trash)
         XCTAssertEqual(try ids(store, .trash), [a])
@@ -214,18 +235,18 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testMoveToUnknownProjectFailsWithoutChangingAnything() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
-        let before = store.commandCount
+        let before = store.revision
         XCTAssertThrowsError(try store.move([a], to: .project("nope"))) { error in
             XCTAssertEqual((error as? StoreError)?.code, "not_found")
         }
         XCTAssertEqual(try ids(store, .inbox), [a])
-        XCTAssertEqual(store.commandCount, before)
+        XCTAssertEqual(store.revision, before)
     }
 
     func testABatchWithOneUnknownIDChangesNothing() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         XCTAssertThrowsError(try store.setStatus([a, "ghost"], .completed))
         XCTAssertEqual(try store.task(a).status, .open, "no partial success (ui-design §11)")
@@ -234,20 +255,20 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 完成与日志（§2.3）
 
     func testNextDayModeKeepsCompletedTaskStruckThroughUntilTomorrow() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.setStatus([a], .completed)
 
         XCTAssertEqual(try store.query(.today).rows.map(\.status), [.completed])
         XCTAssertEqual(try store.sidebar().counts[.today], 0, "count drops immediately")
 
-        store.advance(to: d.adding(days: 1))
+        try store.advance(to: d.adding(days: 1))
         XCTAssertEqual(try ids(store, .today), [])
         XCTAssertEqual(try ids(store, .logbook), [a])
     }
 
     func testImmediateModeLogsOnClose() throws {
-        let store = MockTaskStore(today: d, logMode: .immediate)
+        let store = try makeStore(logMode: .immediate)
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.setStatus([a], .canceled)
         XCTAssertEqual(try ids(store, .today), [])
@@ -255,7 +276,7 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testArchiveCompletedTwiceHasNoSideEffect() throws {
-        let store = MockTaskStore(today: d, logMode: .manual)
+        let store = try makeStore(logMode: .manual)
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.setStatus([a], .completed)
         try store.archiveCompleted()
@@ -264,7 +285,7 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testReopenRestoresTheActiveLists() throws {
-        let store = MockTaskStore(today: d, logMode: .immediate)
+        let store = try makeStore(logMode: .immediate)
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.setStatus([a], .completed)
         try store.setStatus([a], .open)
@@ -275,23 +296,25 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 编辑
 
     func testEditChangesOnlyTheGivenTaskAndFieldsAndIsOneCommand() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         let a = try store.create(title: "A", notes: "n", in: .inbox, after: nil)
         let b = try store.create(title: "B", notes: "", in: .inbox, after: a)
+        var edited: [Set<TaskID>] = []
+        _ = store.subscribe { edited.append($0.ids) }
         try store.edit(a, title: "A2", notes: nil)
         XCTAssertEqual(try store.task(a).title, "A2")
         XCTAssertEqual(try store.task(a).notes, "n")
         XCTAssertEqual(try store.task(b).title, "B")
-        XCTAssertEqual(store.edits.map(\.id), [a])
+        XCTAssertEqual(edited, [[a]])
     }
 
     // MARK: 侧边栏（T02）
 
     func testSidebarCountsOpenTasksAndHidesDormantProjects() throws {
-        let store = MockTaskStore(today: d)
-        let area = store.addArea("工作")
-        let p = store.addProject("P", area: area)
-        let dormant = store.addProject("以后", when: .someday)
+        let store = try makeStore()
+        let area = try store.createArea("工作")
+        let p = try store.createProject("P", area: area)
+        let dormant = try store.createProject("以后", when: .someday)
         _ = try store.create(title: "1", notes: "", in: .inbox, after: nil)
         let t = try store.create(title: "2", notes: "", in: .today, after: nil)
         _ = try store.create(title: "3", notes: "", in: .project(p), after: nil)
@@ -310,11 +333,11 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testRowsInAggregateViewsCarryTheirProjectNameAndTodayStar() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("搬家")
+        let store = try makeStore()
+        let p = try store.createProject("搬家")
         let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
         try store.setWhen([a], .on(d, evening: false))
-        let row = try store.query(.anytime).rows[0]
+        let row = try tasks(store, .anytime)[0]
         XCTAssertEqual(row.containerTitle, "搬家")
         XCTAssertTrue(row.isInToday)
     }
@@ -322,8 +345,8 @@ final class MockTaskStoreTests: XCTestCase {
     // MARK: 订阅
 
     func testChangeNamesTheViewsBeforeAndAfter() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try makeStore()
+        let p = try store.createProject("P")
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         var changes: [StoreChange] = []
         let token = store.subscribe { changes.append($0) }
@@ -340,7 +363,7 @@ final class MockTaskStoreTests: XCTestCase {
     }
 
     func testFailedCommandDoesNotNotify() throws {
-        let store = MockTaskStore(today: d)
+        let store = try makeStore()
         var notified = false
         _ = store.subscribe { _ in notified = true }
         XCTAssertThrowsError(try store.edit("ghost", title: "x", notes: nil))

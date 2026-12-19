@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Generated/daybook_ffi.cs" />
+    <Compile Include="ErrorText.cs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Daybook.Core.Tests" />

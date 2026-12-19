@@ -1,0 +1,441 @@
+// 主窗口（ui-design §3、UI01）：侧边栏 + 列表 + 底部工具栏。窗口控制器负责：
+// - 把 B4 的 FocusContext 填好（第一响应者、选中数、最上层弹窗、组字），CommandRouter 据此分派；
+// - 窗口宽度 < 760 时收起侧边栏，主列表最大 720 居中；
+// - 点到列表外（侧边栏、工具栏、空白处）时收起卡片并提交（B3 §7 第 8 条）；
+// - 弹窗：快速查找、移动、Jump Start（M1 简化版）、确认框。
+
+import AppKit
+import DaybookCommands
+import DaybookCoreStore
+import DaybookList
+import DaybookQuickFind
+import DaybookSidebar
+import DaybookStore
+
+@MainActor
+public final class MainWindowController: NSWindowController, NSWindowDelegate, AppWindowActions {
+    public let store: CoreTaskStore
+    public let sidebar: SidebarController
+    public let list: TaskListController
+    public let localizer: Localizer
+    public let dispatcher: KeyDispatcher
+    private let content = ContentViewController()
+    private let toolbar = BottomToolbarView()
+    private var split: NSSplitViewController!
+    private var popover: NSPopover?
+    private var popoverKind: PopoverKind?
+    public private(set) var quickFind: QuickFindController!
+    /// 打开设置、帮助面板：交给 AppDelegate（它持有这些窗口）。
+    public var onSettings: (() -> Void)?
+    public var onShortcutHelp: (() -> Void)?
+    public var handler: AppCommandHandler!
+
+    public init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher, defaults: UserDefaults = .standard) {
+        self.store = store
+        self.localizer = localizer
+        self.dispatcher = dispatcher
+        sidebar = SidebarController(store: store, defaults: defaults)
+        list = TaskListController(store: store, view: .today)
+        let window = DaybookWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+                                   styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                                   backing: .buffered, defer: false)
+        window.title = "Daybook"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.minSize = NSSize(width: 560, height: 420) // ui-design §3
+        window.setFrameAutosaveName("DaybookMain")
+        super.init(window: window)
+        window.delegate = self
+        window.onFirstResponderChange = { [weak self] responder in self?.firstResponderChanged(responder) }
+
+        handler = AppCommandHandler(store: store, window: self, list: { [weak self] in self?.list })
+        quickFind = QuickFindController(
+            localizer: localizer,
+            search: { [store] query in
+                // 核心句柄内部有锁，可以在后台调用，不阻塞主线程（B4 §6 第 1 条）。
+                try await Task.detached { try store.search(query) }.value.map {
+                    TaskHit(id: $0.id, kind: $0.kind == "project" ? .project : .todo, title: $0.title,
+                            isOpen: !$0.done, inTitle: $0.inTitle)
+                }
+            },
+            jump: { [weak self] destination in self?.jump(destination) })
+
+        content.list = list
+        content.toolbar = toolbar
+        toolbar.onPress = { [weak self] id in self?.handler.perform(id) }
+
+        split = NSSplitViewController()
+        let side = NSSplitViewItem(sidebarWithViewController: sidebar)
+        side.minimumThickness = 200
+        side.maximumThickness = 320
+        side.canCollapse = true
+        split.addSplitViewItem(side)
+        split.addSplitViewItem(NSSplitViewItem(viewController: content))
+        split.splitView.autosaveName = "DaybookSplit"
+        window.contentViewController = split
+        if !window.setFrameUsingName("DaybookMain") {
+            window.setContentSize(NSSize(width: 960, height: 640))
+            window.center()
+        }
+
+        sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar() }
+        sidebar.select(.today)
+        list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
+        list.onError = { [weak self] in self?.report($0) }
+        list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
+        sidebar.onError = { [weak self] in self?.report($0) }
+        _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
+        refreshToolbar()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    // MARK: 焦点上下文（B4 §6 第 3 条）
+
+    public var focusContext: FocusContext {
+        let responder = window?.firstResponder
+        let listFocused = (responder as? NSView).map { $0.isDescendant(of: list.view) } ?? false
+        return FocusContext(view: listKind, selectionCount: list.selection.count, listFocused: listFocused,
+                            isTextEditing: InputMethodState.isTextEditing(responder),
+                            isComposing: InputMethodState.isComposing(responder), popover: popoverKind)
+    }
+
+    var listKind: ListKind {
+        switch currentView {
+        case .inbox: .inbox
+        case .today: .today
+        case .upcoming: .upcoming
+        case .anytime: .anytime
+        case .someday: .someday
+        case .logbook: .logbook
+        case .trash: .trash
+        case .project, .heading: .project
+        case .area: .area
+        }
+    }
+
+    // MARK: 第一响应者：点到列表外收起卡片（B3 §7 第 8 条）
+
+    private func firstResponderChanged(_ responder: NSResponder?) {
+        guard list.isViewLoaded, let view = responder as? NSView else { return }
+        if !view.isDescendant(of: list.view) { list.collapseCard() }
+    }
+
+    // MARK: 布局：窄窗口收起侧边栏（ui-design §3）
+
+    public func windowDidResize(_ notification: Notification) {
+        guard let width = window?.frame.width, let side = split.splitViewItems.first else { return }
+        let narrow = width < 760
+        if narrow != side.isCollapsed { side.animator().isCollapsed = narrow }
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        list.detach()
+        sidebar.detach()
+    }
+
+    // MARK: AppWindowActions
+
+    public var currentView: ViewID { list.currentView ?? .today }
+
+    public func show(_ view: ViewID) {
+        sidebar.select(view)
+        if list.currentView != view { list.show(view) }
+        window?.makeFirstResponder(list.tableForFocus)
+        refreshToolbar()
+    }
+
+    public func moveSidebarSelection(by delta: Int) {
+        let views = sidebar.items.map(\.view)
+        guard let i = views.firstIndex(of: currentView) else { return }
+        let next = min(max(i + delta, 0), views.count - 1)
+        show(views[next])
+    }
+
+    public func openQuickFind(typing: String?) {
+        closePopover()
+        quickFind.open(typing: typing)
+        let panel = QuickFindPanelController(controller: quickFind, localizer: localizer)
+        panel.onClose = { [weak self] in self?.closePopover() }
+        present(panel, kind: .quickFind, size: NSSize(width: 420, height: 360))
+    }
+
+    public func showShortcutHelp() { onShortcutHelp?() }
+    public func showSettings() { onSettings?() }
+
+    public func toggleToolbar() {
+        toolbar.isHidden.toggle()
+    }
+
+    public func showMove(_ ids: [TaskID]) {
+        guard let snapshot = try? store.sidebar() else { return }
+        closePopover()
+        let move = QuickMoveController(snapshot: snapshot, ids: ids, onConfirm: { [weak self] ids, destination in
+            self?.closePopover()
+            self?.list.move(ids, to: destination)
+        }, onCancel: { [weak self] in self?.closePopover() })
+        present(move, kind: .move, size: NSSize(width: 260, height: 300))
+    }
+
+    public func pickWhen(for ids: [TaskID]) {
+        let picker = DatePickerController(localizer: localizer, mode: .when, today: store.today) { [weak self] choice in
+            guard let self else { return }
+            self.closePopover()
+            guard let choice else { return }
+            do {
+                switch choice {
+                case .when(let when): try self.store.setWhen(ids, when)
+                case .deadline: break
+                }
+                self.handler.warnConflicts(ids)
+            } catch { self.report(error) }
+        }
+        present(picker, kind: .jumpStart, size: NSSize(width: 300, height: 320))
+    }
+
+    public func pickDeadline(for ids: [TaskID]) {
+        let picker = DatePickerController(localizer: localizer, mode: .deadline, today: store.today) { [weak self] choice in
+            guard let self else { return }
+            self.closePopover()
+            guard case .deadline(let day)? = choice else { return }
+            do {
+                try self.store.setDeadline(ids, day)
+                self.handler.warnConflicts(ids)
+            } catch { self.report(error) }
+        }
+        present(picker, kind: .deadline, size: NSSize(width: 300, height: 260))
+    }
+
+    public func confirmDelete(items: Int, headings: Int) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["alert.delete_project"], items, headings)
+        alert.addButton(withTitle: localizer["command.todo.delete"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    public func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? {
+        let alert = NSAlert()
+        alert.messageText = localizer["error.restore_target_missing"]
+        alert.addButton(withTitle: localizer["restore.no_list"])
+        alert.addButton(withTitle: localizer["restore.inbox"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .noList
+        case .alertSecondButtonReturn: return .inbox
+        default: return nil
+        }
+    }
+
+    public func warnDateConflict(_ conflict: DateConflict, title: String) {
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["alert.start_after_deadline"], title.isEmpty ? localizer["row.untitled"] : title,
+                                   conflict.start.description, conflict.deadline.description)
+        alert.informativeText = localizer["alert.start_after_deadline.kept"]
+        alert.alertStyle = .informational
+        alert.runModal()
+    }
+
+    public func report(_ error: Error) {
+        let code = (error as? StoreError)?.code ?? "unknown"
+        // 空白新建没有入库不是错误（UX01）。
+        guard code != "unchanged" else { return }
+        NSLog("daybook: %@ (%@)", String(describing: error), code)
+        let key = "error.\(code)"
+        let text = localizer[key] == key ? localizer["error.unknown"] : localizer[key]
+        if code == "nothing_to_undo" || code == "nothing_to_redo" {
+            NSSound.beep()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.alertStyle = .warning
+        if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+    }
+
+    public func askTitle(prompt: String) -> String? {
+        let alert = NSAlert()
+        alert.messageText = localizer["command.\(prompt)"]
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: localizer["alert.create"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    // MARK: 快速查找跳转
+
+    private func jump(_ destination: QuickFindDestination) {
+        switch destination {
+        case .list(let kind):
+            if let view = ViewID(key: kind.rawValue) { show(view) }
+        case .project(let id): show(.project(id))
+        case .area(let id): show(.area(id))
+        case .heading(_, let project): show(.project(project))
+        case .todo(let id):
+            handlerReveal(id)
+        case .quickJump(let jump):
+            switch jump {
+            case .settings: showSettings()
+            case .tomorrow: show(.upcoming)
+            case .allProjects: show(.anytime)
+            case .loggedProjects: show(.logbook)
+            case .deadlines, .repeating: show(.upcoming) // 过滤视图随 C3
+            }
+        case .tag, .continueSearch:
+            break // 标签随 T16；继续搜索的结果页随 C3
+        }
+    }
+
+    private func handlerReveal(_ id: TaskID) {
+        guard let row = try? store.task(id) else { return }
+        let home: ViewID = switch row.container {
+        case .project(let p): .project(p)
+        case .area(let a): .area(a)
+        case .none: row.when == .inbox ? .inbox : (row.isInToday ? .today : .anytime)
+        }
+        show(home)
+        list.selectIDs([id])
+    }
+
+    // MARK: 弹窗
+
+    private func present(_ controller: NSViewController, kind: PopoverKind, size: NSSize) {
+        closePopover()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = controller
+        popover.contentSize = size
+        popover.delegate = PopoverCloser.shared
+        PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
+            if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
+        }
+        let anchor = list.view
+        popover.show(relativeTo: NSRect(x: anchor.bounds.midX - 1, y: anchor.bounds.maxY - 40, width: 2, height: 2),
+                     of: anchor, preferredEdge: .maxY)
+        self.popover = popover
+        popoverKind = kind
+    }
+
+    private func closePopover() {
+        popover?.close()
+        popover = nil
+        popoverKind = nil
+    }
+
+    var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+
+    // MARK: 底部工具栏（ui-design §5.12）
+
+    func refreshToolbar() {
+        toolbar.update(BottomToolbar(dispatcher: dispatcher).buttons(in: focusContext, localizer: localizer))
+    }
+
+    var toolbarForTesting: BottomToolbarView { toolbar }
+}
+
+/// 第一响应者变化时通知窗口控制器。
+final class DaybookWindow: NSWindow {
+    var onFirstResponderChange: ((NSResponder?) -> Void)?
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let ok = super.makeFirstResponder(responder)
+        if ok { onFirstResponderChange?(firstResponder) }
+        return ok
+    }
+}
+
+/// 列表 + 底部工具栏；列表最大 720 宽，更宽时居中（ui-design §3）。
+final class ContentViewController: NSViewController {
+    var list: TaskListController!
+    var toolbar: BottomToolbarView!
+
+    override func loadView() {
+        let root = NSView()
+        root.wantsLayer = true
+        root.layer?.backgroundColor = Theme.bg.cgColor
+        let listView = list.view
+        addChild(list)
+        listView.translatesAutoresizingMaskIntoConstraints = false
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(listView)
+        root.addSubview(toolbar)
+        let width = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
+        width.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            listView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            listView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            listView.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
+            width,
+            listView.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            toolbar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: 40),
+        ])
+        view = root
+    }
+}
+
+/// 底部工具栏：按钮来自 B4 的 BottomToolbar（同一套可用条件）；置灰的按钮保留位置。
+final class BottomToolbarView: NSView {
+    var onPress: ((String) -> Void)?
+    private let stack = NSStackView()
+    private(set) var buttons: [BottomToolbar.Button] = []
+
+    static let symbols: [String: String] = [
+        "todo.create": "plus", "heading.create": "text.badge.plus", "when.jump_start": "calendar",
+        "todo.move": "arrow.right", "nav.quick_find": "magnifyingglass",
+    ]
+
+    init() {
+        super.init(frame: .zero)
+        stack.orientation = .horizontal
+        stack.spacing = 24
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func update(_ buttons: [BottomToolbar.Button]) {
+        guard buttons != self.buttons else { return }
+        self.buttons = buttons
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for b in buttons {
+            let image = NSImage(systemSymbolName: Self.symbols[b.commandID] ?? "circle", accessibilityDescription: b.tooltip)
+            let button = NSButton(image: image ?? NSImage(), target: self, action: #selector(pressed(_:)))
+            button.isBordered = false
+            button.identifier = NSUserInterfaceItemIdentifier(b.commandID)
+            button.isEnabled = b.isEnabled
+            button.toolTip = b.disabledReason.map { "\(b.tooltip) — \($0)" } ?? b.tooltip
+            button.setAccessibilityLabel(b.tooltip)
+            stack.addArrangedSubview(button)
+        }
+    }
+
+    @objc private func pressed(_ sender: NSButton) {
+        if let id = sender.identifier?.rawValue { onPress?(id) }
+    }
+}
+
+/// NSPopover 的 delegate 只能是对象；用一个共享对象把关闭事件转回窗口控制器。
+@MainActor
+final class PopoverCloser: NSObject, NSPopoverDelegate {
+    static let shared = PopoverCloser()
+    var onClose: [ObjectIdentifier: () -> Void] = [:]
+
+    func popoverDidClose(_ notification: Notification) {
+        guard let popover = notification.object as? NSPopover else { return }
+        onClose.removeValue(forKey: ObjectIdentifier(popover))?()
+    }
+}

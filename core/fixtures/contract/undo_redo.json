@@ -1,0 +1,65 @@
+{
+  "name": "undo_redo",
+  "description": "B1 撤销/重做样例：新建 → 完成 → 撤销 → 重做 → 新的修改清空重做栈 → 重做报 nothing_to_redo；空栈撤销报 nothing_to_undo。撤销与重做本身也是一次提交，revision 递增并发通知。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    {
+      "do": { "command": "edit.undo" },
+      "expect_error": { "code": "nothing_to_undo", "retryable": false }
+    },
+    {
+      "do": { "command": "todo.create", "title": "买猫粮" },
+      "save_created_as": "a",
+      "expect_change": { "revision": 1, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "do": { "command": "todo.complete", "ids": ["$a"] },
+      "expect_change": { "revision": 2, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.complete", "redo_label": null }
+    },
+    {
+      "do": { "command": "edit.undo" },
+      "expect_change": { "revision": 3, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "query": "inbox",
+      "expect_rows": [{ "id": "$a", "title": "买猫粮", "status": "open", "closed_day": null }]
+    },
+    {
+      "expect_history": { "can_undo": true, "can_redo": true, "undo_label": "todo.create", "redo_label": "todo.complete" }
+    },
+    {
+      "do": { "command": "edit.redo" },
+      "expect_change": { "revision": 4, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "query": "inbox",
+      "expect_rows": [{ "id": "$a", "title": "买猫粮", "status": "completed", "closed_day": "2026-12-18" }]
+    },
+    {
+      "do": { "command": "edit.undo" },
+      "expect_change": { "revision": 5, "ids": ["$a"], "views": ["inbox"] }
+    },
+    {
+      "do": { "command": "todo.create", "title": "回邮件" },
+      "save_created_as": "b",
+      "expect_change": { "revision": 6, "ids": ["$b"], "views": ["inbox"] }
+    },
+    {
+      "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.create", "redo_label": null }
+    },
+    {
+      "do": { "command": "edit.redo" },
+      "expect_error": { "code": "nothing_to_redo", "retryable": false }
+    },
+    {
+      "query": "inbox",
+      "expect_rows": [
+        { "id": "$a", "title": "买猫粮", "status": "open", "closed_day": null },
+        { "id": "$b", "title": "回邮件", "status": "open", "closed_day": null }
+      ]
+    }
+  ]
+}

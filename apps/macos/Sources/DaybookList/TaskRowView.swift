@@ -96,11 +96,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.action = #selector(toggleStatus)
         checkbox.setAccessibilityRole(.checkBox)
 
-        star.image = symbol("star.fill", "今天")
+        star.image = symbol("star.fill", L10n["row.today"])
         star.contentTintColor = Theme.today
-        notesIcon.image = symbol("doc.text", "有备注")
+        notesIcon.image = symbol("doc.text", L10n["row.has_notes"])
         notesIcon.contentTintColor = Theme.fg2
-        deadlineFlag.image = symbol("flag.fill", "截止")
+        deadlineFlag.image = symbol("flag.fill", L10n["row.deadline"])
         deadlineFlag.contentTintColor = Theme.deadlineIcon
 
         titleLabel.font = Theme.Font.body
@@ -134,9 +134,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleField.isBordered = false
         titleField.drawsBackground = false
         titleField.focusRingType = .none
-        titleField.placeholderString = "新任务"
+        titleField.placeholderString = L10n["row.untitled"]
         titleField.delegate = self
-        titleField.setAccessibilityLabel("标题")
+        titleField.setAccessibilityLabel(L10n["card.title"])
 
         notesView.isRichText = false
         notesView.font = Theme.Font.meta
@@ -144,7 +144,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
-        notesView.setAccessibilityLabel("备注")
+        notesView.setAccessibilityLabel(L10n["card.notes"])
         notesView.isVerticallyResizable = true
         notesView.textContainer?.widthTracksTextView = true
         notesScroll.documentView = notesView
@@ -159,11 +159,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         whenChip.action = #selector(removeWhen)
         deadlineChip.action = #selector(removeDeadline)
-        moveButton.image = symbol("arrow.right", "移动到…")
+        moveButton.image = symbol("arrow.right", L10n["command.todo.move"])
         moveButton.title = ""
-        moveButton.toolTip = "移动到…  ⇧⌘M"
+        moveButton.toolTip = "\(L10n["command.todo.move"])  ⇧⌘M"
         moveButton.action = #selector(requestMove)
-        moveButton.setAccessibilityLabel("移动到…")
+        moveButton.setAccessibilityLabel(L10n["command.todo.move"])
 
         for view in [checkbox, star, titleLabel, notesIcon, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -243,7 +243,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
         rowID = row.id
         let done = row.status != .open
-        let title = row.title.isEmpty ? "新任务" : row.title
+        let title = row.title.isEmpty ? L10n["row.untitled"] : row.title
         // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色
         let color = done ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
         var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: Theme.Font.body]
@@ -251,21 +251,21 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
 
         let (symbolName, stateLabel): (String, String) = switch row.status {
-        case .open: ("square", "未完成")
-        case .completed: ("checkmark.square.fill", "已完成")
-        case .canceled: ("xmark.square", "已取消")
+        case .open: ("square", L10n["status.open"])
+        case .completed: ("checkmark.square.fill", L10n["status.completed"])
+        case .canceled: ("xmark.square", L10n["status.canceled"])
         }
         checkbox.image = symbol(symbolName, stateLabel)
         checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
         checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
-        checkbox.setAccessibilityLabel("完成 \(title)")
+        checkbox.setAccessibilityLabel(L10n.format("row.complete_checkbox", title))
 
         star.isHidden = !row.showsTodayStar && !row.isEvening
         if row.isEvening {
-            star.image = symbol("moon.fill", "今晚")
+            star.image = symbol("moon.fill", L10n["section.evening"])
             star.contentTintColor = Theme.evening
         } else {
-            star.image = symbol("star.fill", "今天")
+            star.image = symbol("star.fill", L10n["row.today"])
             star.contentTintColor = Theme.today
         }
         notesIcon.isHidden = row.notes.isEmpty
@@ -284,9 +284,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         containerLabel.stringValue = row.containerTitle ?? ""
 
         // 读屏：标题、状态、日期、所属项目一起读（§9 第 2 条）
-        let parts = [title, stateLabel, row.showsTodayStar ? "今天" : nil, row.isEvening ? "今晚" : nil,
-                     row.deadline.map { "截止 \($0.text)" }, row.containerTitle].compactMap { $0 }
-        setAccessibilityLabel(parts.joined(separator: "，"))
+        let parts = [title, stateLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+                     row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle].compactMap { $0 }
+        setAccessibilityLabel(parts.joined(separator: L10n["list.separator"]))
         setAccessibilityExpanded(expanded)
 
         // 折叠行的元素在展开时让位给卡片
@@ -306,18 +306,18 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 已设置的属性显示为芯片，点 × 移除（§5.2）
         var whenText: String?
         switch task?.when {
-        case .on(let day, let evening) where day <= today: whenText = evening ? "☾ 今晚" : "★ 今天"
+        case .on(let day, let evening) where day <= today: whenText = evening ? "☾ \(L10n["section.evening"])" : "★ \(L10n["row.today"])"
         case .on(let day, _): whenText = RowFormat.title(of: .day(day), today: today)
-        case .someday: whenText = "某天"
+        case .someday: whenText = L10n["command.when.someday"]
         default: whenText = nil
         }
         whenChip.isHidden = whenText == nil
         whenChip.title = whenText.map { "\($0) ×" } ?? ""
-        whenChip.setAccessibilityLabel(whenText.map { "移除计划日期 \($0)" })
+        whenChip.setAccessibilityLabel(whenText.map { L10n.format("card.remove_when", $0) })
         let deadline = task?.deadline.map { RowFormat.deadline($0, today: today).text }
         deadlineChip.isHidden = deadline == nil
         deadlineChip.title = deadline.map { "⚑ \($0) ×" } ?? ""
-        deadlineChip.setAccessibilityLabel(deadline.map { "移除截止日期 \($0)" })
+        deadlineChip.setAccessibilityLabel(deadline.map { L10n.format("card.remove_deadline", $0) })
     }
 
     @objc private func toggleStatus() {
@@ -420,6 +420,6 @@ final class SectionHeaderView: NSTableCellView {
     func configure(title: String, isDropTarget: Bool) {
         label.stringValue = title
         label.textColor = isDropTarget ? Theme.accent : Theme.fg
-        setAccessibilityLabel("分组 \(title)")
+        setAccessibilityLabel(L10n.format("section.spoken", title))
     }
 }

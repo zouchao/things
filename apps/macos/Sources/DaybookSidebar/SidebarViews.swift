@@ -47,7 +47,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.delegate = self
         table.owner = self
         table.registerForDraggedTypes([.daybookIDs])
-        table.setAccessibilityLabel("列表")
+        table.setAccessibilityLabel(L10n["sidebar.lists"])
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.drawsBackground = true
@@ -241,15 +241,15 @@ final class SidebarCellView: NSTableCellView {
         let isArea = if case .area = item.view { true } else { false }
         disclosure.isHidden = !isArea
         disclosure.image = NSImage(systemSymbolName: item.isCollapsed ? "chevron.right" : "chevron.down",
-                                   accessibilityDescription: item.isCollapsed ? "展开" : "折叠")
+                                   accessibilityDescription: item.isCollapsed ? L10n["sidebar.expand"] : L10n["sidebar.collapse"])
         // 拖放目标：强调色描边（UI02）
         layer?.borderWidth = isDropTarget ? 2 : 0
         layer?.borderColor = Theme.accent.cgColor
 
         var spoken = item.title
-        if let count = item.count, count > 0 { spoken += "，\(count) 项" }
-        if let progress = item.progress { spoken += "，已完成 \(Int((progress * 100).rounded()))%" }
-        if isArea { spoken += item.isCollapsed ? "，已折叠" : "，已展开" }
+        if let count = item.count, count > 0 { spoken += L10n.format("sidebar.count", count) }
+        if let progress = item.progress { spoken += L10n.format("sidebar.progress", Int((progress * 100).rounded())) }
+        if isArea { spoken += L10n[item.isCollapsed ? "sidebar.collapsed" : "sidebar.expanded"] }
         setAccessibilityLabel(spoken)
         if isArea { setAccessibilityExpanded(!item.isCollapsed) }
     }
@@ -285,7 +285,7 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
         heading.font = Theme.Font.meta
         heading.textColor = Theme.fg2
         heading.stringValue = model.heading
-        field.placeholderString = "输入列表名"
+        field.placeholderString = L10n["move.placeholder"]
         field.font = Theme.Font.body
         field.delegate = self
         field.setAccessibilityLabel(model.heading)

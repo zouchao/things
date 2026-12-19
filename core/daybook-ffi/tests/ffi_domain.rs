@@ -1,0 +1,567 @@
+//! B5 导出的领域接口：从绑定层的视角跑一遍 B2 的命令和查询、B1 的撤销与快照、B4 的目录与搜索。
+//! 这里只验证类型转换和通知投递，业务规则由 daybook-core 的测试负责。
+
+use std::sync::{Arc, Mutex};
+
+use daybook_ffi::{
+    command_catalog, command_id, error_codes, ChangeListener, DaybookCore, FfiChange, FfiCommand,
+    FfiError, FfiExpected,
+};
+
+struct Recorder(Mutex<Vec<FfiChange>>);
+
+impl Recorder {
+    fn new() -> Arc<Self> {
+        Arc::new(Recorder(Mutex::new(vec![])))
+    }
+    fn last(&self) -> FfiChange {
+        self.0.lock().unwrap().last().cloned().expect("a change")
+    }
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+impl ChangeListener for Recorder {
+    fn on_change(&self, change: FfiChange) {
+        self.0.lock().unwrap().push(change);
+    }
+}
+
+fn core() -> Arc<DaybookCore> {
+    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+}
+
+fn create(core: &DaybookCore, title: &str, target: &str) -> String {
+    core.execute(
+        FfiCommand::Create {
+            title: title.into(),
+            notes: String::new(),
+            target: target.into(),
+            after: None,
+        },
+        vec![],
+    )
+    .unwrap()
+    .created_id
+    .unwrap()
+}
+
+fn code(err: FfiError) -> String {
+    match err {
+        FfiError::Failed { code, .. } => code,
+    }
+}
+
+fn ids(core: &DaybookCore, key: &str) -> Vec<String> {
+    core.view(key.into())
+        .unwrap()
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .map(|r| r.id)
+        .collect()
+}
+
+#[test]
+fn view_returns_sections_and_full_rows() {
+    let core = core();
+    let p = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "搬家".into(),
+                notes: String::new(),
+                area: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let a = create(&core, "打包", &format!("project:{p}"));
+    let b = create(&core, "读书", "evening");
+    core.execute(
+        FfiCommand::SetWhen {
+            ids: vec![a.clone()],
+            when: "today".into(),
+            date: None,
+        },
+        vec![],
+    )
+    .unwrap();
+    core.execute(
+        FfiCommand::SetDeadline {
+            ids: vec![a.clone()],
+            deadline: "2026-12-17".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+
+    let today = core.view("today".into()).unwrap();
+    assert_eq!(
+        today.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(),
+        ["plain", "evening"]
+    );
+    let row = &today[0].rows[0];
+    assert_eq!(row.id, a);
+    assert_eq!(row.kind, "todo");
+    assert_eq!(row.start_bucket, "dated");
+    assert_eq!(row.start_date.as_deref(), Some("2026-12-18"));
+    assert!(!row.evening);
+    assert_eq!(row.project_id.as_deref(), Some(p.as_str()));
+    assert_eq!(row.container_title.as_deref(), Some("搬家"));
+    assert_eq!(row.deadline.as_deref(), Some("2026-12-17"));
+    assert!(row.in_today && row.overdue);
+    assert!(row.version >= 1);
+    assert_eq!(today[1].rows[0].id, b);
+    assert!(today[1].rows[0].evening);
+
+    let upcoming = core.view("upcoming".into()).unwrap();
+    assert_eq!(upcoming[0].kind, "day");
+    assert_eq!(upcoming[0].date.as_deref(), Some("2026-12-19"));
+    assert!(upcoming.iter().any(|s| s.kind == "month"));
+
+    let h = core
+        .execute(
+            FfiCommand::CreateHeading {
+                project: p.clone(),
+                title: "厨房".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    create(&core, "碗", &format!("heading:{h}"));
+    let project = core.view(format!("project:{p}")).unwrap();
+    let heading = project.iter().find(|s| s.kind == "heading").unwrap();
+    assert_eq!(heading.heading_id.as_deref(), Some(h.as_str()));
+    assert_eq!(heading.heading_title.as_deref(), Some("厨房"));
+    assert_eq!(ids(&core, &format!("heading:{h}")).len(), 1);
+
+    assert_eq!(
+        code(core.view("project:nope".into()).unwrap_err()),
+        "not_found"
+    );
+    assert_eq!(
+        code(core.view("nope".into()).unwrap_err()),
+        "invalid_argument"
+    );
+}
+
+#[test]
+fn status_carries_canceled_and_reopen_clears_it() {
+    let core = core();
+    let a = create(&core, "A", "today");
+    core.execute(
+        FfiCommand::Cancel {
+            ids: vec![a.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(core.item(a.clone()).unwrap().status, "canceled");
+    assert_eq!(
+        core.item(a.clone()).unwrap().closed_day.as_deref(),
+        Some("2026-12-18")
+    );
+    core.execute(
+        FfiCommand::Reopen {
+            ids: vec![a.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(core.item(a).unwrap().status, "open");
+}
+
+#[test]
+fn change_names_views_and_lists() {
+    let core = core();
+    let recorder = Recorder::new();
+    core.subscribe(recorder.clone());
+    let p = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "P".into(),
+                notes: String::new(),
+                area: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let a = create(&core, "A", "inbox");
+    core.execute(
+        FfiCommand::Move {
+            ids: vec![a.clone()],
+            to: format!("project:{p}"),
+        },
+        vec![],
+    )
+    .unwrap();
+    let change = recorder.last();
+    assert_eq!(change.ids, vec![a]);
+    assert!(change.views.contains(&"inbox".to_string()));
+    assert!(change.views.contains(&"anytime".to_string()));
+    assert_eq!(change.lists, vec![format!("project:{p}")]);
+}
+
+#[test]
+fn stale_expected_version_is_a_conflict() {
+    let core = core();
+    let a = create(&core, "A", "inbox");
+    let version = core.item(a.clone()).unwrap().version;
+    let edit = |title: &str, version: i64| {
+        core.execute(
+            FfiCommand::Edit {
+                id: a.clone(),
+                title: Some(title.into()),
+                notes: None,
+            },
+            vec![FfiExpected {
+                id: a.clone(),
+                version,
+            }],
+        )
+    };
+    edit("B", version).unwrap();
+    assert_eq!(code(edit("C", version).unwrap_err()), "conflict");
+    assert_eq!(core.item(a).unwrap().title, "B");
+}
+
+#[test]
+fn reorder_nudge_and_move_targets_parse() {
+    let core = core();
+    let a = create(&core, "A", "inbox");
+    let b = create(&core, "B", "inbox");
+    let c = create(&core, "C", "inbox");
+    core.execute(
+        FfiCommand::Reorder {
+            ids: vec![c.clone()],
+            list: "inbox".into(),
+            after: None,
+            before: Some(a.clone()),
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(ids(&core, "inbox"), [c.clone(), a.clone(), b.clone()]);
+    core.execute(
+        FfiCommand::Nudge {
+            ids: vec![c.clone()],
+            list: "inbox".into(),
+            direction: "bottom".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(ids(&core, "inbox"), [a.clone(), b.clone(), c.clone()]);
+    core.execute(
+        FfiCommand::ShiftWhen {
+            ids: vec![a.clone()],
+            step: "next_week".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        core.item(a.clone()).unwrap().start_date.as_deref(),
+        Some("2026-12-25")
+    );
+    let bad = core.execute(
+        FfiCommand::Move {
+            ids: vec![b],
+            to: "mars".into(),
+        },
+        vec![],
+    );
+    assert_eq!(code(bad.unwrap_err()), "invalid_argument");
+}
+
+#[test]
+fn trash_restore_and_delete_preview() {
+    let core = core();
+    let p = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "P".into(),
+                notes: String::new(),
+                area: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let a = create(&core, "A", &format!("project:{p}"));
+    let preview = core.delete_preview(vec![p.clone()]).unwrap();
+    assert_eq!((preview.items, preview.headings), (2, 0));
+    core.execute(
+        FfiCommand::Delete {
+            ids: vec![a.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    core.execute(
+        FfiCommand::Delete {
+            ids: vec![p.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    let err = core
+        .execute(
+            FfiCommand::Restore {
+                ids: vec![a.clone()],
+                to: None,
+            },
+            vec![],
+        )
+        .unwrap_err();
+    assert_eq!(code(err), "restore_target_missing");
+    core.execute(
+        FfiCommand::Restore {
+            ids: vec![a.clone()],
+            to: Some("no_list".into()),
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(ids(&core, "anytime"), [a]);
+}
+
+#[test]
+fn undo_redo_and_history() {
+    let core = core();
+    assert_eq!(
+        code(core.execute(FfiCommand::Undo, vec![]).unwrap_err()),
+        "nothing_to_undo"
+    );
+    let a = create(&core, "A", "inbox");
+    core.execute(
+        FfiCommand::Complete {
+            ids: vec![a.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    let history = core.history();
+    assert!(history.can_undo && !history.can_redo);
+    assert_eq!(history.undo_label.as_deref(), Some("todo.complete"));
+    core.execute(FfiCommand::Undo, vec![]).unwrap();
+    assert_eq!(core.item(a.clone()).unwrap().status, "open");
+    assert_eq!(core.history().redo_label.as_deref(), Some("todo.complete"));
+    core.execute(FfiCommand::Redo, vec![]).unwrap();
+    assert_eq!(core.item(a).unwrap().status, "completed");
+    assert_eq!(
+        code(core.execute(FfiCommand::Redo, vec![]).unwrap_err()),
+        "nothing_to_redo"
+    );
+}
+
+#[test]
+fn log_mode_and_day_clock_tick_notify() {
+    let core = core();
+    let recorder = Recorder::new();
+    core.subscribe(recorder.clone());
+    assert_eq!(core.log_mode().unwrap(), "next_day");
+    core.set_log_mode("manual".into()).unwrap();
+    assert_eq!(core.log_mode().unwrap(), "manual");
+    assert_eq!(
+        code(core.set_log_mode("never".into()).unwrap_err()),
+        "invalid_argument"
+    );
+    core.set_log_mode("next_day".into()).unwrap();
+
+    let a = create(&core, "A", "today");
+    core.execute(
+        FfiCommand::Complete {
+            ids: vec![a.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    let launch = core.notify_system_event("launch".into()).unwrap();
+    assert_eq!(launch.today, "2026-12-18");
+    assert_eq!(core.today(), "2026-12-18");
+    let before = recorder.count();
+
+    core.set_today("2026-12-19".into()).unwrap();
+    let report = core.notify_system_event("tick".into()).unwrap();
+    assert!(report.day_changed);
+    assert_eq!(report.previous_day.as_deref(), Some("2026-12-18"));
+    assert_eq!(report.archived, vec![a.clone()]);
+    assert!(
+        recorder.count() > before,
+        "day change reaches foreign listeners"
+    );
+    assert!(recorder.last().views.contains(&"logbook".to_string()));
+    assert_eq!(ids(&core, "logbook"), [a]);
+    assert_eq!(
+        code(core.notify_system_event("reboot".into()).unwrap_err()),
+        "invalid_argument"
+    );
+}
+
+#[test]
+fn listener_can_reenter_the_core_from_a_day_change() {
+    struct Reentrant(Arc<DaybookCore>, Mutex<usize>);
+    impl ChangeListener for Reentrant {
+        fn on_change(&self, _: FfiChange) {
+            *self.1.lock().unwrap() += self.0.view("today".into()).unwrap().len();
+        }
+    }
+    let core = core();
+    create(&core, "A", "upcoming");
+    let listener = Arc::new(Reentrant(core.clone(), Mutex::new(0)));
+    core.subscribe(listener.clone());
+    core.set_today("2026-12-19".into()).unwrap();
+    core.notify_system_event("tick".into()).unwrap();
+    assert!(*listener.1.lock().unwrap() > 0);
+}
+
+#[test]
+fn disk_library_snapshots_and_restores() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("daybook.sqlite");
+    let path_str = path.to_string_lossy().into_owned();
+    let core = DaybookCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
+    let a = create(&core, "留着", "inbox");
+    let report = core.notify_system_event("launch".into()).unwrap();
+    let snap = report.snapshot.expect("daily snapshot on launch");
+    assert_eq!(snap.kind, "daily");
+    assert_eq!(snap.local_day.as_deref(), Some("2026-12-18"));
+    assert!(core.snapshot_if_due().unwrap().is_none(), "once a day");
+    create(&core, "之后", "inbox");
+    assert_eq!(ids(&core, "inbox").len(), 2);
+
+    let recorder = Recorder::new();
+    core.subscribe(recorder.clone());
+    let change = core.restore(snap.path.clone()).unwrap();
+    assert_eq!(ids(&core, "inbox"), std::slice::from_ref(&a));
+    assert_eq!(change.views.len(), 7);
+    assert_eq!(recorder.last().revision, change.revision);
+    let kinds: Vec<String> = core
+        .snapshots()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.kind)
+        .collect();
+    assert!(kinds.contains(&"pre_restore".to_string()));
+    assert!(!core.history().can_undo, "restore clears history");
+    assert_eq!(
+        code(
+            core.restore(dir.path().join("missing.sqlite").to_string_lossy().into())
+                .unwrap_err()
+        ),
+        "snapshot_invalid"
+    );
+    drop(core);
+
+    let reopened = DaybookCore::open(path_str, None).unwrap();
+    assert_eq!(ids(&reopened, "inbox"), [a]);
+    assert_eq!(reopened.today().len(), 10, "system clock gives YYYY-MM-DD");
+    assert_eq!(
+        code(reopened.set_today("2026-12-20".into()).unwrap_err()),
+        "invalid_argument",
+        "the system clock cannot be moved"
+    );
+}
+
+#[test]
+fn in_memory_library_has_no_snapshots() {
+    let core = core();
+    assert_eq!(code(core.snapshots().unwrap_err()), "storage");
+}
+
+#[test]
+fn catalog_search_and_command_ids() {
+    let catalog = command_catalog();
+    assert_eq!(catalog.current_milestone, "m1");
+    let undo = catalog
+        .commands
+        .iter()
+        .find(|c| c.id == "edit.undo")
+        .unwrap();
+    assert_eq!(undo.resource_key, "command.edit.undo");
+    assert!(undo.enabled);
+    assert_eq!(undo.scope, "window");
+    assert!(catalog.commands.iter().any(|c| !c.enabled));
+
+    let core = core();
+    let a = create(&core, "Buy milk", "inbox");
+    let hits = core.search("milk".into(), "quick_find".into()).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        (hits[0].id.as_str(), hits[0].kind.as_str()),
+        (a.as_str(), "todo")
+    );
+    assert!(hits[0].in_title);
+    assert_eq!(hits[0].status, "open");
+    assert_eq!(
+        code(core.search("x".into(), "web".into()).unwrap_err()),
+        "invalid_argument"
+    );
+
+    assert_eq!(command_id(FfiCommand::Undo).unwrap(), "edit.undo");
+    assert_eq!(
+        command_id(FfiCommand::SetWhen {
+            ids: vec![],
+            when: "on".into(),
+            date: Some("2026-12-20".into()),
+        })
+        .unwrap(),
+        "when.set"
+    );
+    assert_eq!(
+        command_id(FfiCommand::Nudge {
+            ids: vec![],
+            list: "inbox".into(),
+            direction: "up".into(),
+        })
+        .unwrap(),
+        "todo.move_up"
+    );
+}
+
+#[test]
+fn unchanged_command_reports_no_change_and_does_not_notify() {
+    let core = core();
+    let recorder = Recorder::new();
+    core.subscribe(recorder.clone());
+    let outcome = core
+        .execute(
+            FfiCommand::Create {
+                title: "  ".into(),
+                notes: String::new(),
+                target: "inbox".into(),
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap();
+    assert!(outcome.unchanged);
+    assert_eq!(outcome.created_id, None);
+    assert_eq!(recorder.count(), 0);
+}
+
+#[test]
+fn error_codes_list_every_stable_code() {
+    let codes = error_codes();
+    for code in [
+        "not_found",
+        "storage",
+        "schema_too_new",
+        "nothing_to_undo",
+        "nothing_to_redo",
+        "conflict",
+        "snapshot_invalid",
+        "invalid_argument",
+        "restore_target_missing",
+    ] {
+        assert!(codes.contains(&code.to_string()), "{code}");
+    }
+}
