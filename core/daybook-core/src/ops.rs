@@ -104,7 +104,6 @@ fn opt(s: Option<String>) -> Value {
     s.map(Value::Text).unwrap_or(Value::Null)
 }
 
-/// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
 /// 已关闭未归档的项，按关闭时间：⇧⌘Y 要归档的就是这些。
 fn pending_log(conn: &Connection) -> Result<Vec<String>, CoreError> {
     Ok(conn
@@ -116,6 +115,7 @@ fn pending_log(conn: &Connection) -> Result<Vec<String>, CoreError> {
         .collect::<Result<_, _>>()?)
 }
 
+/// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
 fn targets(command: &Command) -> Vec<String> {
     match command {
         Command::Edit { id, .. } => vec![id.clone()],
