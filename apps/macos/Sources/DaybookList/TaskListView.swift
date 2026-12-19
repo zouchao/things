@@ -179,10 +179,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         do {
             let result = try store.query(currentView)
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let editingField = isEditingInCard
+            // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去
+            let caret = editingCaret()
             if let edit = model.replace(with: TaskListModel(result: result, today: store.today)) { submit(edit) }
             reloadPreservingScroll()
-            if editingField, let row = expandedRowIndex { focusCard(row: row) }
+            if let caret, let row = expandedRowIndex { focusCard(row: row, restoring: caret) }
         } catch {
             onError?(error)
         }
@@ -326,6 +327,29 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         view.window?.makeFirstResponder(cell.titleField)
     }
 
+    /// 卡片里正在编辑的字段和选区。
+    private struct Caret {
+        let inNotes: Bool
+        let selection: NSRange
+    }
+
+    private func editingCaret() -> Caret? {
+        guard isEditingInCard, let editor = view.window?.firstResponder as? NSTextView else { return nil }
+        let inTitle = editor.delegate is NSTextField
+        return Caret(inNotes: !inTitle, selection: editor.selectedRange())
+    }
+
+    /// 重建后把焦点和选区还给原来的字段。makeFirstResponder 对文本框会全选内容，
+    /// 用户接着打字就会把已输入的整段覆盖掉，所以要把选区设回原样。
+    private func focusCard(row: Int, restoring caret: Caret) {
+        guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView else { return }
+        view.window?.makeFirstResponder(caret.inNotes ? cell.notesView : cell.titleField)
+        guard let editor = (caret.inNotes ? cell.notesView : cell.titleField.currentEditor()) as? NSTextView else { return }
+        let length = (editor.string as NSString).length
+        let location = min(caret.selection.location, length)
+        editor.setSelectedRange(NSRange(location: location, length: min(caret.selection.length, length - location)))
+    }
+
     /// 数据重载时保持滚动位置和选择。
     private func reloadPreservingScroll() {
         let clip = (view as? NSScrollView)?.contentView
@@ -404,11 +428,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             if edit.isNew {
                 // 第一次有内容才入库（UX01：空白新建不存、不占撤销）。
                 let id = try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
-                // create 会同步发出变更通知：重查已经把表格刷新成"真实行 + 占位行"两行，
-                // adopt 随后删掉占位行。行数变了必须通知表格，否则它按旧行数排版，读到不存在的行就越界。
-                let before = model.rows.count
-                model.adopt(pending: edit.id, as: id)
-                if model.rows.count != before { reloadPreservingScroll() }
+                // create 会同步发出变更通知，重查可能已把真实行带进表格，同一任务就有占位行和真实行两行。
+                // adopt 保留用户正在编辑的占位行、删掉重复的真实行。只告诉表格删了那一行：
+                // 不能 reloadData——它会重建正在编辑的单元格，打断输入、把已输入的文字整段选中。
+                // 行数变了又不告诉表格，表格会按旧行数排版，读到不存在的行就越界崩溃。
+                if let removed = model.adopt(pending: edit.id, as: id) {
+                    table.removeRows(at: IndexSet(integer: removed), withAnimation: [])
+                }
             } else {
                 try store.edit(edit.id, title: edit.title, notes: edit.notes)
             }
