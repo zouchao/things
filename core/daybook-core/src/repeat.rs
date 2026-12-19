@@ -736,17 +736,6 @@ struct Valid {
     reminder_time: Option<String>,
 }
 
-fn is_clock_time(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 5
-        && b[2] == b':'
-        && s[..2].parse::<u32>().is_ok_and(|h| h < 24)
-        && s[3..].parse::<u32>().is_ok_and(|m| m < 60)
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 2 || c.is_ascii_digit())
-}
-
 fn validate(spec: &RepeatSpec) -> Result<Valid, CoreError> {
     let rule = Rule::parse(&spec.rrule)?;
     let anchor = spec
@@ -763,7 +752,7 @@ fn validate(spec: &RepeatSpec) -> Result<Valid, CoreError> {
         }
     }
     if let Some(t) = &spec.reminder_time {
-        if !is_clock_time(t) {
+        if !crate::reminder::is_clock_time(t) {
             return Err(invalid(format!("`{t}` is not HH:MM")));
         }
     }
@@ -845,7 +834,7 @@ pub(crate) fn check(
     Ok(())
 }
 
-/// 八个重复命令（ops::apply 分派过来）。
+/// 九个重复命令（ops::apply 分派过来）。
 pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
     ctx.views.push(View::Upcoming);
     match command {
@@ -912,6 +901,17 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             let rule_id = rule_of(&ctx.item(id)?)?;
             let row = load_rule(ctx.conn, &rule_id)?;
             complete_key(ctx, &row, key).map(Some)
+        }
+        Command::MaterialiseOccurrence { id, date } => {
+            // 点击预测期次的通知（C4）：按期次键落实副本、不完成，再由界面定位。
+            let key = crate::views::parse_day(date)?;
+            let rule_id = rule_of(&ctx.item(id)?)?;
+            let row = load_rule(ctx.conn, &rule_id)?;
+            if row.mode != RepeatMode::Schedule || row.state == RepeatState::Stopped {
+                return Err(invalid(format!("{key} is not an upcoming occurrence")));
+            }
+            ensure_pending_key(ctx.conn, &row, key)?;
+            materialise(ctx, &row, key, row.appear(key)).map(Some)
         }
         _ => unreachable!("not a repeat command"),
     }

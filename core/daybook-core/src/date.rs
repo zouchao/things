@@ -51,6 +51,15 @@ impl Day {
         civil_from_days(self.0)
     }
 
+    /// 1970-01-01 起的天数：提醒把本地墙钟换成分钟数时用。
+    pub(crate) fn epoch_days(self) -> i64 {
+        self.0
+    }
+
+    pub(crate) fn from_epoch_days(n: i64) -> Day {
+        Day(n)
+    }
+
     /// 星期几：0 = 周一 … 6 = 周日（1970-01-01 是周四）。
     pub(crate) fn weekday(self) -> i64 {
         (self.0 + 3).rem_euclid(7)

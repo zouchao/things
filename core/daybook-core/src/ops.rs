@@ -149,12 +149,15 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::Nudge { ids, .. }
         | Command::Delete { ids }
         | Command::Restore { ids, .. }
-        | Command::JumpStart { ids, .. } => ids.clone(),
+        | Command::JumpStart { ids, .. }
+        | Command::SetReminder { ids, .. }
+        | Command::ClearReminder { ids } => ids.clone(),
         Command::SetRepeat { id, .. }
         | Command::EditRepeat { id, .. }
         | Command::CreateNextOccurrence { id }
         | Command::SkipOccurrence { id, .. }
-        | Command::CompleteOccurrence { id, .. } => vec![id.clone()],
+        | Command::CompleteOccurrence { id, .. }
+        | Command::MaterialiseOccurrence { id, .. } => vec![id.clone()],
         Command::PauseRepeat { ids }
         | Command::ResumeRepeat { ids, .. }
         | Command::StopRepeat { ids } => ids.clone(),
@@ -495,7 +498,37 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::StopRepeat { .. }
         | Command::CreateNextOccurrence { .. }
         | Command::SkipOccurrence { .. }
-        | Command::CompleteOccurrence { .. } => crate::repeat::apply(ctx, command),
+        | Command::CompleteOccurrence { .. }
+        | Command::MaterialiseOccurrence { .. } => crate::repeat::apply(ctx, command),
+        Command::SetReminder { ids, time } => {
+            if !crate::reminder::is_clock_time(time) {
+                return Err(invalid(format!("`{time}` is not HH:MM")));
+            }
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.template() {
+                    return Err(invalid(format!(
+                        "`{id}` is a repeating template; set the reminder on its rule"
+                    )));
+                }
+                let mut cols = vec![("reminder_time", text(time))];
+                // 提醒挂在 When 日期上：没有日期时同时安排到今天（ui-design §5.8）。
+                if item.start_day().is_none() {
+                    cols.push(("start_bucket", text("dated")));
+                    cols.push(("start_date", text(&ctx.today())));
+                    cols.push(("evening", Value::Integer(0)));
+                }
+                ctx.set(id, &cols)?;
+            }
+            Ok(None)
+        }
+        Command::ClearReminder { ids } => {
+            for id in ids {
+                ctx.item(id)?;
+                ctx.set(id, &[("reminder_time", Value::Null)])?;
+            }
+            Ok(None)
+        }
         Command::QuickEntry(input) => quick_entry::create(ctx, input),
         Command::JumpStart { ids, text } => quick_entry::jump_start(ctx, ids, text),
         Command::CreateTodos {

@@ -13,6 +13,7 @@ pub mod nlp_date;
 mod ops;
 mod organize;
 pub mod quick_entry;
+pub mod reminder;
 mod repeat;
 mod search;
 pub mod seed;
@@ -285,6 +286,22 @@ pub enum Command {
     Undo,
     /// 重做最近一次撤销。
     Redo,
+    /// 提醒（T17、ui-design §5.8）：批量设置 `HH:MM`。没有 When 日期的项同时安排到今天（同一撤销组），
+    /// 已有日期和今晚不变。模板的提醒随重复规则（`repeat.edit`），这里拒绝。
+    SetReminder {
+        ids: Vec<String>,
+        time: String,
+    },
+    /// 去掉提醒，When 不变。
+    ClearReminder {
+        ids: Vec<String>,
+    },
+    /// 按期次键落实副本但不完成（点击预测期次的通知，design.md §4.6），返回副本 ID。
+    /// 期次已落实或已跳过时返回 `invalid_argument`，同一期次只有一份。
+    MaterialiseOccurrence {
+        id: String,
+        date: String,
+    },
 }
 
 impl Command {
@@ -366,6 +383,9 @@ impl Command {
             Command::EmptyTrash => "trash.empty",
             Command::Undo => "edit.undo",
             Command::Redo => "edit.redo",
+            Command::SetReminder { .. } => "reminder.set",
+            Command::ClearReminder { .. } => "reminder.clear",
+            Command::MaterialiseOccurrence { .. } => "repeat.materialise",
         }
     }
 }
@@ -600,16 +620,6 @@ impl Core {
         Ok(item.row)
     }
 
-    /// 测试钩子：提醒命令属于 M2（C4），B2 的测试用它造出带提醒的任务。不进撤销栈、不通知。
-    #[doc(hidden)]
-    pub fn debug_set_reminder(&self, id: &str, time: &str) -> Result<(), CoreError> {
-        self.store.conn().execute(
-            "UPDATE items SET reminder_time = ?2 WHERE id = ?1",
-            (id, time),
-        )?;
-        Ok(())
-    }
-
     /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。
     #[doc(hidden)]
     pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
@@ -648,6 +658,19 @@ impl Core {
             views::parse_day(from)?,
             views::parse_day(to)?,
         )
+    }
+
+    /// 提醒对账（design.md §4.6）：`now` 是本地墙钟 `YYYY-MM-DDTHH:MM`，`capacity` 是平台实测的
+    /// 预约容量，`pending` 是系统里当前待触发的预约。返回要新增、取消、更新的预约，以及已覆盖、
+    /// 未覆盖和错过的汇总。只读业务数据；记下这次对账的时刻供下次判断错过，不进撤销栈、不发通知。
+    pub fn plan_reminders(
+        &self,
+        now: &str,
+        zone: &reminder::TimeZoneRules,
+        capacity: usize,
+        pending: &[reminder::PendingReminder],
+    ) -> Result<reminder::ReminderPlan, CoreError> {
+        reminder::plan(self.store.conn(), now, zone, capacity, pending)
     }
 
     /// 外部入口（design.md §9.1）。`add` 需要先打开「允许外部添加」，否则返回

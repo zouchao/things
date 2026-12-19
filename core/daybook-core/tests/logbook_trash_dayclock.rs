@@ -81,7 +81,7 @@ fn ux13_three_log_modes_on_completion_and_next_day_wake() {
 fn ux14_switching_mode_does_not_rewrite_already_closed_items() {
     let (core, _) = core();
     let id = new_in(&core, "今晚的事", CreateTarget::Evening);
-    core.debug_set_reminder(&id, "20:00").unwrap();
+    set_reminder(&core, &id, "20:00");
     cancel(&core, &[&id]);
     core.set_log_mode(LogMode::Immediate).unwrap();
     let r = row(&core, &id);
@@ -237,7 +237,7 @@ fn ux07_delete_project_subtree_preview_trash_and_undo() {
     let t1 = new_in(&core, "装箱", CreateTarget::Heading(h.clone()));
     let t2 = new_in(&core, "退押金", CreateTarget::Project(p.clone()));
     set_when(&core, &[&t2], WhenInput::Today);
-    core.debug_set_reminder(&t2, "09:00").unwrap();
+    set_reminder(&core, &t2, "09:00");
     let before_rows = core
         .view(&ViewKey::List(ListKey::Project(p.clone())))
         .unwrap();

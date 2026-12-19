@@ -66,7 +66,10 @@ fn every_core_command() -> Vec<Command> {
             | Command::Close { .. }
             | Command::EmptyTrash
             | Command::Undo
-            | Command::Redo => {}
+            | Command::Redo
+            | Command::SetReminder { .. }
+            | Command::ClearReminder { .. }
+            | Command::MaterialiseOccurrence { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -232,6 +235,15 @@ fn every_core_command() -> Vec<Command> {
         Command::EmptyTrash,
         Command::Undo,
         Command::Redo,
+        Command::SetReminder {
+            ids: ids(),
+            time: String::new(),
+        },
+        Command::ClearReminder { ids: ids() },
+        Command::MaterialiseOccurrence {
+            id: String::new(),
+            date: String::new(),
+        },
     ];
     for when in [
         WhenInput::Today,
@@ -283,6 +295,8 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::Close { .. }
                 | Command::SetTags { .. }
                 | Command::ToggleTag { .. }
+                | Command::SetReminder { .. }
+                | Command::ClearReminder { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);
@@ -420,7 +434,6 @@ fn m1_keyboard_loop_is_enabled() {
 fn later_commands_are_registered_but_not_enabled() {
     // repeat.set 已随 C1 提前交付（DELIVERED_EARLY），这里只留尚未交付的例子。
     for (id, milestone) in [
-        ("reminder.set", Milestone::M2),
         ("tags.edit", Milestone::M2),
         ("window.new", Milestone::V1_1),
     ] {

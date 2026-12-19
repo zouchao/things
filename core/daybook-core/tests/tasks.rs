@@ -634,8 +634,8 @@ fn nudge_moves_a_block_one_step_or_to_the_ends() {
 fn ux05_batch_reschedule_keeps_each_reminder_time_and_undoes_once() {
     let (core, _) = core();
     let [a, b, c] = ["A", "B", "C"].map(|t| new_in(&core, t, CreateTarget::Today));
-    support_set_reminder(&core, &a, "09:00");
-    support_set_reminder(&core, &b, "18:00");
+    set_reminder(&core, &a, "09:00");
+    set_reminder(&core, &b, "18:00");
     on(&core, &[&a, &b, &c], "2026-12-21");
     assert_eq!(row(&core, &a).reminder_time.as_deref(), Some("09:00"));
     assert_eq!(row(&core, &b).reminder_time.as_deref(), Some("18:00"));
@@ -657,7 +657,7 @@ fn ux06_clearing_when_or_someday_drops_reminder_and_evening_keeps_deadline() {
     for target in [WhenInput::Anytime, WhenInput::Someday] {
         let (core, _) = core();
         let id = new_in(&core, "t", CreateTarget::Evening);
-        support_set_reminder(&core, &id, "20:00");
+        set_reminder(&core, &id, "20:00");
         deadline(&core, &[&id], "2026-12-24");
         set_when(&core, &[&id], target.clone());
         let r = row(&core, &id);
@@ -665,11 +665,6 @@ fn ux06_clearing_when_or_someday_drops_reminder_and_evening_keeps_deadline() {
         assert!(!matches!(r.when, When::On { evening: true, .. }));
         assert_eq!(r.deadline.as_deref(), Some("2026-12-24"));
     }
-}
-
-/// 提醒命令属于 M2（C4）；测试直接在库里写入提醒，验证 B2 命令对它的处理。
-fn support_set_reminder(core: &daybook_core::Core, id: &str, time: &str) {
-    core.debug_set_reminder(id, time).unwrap();
 }
 
 /// UX09 的核心部分：批量命令整组成功或整组回滚，只改用户操作的字段（日期不变）。
