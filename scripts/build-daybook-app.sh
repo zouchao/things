@@ -7,6 +7,9 @@
 #   OUT=~/Desktop scripts/build-daybook-app.sh   # 另放一份到指定目录
 #
 # 数据在 ~/Library/Application Support/Daybook/（design.md §5）；DAYBOOK_DATA_DIR 可以改到别处。
+# 注意：`DAYBOOK_DATA_DIR=… open Daybook.app` 不生效——open 经 launchd 启动应用，不继承终端的
+# 环境变量。要用 open 的 --env：
+#   open -n --env DAYBOOK_DATA_DIR=/tmp/daybook-try ~/Applications/Daybook.app
 # 正式发布（Developer ID、公证、universal .dmg、Sparkle）属于 D1。
 set -euo pipefail
 

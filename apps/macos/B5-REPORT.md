@@ -256,7 +256,7 @@ app smoke: ok
 OUT=~/Applications scripts/build-daybook-app.sh   # 或把 apps/macos/build/Daybook.app 拖到任意位置
 open ~/Applications/Daybook.app                   # 首次打开若提示"无法验证开发者"：右键 → 打开
 ```
-数据在 `~/Library/Application Support/Daybook/`。想先试用、不动正式数据：`DAYBOOK_DATA_DIR=/tmp/daybook-try open -n ~/Applications/Daybook.app`。
+数据在 `~/Library/Application Support/Daybook/`。想先试用、不动正式数据：`open -n --env DAYBOOK_DATA_DIR=/tmp/daybook-try ~/Applications/Daybook.app`。不能写成 `DAYBOOK_DATA_DIR=… open …`：`open` 经 launchd 启动应用，不继承终端的环境变量，那样会直接用正式数据目录。
 
 **第一天：把流程走一遍**（每一步都看列表和侧边栏计数是否立即变化）
 1. ⌘N 新建并输入标题，按 ↩ 收起。再按一次 ⌘N，什么都不写就按 Esc：不应留下空任务，⌘Z 也不应撤销出一个空任务。
