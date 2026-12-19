@@ -439,6 +439,33 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if !handleKey(event) { super.keyDown(with: event) }
     }
 
+    /// 列表能执行的命令目录 ID（core/fixtures/commands/catalog.json）。B4 的 CommandRouter
+    /// 装进主菜单后，⌘↑ 这类键由它分派，以命令 ID 调 `perform`；没装时 `handleKey` 兜底。
+    public static let commandIDs: Set<String> = [
+        "todo.create", "todo.create_below", "todo.open", "todo.save_close", "todo.complete", "todo.cancel",
+        "todo.delete", "todo.move", "todo.move_up", "todo.move_down", "todo.move_top", "todo.move_bottom",
+    ]
+
+    /// 按命令 ID 执行。返回 false 表示这个列表不处理该命令。
+    @discardableResult
+    public func perform(commandID: String) -> Bool {
+        switch commandID {
+        case "todo.create", "todo.create_below": createTask()
+        case "todo.open": toggleExpanded()
+        case "todo.save_close": collapseCard()
+        case "todo.complete": toggleStatus(model.orderedSelection, cancel: false)
+        case "todo.cancel": toggleStatus(model.orderedSelection, cancel: true)
+        case "todo.delete": deleteSelection()
+        case "todo.move": requestMove()
+        case "todo.move_up": nudgeSelection(by: -1)
+        case "todo.move_down": nudgeSelection(by: 1)
+        case "todo.move_top": moveSelectionToEdge(top: true)
+        case "todo.move_bottom": moveSelectionToEdge(top: false)
+        default: return false
+        }
+        return true
+    }
+
     /// ⌘↑ / ⌘↓（UI06、UX11）。
     public func nudgeSelection(by direction: Int) {
         let ids = model.orderedSelection

@@ -364,4 +364,27 @@ final class StoreListControllerTests: XCTestCase {
         _ = try f.store.create(title: "后来", notes: "", in: .project(f.project), after: nil)
         XCTAssertEqual(f.controller.modelForTesting.taskRows.count, 5)
     }
+
+    // MARK: 与 B4 命令目录对齐
+
+    func testEveryListCommandIDExistsInTheCoreCatalog() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().appendingPathComponent("../../../../core/fixtures/commands/catalog.json")
+        let data = try Data(contentsOf: url.standardizedFileURL)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let ids = Set((json["commands"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+        XCTAssertTrue(TaskListController.commandIDs.isSubset(of: ids),
+                      "unknown: \(TaskListController.commandIDs.subtracting(ids).sorted())")
+    }
+
+    func testCommandIDsDoTheSameAsTheirKeys() throws {
+        let keyed = try fixture()
+        select(keyed, rows: [3])
+        keyed.controller.keyDown(with: try key(126, .command))
+        let routed = try fixture()
+        select(routed, rows: [3])
+        XCTAssertTrue(routed.controller.perform(commandID: "todo.move_up"))
+        XCTAssertEqual(try titles(routed.store, .project(routed.project)), try titles(keyed.store, .project(keyed.project)))
+        XCTAssertFalse(routed.controller.perform(commandID: "nav.today"))
+    }
 }
