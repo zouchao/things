@@ -295,7 +295,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard previous != nil else { return }
         draftTimer?.cancel()
         if let edit = model.collapse() { submit(edit) }
-        noteExpansionChanged(previous)
+        // 新任务第一次入库就在这一步（回车、点到别处，没等到停输保存时）：submit 把占位 ID 换成了真实 ID，
+        // 按收起前的 ID 找不到这一行，它就不会被重新配置，单元格停在卡片状态——一行既没有标题也没有复选框。
+        // 所以按当前的 ID 刷新：adopt 保留了这一行，入库后它就是现在选中的那行。
+        noteExpansionChanged(model.rows.contains { $0.id == previous } ? previous : model.selectedIDs.first)
         applySelection()
         // 焦点回到原行（§9）
         view.window?.makeFirstResponder(table)

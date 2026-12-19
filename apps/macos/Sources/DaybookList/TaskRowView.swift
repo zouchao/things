@@ -64,6 +64,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     // 卡片
     private let card = NSView()
+    /// 当前画的是展开的卡片（而不是一行）。
+    var isShowingCard: Bool { !card.isHidden }
     let titleField = NSTextField()
     let notesView = CardNotesView()
     private let notesScroll = NSScrollView()
