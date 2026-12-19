@@ -76,15 +76,35 @@ public class CallbackTests
     }
 
     [Fact]
-    public void ThrowingListenerSurfacesAsExceptionAfterCommit()
+    public void ThrowingListenerDoesNotFailTheCommittedCommand()
     {
         using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var later = new Recorder();
         core.Subscribe(new ThrowingListener());
-        // ChangeListener.on_change 没有声明错误类型，监听器抛异常时 UniFFI 在 Rust 侧 panic，
-        // 再以 PanicException 回到发命令的调用方；但命令已经提交。界面层的监听器不能抛异常。
-        var err = Assert.Throws<PanicException>(() => core.CreateTodo("a"));
-        Assert.Contains("listener bug", err.Message);
-        Assert.Single(core.Query("inbox"));
+        core.Subscribe(later);
+        // 命令已经提交：C# 监听器抛出的异常由核心吞掉并记日志，调用方拿到成功，
+        // 否则界面会以为失败而重试，造成重复创建。后面的监听器照常收到通知。
+        var id = core.CreateTodo("a");
+        Assert.Equal(id, Assert.Single(core.Query("inbox")).Id);
+        Assert.Equal(1UL, later.Last()?.Revision);
+    }
+
+    [Fact]
+    public void UnsubscribedListenerStopsHearingChanges()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var kept = new Recorder();
+        var dropped = new Recorder();
+        core.Subscribe(kept);
+        var token = core.Subscribe(dropped);
+
+        core.CreateTodo("a");
+        Assert.True(core.Unsubscribe(token));
+        Assert.False(core.Unsubscribe(token));
+        core.CreateTodo("b");
+
+        Assert.Equal(2UL, kept.Last()?.Revision);
+        Assert.Equal(1UL, dropped.Last()?.Revision);
     }
 
     private sealed class ReentrantListener(DaybookCore core) : ChangeListener

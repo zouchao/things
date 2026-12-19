@@ -53,3 +53,52 @@ fn ffi_errors_carry_code_and_retryable() {
         matches!(core.query("nope".into()), Err(FfiError::Failed { ref code, .. }) if code == "invalid_argument")
     );
 }
+
+/// 界面层的监听器出错（Swift / C# 抛异常在 Rust 侧表现为 panic）不能改变命令结果：
+/// 命令已经提交，调用方必须拿到成功，否则会重试造成重复创建。其他监听器照常收到通知。
+struct Throwing;
+
+impl ChangeListener for Throwing {
+    fn on_change(&self, _change: FfiChange) {
+        panic!("listener blew up");
+    }
+}
+
+#[test]
+fn a_failing_listener_does_not_fail_the_committed_command() {
+    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let recorder = Arc::new(Recorder(Mutex::new(vec![])));
+    core.subscribe(Arc::new(Throwing));
+    core.subscribe(recorder.clone());
+
+    let id = core
+        .create_todo("回邮件".into())
+        .expect("committed command must report success");
+
+    assert_eq!(core.query("inbox".into()).unwrap()[0].id, id);
+    assert_eq!(
+        recorder.0.lock().unwrap().len(),
+        1,
+        "later listeners still hear the change"
+    );
+}
+
+#[test]
+fn unsubscribed_listener_stops_hearing_changes() {
+    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let kept = Arc::new(Recorder(Mutex::new(vec![])));
+    let dropped = Arc::new(Recorder(Mutex::new(vec![])));
+    core.subscribe(kept.clone());
+    let token = core.subscribe(dropped.clone());
+
+    core.create_todo("第一条".into()).unwrap();
+    assert!(
+        core.unsubscribe(token),
+        "first unsubscribe removes the listener"
+    );
+    assert!(!core.unsubscribe(token), "second unsubscribe is a no-op");
+    core.create_todo("第二条".into()).unwrap();
+
+    assert_eq!(kept.0.lock().unwrap().len(), 2);
+    assert_eq!(dropped.0.lock().unwrap().len(), 1);
+}

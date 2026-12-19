@@ -42,7 +42,7 @@ private struct Replayer {
         let clock = fixture["clock"] as! [String: String]
         let core = try DaybookCore.openInMemory(day: clock["day"]!, time: clock["time"]!)
         let recorder = Recorder()
-        core.subscribe(listener: recorder)
+        _ = core.subscribe(listener: recorder)
         var aliases: [String: String] = [:]
 
         for (n, step) in (fixture["steps"] as! [[String: Any]]).enumerated() {
