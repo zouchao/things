@@ -14,7 +14,7 @@ $ cd core && cargo fmt --check                      # 无输出
 $ cargo clippy --all-targets -- -D warnings         # Finished，无警告
 $ cargo test                                         # 各 test result 合计：40 passed, 0 failed, 2 ignored
 ```
-Rust 原有 32 个，新增 `tests/commands.rs` 8 个。2 个 ignored 是原来就有的基准测试（`search_bench`、`seed` 的 1 万条测试），这次没碰。
+Rust 原有 32 个，新增 `tests/commands.rs` 8 个。2 个 ignored 是原来就有的：`search_bench` 的基准测试，和 `file_store` 里由崩溃测试调用的辅助测试，这次没碰。
 
 ```
 $ scripts/build-xcframework.sh && cd apps/macos && swift test
