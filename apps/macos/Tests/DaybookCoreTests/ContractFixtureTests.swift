@@ -185,7 +185,7 @@ private final class Replayer {
             "in_today": r.inToday, "overdue": r.overdue,
             "repeat_kind": opt(r.repeatKind), "repeat_rule_id": opt(r.repeatRuleId),
             "repeat_template_id": opt(r.repeatTemplateId), "occurrence_date": opt(r.occurrenceDate),
-            "in_today": r.inToday, "overdue": r.overdue, "tag_ids": r.tagIds,
+            "tag_ids": r.tagIds,
             "checklist_done": r.checklistDone, "checklist_total": r.checklistTotal,
         ]
     }
@@ -209,13 +209,13 @@ private final class Replayer {
         func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
         let ids = strings(a["ids"])
         let command: FfiCommand
-        let entryKeys = ["parse_title", "when", "deadline", "list", "ignored"]
+        let entryKeys = ["parse_title", "when", "deadline", "list", "ignored", "tags"]
         switch a["command"] as! String {
         case "todo.create" where entryKeys.contains { a[$0] != nil }:
             // C2：带自然语言或外部入口字段的新建走 QuickEntry。
             command = .quickEntry(title: text("title"), notes: text("notes"), when: opt("when"), deadline: opt("deadline"),
                                   list: opt("list"), parseTitle: a["parse_title"] as? Bool ?? false,
-                                  ignored: (a["ignored"] as? [String]) ?? [])
+                                  ignored: (a["ignored"] as? [String]) ?? [], tags: strings(a["tags"]))
         case "todo.create":
             // A0：没有目标时走收件箱新建。
             guard let target = opt("target") else {

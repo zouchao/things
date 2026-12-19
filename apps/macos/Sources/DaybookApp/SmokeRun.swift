@@ -45,7 +45,7 @@ struct SmokeRun {
         DaybookApplication.log("smoke write done id=\(id)")
     }
 
-    /// C3：在磁盘库（已跑第 4 号迁移）上走一遍清单、标签、分组标题、关闭项目时的剩余子项、搜索。
+    /// C3：在磁盘库（已跑第 5 版 heading_versions 迁移）上走一遍清单、标签、分组标题、关闭项目时的剩余子项、搜索。
     private func organize() throws {
         let p = try store.createProject("冒烟：搬家")
         let h = try store.createHeading("打包", in: p)
@@ -62,7 +62,7 @@ struct SmokeRun {
         try check(try store.task(a).status == .open, "one undo reopens both")
         try check(try store.fullSearch("冒烟标签").contains { $0.id == a }, "continue search finds the to-do by its tag")
         try store.moveHeading(h, after: nil, before: nil)
-        try check(try store.headings(in: p).first?.version ?? 0 >= 1, "heading has a version (migration 4)")
+        try check(try store.headings(in: p).first?.version ?? 0 >= 1, "heading has a version (migration 5)")
     }
 
     private func verify() throws {
