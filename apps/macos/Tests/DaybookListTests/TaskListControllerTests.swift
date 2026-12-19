@@ -69,7 +69,7 @@ final class TaskListControllerTests: XCTestCase {
 
 /// 只提供拖放回调会读的那部分 NSDraggingInfo。
 @MainActor
-private final class FakeDrag: NSObject, @MainActor NSDraggingInfo {
+final class FakeDrag: NSObject, @MainActor NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     init(_ pasteboard: NSPasteboard) { draggingPasteboard = pasteboard }
 

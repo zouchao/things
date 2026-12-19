@@ -40,6 +40,12 @@ public final class MockTaskStore: TaskStore {
         public let id: TaskID
         public let title: String?
         public let notes: String?
+
+        public init(id: TaskID, title: String?, notes: String?) {
+            self.id = id
+            self.title = title
+            self.notes = notes
+        }
     }
 
     public private(set) var today: LocalDay

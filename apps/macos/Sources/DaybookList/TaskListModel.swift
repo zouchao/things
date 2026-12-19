@@ -101,7 +101,7 @@ public struct TaskListModel: Sendable {
     public private(set) var expandedID: String?
     public private(set) var draft: Draft?
     public private(set) var selectedIDs: Set<String> = []
-    public let view: ViewID?
+    public private(set) var view: ViewID?
 
     public init(rows: [Row]) {
         self.rows = rows
@@ -181,6 +181,7 @@ public struct TaskListModel: Sendable {
     @discardableResult
     public mutating func replace(with other: TaskListModel) -> TaskEdit? {
         rows = other.rows
+        view = other.view
         let ids = Set(taskRows.map(\.id))
         selectedIDs = selectedIDs.intersection(ids)
         guard let expandedID else { return nil }
@@ -224,6 +225,17 @@ public struct TaskListModel: Sendable {
                           before: next?.kind == .task ? next?.id : nil,
                           after: previous?.kind == .task ? previous?.id : nil,
                           section: section)
+    }
+
+    /// 放在 `index` 处（NSTableView 的放置位置）会进入哪个分组，拖动时用来高亮目标分组标题。
+    public func section(forDropAt index: Int) -> TaskSection.Kind {
+        if index > 0, index <= rows.count { return rows[index - 1].section }
+        return rows.first?.section ?? .plain
+    }
+
+    /// 按列表顺序排列的选中任务，批量命令用。
+    public var orderedSelection: [TaskID] {
+        taskRows.map(\.id).filter(selectedIDs.contains)
     }
 
     /// ⌘↑ / ⌘↓：与把这批行拖到上一行之上、下一行之下完全相同（UI06、UX11）。

@@ -1,0 +1,425 @@
+// 任务行（ui-design.md §5.1）、展开的卡片（§5.2）和分组标题。只负责显示和把用户输入交给控制器；
+// 颜色全部来自 Theme 的语义 token。
+
+import AppKit
+import DaybookStore
+
+/// 行背景：悬停 `--line` 30%、选中 `--select`。展开的卡片自己画背景，这里不画选中色。
+final class TaskTableRowView: NSTableRowView {
+    var isCard = false { didSet { needsDisplay = true } }
+    private var hovering = false { didSet { needsDisplay = true } }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard hovering, !isSelected, !isCard else { return }
+        Theme.line.withAlphaComponent(0.3).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard !isCard else { return }
+        Theme.select.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+
+    // 选中色是浅色，行内文字不反白
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+/// 卡片里的输入交给控制器。
+@MainActor
+protocol TaskCardDelegate: AnyObject {
+    func card(_ id: TaskID, didChangeTitle title: String)
+    func card(_ id: TaskID, didChangeNotes notes: String)
+    func cardDidRequestClose(_ id: TaskID)
+    func card(_ id: TaskID, didToggleStatus alternate: Bool)
+    func card(_ id: TaskID, didRemoveChip chip: TaskCellView.Chip)
+    func cardDidRequestMove(_ id: TaskID)
+}
+
+/// 一行任务。折叠时是一行（复选框、星标、标题、备注图标、元信息），展开时变成卡片。
+final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelegate {
+    enum Chip { case when, deadline }
+
+    weak var delegate: TaskCardDelegate?
+    private(set) var rowID: TaskID = ""
+
+    let checkbox = NSButton()
+    private let star = NSImageView()
+    let titleLabel = NSTextField(labelWithString: "")
+    private let notesIcon = NSImageView()
+    private let meta = NSStackView()
+    private let deadlineLabel = NSTextField(labelWithString: "")
+    private let deadlineFlag = NSImageView()
+    private let containerLabel = NSTextField(labelWithString: "")
+
+    // 卡片
+    private let card = NSView()
+    let titleField = NSTextField()
+    let notesView = CardNotesView()
+    private let notesScroll = NSScrollView()
+    let whenChip = NSButton()
+    let deadlineChip = NSButton()
+    let moveButton = NSButton()
+    private var collapsedConstraints: [NSLayoutConstraint] = []
+    private var expandedConstraints: [NSLayoutConstraint] = []
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        build()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func symbol(_ name: String, _ label: String) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: label)
+    }
+
+    private func build() {
+        // 复选框 16×16，热区 28×28（§4.3）。图标随状态变化：方框 / 勾 / ×
+        checkbox.isBordered = false
+        checkbox.bezelStyle = .regularSquare
+        checkbox.imagePosition = .imageOnly
+        checkbox.imageScaling = .scaleProportionallyDown
+        checkbox.target = self
+        checkbox.action = #selector(toggleStatus)
+        checkbox.setAccessibilityRole(.checkBox)
+
+        star.image = symbol("star.fill", "今天")
+        star.contentTintColor = Theme.today
+        notesIcon.image = symbol("doc.text", "有备注")
+        notesIcon.contentTintColor = Theme.fg2
+        deadlineFlag.image = symbol("flag.fill", "截止")
+        deadlineFlag.contentTintColor = Theme.deadlineIcon
+
+        titleLabel.font = Theme.Font.body
+        titleLabel.textColor = Theme.fg
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for label in [deadlineLabel, containerLabel] {
+            label.font = Theme.Font.meta
+            label.textColor = Theme.fg2
+        }
+        meta.orientation = .horizontal
+        meta.spacing = 4
+        meta.addArrangedSubview(deadlineFlag)
+        meta.addArrangedSubview(deadlineLabel)
+        meta.setCustomSpacing(12, after: deadlineLabel)
+        meta.addArrangedSubview(containerLabel)
+        meta.setContentHuggingPriority(.required, for: .horizontal)
+
+        // 卡片：圆角 8 + 阴影（§4.3）
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 8
+        card.shadow = {
+            let s = NSShadow()
+            s.shadowBlurRadius = 8
+            s.shadowOffset = NSSize(width: 0, height: -2)
+            s.shadowColor = NSColor.shadowColor.withAlphaComponent(0.12)
+            return s
+        }()
+        titleField.font = Theme.Font.body
+        titleField.textColor = Theme.fg
+        titleField.isBordered = false
+        titleField.drawsBackground = false
+        titleField.focusRingType = .none
+        titleField.placeholderString = "新任务"
+        titleField.delegate = self
+        titleField.setAccessibilityLabel("标题")
+
+        notesView.isRichText = false
+        notesView.font = Theme.Font.meta
+        notesView.textColor = Theme.fg
+        notesView.insertionPointColor = Theme.fg
+        notesView.drawsBackground = false
+        notesView.delegate = self
+        notesView.setAccessibilityLabel("备注")
+        notesView.isVerticallyResizable = true
+        notesView.textContainer?.widthTracksTextView = true
+        notesScroll.documentView = notesView
+        notesScroll.drawsBackground = false
+        notesScroll.hasVerticalScroller = true
+        notesScroll.autohidesScrollers = true
+
+        for chip in [whenChip, deadlineChip, moveButton] {
+            chip.bezelStyle = .inline
+            chip.font = Theme.Font.meta
+            chip.target = self
+        }
+        whenChip.action = #selector(removeWhen)
+        deadlineChip.action = #selector(removeDeadline)
+        moveButton.image = symbol("arrow.right", "移动到…")
+        moveButton.title = ""
+        moveButton.toolTip = "移动到…  ⇧⌘M"
+        moveButton.action = #selector(requestMove)
+        moveButton.setAccessibilityLabel("移动到…")
+
+        for view in [checkbox, star, titleLabel, notesIcon, meta, card] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        for view in [titleField, notesScroll, whenChip, deadlineChip, moveButton] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(view)
+        }
+        // 卡片在复选框之下，复选框在两种状态下都可用
+        addSubview(checkbox, positioned: .above, relativeTo: card)
+
+        NSLayoutConstraint.activate([
+            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            checkbox.widthAnchor.constraint(equalToConstant: 28),
+            checkbox.heightAnchor.constraint(equalToConstant: 28),
+            star.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: 2),
+            star.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            star.widthAnchor.constraint(equalToConstant: 12),
+            titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            notesIcon.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
+            notesIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            notesIcon.widthAnchor.constraint(equalToConstant: 12),
+            meta.leadingAnchor.constraint(greaterThanOrEqualTo: notesIcon.trailingAnchor, constant: 8),
+            meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            meta.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            card.topAnchor.constraint(equalTo: topAnchor, constant: 0),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            titleField.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 36),
+            titleField.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            titleField.topAnchor.constraint(equalTo: card.topAnchor, constant: 7),
+            notesScroll.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
+            notesScroll.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
+            notesScroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 4),
+            notesScroll.bottomAnchor.constraint(equalTo: whenChip.topAnchor, constant: -6),
+            whenChip.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
+            whenChip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            deadlineChip.leadingAnchor.constraint(equalTo: whenChip.trailingAnchor, constant: 8),
+            deadlineChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            moveButton.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+        ])
+        let titleLeadingStar = titleLabel.leadingAnchor.constraint(equalTo: star.trailingAnchor, constant: 4)
+        titleLeadingStar.priority = .defaultHigh
+        titleLeadingStar.isActive = true
+        textField = titleLabel
+
+        // Tab 顺序（UI04）：标题 → 备注 →（清单，T15 再加）→ 芯片 → 按钮。
+        // 标题和备注里的 Tab 由 focusNext 按 cardTabOrder 处理；按钮之间靠 key view 链
+        whenChip.nextKeyView = deadlineChip
+        deadlineChip.nextKeyView = moveButton
+        moveButton.nextKeyView = titleField
+    }
+
+    /// 按 cardTabOrder 把焦点移到下一个（或上一个）控件。
+    @discardableResult
+    func focusNext(from current: NSView, backwards: Bool = false) -> Bool {
+        let order = cardTabOrder
+        guard let i = order.firstIndex(where: { current === $0 || current.isDescendant(of: $0) }) else { return false }
+        let next = order[(i + (backwards ? order.count - 1 : 1)) % order.count]
+        return window?.makeFirstResponder(next) ?? false
+    }
+
+    /// 卡片里实际参与 Tab 的控件，按顺序（隐藏的芯片跳过）。
+    var cardTabOrder: [NSView] {
+        var order: [NSView] = [titleField, notesView]
+        if !whenChip.isHidden { order.append(whenChip) }
+        if !deadlineChip.isHidden { order.append(deadlineChip) }
+        order.append(moveButton)
+        return order
+    }
+
+    func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
+        rowID = row.id
+        let done = row.status != .open
+        let title = row.title.isEmpty ? "新任务" : row.title
+        // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色
+        let color = done ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: Theme.Font.body]
+        if done { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
+
+        let (symbolName, stateLabel): (String, String) = switch row.status {
+        case .open: ("square", "未完成")
+        case .completed: ("checkmark.square.fill", "已完成")
+        case .canceled: ("xmark.square", "已取消")
+        }
+        checkbox.image = symbol(symbolName, stateLabel)
+        checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
+        checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
+        checkbox.setAccessibilityLabel("完成 \(title)")
+
+        star.isHidden = !row.showsTodayStar && !row.isEvening
+        if row.isEvening {
+            star.image = symbol("moon.fill", "今晚")
+            star.contentTintColor = Theme.evening
+        } else {
+            star.image = symbol("star.fill", "今天")
+            star.contentTintColor = Theme.today
+        }
+        notesIcon.isHidden = row.notes.isEmpty
+
+        if let deadline = row.deadline {
+            deadlineFlag.isHidden = false
+            deadlineLabel.isHidden = false
+            deadlineLabel.stringValue = deadline.text
+            // 过期时整段红色（§5.1）
+            deadlineLabel.textColor = deadline.isDue ? Theme.deadlineText : Theme.fg2
+        } else {
+            deadlineFlag.isHidden = true
+            deadlineLabel.isHidden = true
+        }
+        containerLabel.isHidden = row.containerTitle == nil
+        containerLabel.stringValue = row.containerTitle ?? ""
+
+        // 读屏：标题、状态、日期、所属项目一起读（§9 第 2 条）
+        let parts = [title, stateLabel, row.showsTodayStar ? "今天" : nil, row.isEvening ? "今晚" : nil,
+                     row.deadline.map { "截止 \($0.text)" }, row.containerTitle].compactMap { $0 }
+        setAccessibilityLabel(parts.joined(separator: "，"))
+        setAccessibilityExpanded(expanded)
+
+        // 折叠行的元素在展开时让位给卡片
+        for view in [star, titleLabel, notesIcon, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        card.isHidden = !expanded
+        card.layer?.backgroundColor = Theme.bg.cgColor
+        if expanded {
+            let text = draft?.title ?? row.title
+            if titleField.stringValue != text { titleField.stringValue = text }
+            let notes = draft?.notes ?? row.notes
+            if notesView.string != notes { notesView.string = notes }
+            configureChips(task, today: today)
+        }
+    }
+
+    private func configureChips(_ task: TaskRow?, today: LocalDay) {
+        // 已设置的属性显示为芯片，点 × 移除（§5.2）
+        var whenText: String?
+        switch task?.when {
+        case .on(let day, let evening) where day <= today: whenText = evening ? "☾ 今晚" : "★ 今天"
+        case .on(let day, _): whenText = RowFormat.title(of: .day(day), today: today)
+        case .someday: whenText = "某天"
+        default: whenText = nil
+        }
+        whenChip.isHidden = whenText == nil
+        whenChip.title = whenText.map { "\($0) ×" } ?? ""
+        whenChip.setAccessibilityLabel(whenText.map { "移除计划日期 \($0)" })
+        let deadline = task?.deadline.map { RowFormat.deadline($0, today: today).text }
+        deadlineChip.isHidden = deadline == nil
+        deadlineChip.title = deadline.map { "⚑ \($0) ×" } ?? ""
+        deadlineChip.setAccessibilityLabel(deadline.map { "移除截止日期 \($0)" })
+    }
+
+    @objc private func toggleStatus() {
+        // 按住 ⌥ 点复选框 = 取消（§7）
+        let alternate = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
+        delegate?.card(rowID, didToggleStatus: alternate)
+    }
+
+    @objc private func removeWhen() { delegate?.card(rowID, didRemoveChip: .when) }
+    @objc private func removeDeadline() { delegate?.card(rowID, didRemoveChip: .deadline) }
+    @objc private func requestMove() { delegate?.cardDidRequestMove(rowID) }
+
+    // MARK: 输入
+
+    func controlTextDidChange(_ obj: Notification) {
+        delegate?.card(rowID, didChangeTitle: titleField.stringValue)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // 输入法组字期间的回车 / Esc 属于输入法（§5.11）
+        if textView.hasMarkedText() { return false }
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.cancelOperation(_:)):
+            delegate?.cardDidRequestClose(rowID)
+            return true
+        case #selector(NSResponder.insertTab(_:)):
+            return focusNext(from: titleField)
+        case #selector(NSResponder.insertBacktab(_:)):
+            return focusNext(from: titleField, backwards: true)
+        default:
+            return false
+        }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        delegate?.card(rowID, didChangeNotes: notesView.string)
+    }
+
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if textView.hasMarkedText() { return false }
+        switch selector {
+        case #selector(NSResponder.insertTab(_:)):
+            return focusNext(from: notesView)
+        case #selector(NSResponder.insertBacktab(_:)):
+            return focusNext(from: notesView, backwards: true)
+        case #selector(NSResponder.cancelOperation(_:)):
+            delegate?.cardDidRequestClose(rowID)
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// 备注编辑器。⌘Return 保存并关闭（§7），其余按普通多行文本。
+final class CardNotesView: NSTextView {
+    var onCommandReturn: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), event.keyCode == 36 || event.keyCode == 76, !hasMarkedText() {
+            onCommandReturn?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+/// 分组标题：Heading 字号，下方 1px 强调色线（§4.2）。
+final class SectionHeaderView: NSTableCellView {
+    private let label = NSTextField(labelWithString: "")
+    private let rule = NSBox()
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        label.font = Theme.Font.heading
+        label.textColor = Theme.fg
+        rule.boxType = .custom
+        rule.borderWidth = 0
+        rule.fillColor = Theme.accent
+        for view in [label, rule] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            label.bottomAnchor.constraint(equalTo: rule.topAnchor, constant: -4),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            rule.heightAnchor.constraint(equalToConstant: 1),
+        ])
+        textField = label
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func configure(title: String, isDropTarget: Bool) {
+        label.stringValue = title
+        label.textColor = isDropTarget ? Theme.accent : Theme.fg
+        setAccessibilityLabel("分组 \(title)")
+    }
+}

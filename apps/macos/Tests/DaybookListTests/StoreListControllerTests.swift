@@ -1,0 +1,367 @@
+// 接数据源的列表控制器，在真实 NSTableView 上测，不需要屏幕。
+// B3 两条退出条件的测试在这里：
+// - 键盘与拖拽等价：testKeyboardMoveLeavesTheStoreExactlyAsTheEquivalentDrag 等
+// - 切列表和多选不丢编辑：testTitleEditCommitsOnceToTheOriginalTaskWhenSwitchingListsWithin100ms 等
+
+import AppKit
+import DaybookStore
+import XCTest
+@testable import DaybookList
+
+@MainActor
+final class StoreListControllerTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+
+    private struct Fixture {
+        let store: MockTaskStore
+        let controller: TaskListController
+        let table: NSTableView
+        let project: String
+        let ids: [TaskID]
+    }
+
+    /// 项目 P 里有 A…E，都排在今天；收件箱另有 X。
+    private func fixture(view: ViewID? = nil, count: Int = 5) throws -> Fixture {
+        let store = MockTaskStore(today: d)
+        let p = store.addProject("P")
+        var ids: [TaskID] = []
+        for i in 0..<count {
+            ids.append(try store.create(title: String(UnicodeScalar(65 + i)!), notes: "", in: .project(p), after: ids.last))
+        }
+        _ = try store.create(title: "X", notes: "", in: .inbox, after: nil)
+        try store.setWhen(ids, .on(d, evening: false))
+        let controller = TaskListController(store: store, view: view ?? .project(p))
+        controller.view.frame = NSRect(x: 0, y: 0, width: 480, height: 600)
+        controller.tableForTesting.layoutSubtreeIfNeeded()
+        return Fixture(store: store, controller: controller, table: controller.tableForTesting, project: p, ids: ids)
+    }
+
+    private func titles(_ store: MockTaskStore, _ view: ViewID) throws -> [String] {
+        try store.query(view).rows.map(\.title)
+    }
+
+    private func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], chars: String = "") throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                       windowNumber: 0, context: nil, characters: chars,
+                                       charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
+    }
+
+    private func select(_ f: Fixture, rows: IndexSet) {
+        f.table.selectRowIndexes(rows, byExtendingSelection: false)
+    }
+
+    private func drag(_ f: Fixture, rows: [Int], to row: Int) -> Bool {
+        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        pasteboard.clearContents()
+        pasteboard.writeObjects(rows.compactMap { f.controller.tableView(f.table, pasteboardWriterForRow: $0) })
+        return f.controller.tableView(f.table, acceptDrop: FakeDrag(pasteboard), row: row, dropOperation: .above)
+    }
+
+    // MARK: 退出条件一：键盘与拖拽等价
+
+    func testKeyboardMoveLeavesTheStoreExactlyAsTheEquivalentDrag() throws {
+        let dragged = try fixture()
+        XCTAssertTrue(drag(dragged, rows: [3], to: 1))
+
+        let keyed = try fixture()
+        select(keyed, rows: [3])
+        keyed.controller.keyDown(with: try key(126, .command))
+        keyed.controller.keyDown(with: try key(126, .command))
+
+        XCTAssertEqual(try titles(dragged.store, .project(dragged.project)), ["A", "D", "B", "C", "E"])
+        XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), try titles(dragged.store, .project(dragged.project)))
+        XCTAssertEqual(keyed.table.selectedRowIndexes, [1], "focus stays on the moved row")
+        XCTAssertEqual(dragged.table.selectedRowIndexes, [1])
+        XCTAssertEqual(keyed.controller.lastAnnouncement, "D，第 2 项，共 5 项")
+        XCTAssertEqual(dragged.controller.lastAnnouncement, keyed.controller.lastAnnouncement)
+    }
+
+    func testMoveToTopAndBottomMatchDraggingToTheEnds() throws {
+        let keyed = try fixture()
+        select(keyed, rows: [1, 3])
+        keyed.controller.keyDown(with: try key(125, [.command, .option]))
+        let dragged = try fixture()
+        XCTAssertTrue(drag(dragged, rows: [1, 3], to: 5))
+        XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), ["A", "C", "E", "B", "D"])
+        XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), try titles(dragged.store, .project(dragged.project)))
+        XCTAssertEqual(keyed.table.selectedRowIndexes, [3, 4])
+
+        keyed.controller.keyDown(with: try key(126, [.command, .option]))
+        XCTAssertEqual(try titles(keyed.store, .project(keyed.project)), ["B", "D", "A", "C", "E"])
+        XCTAssertEqual(keyed.controller.lastAnnouncement, "已移动 2 项，B，第 1 项，共 5 项")
+    }
+
+    func testKeyboardIntoEveningMatchesDraggingUnderTheEveningHeader() throws {
+        let keyed = try fixture(view: .today)
+        try keyed.store.setWhen([keyed.ids[4]], .on(d, evening: true))
+        // 今天：A B C D | 今晚 | E
+        XCTAssertEqual(keyed.controller.modelForTesting.rows.map(\.kind), [.task, .task, .task, .task, .header, .task])
+        select(keyed, rows: [3])
+        keyed.controller.keyDown(with: try key(125, .command))
+
+        let dragged = try fixture(view: .today)
+        try dragged.store.setWhen([dragged.ids[4]], .on(d, evening: true))
+        XCTAssertTrue(drag(dragged, rows: [3], to: 5))
+
+        for f in [keyed, dragged] {
+            XCTAssertEqual(try f.store.task(f.ids[3]).when, .on(d, evening: true))
+            XCTAssertEqual(try f.store.query(.today).sections.map { $0.rows.map(\.title) }, [["A", "B", "C"], ["D", "E"]])
+        }
+        XCTAssertEqual(keyed.controller.lastAnnouncement, "D，今晚第 1 项，共 2 项")
+    }
+
+    func testReorderingTodayDoesNotChangeTheProjectOrder() throws {
+        let f = try fixture(view: .today)
+        select(f, rows: [4])
+        f.controller.keyDown(with: try key(126, [.command, .option]))
+        XCTAssertEqual(try titles(f.store, .today), ["E", "A", "B", "C", "D"])
+        XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "B", "C", "D", "E"])
+    }
+
+    func testDroppingIntoAnUpcomingDayReschedulesEverySelectedTask() throws {
+        let f = try fixture(view: .upcoming)
+        let a = f.ids[0], b = f.ids[1]
+        try f.store.setWhen([a], .on(d.adding(days: 1), evening: false))
+        try f.store.setWhen([b], .on(d.adding(days: 3), evening: false))
+        // 明天 | A | 12月20日 | 12月21日 | B | …
+        let rows = f.controller.modelForTesting.rows
+        let aRow = try XCTUnwrap(rows.firstIndex { $0.id == a })
+        let bRow = try XCTUnwrap(rows.firstIndex { $0.id == b })
+        let day2 = try XCTUnwrap(rows.firstIndex { $0.id == "header:day:\(d.adding(days: 2))" })
+
+        XCTAssertTrue(drag(f, rows: [aRow, bRow], to: day2 + 1))
+
+        XCTAssertEqual(try f.store.task(a).when, .on(d.adding(days: 2), evening: false))
+        XCTAssertEqual(try f.store.task(b).when, .on(d.adding(days: 2), evening: false))
+    }
+
+    func testDropOnAHeaderGoesToTheTopOfThatGroup() throws {
+        let f = try fixture(view: .today)
+        try f.store.setWhen([f.ids[4]], .on(d, evening: true))
+        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let op = f.controller.tableView(f.table, validateDrop: FakeDrag(pasteboard), proposedRow: 4, proposedDropOperation: .on)
+        XCTAssertEqual(op, .move)
+    }
+
+    func testReadOnlyListsRefuseDrops() throws {
+        let f = try fixture(view: .trash)
+        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let op = f.controller.tableView(f.table, validateDrop: FakeDrag(pasteboard), proposedRow: 0, proposedDropOperation: .above)
+        XCTAssertEqual(op, [])
+    }
+
+    // MARK: 退出条件二：切列表和多选不丢编辑（UX02）
+
+    func testTitleEditCommitsOnceToTheOriginalTaskWhenSwitchingListsWithin100ms() throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .seconds(10) // 停输保存还没触发：只靠切列表提交
+        select(f, rows: [1])
+        f.controller.keyDown(with: try key(36))
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? TaskCellView)
+        cell.titleField.stringValue = "B 改过"
+        cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+
+        f.controller.show(.inbox)
+
+        XCTAssertEqual(f.store.edits, [.init(id: f.ids[1], title: "B 改过", notes: nil)], "exactly one commit, to B")
+        XCTAssertEqual(try titles(f.store, .inbox), ["X"], "the list switched to is untouched")
+        XCTAssertNil(f.controller.modelForTesting.expandedID)
+
+        f.controller.show(.project(f.project))
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.map(\.title), ["A", "B 改过", "C", "D", "E"])
+        XCTAssertEqual(f.store.edits.count, 1, "switching back does not commit again")
+    }
+
+    func testNotesEditCommitsOnceWhenExtendingTheSelection() throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .seconds(10)
+        select(f, rows: [2])
+        f.controller.expandCard(f.ids[2])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 2, makeIfNecessary: true) as? TaskCellView)
+        cell.notesView.string = "带上钥匙"
+        cell.textDidChange(Notification(name: NSText.didChangeNotification))
+
+        select(f, rows: [2, 3])
+
+        XCTAssertEqual(f.store.edits, [.init(id: f.ids[2], title: nil, notes: "带上钥匙")])
+        XCTAssertNil(f.controller.modelForTesting.expandedID, "multi-select collapses the card")
+        XCTAssertEqual(f.controller.modelForTesting.selectedIDs, [f.ids[2], f.ids[3]])
+        XCTAssertEqual(try f.store.task(f.ids[3]).notes, "")
+        // 之后再收起、再切列表都不会再提交
+        f.controller.collapseCard()
+        f.controller.show(.inbox)
+        XCTAssertEqual(f.store.edits.count, 1)
+    }
+
+    func testTypingPauseSavesOnceAndLaterSwitchDoesNotResave() async throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .milliseconds(20)
+        f.controller.expandCard(f.ids[0])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        cell.titleField.stringValue = "A1"
+        cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(f.store.edits.map(\.title), ["A1"])
+        f.controller.show(.inbox)
+        XCTAssertEqual(f.store.edits.count, 1)
+    }
+
+    func testCardKeepsTheDraftWhenTheStoreRefreshesTheList() throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .seconds(10)
+        f.controller.expandCard(f.ids[0])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        cell.titleField.stringValue = "A 草稿"
+        cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+
+        try f.store.setStatus([f.ids[4]], .completed) // 别处的改动触发重查
+
+        XCTAssertEqual(f.controller.modelForTesting.expandedID, f.ids[0])
+        XCTAssertEqual(f.controller.modelForTesting.draft?.title, "A 草稿")
+        XCTAssertTrue(f.store.edits.isEmpty)
+    }
+
+    // MARK: 卡片（UI04）
+
+    func testExpandingAndCollapsingKeepsTheScrollPosition() throws {
+        let f = try fixture(count: 60)
+        let scroll = try XCTUnwrap(f.controller.view as? NSScrollView)
+        f.controller.view.frame = NSRect(x: 0, y: 0, width: 480, height: 300)
+        f.table.layoutSubtreeIfNeeded()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 640))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let origin = scroll.contentView.bounds.origin
+
+        select(f, rows: [24])
+        f.controller.keyDown(with: try key(36))
+        XCTAssertEqual(f.controller.modelForTesting.expandedID, f.ids[24])
+        XCTAssertEqual(scroll.contentView.bounds.origin, origin)
+
+        f.controller.keyDown(with: try key(53))
+        XCTAssertNil(f.controller.modelForTesting.expandedID)
+        XCTAssertEqual(scroll.contentView.bounds.origin, origin)
+    }
+
+    func testCardTabOrderIsTitleNotesChipsThenButtons() throws {
+        let f = try fixture()
+        try f.store.setDeadline([f.ids[0]], d.adding(days: 2))
+        f.controller.expandCard(f.ids[0])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertEqual(cell.cardTabOrder, [cell.titleField, cell.notesView, cell.whenChip, cell.deadlineChip, cell.moveButton])
+        // 在不上屏的窗口里按 Tab，看焦点实际落在哪
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled],
+                              backing: .buffered, defer: true)
+        window.contentView = f.controller.view
+        XCTAssertTrue(window.makeFirstResponder(cell.titleField))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "field editor")
+        XCTAssertTrue(cell.control(cell.titleField, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        XCTAssertTrue(window.firstResponder === cell.notesView)
+        XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        XCTAssertTrue(window.firstResponder === cell.whenChip)
+        XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertBacktab(_:))))
+        XCTAssertTrue(window.firstResponder === cell.titleField.currentEditor() || window.firstResponder === cell.titleField)
+    }
+
+    func testReturnInTheTitleFieldClosesTheCardButNotWhileComposing() throws {
+        let f = try fixture()
+        f.controller.expandCard(f.ids[0])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        let composing = NSTextView()
+        composing.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertFalse(cell.control(cell.titleField, textView: composing, doCommandBy: #selector(NSResponder.insertNewline(_:))),
+                       "Return during IME composition belongs to the input method")
+        XCTAssertEqual(f.controller.modelForTesting.expandedID, f.ids[0])
+
+        XCTAssertTrue(cell.control(cell.titleField, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        XCTAssertNil(f.controller.modelForTesting.expandedID)
+    }
+
+    func testRemovingTheWhenChipSendsTheTaskToAnytime() throws {
+        let f = try fixture()
+        f.controller.expandCard(f.ids[0])
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertFalse(cell.whenChip.isHidden)
+        cell.whenChip.performClick(nil)
+        XCTAssertEqual(try f.store.task(f.ids[0]).when, .anytime)
+    }
+
+    // MARK: 行（UI03）
+
+    func testCompletedRowUsesTheCompletedTokenAndStrikethrough() throws {
+        let f = try fixture()
+        select(f, rows: [0])
+        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        let attrs = cell.titleLabel.attributedStringValue.attributes(at: 0, effectiveRange: nil)
+        XCTAssertEqual(attrs[.strikethroughStyle] as? Int, NSUnderlineStyle.single.rawValue)
+        XCTAssertEqual(attrs[.foregroundColor] as? NSColor, Theme.textCompleted)
+        XCTAssertTrue(cell.accessibilityLabel()?.contains("已完成") ?? false, "state is spoken, not only coloured")
+    }
+
+    func testAggregateRowShowsStarAndProjectName() throws {
+        let f = try fixture(view: .anytime)
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertEqual(cell.accessibilityLabel(), "A，未完成，今天，P")
+    }
+
+    // MARK: 多选与批量（T09）
+
+    func testCommandKCompletesTheWholeSelectionInOneCommandAndAgainReopens() throws {
+        let f = try fixture()
+        select(f, rows: [0, 2])
+        let before = f.store.commandCount
+        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        XCTAssertEqual(f.store.commandCount, before + 1)
+        XCTAssertEqual(try f.store.task(f.ids[0]).status, .completed)
+        XCTAssertEqual(try f.store.task(f.ids[2]).status, .completed)
+        XCTAssertEqual(try f.store.task(f.ids[1]).status, .open)
+        XCTAssertEqual(f.table.selectedRowIndexes, [0, 2], "selection survives the refresh")
+
+        f.controller.keyDown(with: try key(40, .command, chars: "k"))
+        XCTAssertEqual(try f.store.task(f.ids[0]).status, .open)
+    }
+
+    func testDeleteMovesSelectionToTrashAndSelectsTheNextRow() throws {
+        let f = try fixture()
+        select(f, rows: [1, 2])
+        f.controller.keyDown(with: try key(51))
+        XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "D", "E"])
+        XCTAssertEqual(try titles(f.store, .trash).sorted(), ["B", "C"])
+        XCTAssertEqual(f.controller.modelForTesting.selectedIDs, [f.ids[3]])
+    }
+
+    func testCommandNCreatesBelowTheSelectionAndOpensTheCard() throws {
+        let f = try fixture()
+        select(f, rows: [1])
+        f.controller.keyDown(with: try key(45, .command, chars: "n"))
+        let rows = f.controller.modelForTesting.taskRows
+        XCTAssertEqual(rows.count, 6)
+        XCTAssertEqual(rows[2].title, "")
+        XCTAssertEqual(f.controller.modelForTesting.expandedID, rows[2].id)
+    }
+
+    func testShiftCommandMAsksForTheMovePopoverWithTheSelection() throws {
+        let f = try fixture()
+        var requested: [TaskID]?
+        f.controller.onRequestMove = { requested = $0 }
+        select(f, rows: [3, 1])
+        f.controller.keyDown(with: try key(46, [.command, .shift], chars: "m"))
+        XCTAssertEqual(requested, [f.ids[1], f.ids[3]])
+    }
+
+    func testFailedCommandReportsAndRestoresTheStoreOrder() throws {
+        let f = try fixture()
+        var errors: [Error] = []
+        f.controller.onError = { errors.append($0) }
+        f.controller.move([f.ids[0]], to: .project("missing"))
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.map(\.title), ["A", "B", "C", "D", "E"])
+    }
+
+    func testDetachStopsListening() throws {
+        let f = try fixture()
+        f.controller.detach()
+        _ = try f.store.create(title: "后来", notes: "", in: .project(f.project), after: nil)
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.count, 5)
+    }
+}

@@ -1,0 +1,43 @@
+// ui-design.md §4.1 的语义颜色 token。组件只用这里的名字，不写颜色值；
+// 浅色 / 深色随系统外观自动切换（NSColor 动态提供者）。
+
+import AppKit
+
+public enum Theme {
+    public static let bg = token("bg", light: 0xFFFFFF, dark: 0x1E1F22)
+    public static let sidebar = token("sidebar", light: 0xF4F5F7, dark: 0x26272B)
+    public static let fg = token("fg", light: 0x1F2329, dark: 0xE6E7EA)
+    public static let fg2 = token("fg-2", light: 0x585F6C, dark: 0xB5BAC5)
+    public static let textPlaceholder = token("text-placeholder", light: 0x585F6C, dark: 0xB5BAC5)
+    public static let textCompleted = token("text-completed", light: 0x585F6C, dark: 0xB5BAC5)
+    public static let line = token("line", light: 0xE7E8EC, dark: 0x34363B)
+    public static let controlBorder = token("control-border", light: 0x737B88, dark: 0x9098A6)
+    public static let accent = token("accent", light: 0x2159C2, dark: 0x92B6FF)
+    public static let select = token("select", light: 0xE6EEFD, dark: 0x2C3A55)
+    public static let today = token("today", light: 0xF5B700, dark: 0xF5C431)
+    public static let evening = token("evening", light: 0x5E7BC4, dark: 0x8EA6E3)
+    public static let deadlineIcon = token("deadline-icon", light: 0xE5484D, dark: 0xF26D71)
+    public static let deadlineText = token("deadline-text", light: 0xB52935, dark: 0xFF999C)
+    public static let someday = token("someday", light: 0xB89A6A, dark: 0xC9AE82)
+    public static let logbook = token("logbook", light: 0x3BA55C, dark: 0x5CC37A)
+
+    /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
+    public enum Font {
+        public static var title: NSFont { NSFont.systemFont(ofSize: 26, weight: .bold) }
+        public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
+        public static var body: NSFont { NSFont.systemFont(ofSize: 14) }
+        public static var meta: NSFont { NSFont.systemFont(ofSize: 12) }
+    }
+
+    private static func token(_ name: String, light: UInt32, dark: UInt32) -> NSColor {
+        NSColor(name: NSColor.Name("daybook.\(name)")) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return rgb(isDark ? dark : light)
+        }
+    }
+
+    static func rgb(_ hex: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
