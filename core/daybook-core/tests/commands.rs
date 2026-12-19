@@ -427,7 +427,9 @@ fn later_commands_are_registered_but_not_enabled() {
     ] {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert_eq!(spec.milestone, milestone, "{id}");
-        assert!(!spec.is_enabled(), "{id} is not M1");
+        // 提前交付的命令（DELIVERED_EARLY）已启用，其余后续阶段的命令未启用。
+        let early = commands::DELIVERED_EARLY.contains(&id);
+        assert_eq!(spec.is_enabled(), early, "{id} is not M1");
     }
     assert!(commands::find("no.such").is_none());
 }

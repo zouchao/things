@@ -102,6 +102,32 @@ pub const DELIVERED_EARLY: &[&str] = &[
     // C2：全局快速添加、列表中粘贴多行。
     "quick_add.show",
     "edit.paste",
+    // C3（组织与搜索）
+    "checklist.add",
+    "checklist.edit",
+    "checklist.toggle",
+    "checklist.delete",
+    "checklist.reorder",
+    "heading.reorder",
+    "heading.rename",
+    "heading.archive",
+    "heading.restore",
+    "heading.convert",
+    "trash.empty",
+    "tags.edit",
+    "tags.window",
+    "tags.toggle",
+    "tags.filter",
+    "tags.clear_filter",
+    "tag.create",
+    "tag.rename",
+    "tag.set_parent",
+    "tag.set_shortcut",
+    "tag.delete",
+    "nav.popover",
+    "search.continue",
+    "window.toggle_sidebar",
+    "view.toggle_later",
 ];
 
 /// 一条命令。
@@ -150,19 +176,10 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.create", Create, Window, false, false, "T03", M1;
     "todo.create_below", Create, List, false, false, "T03", M1;
     "checklist.add", Create, TextEditing, false, false, "T15", M2;
-    "checklist.edit", Edit, TextEditing, false, false, "T15", M2;
-    "checklist.toggle", Edit, TextEditing, false, false, "T15", M2;
-    "checklist.delete", Edit, TextEditing, false, false, "T15", M2;
-    "checklist.reorder", Edit, TextEditing, false, false, "T15", M2;
     "project.create", Create, Window, false, false, "T07", M1;
     "area.create", Create, Window, false, false, "T07", M1;
     "heading.create", Create, List, false, false, "T07", M1;
     "heading.create_from_selection", Create, List, true, true, "T07", M1;
-    "heading.reorder", Move, List, false, false, "T07", M2;
-    "heading.rename", Edit, List, false, false, "T07", M2;
-    "heading.archive", Edit, List, false, false, "T07", M2;
-    "heading.restore", Edit, List, false, false, "T07", M2;
-    "heading.convert", Edit, List, false, false, "T07", M2;
     "quick_add.show", Create, Window, false, false, "T18", M2;
     "quick_add.autofill", Create, Window, false, false, "T18", M2;
 
@@ -180,6 +197,14 @@ static CATALOG: &[CommandSpec] = commands![
     "trash.empty", Edit, Window, false, false, "T21", M2;
     "edit.undo", Edit, Window, false, false, "T10", M1;
     "edit.redo", Edit, Window, false, false, "T10", M1;
+    "checklist.edit", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.toggle", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.delete", Edit, TextEditing, false, false, "T15", M2;
+    "checklist.reorder", Edit, TextEditing, false, false, "T15", M2;
+    "heading.rename", Edit, List, false, false, "T07", M2;
+    "heading.archive", Edit, List, false, false, "T07", M2;
+    "heading.restore", Edit, List, false, false, "T07", M2;
+    "heading.convert", Edit, List, false, false, "T07", M2;
 
     "select.first", Select, List, false, false, "T09", M1;
     "select.last", Select, List, false, false, "T09", M1;
@@ -196,6 +221,7 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.move_down", Move, List, true, true, "T08", M1;
     "todo.move_top", Move, List, true, true, "T08", M1;
     "todo.move_bottom", Move, List, true, true, "T08", M1;
+    "heading.reorder", Move, List, false, false, "T07", M2;
 
     "when.jump_start", Dates, List, true, true, "T04", M1;
     "when.today", Dates, List, true, true, "T04", M1;

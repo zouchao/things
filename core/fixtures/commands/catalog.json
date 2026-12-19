@@ -24,57 +24,13 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "create",
       "id": "checklist.add",
       "milestone": "m2",
       "requirement": "T15",
       "requires_selection": false,
       "resource_key": "command.checklist.add",
-      "scope": "text_editing"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "checklist.edit",
-      "milestone": "m2",
-      "requirement": "T15",
-      "requires_selection": false,
-      "resource_key": "command.checklist.edit",
-      "scope": "text_editing"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "checklist.toggle",
-      "milestone": "m2",
-      "requirement": "T15",
-      "requires_selection": false,
-      "resource_key": "command.checklist.toggle",
-      "scope": "text_editing"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "checklist.delete",
-      "milestone": "m2",
-      "requirement": "T15",
-      "requires_selection": false,
-      "resource_key": "command.checklist.delete",
-      "scope": "text_editing"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "checklist.reorder",
-      "milestone": "m2",
-      "requirement": "T15",
-      "requires_selection": false,
-      "resource_key": "command.checklist.reorder",
       "scope": "text_editing"
     },
     {
@@ -119,61 +75,6 @@
       "requirement": "T07",
       "requires_selection": true,
       "resource_key": "command.heading.create_from_selection",
-      "scope": "list"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "move",
-      "id": "heading.reorder",
-      "milestone": "m2",
-      "requirement": "T07",
-      "requires_selection": false,
-      "resource_key": "command.heading.reorder",
-      "scope": "list"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "heading.rename",
-      "milestone": "m2",
-      "requirement": "T07",
-      "requires_selection": false,
-      "resource_key": "command.heading.rename",
-      "scope": "list"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "heading.archive",
-      "milestone": "m2",
-      "requirement": "T07",
-      "requires_selection": false,
-      "resource_key": "command.heading.archive",
-      "scope": "list"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "heading.restore",
-      "milestone": "m2",
-      "requirement": "T07",
-      "requires_selection": false,
-      "resource_key": "command.heading.restore",
-      "scope": "list"
-    },
-    {
-      "batch": false,
-      "enabled": false,
-      "group": "edit",
-      "id": "heading.convert",
-      "milestone": "m2",
-      "requirement": "T07",
-      "requires_selection": false,
-      "resource_key": "command.heading.convert",
       "scope": "list"
     },
     {
@@ -321,7 +222,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "edit",
       "id": "trash.empty",
       "milestone": "m2",
@@ -351,6 +252,94 @@
       "requires_selection": false,
       "resource_key": "command.edit.redo",
       "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "checklist.edit",
+      "milestone": "m2",
+      "requirement": "T15",
+      "requires_selection": false,
+      "resource_key": "command.checklist.edit",
+      "scope": "text_editing"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "checklist.toggle",
+      "milestone": "m2",
+      "requirement": "T15",
+      "requires_selection": false,
+      "resource_key": "command.checklist.toggle",
+      "scope": "text_editing"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "checklist.delete",
+      "milestone": "m2",
+      "requirement": "T15",
+      "requires_selection": false,
+      "resource_key": "command.checklist.delete",
+      "scope": "text_editing"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "checklist.reorder",
+      "milestone": "m2",
+      "requirement": "T15",
+      "requires_selection": false,
+      "resource_key": "command.checklist.reorder",
+      "scope": "text_editing"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "heading.rename",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.rename",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "heading.archive",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.archive",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "heading.restore",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.restore",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "heading.convert",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.convert",
+      "scope": "list"
     },
     {
       "batch": false,
@@ -504,6 +493,17 @@
       "requirement": "T08",
       "requires_selection": true,
       "resource_key": "command.todo.move_bottom",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "move",
+      "id": "heading.reorder",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.reorder",
       "scope": "list"
     },
     {
@@ -783,7 +783,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tags.edit",
       "milestone": "m2",
@@ -794,7 +794,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tags.window",
       "milestone": "m2",
@@ -805,7 +805,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tags.toggle",
       "milestone": "m2",
@@ -816,7 +816,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tags.filter",
       "milestone": "m2",
@@ -827,7 +827,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tags.clear_filter",
       "milestone": "m2",
@@ -838,7 +838,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tag.create",
       "milestone": "m2",
@@ -849,7 +849,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tag.rename",
       "milestone": "m2",
@@ -860,7 +860,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tag.set_parent",
       "milestone": "m2",
@@ -871,7 +871,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tag.set_shortcut",
       "milestone": "m2",
@@ -882,7 +882,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "tags",
       "id": "tag.delete",
       "milestone": "m2",
@@ -904,7 +904,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "navigate",
       "id": "search.continue",
       "milestone": "m2",
@@ -915,7 +915,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "navigate",
       "id": "nav.popover",
       "milestone": "m2",
@@ -1069,7 +1069,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "window",
       "id": "window.toggle_sidebar",
       "milestone": "m2",
@@ -1091,7 +1091,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "window",
       "id": "view.toggle_later",
       "milestone": "m2",
