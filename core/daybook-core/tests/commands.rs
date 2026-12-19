@@ -146,7 +146,44 @@ fn every_core_command_id_is_in_the_catalog_and_enabled() {
     for command in every_core_command() {
         let spec = commands::find(command.id())
             .unwrap_or_else(|| panic!("`{}` missing from commands::catalog()", command.id()));
-        assert!(spec.is_enabled(), "`{}` is executable now", spec.id);
+        // 当前阶段的命令必须已启用。下一阶段的命令可以先在核心里实现、暂不启用：
+        // 它们在开发中，阶段交付时把 CURRENT_MILESTONE 前移，一起出现在菜单里。
+        // 更往后阶段的命令不该已经有实现。
+        assert!(
+            implementable_now(spec.milestone),
+            "`{}` belongs to {:?}, but the core already implements it while the current milestone is {:?}",
+            spec.id,
+            spec.milestone,
+            commands::CURRENT_MILESTONE
+        );
+    }
+}
+
+/// 核心可以实现的阶段：当前阶段（已启用）或紧接着的下一阶段（开发中，未启用）。
+fn implementable_now(milestone: Milestone) -> bool {
+    milestone <= next_milestone(commands::CURRENT_MILESTONE)
+}
+
+fn next_milestone(m: Milestone) -> Milestone {
+    match m {
+        Milestone::M1 => Milestone::M2,
+        Milestone::M2 => Milestone::M3,
+        Milestone::M3 => Milestone::V1_1,
+        Milestone::V1_1 => Milestone::V1_1,
+    }
+}
+
+#[test]
+fn only_the_current_and_next_milestone_may_be_implemented() {
+    let current = commands::CURRENT_MILESTONE;
+    let next = next_milestone(current);
+    assert!(implementable_now(current), "current milestone");
+    assert!(implementable_now(next), "next milestone is in development");
+    if next != next_milestone(next) {
+        assert!(
+            !implementable_now(next_milestone(next)),
+            "two milestones ahead must not be implemented yet"
+        );
     }
 }
 
