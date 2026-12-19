@@ -137,4 +137,46 @@ final class OrganizeListTests: XCTestCase {
         try store.undo()
         XCTAssertTrue(try store.checklist(of: t).isEmpty)
     }
+
+    /// 审查发现的数据错误：收起 T 的卡片再新建，新卡片里不能还是 T 的清单（高度、单元格都指向 T 的清单项，
+    /// 在新卡片里勾选会勾到 T）。展开哪一行，清单就跟着哪一行；收起后清空。
+    func testANewCardDoesNotCarryThePreviousCardsChecklist() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try store.create(title: "打包", notes: "", in: .anytime, after: nil)
+        let other = try store.create(title: "空的", notes: "", in: .anytime, after: t)
+        try store.addChecklist(to: t, titles: ["a", "b", "c"], after: nil)
+        let c = controller(store, .anytime)
+
+        c.expandCard(t)
+        XCTAssertEqual(c.cardChecklist.map(\.title), ["a", "b", "c"])
+        XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 3)
+
+        c.collapseCard()
+        XCTAssertEqual(c.cardChecklist, [], "collapsing clears the card's checklist")
+        XCTAssertNotEqual(c.modelForTesting.expandedChecklistRows, 3)
+
+        c.createTask()
+        let pending = try XCTUnwrap(c.modelForTesting.expandedID)
+        XCTAssertTrue(TaskListModel.isPendingID(pending))
+        XCTAssertEqual(c.cardChecklist, [], "the new card starts without a checklist")
+        XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 0, "height has room for the new-item field only")
+        let row = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == pending })
+        XCTAssertEqual(c.modelForTesting.height(ofRowAt: row), TaskListModel.expandedHeight + TaskListModel.checklistRowHeight)
+        let cell = try XCTUnwrap(c.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertEqual(cell.checklistRows.map(\.id), [], "no cells pointing at T's items")
+        // 在新卡片里点一下清单（假如还有残留的单元格）也不能改到 T。
+        for r in cell.checklistRows { cell.onChecklistToggle?(r.id) }
+        XCTAssertEqual(try store.checklist(of: t).map(\.isDone), [false, false, false], "T's checklist untouched")
+
+        // 别的任务的卡片显示它自己的（空）清单；选中别的行收起卡片也清空。
+        c.collapseCard()
+        c.expandCard(other)
+        XCTAssertEqual(c.cardChecklist, [])
+        XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 0)
+        c.expandCard(t)
+        XCTAssertEqual(c.cardChecklist.count, 3)
+        c.selectIDs([other])
+        XCTAssertNil(c.modelForTesting.expandedID)
+        XCTAssertEqual(c.cardChecklist, [], "selecting another row collapses and clears")
+    }
 }

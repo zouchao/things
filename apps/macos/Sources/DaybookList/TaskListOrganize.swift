@@ -193,13 +193,28 @@ extension TaskListController {
 
     // MARK: 清单
 
-    /// 展开的卡片里的清单项。
-    public var cardChecklist: [ChecklistItem] { checklistItems }
+    /// 展开的卡片里的清单项。总是属于当前展开的那一行（审查发现过：收起后新建，新卡片沿用了上一张卡片的清单）。
+    public var cardChecklist: [ChecklistItem] {
+        syncCardChecklist()
+        return checklistItems
+    }
 
+    /// 展开的行变了（展开、收起、新建、选中别的行、重查后收起）就重读清单；没变不读库。
+    /// 所有改动 `expandedID` 的地方都调它，`configureChecklist` 和 `cardChecklist` 也调，漏了一处也不会显示别人的清单。
+    func syncCardChecklist() {
+        let expanded = modelForTesting.expandedID
+        guard expanded != checklistOwner else { return }
+        reloadCardChecklist()
+    }
+
+    /// 无条件重读当前展开行的清单（数据变了时，refresh 调用）。
     func reloadCardChecklist() {
-        guard let organizer, let id = modelForTesting.expandedID, !TaskListModel.isPendingID(id) else {
+        let expanded = modelForTesting.expandedID
+        checklistOwner = expanded
+        guard let organizer, let id = expanded, !TaskListModel.isPendingID(id) else {
             checklistItems = []
-            setChecklistRows(organizer == nil ? nil : 0)
+            // 没有展开的卡片：不占清单行；新建（还没入库）的卡片只留新建清单项那一格。
+            setChecklistRows(organizer == nil || expanded == nil ? nil : 0)
             return
         }
         checklistItems = (try? organizer.checklist(of: id)) ?? []
@@ -211,7 +226,7 @@ extension TaskListController {
             cell.configureChecklist(nil)
             return
         }
-        if checklistItems.isEmpty, modelForTesting.expandedID != nil { reloadCardChecklist() }
+        syncCardChecklist()
         cell.configureChecklist(checklistItems)
         cell.onChecklistToggle = { [weak self] id in self?.perform { try self?.organizer?.toggleChecklist(id) } }
         cell.onChecklistRename = { [weak self] id, title in

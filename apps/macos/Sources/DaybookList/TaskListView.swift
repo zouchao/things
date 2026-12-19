@@ -110,6 +110,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var tagFilter: String?
     var headingInfo: [HeadingInfo] = []
     var checklistItems: [ChecklistItem] = []
+    /// `checklistItems` 是哪一行的清单；与 `model.expandedID` 不同就必须重读。
+    var checklistOwner: TaskID?
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -183,6 +185,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         model.collapse()
         model.select([])
+        syncCardChecklist()
         if currentView != view { tagFilter = nil }
         currentView = view
         _ = self.view
@@ -278,6 +281,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let wasExpanded = model.expandedID
         // 选中别的行或多选：收起卡片并提交修改（UX02）
         if let edit = model.select(ids) { submit(edit) }
+        syncCardChecklist()
         if wasExpanded != nil, model.expandedID == nil { noteExpansionChanged(wasExpanded) }
         onModelChange(model)
         onSelectionChange?()
@@ -323,6 +327,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard previous != nil else { return }
         draftTimer?.cancel()
         if let edit = model.collapse() { submit(edit) }
+        syncCardChecklist()
         // 新任务第一次入库就在这一步（回车、点到别处，没等到停输保存时）：submit 把占位 ID 换成了真实 ID，
         // 按收起前的 ID 找不到这一行，它就不会被重新配置，单元格停在卡片状态——一行既没有标题也没有复选框。
         // 所以按当前的 ID 刷新：adopt 保留了这一行，入库后它就是现在选中的那行。
@@ -526,6 +531,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 选中这些行（"在所属列表中显示"、快速查找跳到任务）。
     public func selectIDs(_ ids: Set<TaskID>) {
         if let edit = model.select(ids) { submit(edit) }
+        syncCardChecklist()
         applySelection()
         if let first = model.rows.firstIndex(where: { ids.contains($0.id) }) { table.scrollRowToVisible(first) }
         onModelChange(model)
@@ -645,6 +651,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let next = visible.dropFirst(last + 1).first { !ids.contains($0) }
             ?? visible.prefix(last).last { !ids.contains($0) }
         model.select(next.map { [$0] } ?? [])
+        syncCardChecklist()
         run { try store.delete(ids) }
         applySelection()
         announce(ids.count > 1 ? L10n.format("announce.deleted_many", ids.count) : L10n["announce.deleted"])
@@ -656,6 +663,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         let after = model.orderedSelection.last.flatMap { TaskListModel.isPendingID($0) ? nil : $0 }
         if let edit = model.insertPending(after: after) { submit(edit) }
+        syncCardChecklist()
         // 新行还不在数据源里：整表重载，再把焦点放进卡片标题。
         table.reloadData()
         applySelection()
@@ -739,6 +747,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let movable = ids.filter(known.contains)
         guard !movable.isEmpty else { return false }
         model.select(Set(movable))
+        syncCardChecklist()
         let result = model.move(ids: movable, toIndex: row)
         finishMove(result)
         return true
