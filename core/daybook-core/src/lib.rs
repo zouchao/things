@@ -2,6 +2,7 @@
 //! 界面层（Swift / C#）只通过这里导出的命令、查询和变更通知与数据交互。
 
 mod clock;
+pub mod commands;
 mod error;
 mod search;
 pub mod seed;

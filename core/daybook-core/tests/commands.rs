@@ -1,0 +1,185 @@
+//! 命令目录（ui-design.md §7）：唯一来源的完整性，以及导出给平台层的 JSON 与目录一致。
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use daybook_core::commands::{self, Milestone, Scope};
+use daybook_core::Command;
+use serde_json::{json, Value};
+
+/// 核心的每个写命令变体各一个。`exhaustive` 里的 match 不带通配，
+/// 新增变体时这里编译失败，提醒把它的 ID 登记进目录。
+fn every_core_command() -> Vec<Command> {
+    fn exhaustive(command: &Command) {
+        match command {
+            Command::CreateTodo { .. } | Command::Complete { .. } => {}
+        }
+    }
+    let all = vec![
+        Command::CreateTodo {
+            title: String::new(),
+        },
+        Command::Complete { ids: Vec::new() },
+    ];
+    all.iter().for_each(exhaustive);
+    all
+}
+
+#[test]
+fn every_core_command_id_is_in_the_catalog_and_enabled() {
+    for command in every_core_command() {
+        let spec = commands::find(command.id())
+            .unwrap_or_else(|| panic!("`{}` missing from commands::catalog()", command.id()));
+        assert!(spec.is_enabled(), "`{}` is executable now", spec.id);
+    }
+}
+
+#[test]
+fn ids_and_resource_keys_are_unique_and_follow_the_naming_rule() {
+    let mut ids = HashSet::new();
+    let mut keys = HashSet::new();
+    for spec in commands::catalog() {
+        assert!(ids.insert(spec.id), "duplicate id {}", spec.id);
+        assert!(
+            keys.insert(spec.resource_key),
+            "duplicate key {}",
+            spec.resource_key
+        );
+        assert_eq!(spec.resource_key, format!("command.{}", spec.id));
+        let (domain, action) = spec.id.split_once('.').expect("id is domain.action");
+        let ok = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
+        };
+        assert!(
+            ok(domain) && ok(action),
+            "id {} is lowercase snake case",
+            spec.id
+        );
+    }
+}
+
+#[test]
+fn every_command_names_its_requirement() {
+    for spec in commands::catalog() {
+        let r = spec.requirement;
+        let digits: String = r.chars().skip(1).take(2).collect();
+        let rest: String = r.chars().skip(3).collect();
+        assert!(
+            r.starts_with('T') && digits.len() == 2 && digits.chars().all(|c| c.is_ascii_digit()),
+            "{}: requirement `{r}` looks like T13 or T20b",
+            spec.id
+        );
+        assert!(rest.len() <= 1 && rest.chars().all(|c| c.is_ascii_lowercase()));
+    }
+}
+
+#[test]
+fn batch_commands_act_on_a_selection() {
+    for spec in commands::catalog() {
+        if spec.batch {
+            assert!(
+                spec.requires_selection,
+                "{} is batch but needs no selection",
+                spec.id
+            );
+        }
+    }
+}
+
+/// T13 的 M1 范围：新建、编辑、排期、截止、移动、完成、删除，加上导航和快速查找。
+#[test]
+fn m1_keyboard_loop_is_enabled() {
+    let m1 = [
+        "todo.create",
+        "todo.create_below",
+        "todo.open",
+        "todo.save_close",
+        "when.jump_start",
+        "when.today",
+        "deadline.set",
+        "todo.move",
+        "todo.complete",
+        "todo.cancel",
+        "todo.delete",
+        "edit.undo",
+        "edit.redo",
+        "nav.inbox",
+        "nav.trash",
+        "nav.quick_find",
+    ];
+    for id in m1 {
+        let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
+        assert!(spec.is_enabled(), "{id} is M1");
+    }
+}
+
+#[test]
+fn later_commands_are_registered_but_not_enabled() {
+    for (id, milestone) in [
+        ("repeat.set", Milestone::M2),
+        ("reminder.set", Milestone::M2),
+        ("tags.edit", Milestone::M2),
+        ("window.new", Milestone::V1_1),
+    ] {
+        let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
+        assert_eq!(spec.milestone, milestone, "{id}");
+        assert!(!spec.is_enabled(), "{id} is not M1");
+    }
+    assert!(commands::find("no.such").is_none());
+}
+
+#[test]
+fn scopes_follow_the_dispatch_layers() {
+    assert_eq!(commands::find("todo.complete").unwrap().scope, Scope::List);
+    assert_eq!(
+        commands::find("nav.quick_find").unwrap().scope,
+        Scope::Window
+    );
+    assert_eq!(
+        commands::find("todo.save_close").unwrap().scope,
+        Scope::TextEditing
+    );
+}
+
+fn catalog_json() -> Value {
+    let commands: Vec<Value> = commands::catalog()
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "resource_key": s.resource_key,
+                "group": s.group.as_str(),
+                "scope": s.scope.as_str(),
+                "batch": s.batch,
+                "requires_selection": s.requires_selection,
+                "requirement": s.requirement,
+                "milestone": s.milestone.as_str(),
+                "enabled": s.is_enabled(),
+            })
+        })
+        .collect();
+    json!({
+        "description": "Generated from daybook-core/src/commands.rs by tests/commands.rs. Do not edit; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands.",
+        "current_milestone": commands::CURRENT_MILESTONE.as_str(),
+        "commands": commands,
+    })
+}
+
+/// 平台层（Swift 资源、将来的 C#）读这份导出；FFI 导出目录之前它是跨语言的唯一副本。
+#[test]
+fn exported_catalog_fixture_matches_the_catalog() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/commands/catalog.json");
+    let expected = serde_json::to_string_pretty(&catalog_json()).unwrap() + "\n";
+    if std::env::var_os("DAYBOOK_UPDATE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &expected).unwrap();
+    }
+    let actual = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        actual == expected,
+        "{} is stale; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands",
+        path.display()
+    );
+}
