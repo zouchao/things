@@ -395,9 +395,15 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     private func submit(_ edit: TaskEdit) {
-        guard let store else { return }
+        guard let store, let currentView else { return }
         do {
-            try store.edit(edit.id, title: edit.title, notes: edit.notes)
+            if edit.isNew {
+                // 第一次有内容才入库（UX01：空白新建不存、不占撤销）。
+                let id = try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                model.adopt(pending: edit.id, as: id)
+            } else {
+                try store.edit(edit.id, title: edit.title, notes: edit.notes)
+            }
         } catch {
             onError?(error)
         }
@@ -538,15 +544,18 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     /// ⌘N / Space：新建任务，选中项存在时插在其下方，然后展开卡片编辑标题。
     public func createTask() {
-        guard let store, let currentView, currentView.allowsCreate else { return }
+        guard store != nil, let currentView, currentView.allowsCreate else { return }
         commitDraft()
-        let after = model.orderedSelection.last
-        do {
-            let id = try store.create(title: "", notes: "", in: currentView, after: after)
-            if model.rows.contains(where: { $0.id == id }) { expandCard(id) }
-        } catch {
-            onError?(error)
+        let after = model.orderedSelection.last.flatMap { TaskListModel.isPendingID($0) ? nil : $0 }
+        if let edit = model.insertPending(after: after) { submit(edit) }
+        // 新行还不在数据源里：整表重载，再把焦点放进卡片标题。
+        table.reloadData()
+        applySelection()
+        if let row = expandedRowIndex {
+            table.scrollRowToVisible(row)
+            focusCard(row: row)
         }
+        onModelChange(model)
     }
 
     /// ⇧⌘M。

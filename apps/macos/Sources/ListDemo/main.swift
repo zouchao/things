@@ -1,14 +1,15 @@
-// B3 列表模块的演示 App：侧边栏 + 任务列表 + 移动弹窗，全部接内存模拟端。
+// B3 列表模块的演示 App：侧边栏 + 任务列表 + 移动弹窗，接内存里的真实核心（B5 起不再有模拟端）。
 // 运行：swift run ListDemo（在 apps/macos 下）。窗口不抢前台，到 Dock 里点它。示例数据不是用户数据。
 
 import AppKit
+import DaybookCoreStore
 import DaybookList
 import DaybookSidebar
 import DaybookStore
 
 @MainActor
 final class DemoWindowController: NSWindowController, NSWindowDelegate {
-    let store: MockTaskStore
+    let store: CoreTaskStore
     let sidebar: SidebarController
     let list: TaskListController
     private var popover: NSPopover?
@@ -71,15 +72,15 @@ final class DemoWindowController: NSWindowController, NSWindowDelegate {
         sidebar.select(view)
     }
 
-    static func sampleStore() -> MockTaskStore {
+    static func sampleStore() -> CoreTaskStore {
         let today = LocalDay.today()
-        let store = MockTaskStore(today: today)
-        let reading = store.addProject("读书")
-        let work = store.addArea("工作")
-        let launch = store.addProject("发布 1.0", area: work)
-        let move = store.addProject("搬家", area: work)
-        let home = store.addArea("家")
-        _ = store.addProject("装修", area: home)
+        let store = try! CoreTaskStore.inMemory(today: today)
+        let reading = (try? store.createProject("读书")) ?? ""
+        let work = (try? store.createArea("工作")) ?? ""
+        let launch = (try? store.createProject("发布 1.0", area: work)) ?? ""
+        let move = (try? store.createProject("搬家", area: work)) ?? ""
+        let home = (try? store.createArea("家")) ?? ""
+        _ = try? store.createProject("装修", area: home)
         func add(_ title: String, _ view: ViewID, notes: String = "") -> TaskID {
             (try? store.create(title: title, notes: notes, in: view, after: nil)) ?? ""
         }

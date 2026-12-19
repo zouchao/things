@@ -28,11 +28,16 @@ public struct TaskEdit: Equatable, Sendable {
     public let id: TaskID
     public let title: String?
     public let notes: String?
+    /// 还没入库的新任务（⌘N / Space）：提交时新建，`after` 是它下面要接的行。
+    public let isNew: Bool
+    public let after: TaskID?
 
-    public init(id: TaskID, title: String?, notes: String?) {
+    public init(id: TaskID, title: String?, notes: String?, isNew: Bool = false, after: TaskID? = nil) {
         self.id = id
         self.title = title
         self.notes = notes
+        self.isNew = isNew
+        self.after = after
     }
 }
 
@@ -65,12 +70,19 @@ public struct TaskListModel: Sendable {
             notes = row.notes
             status = row.status
             showsTodayStar = row.isInToday && view != .today && row.status == .open
-            isEvening = view != .today && ViewRules.isEvening(row.when, today: today)
+            isEvening = view != .today && row.isEveningToday
             deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
             switch view {
             case .project, .area: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
+        }
+
+        func with(section: TaskSection.Kind, notes: String) -> Row {
+            var row = self
+            row.section = section
+            row.notes = notes
+            return row
         }
 
         static func header(_ kind: TaskSection.Kind, today: LocalDay) -> Row {
@@ -102,6 +114,11 @@ public struct TaskListModel: Sendable {
     public private(set) var draft: Draft?
     public private(set) var selectedIDs: Set<String> = []
     public private(set) var view: ViewID?
+    /// 还没入库的新任务行（核心不存空白任务，UX01）：有了标题或备注才建。
+    public private(set) var pending: (id: String, after: TaskID?)?
+    private var pendingSeq = 0
+
+    public static func isPendingID(_ id: String) -> Bool { id.hasPrefix("new:") }
 
     public init(rows: [Row]) {
         self.rows = rows
@@ -145,13 +162,62 @@ public struct TaskListModel: Sendable {
         return edit
     }
 
-    /// 收起卡片，返回需要提交的修改。
+    /// 收起卡片，返回需要提交的修改。还空着的新任务直接丢掉：不入库、不占撤销。
     @discardableResult
     public mutating func collapse() -> TaskEdit? {
         let edit = saveDraft()
         expandedID = nil
         draft = nil
+        if edit == nil, let pending {
+            rows.removeAll { $0.id == pending.id }
+            selectedIDs.remove(pending.id)
+            self.pending = nil
+        }
         return edit
+    }
+
+    /// ⌘N / Space：在 `after` 下面（没有选中时在第一个分组末尾）放一行空白新任务并展开。
+    /// 返回之前展开的行需要提交的修改。
+    @discardableResult
+    public mutating func insertPending(after: TaskID?) -> TaskEdit? {
+        let edit = collapse()
+        pendingSeq += 1
+        let id = "new:\(pendingSeq)"
+        var row = Row(id: id, title: "")
+        let index: Int
+        if let after, let i = rows.firstIndex(where: { $0.id == after }) {
+            row.section = rows[i].section
+            index = i + 1
+        } else {
+            let first = rows.first?.section ?? .plain
+            row.section = first
+            index = rows.lastIndex { $0.section == first }.map { $0 + 1 } ?? (rows.first?.kind == .header ? 1 : 0)
+        }
+        rows.insert(row, at: min(index, rows.count))
+        pending = (id, after)
+        expandedID = id
+        draft = Draft(id: id, title: "", notes: "", savedTitle: "", savedNotes: "")
+        selectedIDs = [id]
+        return edit
+    }
+
+    /// 新任务入库后：把占位 ID 换成核心给的 ID，卡片和草稿接着用。
+    public mutating func adopt(pending id: String, as real: TaskID) {
+        guard pending?.id == id else { return }
+        pending = nil
+        if let i = rows.firstIndex(where: { $0.id == id }) {
+            if rows.contains(where: { $0.id == real }) {
+                // 入库的变更通知已经把真实行带进来了（重查发生在 create 返回之前）。
+                rows.remove(at: i)
+            } else {
+                rows[i] = Row(id: real, title: rows[i].title).with(section: rows[i].section, notes: rows[i].notes)
+            }
+        }
+        if expandedID == id { expandedID = real }
+        if let d = draft, d.id == id {
+            draft = Draft(id: real, title: d.title, notes: d.notes, savedTitle: d.savedTitle, savedNotes: d.savedNotes)
+        }
+        if selectedIDs.remove(id) != nil { selectedIDs.insert(real) }
     }
 
     /// 卡片里的输入变化。不提交，等停输、失焦或收起时由 `saveDraft` 取出。
@@ -173,6 +239,9 @@ public struct TaskListModel: Sendable {
             rows[i].title = d.title
             rows[i].notes = d.notes
         }
+        if let pending, pending.id == d.id {
+            return TaskEdit(id: d.id, title: d.title, notes: d.notes, isNew: true, after: pending.after)
+        }
         return TaskEdit(id: d.id, title: title, notes: notes)
     }
 
@@ -180,8 +249,15 @@ public struct TaskListModel: Sendable {
     /// 返回它未提交的修改（例如在别的窗口里被移走）。
     @discardableResult
     public mutating func replace(with other: TaskListModel) -> TaskEdit? {
+        // 还没入库的新任务行在重查结果里没有：放回原位置，卡片不动。
+        let pendingRow = pending.flatMap { p in rows.firstIndex { $0.id == p.id }.map { (p, $0, rows[$0]) } }
         rows = other.rows
         view = other.view
+        if let (p, _, row) = pendingRow {
+            let at = p.after.flatMap { a in rows.firstIndex { $0.id == a }.map { $0 + 1 } }
+                ?? rows.lastIndex { $0.section == row.section }.map { $0 + 1 } ?? rows.count
+            rows.insert(row, at: min(at, rows.count))
+        }
         let ids = Set(taskRows.map(\.id))
         selectedIDs = selectedIDs.intersection(ids)
         guard let expandedID else { return nil }
@@ -233,9 +309,9 @@ public struct TaskListModel: Sendable {
         return rows.first?.section ?? .plain
     }
 
-    /// 按列表顺序排列的选中任务，批量命令用。
+    /// 按列表顺序排列的选中任务，批量命令用。还没入库的新任务行不算。
     public var orderedSelection: [TaskID] {
-        taskRows.map(\.id).filter(selectedIDs.contains)
+        taskRows.map(\.id).filter { selectedIDs.contains($0) && !Self.isPendingID($0) }
     }
 
     /// ⌘↑ / ⌘↓：与把这批行拖到上一行之上、下一行之下完全相同（UI06、UX11）。

@@ -17,15 +17,17 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
-        // 列表数据源契约 TaskStore + 内存模拟端；B2 交付后换成真实核心
+        // 列表数据源契约 TaskStore 与界面 DTO；实现在 DaybookCoreStore
         .target(name: "DaybookStore", path: "Sources/DaybookStore"),
         .target(name: "DaybookList", dependencies: ["DaybookStore"], path: "Sources/DaybookList"),
+        // TaskStore 的真实实现：包住 Rust 核心（DaybookCore），回调切回主线程
+        .target(name: "DaybookCoreStore", dependencies: ["DaybookCore", "DaybookStore"], path: "Sources/DaybookCoreStore"),
         // 侧边栏与移动弹窗
         .target(name: "DaybookSidebar", dependencies: ["DaybookStore", "DaybookList"], path: "Sources/DaybookSidebar"),
         // B3 手动复核用的演示 App：swift run ListDemo
         .executableTarget(
             name: "ListDemo",
-            dependencies: ["DaybookStore", "DaybookList", "DaybookSidebar"],
+            dependencies: ["DaybookStore", "DaybookCoreStore", "DaybookList", "DaybookSidebar"],
             path: "Sources/ListDemo"
         ),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
@@ -56,11 +58,15 @@ let package = Package(
             dependencies: ["DaybookQuickFind", "DaybookCommands"],
             path: "Tests/DaybookQuickFindTests"
         ),
-        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore"], path: "Tests/DaybookListTests"),
-        .testTarget(name: "DaybookStoreTests", dependencies: ["DaybookStore"], path: "Tests/DaybookStoreTests"),
+        .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore", "DaybookCoreStore"], path: "Tests/DaybookListTests"),
+        .testTarget(
+            name: "DaybookCoreStoreTests",
+            dependencies: ["DaybookCoreStore", "DaybookStore", "DaybookCore"],
+            path: "Tests/DaybookCoreStoreTests"
+        ),
         .testTarget(
             name: "DaybookSidebarTests",
-            dependencies: ["DaybookSidebar", "DaybookList", "DaybookStore"],
+            dependencies: ["DaybookSidebar", "DaybookList", "DaybookStore", "DaybookCoreStore"],
             path: "Tests/DaybookSidebarTests"
         ),
         .testTarget(

@@ -2,6 +2,7 @@
 
 import AppKit
 import DaybookList
+import DaybookCoreStore
 import DaybookStore
 import XCTest
 @testable import DaybookSidebar
@@ -29,7 +30,7 @@ final class SidebarControllerTests: XCTestCase {
     }
 
     func testCountsRefreshSynchronouslyAfterACommand() throws {
-        let store = MockTaskStore(today: d)
+        let store = try RecordingTaskStore.inMemory(today: d)
         let sidebar = SidebarController(store: store, defaults: defaults())
         _ = sidebar.view
         XCTAssertEqual(sidebar.items.first { $0.view == .inbox }?.count, 0)
@@ -41,8 +42,8 @@ final class SidebarControllerTests: XCTestCase {
     }
 
     func testSelectingARowSwitchesTheList() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let p = try store.createProject("P")
         let sidebar = SidebarController(store: store, defaults: defaults())
         var selected: [ViewID] = []
         sidebar.onSelect = { selected.append($0) }
@@ -53,8 +54,8 @@ final class SidebarControllerTests: XCTestCase {
     }
 
     func testDraggingTasksOntoAProjectRowMovesThemAndHighlightsTheTarget() throws {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let p = try store.createProject("P")
         let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
         let sidebar = SidebarController(store: store, defaults: defaults())
         _ = sidebar.view
@@ -71,7 +72,7 @@ final class SidebarControllerTests: XCTestCase {
     }
 
     func testUpcomingAndLogbookAreNotDropTargets() throws {
-        let store = MockTaskStore(today: d)
+        let store = try RecordingTaskStore.inMemory(today: d)
         let sidebar = SidebarController(store: store, defaults: defaults())
         _ = sidebar.view
         let drag = FakeDrag(pasteboard(["x"]))
@@ -80,9 +81,9 @@ final class SidebarControllerTests: XCTestCase {
     }
 
     func testLeftArrowCollapsesTheSelectedAreaAndItSticks() throws {
-        let store = MockTaskStore(today: d)
-        let work = store.addArea("工作")
-        let p = store.addProject("P", area: work)
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let p = try store.createProject("P", area: work)
         let prefs = defaults()
         let sidebar = SidebarController(store: store, defaults: prefs)
         _ = sidebar.view
@@ -111,10 +112,10 @@ final class QuickMoveControllerTests: XCTestCase {
     }
 
     func testOpenFilterArrowAndConfirmMovesEverySelectedTask() throws {
-        let store = MockTaskStore(today: d)
-        let work = store.addArea("工作")
-        let move = store.addProject("搬家", area: work)
-        let read = store.addProject("搬砖手册", area: work)
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let move = try store.createProject("搬家", area: work)
+        let read = try store.createProject("搬砖手册", area: work)
         let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
         let b = try store.create(title: "b", notes: "", in: .inbox, after: a)
         var confirmed: ([TaskID], MoveDestination)?
@@ -137,8 +138,8 @@ final class QuickMoveControllerTests: XCTestCase {
     }
 
     func testCompositionNeitherFiltersNorConfirms() throws {
-        let store = MockTaskStore(today: d)
-        _ = store.addProject("搬家")
+        let store = try RecordingTaskStore.inMemory(today: d)
+        _ = try store.createProject("搬家")
         var confirmed = false
         let c = QuickMoveController(snapshot: try store.sidebar(), ids: ["x"]) { _, _ in confirmed = true }
         _ = c.view
@@ -151,7 +152,7 @@ final class QuickMoveControllerTests: XCTestCase {
     }
 
     func testEscapeCancels() throws {
-        let store = MockTaskStore(today: d)
+        let store = try RecordingTaskStore.inMemory(today: d)
         var cancelled = false
         let c = QuickMoveController(snapshot: try store.sidebar(), ids: ["x"], onConfirm: { _, _ in }, onCancel: { cancelled = true })
         _ = c.view

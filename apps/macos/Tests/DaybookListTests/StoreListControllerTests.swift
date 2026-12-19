@@ -4,6 +4,7 @@
 // - 切列表和多选不丢编辑：testTitleEditCommitsOnceToTheOriginalTaskWhenSwitchingListsWithin100ms 等
 
 import AppKit
+import DaybookCoreStore
 import DaybookStore
 import XCTest
 @testable import DaybookList
@@ -13,7 +14,7 @@ final class StoreListControllerTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private struct Fixture {
-        let store: MockTaskStore
+        let store: RecordingTaskStore
         let controller: TaskListController
         let table: NSTableView
         let project: String
@@ -22,8 +23,8 @@ final class StoreListControllerTests: XCTestCase {
 
     /// 项目 P 里有 A…E，都排在今天；收件箱另有 X。
     private func fixture(view: ViewID? = nil, count: Int = 5) throws -> Fixture {
-        let store = MockTaskStore(today: d)
-        let p = store.addProject("P")
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let p = try store.createProject("P")
         var ids: [TaskID] = []
         for i in 0..<count {
             ids.append(try store.create(title: String(UnicodeScalar(65 + i)!), notes: "", in: .project(p), after: ids.last))
@@ -36,7 +37,7 @@ final class StoreListControllerTests: XCTestCase {
         return Fixture(store: store, controller: controller, table: controller.tableForTesting, project: p, ids: ids)
     }
 
-    private func titles(_ store: MockTaskStore, _ view: ViewID) throws -> [String] {
+    private func titles(_ store: RecordingTaskStore, _ view: ViewID) throws -> [String] {
         try store.query(view).rows.map(\.title)
     }
 
@@ -300,7 +301,9 @@ final class StoreListControllerTests: XCTestCase {
 
     func testAggregateRowShowsStarAndProjectName() throws {
         let f = try fixture(view: .anytime)
-        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
+        // 真实核心把项目 P 本身也列在随时里（第 0 行）；A 是它后面的第一个任务。
+        let row = try XCTUnwrap(f.controller.modelForTesting.rows.firstIndex { $0.id == f.ids[0] })
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
         XCTAssertEqual(cell.accessibilityLabel(), "A，未完成，今天，P")
     }
 
@@ -338,6 +341,32 @@ final class StoreListControllerTests: XCTestCase {
         XCTAssertEqual(rows.count, 6)
         XCTAssertEqual(rows[2].title, "")
         XCTAssertEqual(f.controller.modelForTesting.expandedID, rows[2].id)
+    }
+
+    /// UX01：⌘N 后什么都没写就收起，不入库、不占撤销；写了标题才建，而且只建一次、插在选中行下面。
+    func testBlankNewTaskIsNotStoredAndTypedOneIsCreatedOnceBelowTheSelection() throws {
+        let f = try fixture()
+        f.controller.draftSaveDelay = .seconds(10)
+        let before = f.store.commandCount
+        select(f, rows: [1])
+        f.controller.keyDown(with: try key(45, .command, chars: "n"))
+        f.controller.collapseCard()
+        XCTAssertEqual(f.store.commandCount, before, "blank new to-do is not stored")
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.count, 5)
+        XCTAssertFalse(f.store.base.history.undoCommandID == "todo.create")
+
+        select(f, rows: [1])
+        f.controller.keyDown(with: try key(45, .command, chars: "n"))
+        let row = try XCTUnwrap(f.controller.modelForTesting.rows.firstIndex { $0.id == f.controller.modelForTesting.expandedID })
+        let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        cell.titleField.stringValue = "新的"
+        cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        f.controller.collapseCard()
+        XCTAssertEqual(f.store.commandCount, before + 1)
+        XCTAssertEqual(try titles(f.store, .project(f.project)), ["A", "B", "新的", "C", "D", "E"])
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.map(\.title), ["A", "B", "新的", "C", "D", "E"])
+        f.controller.show(.inbox)
+        XCTAssertEqual(f.store.commandCount, before + 1, "no second create")
     }
 
     func testShiftCommandMAsksForTheMovePopoverWithTheSelection() throws {

@@ -92,6 +92,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case inbox, today, upcoming, anytime, someday, logbook, trash
     case project(String)
     case area(String)
+    case heading(String)
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -107,6 +108,23 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .trash: "trash"
         case .project(let id): "project:\(id)"
         case .area(let id): "area:\(id)"
+        case .heading(let id): "heading:\(id)"
+        }
+    }
+
+    /// 解析 `description` 的格式；不认识的返回 nil。
+    public init?(key: String) {
+        if let system = Self.system.first(where: { $0.description == key }) {
+            self = system
+            return
+        }
+        let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, !parts[1].isEmpty else { return nil }
+        switch parts[0] {
+        case "project": self = .project(parts[1])
+        case "area": self = .area(parts[1])
+        case "heading": self = .heading(parts[1])
+        default: return nil
         }
     }
 
@@ -139,10 +157,14 @@ public struct TaskRow: Hashable, Sendable {
     public var containerTitle: String?
     /// 是否属于今天（视图决策表）。非今天视图据此显示黄星。
     public var isInToday: Bool
+    /// 今晚组只在计划日当晚成立（核心算好，界面不再自己推导）。
+    public var isEveningToday: Bool
+    /// 乐观并发的对象版本（design.md §2.1），写命令可以带上它。
+    public var version: Int64
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
-                isInToday: Bool = false) {
+                isInToday: Bool = false, isEveningToday: Bool = false, version: Int64 = 0) {
         self.id = id
         self.title = title
         self.notes = notes
@@ -152,6 +174,25 @@ public struct TaskRow: Hashable, Sendable {
         self.container = container
         self.containerTitle = containerTitle
         self.isInToday = isInToday
+        self.isEveningToday = isEveningToday
+        self.version = version
+    }
+
+    /// 开始日晚于截止日（requirements §2.2：提示冲突，确认后两个值都保留）。核心保留两个值，
+    /// 由界面比较后提示（B2 报告 §8 第 2 条）。
+    public var dateConflict: DateConflict? {
+        guard case .on(let start, _) = when, let deadline, start > deadline else { return nil }
+        return DateConflict(start: start, deadline: deadline)
+    }
+}
+
+public struct DateConflict: Hashable, Sendable {
+    public let start: LocalDay
+    public let deadline: LocalDay
+
+    public init(start: LocalDay, deadline: LocalDay) {
+        self.start = start
+        self.deadline = deadline
     }
 }
 
@@ -168,6 +209,8 @@ public struct TaskSection: Hashable, Sendable {
         case month(LocalDay)
         /// 日志按关闭日分组。
         case closedOn(LocalDay)
+        /// 项目里的一个分组标题。
+        case heading(id: String, title: String)
     }
 
     public let kind: Kind
@@ -186,6 +229,7 @@ public struct TaskSection: Hashable, Sendable {
         case .day(let d): "day:\(d)"
         case .month(let d): "month:\(d)"
         case .closedOn(let d): "closed:\(d)"
+        case .heading(let id, _): "heading:\(id)"
         }
     }
 }
@@ -221,7 +265,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook: return nil
+        case .upcoming, .logbook, .heading: return nil
         }
     }
 }
@@ -277,6 +321,85 @@ public struct StoreChange: Hashable, Sendable {
         self.revision = revision
         self.ids = ids
         self.views = views
+    }
+}
+
+/// 设置「移入日志」（requirements.md §2.3）。
+public enum LogMode: String, Sendable, CaseIterable {
+    case immediate
+    case nextDay = "next_day"
+    case manual
+}
+
+/// 从垃圾箱放回到哪里（UX08）。原归属不存在时数据源报 `restore_target_missing`，界面让用户选择。
+public enum RestoreTarget: Hashable, Sendable {
+    case inbox
+    /// 不属于任何项目或领域，排期不变。
+    case noList
+    case project(String)
+    case area(String)
+}
+
+/// 撤销/重做菜单的状态：标签是命令 ID，界面按资源键生成「撤销完成」。
+public struct UndoHistory: Hashable, Sendable {
+    public var undoCommandID: String?
+    public var redoCommandID: String?
+    public var canUndo: Bool { undoCommandID != nil }
+    public var canRedo: Bool { redoCommandID != nil }
+
+    public init(undoCommandID: String?, redoCommandID: String?) {
+        self.undoCommandID = undoCommandID
+        self.redoCommandID = redoCommandID
+    }
+}
+
+/// 一份快照（design.md §6.1），设置 → 高级 → 备份与恢复列出它们。
+public struct SnapshotRecord: Hashable, Sendable, Identifiable {
+    public enum Kind: String, Sendable {
+        case daily
+        case preMigration = "pre_migration"
+        case preRestore = "pre_restore"
+    }
+
+    public let path: String
+    public let kind: Kind
+    public let appVersion: String
+    public let schemaVersion: Int64
+    public let createdAt: Date
+    public let localDay: LocalDay?
+    public var id: String { path }
+
+    public init(path: String, kind: Kind, appVersion: String, schemaVersion: Int64, createdAt: Date, localDay: LocalDay?) {
+        self.path = path
+        self.kind = kind
+        self.appVersion = appVersion
+        self.schemaVersion = schemaVersion
+        self.createdAt = createdAt
+        self.localDay = localDay
+    }
+}
+
+/// DayClock 转交的系统事件（design.md §4.2）。
+public enum SystemEvent: String, Sendable {
+    case launch, tick, wake
+    case timeZoneChanged = "time_zone_changed"
+}
+
+/// 一次 DayClock 事件的结果。
+public struct DayReport: Hashable, Sendable {
+    public let today: LocalDay
+    public let dayChanged: Bool
+    public let archived: [TaskID]
+    public let snapshot: SnapshotRecord?
+    /// 每日快照失败的错误码（磁盘满等），界面提示；不影响跨日处理。
+    public let snapshotError: String?
+
+    public init(today: LocalDay, dayChanged: Bool, archived: [TaskID], snapshot: SnapshotRecord?, snapshotError: String?) {
+        self.today = today
+        self.dayChanged = dayChanged
+        self.archived = archived
+        self.snapshot = snapshot
+        self.snapshotError = snapshotError
     }
 }
 

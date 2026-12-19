@@ -30,6 +30,7 @@ public enum RowFormat {
         case .month(let first): "\(first.year)年\(first.month)月"
         case .closedOn(let day) where day == today: "今天"
         case .closedOn(let day): monthDay(day)
+        case .heading(_, let title): title
         }
     }
 
