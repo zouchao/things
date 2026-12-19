@@ -4,6 +4,7 @@
 // 只在真实事件、真实窗口里出现，所以这里走整个窗口、发真实的键盘和鼠标事件。
 
 import AppKit
+import CoreGraphics
 import DaybookCommands
 import DaybookCoreStore
 import DaybookList
@@ -44,6 +45,12 @@ final class NewTaskUserPathTests: XCTestCase {
     }
 
     func testNewTasksEndedBySidebarClickOrReturnKeepTheirCellsFullHeight() throws {
+        // 锁屏或显示器睡眠时 AppKit 不推进窗口动画，收起动画停在卡片高度，测不出这个问题（也会误报）。
+        // 不能把动画时长设成 0 绕过：0 高只在动画改行高时出现，那样撤掉修复也测不红。
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        let locked = (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
+        try XCTSkipIf(locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
+                      "needs an awake, unlocked display: window animations do not run otherwise")
         let store = try CoreTaskStore.inMemory(today: d)
         _ = try store.create(title: "读苏轼传", notes: "", in: .inbox, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
