@@ -20,6 +20,8 @@ let package = Package(
         // 列表数据源契约 TaskStore + 内存模拟端；B2 交付后换成真实核心
         .target(name: "DaybookStore", path: "Sources/DaybookStore"),
         .target(name: "DaybookList", dependencies: ["DaybookStore"], path: "Sources/DaybookList"),
+        // 侧边栏与移动弹窗
+        .target(name: "DaybookSidebar", dependencies: ["DaybookStore", "DaybookList"], path: "Sources/DaybookSidebar"),
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
         .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
@@ -36,6 +38,11 @@ let package = Package(
         ),
         .testTarget(name: "DaybookListTests", dependencies: ["DaybookList", "DaybookStore"], path: "Tests/DaybookListTests"),
         .testTarget(name: "DaybookStoreTests", dependencies: ["DaybookStore"], path: "Tests/DaybookStoreTests"),
+        .testTarget(
+            name: "DaybookSidebarTests",
+            dependencies: ["DaybookSidebar", "DaybookList", "DaybookStore"],
+            path: "Tests/DaybookSidebarTests"
+        ),
         .testTarget(
             name: "DaybookCoreTests",
             dependencies: ["DaybookCore"],
