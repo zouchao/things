@@ -6,11 +6,18 @@
 import AppKit
 import DaybookCoreStore
 import DaybookStore
+import DaybookCommands
 import XCTest
 @testable import DaybookList
 
 @MainActor
 final class StoreListControllerTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private struct Fixture {

@@ -347,6 +347,6 @@ public struct TaskListModel: Sendable {
         let siblings = taskRows.filter { $0.section == row.section }
         guard let index = siblings.firstIndex(where: { $0.id == id }) else { return nil }
         let group = rows.first { $0.kind == .header && $0.section == row.section }?.title ?? ""
-        return "\(row.title)，\(group)第 \(index + 1) 项，共 \(siblings.count) 项"
+        return L10n.format("list.position", row.title, group, index + 1, siblings.count)
     }
 }

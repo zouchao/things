@@ -2,11 +2,18 @@
 // 拖放按 AppKit 的调用顺序直接调用数据源方法（写剪贴板 → 校验放置 → 接受放置）。
 
 import AppKit
+import DaybookCommands
 import XCTest
 @testable import DaybookList
 
 @MainActor
 final class TaskListControllerTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private func makeController(_ count: Int, onMove: @escaping (MoveResult) -> Void = { _ in })
         -> (TaskListController, NSTableView, () -> TaskListModel)
     {

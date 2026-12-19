@@ -1,10 +1,17 @@
 // B3 新增的列表模型规则：分组、键盘移动与拖拽等价、编辑草稿只提交一次、多选收起卡片。
 
 import DaybookStore
+import DaybookCommands
 import XCTest
 @testable import DaybookList
 
 final class TaskListModelSectionTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     /// 今天视图：A、B 在普通组，E 在今晚。
@@ -172,6 +179,34 @@ final class TaskListModelSectionTests: XCTestCase {
 }
 
 final class RowFormatTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
+    /// 同一条规则换成英文资源：文案来自 Localizer，不是写死的中文（B3 §7 第 6 条）。
+    func testTextComesFromTheLocalizer() {
+        L10n.current = Localizer(languages: ["en"])
+        defer { L10n.current = Localizer(languages: ["zh-Hans"]) }
+        let d = LocalDay(year: 2026, month: 12, day: 18)
+        XCTAssertEqual(RowFormat.deadline(d, today: d).text, "Due today")
+        XCTAssertEqual(RowFormat.title(of: .evening, today: d), "This Evening")
+        XCTAssertEqual(RowFormat.title(of: .day(d.adding(days: 1)), today: d), "Tomorrow")
+    }
+
+    func testEveryListAndSidebarKeyIsInBothLanguages() throws {
+        let keys = ["row.untitled", "status.open", "status.completed", "status.canceled", "list.position",
+                    "section.evening", "deadline.today", "deadline.overdue", "sidebar.count", "announce.moved",
+                    "view.inbox", "view.trash", "move.placeholder", "date.weekday.1", "date.weekday.7"]
+        for language in ["en", "zh-Hans"] {
+            for key in keys {
+                XCTAssertNotNil(Localizer.bundledTables[language]?[key], "\(language) is missing \(key)")
+            }
+        }
+    }
+
+
     private let d = LocalDay(year: 2026, month: 12, day: 18) // 周五
 
     func testDeadlineTextSaysOverdueInWordsNotOnlyColour() {

@@ -2,11 +2,19 @@
 
 import DaybookCoreStore
 import DaybookStore
+import DaybookCommands
+import DaybookList
 import XCTest
 @testable import DaybookSidebar
 
 @MainActor
 final class SidebarModelTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func store() throws -> (RecordingTaskStore, work: String, p1: String, p2: String, loose: String) {
@@ -89,6 +97,12 @@ final class SidebarModelTests: XCTestCase {
 }
 
 final class QuickMoveModelTests: XCTestCase {
+    // 断言里的读屏和标题文案是中文：固定界面语言。
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
     private let targets: [QuickMoveModel.Target] = [
         .init(destination: .inbox, title: "收件箱", depth: 0),
         .init(destination: .project("r"), title: "读书", depth: 0),

@@ -8,6 +8,7 @@
 import AppKit
 import DaybookCommands
 import DaybookCoreStore
+import DaybookList
 import DaybookStore
 
 @MainActor
@@ -61,6 +62,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             return
         }
 
+        L10n.current = localizer
         let catalog = CommandCatalog.shared
         let keymap = MacKeymap.standard
         let dispatcher = KeyDispatcher(catalog: catalog, keymap: keymap)

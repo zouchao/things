@@ -142,7 +142,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.doubleAction = #selector(toggleExpanded)
         table.target = self
-        table.setAccessibilityLabel(currentView.map(title(of:)) ?? "任务")
+        table.setAccessibilityLabel(currentView.map(title(of:)) ?? L10n["list.tasks"])
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -519,7 +519,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             run { try store.move(result.ids, in: currentView, to: result.section, after: result.after, before: result.before) }
         }
         if let first = result.ids.first, let text = model.positionDescription(of: first) {
-            announce(result.ids.count > 1 ? "已移动 \(result.ids.count) 项，\(text)" : text)
+            announce(result.ids.count > 1 ? L10n.format("announce.moved_many_at", result.ids.count, text) : text)
         }
     }
 
@@ -537,7 +537,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
         run { try store.setStatus(ids, allDone ? .open : target) }
         if let first = ids.first, let title = tasks[first]?.title {
-            announce(allDone ? "已重开 \(title)" : (cancel ? "已取消" : "已完成") + (ids.count > 1 ? " \(ids.count) 项" : " \(title)"))
+            let text = if allDone {
+                L10n.format("announce.reopened", title)
+            } else if ids.count > 1 {
+                L10n.format(cancel ? "announce.canceled_many" : "announce.completed_many", ids.count)
+            } else {
+                L10n.format(cancel ? "announce.canceled" : "announce.completed", title)
+            }
+            announce(text)
         }
     }
 
@@ -555,7 +562,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.select(next.map { [$0] } ?? [])
         run { try store.delete(ids) }
         applySelection()
-        announce(ids.count > 1 ? "已删除 \(ids.count) 项" : "已删除")
+        announce(ids.count > 1 ? L10n.format("announce.deleted_many", ids.count) : L10n["announce.deleted"])
     }
 
     /// ⌘N / Space：新建任务，选中项存在时插在其下方，然后展开卡片编辑标题。
@@ -588,7 +595,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         run { try store.move(ids, to: destination) }
         view.window?.makeFirstResponder(table)
-        announce(ids.count > 1 ? "已移动 \(ids.count) 项" : "已移动")
+        announce(ids.count > 1 ? L10n.format("announce.moved_many", ids.count) : L10n["announce.moved"])
     }
 
     // MARK: 拖拽排序
@@ -649,7 +656,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     private func title(of view: ViewID) -> String {
-        (try? store?.query(view).title) ?? "任务"
+        (try? store?.query(view).title).flatMap { $0.isEmpty ? nil : $0 } ?? L10n["view.\(view.description.split(separator: ":").first ?? "")"]
     }
 
     /// 应用层（窗口控制器、测试）读模型。
