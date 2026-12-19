@@ -191,6 +191,13 @@ static CATALOG: &[CommandSpec] = commands![
     "deadline.next_week", Dates, List, true, true, "T04", M1;
     "deadline.prev_week", Dates, List, true, true, "T04", M1;
     "repeat.set", Dates, List, false, true, "T14", M2;
+    "repeat.edit", Dates, List, false, true, "T14", M2;
+    "repeat.pause", Dates, List, true, true, "T14", M2;
+    "repeat.resume", Dates, List, true, true, "T14", M2;
+    "repeat.stop", Dates, List, true, true, "T14", M2;
+    "repeat.create_next", Dates, List, false, true, "T14", M2;
+    "repeat.skip", Dates, List, false, true, "T14", M2;
+    "repeat.complete_occurrence", Dates, List, false, true, "T14", M2;
     "reminder.set", Dates, List, false, true, "T17", M2;
 
     "tags.edit", Tags, List, true, true, "T16", M2;

@@ -29,7 +29,10 @@ pub use domain::{
 };
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
-pub use repeat::repeat_dates;
+pub use repeat::{
+    repeat_dates, Occurrence, RepeatInfo, RepeatKind, RepeatMode, RepeatPreview, RepeatRule,
+    RepeatSpec, RepeatState,
+};
 pub use search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
 pub use undo::{History, UNDO_LIMIT};
 
@@ -129,6 +132,43 @@ pub enum Command {
         ids: Vec<String>,
         to: Option<ListTarget>,
     },
+    /// 设置重复：任务或项目变成模板（不再是普通待办），按规则生成副本（requirements §2.4）。
+    SetRepeat {
+        id: String,
+        spec: RepeatSpec,
+    },
+    /// 改规则（模板或副本均可指向规则）：只影响未生成的期次，已有副本不变。不能批量。
+    EditRepeat {
+        id: String,
+        spec: RepeatSpec,
+    },
+    /// 暂停：期间不补生成。
+    PauseRepeat {
+        ids: Vec<String>,
+    },
+    /// 恢复：固定日程从未过去的出现日继续；完成后模式（取消后暂停）在 `next`（默认今天）生成下一份。
+    ResumeRepeat {
+        ids: Vec<String>,
+        next: Option<String>,
+    },
+    /// 停止：模板转普通项，保留已有副本与规则历史。
+    StopRepeat {
+        ids: Vec<String>,
+    },
+    /// 创建下一份：落实最近一个尚未生成的期次。
+    CreateNextOccurrence {
+        id: String,
+    },
+    /// 跳过单次：写独立例外，这个期次不再生成、不再预测。
+    SkipOccurrence {
+        id: String,
+        date: String,
+    },
+    /// 提前完成一个期次（勾选计划视图里的预测行）：按期次键取出或建立副本并完成，一个原子命令。
+    CompleteOccurrence {
+        id: String,
+        date: String,
+    },
     /// 撤销最近一组用户修改。
     Undo,
     /// 重做最近一次撤销。
@@ -179,6 +219,14 @@ impl Command {
             },
             Command::Delete { .. } => "todo.delete",
             Command::Restore { .. } => "todo.restore",
+            Command::SetRepeat { .. } => "repeat.set",
+            Command::EditRepeat { .. } => "repeat.edit",
+            Command::PauseRepeat { .. } => "repeat.pause",
+            Command::ResumeRepeat { .. } => "repeat.resume",
+            Command::StopRepeat { .. } => "repeat.stop",
+            Command::CreateNextOccurrence { .. } => "repeat.create_next",
+            Command::SkipOccurrence { .. } => "repeat.skip",
+            Command::CompleteOccurrence { .. } => "repeat.complete_occurrence",
             Command::Undo => "edit.undo",
             Command::Redo => "edit.redo",
         }
@@ -433,6 +481,69 @@ impl Core {
             (id, store::now_ms()),
         )?;
         Ok(())
+    }
+
+    /// 一个模板或副本的重复规则；普通项返回 `not_found`。
+    pub fn repeat_rule(&self, id: &str) -> Result<RepeatRule, CoreError> {
+        repeat::rule_for(self.store.conn(), id, self.today()?)
+    }
+
+    /// 一条规则已生成的全部副本（含已关闭、垃圾箱里的），按期次。
+    pub fn repeat_copies(&self, rule_id: &str) -> Result<Vec<ItemRow>, CoreError> {
+        repeat::copies(self.store.conn(), rule_id, self.today()?)
+    }
+
+    /// 「重复任务」列表：未回收的模板。
+    pub fn repeat_templates(&self) -> Result<Vec<ItemRow>, CoreError> {
+        repeat::templates(self.store.conn(), self.today()?)
+    }
+
+    /// RepeatPicker 的实时预览（T14）：固定日程接下来最多 4 次的出现日与截止日；
+    /// 完成后模式一次：假设今天完成，下一份的日期。规则不合法返回 `invalid_argument`。
+    pub fn repeat_preview(&self, spec: &RepeatSpec) -> Result<Vec<RepeatPreview>, CoreError> {
+        repeat::preview(spec, self.today()?)
+    }
+
+    /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未落实也未跳过的期次。已生成的副本是普通任务。
+    pub fn occurrences_between(&self, from: &str, to: &str) -> Result<Vec<Occurrence>, CoreError> {
+        repeat::occurrences(
+            self.store.conn(),
+            views::parse_day(from)?,
+            views::parse_day(to)?,
+        )
+    }
+
+    /// 测试钩子：清单命令属于 C3。给一项加一条清单子项，不进撤销栈、不通知。
+    #[doc(hidden)]
+    pub fn debug_add_checklist(&self, id: &str, title: &str, done: bool) -> Result<(), CoreError> {
+        self.store.conn().execute(
+            "INSERT INTO checklist_items (id, item_id, title, done, sort_order, updated_at)
+             VALUES (?1, ?2, ?3, ?4,
+                     (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM checklist_items), ?5)",
+            rusqlite::params![
+                uuid::Uuid::now_v7().to_string(),
+                id,
+                title,
+                done,
+                store::now_ms()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 测试钩子：一项的清单子项 (标题, 已勾选)，按顺序。
+    #[doc(hidden)]
+    pub fn debug_checklist(&self, id: &str) -> Result<Vec<(String, bool)>, CoreError> {
+        let rows = self
+            .store
+            .conn()
+            .prepare(
+                "SELECT title, done FROM checklist_items WHERE item_id = ?1 AND deleted_at IS NULL
+                 ORDER BY sort_order, id",
+            )?
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
     }
 
     /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。
