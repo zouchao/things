@@ -8,10 +8,13 @@
 //!   `when.jump_start` 带 `ids` 和 `text`；`edit.paste` 带 `text`、`target`、可选的 `after`。
 //! - `query`：A0 的扁平查询，`expect_rows` 逐行比较四个字段。
 //! - `view`：带分组的查询，`expect_sections` 比较分组的 kind/date 与行数，行里只比较列出的字段。
+//!   或者用 `expect_rows_where`（字段 → 值）筛出行，`expect_dates` 按显示顺序比较它们的开始日，
+//!   `save_first_id_as` 把第一行的 ID 存成别名（C1）。
 //! - `item`：一行的当前值，`expect_item` 只比较列出的字段（字段名同 `view`）。
 //! - `expect_history`：撤销/重做菜单状态。
 //! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
+//!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -19,8 +22,8 @@ use std::sync::{Arc, Mutex};
 use daybook_core::quick_entry::EntryInput;
 use daybook_core::{
     ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ListKey, ListTarget, LogMode,
-    ManualClock, NewTodo, Outcome, Section, SectionKind, Status, SystemEvent, TodoRow, View,
-    ViewKey, When,
+    ManualClock, NewTodo, Outcome, RepeatMode, RepeatSpec, Section, SectionKind, Status,
+    SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -66,7 +69,11 @@ fn replay(fixture: &Value) -> Result<(), String> {
         } else if let Some(key) = step.get("view") {
             let key = view_key(&resolve(str_of(key), &aliases)).map_err(at)?;
             let result = core.view(&key).map_err(|e| at(e.to_string()))?;
-            check_sections(&step["expect_sections"], &result.sections, &aliases).map_err(at)?;
+            if let Some(filter) = step.get("expect_rows_where") {
+                check_dates(step, filter, &result.sections, &mut aliases).map_err(at)?;
+            } else {
+                check_sections(&step["expect_sections"], &result.sections, &aliases).map_err(at)?;
+            }
         } else if let Some(id) = step.get("item") {
             let row = core
                 .item(&resolve(str_of(id), &aliases))
@@ -111,6 +118,8 @@ fn replay(fixture: &Value) -> Result<(), String> {
                     "previous_day": report.previous_day,
                     "today": report.today,
                     "archived": report.archived,
+                    "generated": report.generated,
+                    "generated_count": report.generated.len(),
                 });
                 for (field, w) in want.as_object().unwrap() {
                     let w = resolve_value(w, &aliases);
@@ -193,6 +202,40 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                 .transpose()?,
         },
         "todo.log_completed" => Command::LogCompleted,
+        "when.set" => Command::SetWhen {
+            ids: ids(),
+            when: WhenInput::On(text("date")),
+        },
+        "repeat.set" | "repeat.edit" => {
+            let spec = RepeatSpec {
+                mode: RepeatMode::parse(&text("mode")).ok_or("unknown repeat mode")?,
+                rrule: text("rrule"),
+                anchor: opt_str(action, "anchor", aliases),
+                lead_days: action.get("lead_days").and_then(Value::as_i64),
+                reminder_time: opt_str(action, "reminder_time", aliases),
+            };
+            let id = text("id");
+            if str_of(&action["command"]) == "repeat.set" {
+                Command::SetRepeat { id, spec }
+            } else {
+                Command::EditRepeat { id, spec }
+            }
+        }
+        "repeat.pause" => Command::PauseRepeat { ids: ids() },
+        "repeat.resume" => Command::ResumeRepeat {
+            ids: ids(),
+            next: opt_str(action, "next", aliases),
+        },
+        "repeat.stop" => Command::StopRepeat { ids: ids() },
+        "repeat.create_next" => Command::CreateNextOccurrence { id: text("id") },
+        "repeat.skip" => Command::SkipOccurrence {
+            id: text("id"),
+            date: text("date"),
+        },
+        "repeat.complete_occurrence" => Command::CompleteOccurrence {
+            id: text("id"),
+            date: text("date"),
+        },
         "when.jump_start" => Command::JumpStart {
             ids: ids(),
             text: text("text"),
@@ -419,7 +462,12 @@ fn row_json(r: &ItemRow) -> Value {
         When::Someday => ("someday", None, false),
         When::On { date, evening } => ("dated", Some(date.clone()), *evening),
     };
+    let repeat = r.repeat.as_ref();
     serde_json::json!({
+        "repeat_kind": repeat.map(|x| x.kind.as_str()),
+        "repeat_rule_id": repeat.map(|x| x.rule_id.clone()),
+        "repeat_template_id": repeat.map(|x| x.template_id.clone()),
+        "occurrence_date": repeat.and_then(|x| x.occurrence_date.clone()),
         "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes,
         "status": r.status.as_str(), "start_bucket": bucket, "start_date": date,
         "evening": evening, "deadline": r.deadline, "reminder_time": r.reminder_time,
@@ -468,6 +516,41 @@ fn check_sections(expected: &Value, got: &[Section], aliases: &Aliases) -> Resul
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// 按字段筛出的行，按显示顺序比较开始日；可把第一行的 ID 存成别名。
+fn check_dates(
+    step: &Value,
+    filter: &Value,
+    got: &[Section],
+    aliases: &mut Aliases,
+) -> Result<(), String> {
+    let rows: Vec<Value> = got
+        .iter()
+        .flat_map(|s| s.rows.iter())
+        .map(row_json)
+        .filter(|r| {
+            filter
+                .as_object()
+                .unwrap()
+                .iter()
+                .all(|(k, v)| r[k] == resolve_value(v, aliases))
+        })
+        .collect();
+    let dates: Vec<Value> = rows.iter().map(|r| r["start_date"].clone()).collect();
+    let want = step["expect_dates"].as_array().unwrap();
+    if &dates != want {
+        return Err(format!(
+            "rows where {filter} start on {dates:?}, expected {want:?}"
+        ));
+    }
+    if let Some(name) = step.get("save_first_id_as") {
+        let id = rows.first().ok_or("no row to save")?["id"]
+            .as_str()
+            .unwrap();
+        aliases.insert(str_of(name).to_owned(), id.to_owned());
     }
     Ok(())
 }

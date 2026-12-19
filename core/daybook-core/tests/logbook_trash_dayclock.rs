@@ -440,7 +440,7 @@ fn day_clock_crossing_midnight_notifies_once_and_ticks_are_quiet() {
         changes.len(),
         "no second notification"
     );
-    assert!(!core.history().redo_label().is_some());
+    assert!(core.history().redo_label().is_none());
     assert_eq!(
         core.history().undo_label(),
         Some("todo.complete"),

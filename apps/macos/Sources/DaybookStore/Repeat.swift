@@ -1,0 +1,117 @@
+// 重复任务和项目的值类型（requirements §2.4、design.md §4.3）：与核心导出的 FfiRepeatSpec /
+// FfiRepeatRule / FfiRepeatPreview / FfiOccurrence 一一对应，CoreTaskStore 只做类型转换。
+
+import Foundation
+
+/// 行的重复身份（ui-design.md §5.1）：预测行虚线框、副本实线框、模板循环箭头。
+public enum RepeatBadge: Hashable, Sendable {
+    /// 模板：不计为普通待办；勾选它等于完成最近一期。
+    case template(ruleID: String)
+    /// 已生成的副本；`occurrence` 是期次键，改期不变。
+    case copy(templateID: TaskID, occurrence: LocalDay)
+    /// 计划视图里尚未生成的期次；行 ID 是 `模板ID@期次`，只用于界面定位。
+    case forecast(templateID: TaskID, occurrence: LocalDay)
+
+    public var isForecast: Bool { if case .forecast = self { true } else { false } }
+    public var isCopy: Bool { if case .copy = self { true } else { false } }
+    public var isTemplate: Bool { if case .template = self { true } else { false } }
+
+    /// 副本和预测行跳转、作用于的模板；模板本身返回 nil（它的 ID 就是行 ID）。
+    public var templateID: TaskID? {
+        switch self {
+        case .template: nil
+        case .copy(let t, _), .forecast(let t, _): t
+        }
+    }
+
+    public var occurrence: LocalDay? {
+        switch self {
+        case .template: nil
+        case .copy(_, let d), .forecast(_, let d): d
+        }
+    }
+}
+
+public enum RepeatMode: String, Hashable, Sendable {
+    case schedule
+    case afterCompletion = "after_completion"
+}
+
+public enum RepeatState: String, Hashable, Sendable {
+    case active, waiting, paused, stopped
+}
+
+/// RepeatPicker 编辑的内容。`rule` 是 RFC 5545 子集，可含 `UNTIL` 或 `COUNT`。
+public struct RepeatSetting: Hashable, Sendable {
+    public var mode: RepeatMode
+    public var rule: String
+    public var anchor: LocalDay?
+    /// 仅固定日程：有值时重复日是截止日，提前这么多天出现；0 = 当天截止。
+    public var leadDays: Int?
+    public var reminderTime: String?
+
+    public init(mode: RepeatMode, rule: String, anchor: LocalDay? = nil, leadDays: Int? = nil, reminderTime: String? = nil) {
+        self.mode = mode
+        self.rule = rule
+        self.anchor = anchor
+        self.leadDays = leadDays
+        self.reminderTime = reminderTime
+    }
+}
+
+/// 一条重复规则的当前值。`setting.rule` 不含 `UNTIL` / `COUNT`，它们在 `until` / `remaining` 里。
+public struct RepeatRuleInfo: Hashable, Sendable {
+    public let id: String
+    public let templateID: TaskID
+    public let state: RepeatState
+    public let setting: RepeatSetting
+    public let until: LocalDay?
+    public let remaining: Int?
+    public let nextDate: LocalDay?
+
+    public init(id: String, templateID: TaskID, state: RepeatState, setting: RepeatSetting, until: LocalDay?,
+                remaining: Int?, nextDate: LocalDay?) {
+        self.id = id
+        self.templateID = templateID
+        self.state = state
+        self.setting = setting
+        self.until = until
+        self.remaining = remaining
+        self.nextDate = nextDate
+    }
+}
+
+/// 预览的一次：期次、出现日与截止日。
+public struct RepeatPreviewItem: Hashable, Sendable {
+    public let occurrence: LocalDay
+    public let appear: LocalDay
+    public let deadline: LocalDay?
+
+    public init(occurrence: LocalDay, appear: LocalDay, deadline: LocalDay?) {
+        self.occurrence = occurrence
+        self.appear = appear
+        self.deadline = deadline
+    }
+}
+
+/// 尚未生成的期次（C4 的提醒排期用）。期次键是 `(ruleID, occurrence)`。
+public struct RepeatOccurrence: Hashable, Sendable {
+    public let ruleID: String
+    public let templateID: TaskID
+    public let title: String
+    public let occurrence: LocalDay
+    public let appear: LocalDay
+    public let deadline: LocalDay?
+    public let reminderTime: String?
+
+    public init(ruleID: String, templateID: TaskID, title: String, occurrence: LocalDay, appear: LocalDay,
+                deadline: LocalDay?, reminderTime: String?) {
+        self.ruleID = ruleID
+        self.templateID = templateID
+        self.title = title
+        self.occurrence = occurrence
+        self.appear = appear
+        self.deadline = deadline
+        self.reminderTime = reminderTime
+    }
+}

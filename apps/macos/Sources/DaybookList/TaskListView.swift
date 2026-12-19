@@ -90,6 +90,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onError: ((Error) -> Void)?
     /// 选中变化：窗口据此刷新工具栏按钮的可用状态。
     public var onSelectionChange: (() -> Void)?
+    /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
+    public var onOpenTemplate: ((TaskID) -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
@@ -221,6 +223,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
+        rowView.repeatStyle = model.rows[row].repeatStyle
         return rowView
     }
 
@@ -295,7 +298,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard previous != nil else { return }
         draftTimer?.cancel()
         if let edit = model.collapse() { submit(edit) }
-        noteExpansionChanged(previous)
+        // 新任务第一次入库就在这一步（回车、点到别处，没等到停输保存时）：submit 把占位 ID 换成了真实 ID，
+        // 按收起前的 ID 找不到这一行，它就不会被重新配置，单元格停在卡片状态——一行既没有标题也没有复选框。
+        // 所以按当前的 ID 刷新：adopt 保留了这一行，入库后它就是现在选中的那行。
+        noteExpansionChanged(model.rows.contains { $0.id == previous } ? previous : model.selectedIDs.first)
         applySelection()
         // 焦点回到原行（§9）
         view.window?.makeFirstResponder(table)
@@ -308,11 +314,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard !indexes.isEmpty else { return }
         let clip = (view as? NSScrollView)?.contentView
         let origin = clip?.bounds.origin
+        // 先重新配置单元格、再动画改高度。反过来的话，重载时新建的单元格已经是新高度，
+        // 行视图接着从旧高度缩过去，单元格按自动缩放跟着缩同样多：收起时 32 − 108 被压成 0，
+        // 那一行有单元格却没有高度，什么都不画——用户看到的空白行。
+        table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
             table.noteHeightOfRows(withIndexesChanged: indexes)
         }
-        table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
         for row in indexes {
             (table.rowView(atRow: row, makeIfNecessary: false) as? TaskTableRowView)?.isCard = model.rows[row].id == model.expandedID
         }
@@ -399,6 +408,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             case .deadline: try store.setDeadline([id], nil)
             }
         }
+    }
+
+    func cardDidRequestTemplate(_ id: TaskID) {
+        guard let template = tasks[id]?.repeatBadge?.templateID else { return }
+        onOpenTemplate?(template)
     }
 
     func cardDidRequestMove(_ id: TaskID) {
@@ -565,9 +579,18 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         let target: TaskStatus = cancel ? .canceled : .completed
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
+        // 命令提交后列表立刻重查，预测行会被副本替换：先记下第一行。
+        let firstRow = ids.first.flatMap { tasks[$0] }
         run { try store.setStatus(ids, allDone ? .open : target) }
-        if let first = ids.first, let title = tasks[first]?.title {
-            let text = if allDone {
+        if let firstRow {
+            let title = firstRow.title
+            // 计划里勾选副本、预测行：提示提前完成了哪一期（§5.1），可撤销。
+            let early = firstRow.repeatBadge?.occurrence.flatMap { day in
+                !allDone && !cancel && ids.count == 1 && day > (store.today) ? day : nil
+            }
+            let text = if let early {
+                L10n.format("repeat.completed_early", RowFormat.monthDay(early))
+            } else if allDone {
                 L10n.format("announce.reopened", title)
             } else if ids.count > 1 {
                 L10n.format(cancel ? "announce.canceled_many" : "announce.completed_many", ids.count)

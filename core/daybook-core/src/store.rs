@@ -144,7 +144,16 @@ impl Store {
             ids.reverse();
         }
         let after = views::membership_map(tx, &item_ids, today)?;
-        let (views, lists) = views::affected([&before, &after], &lists);
+        let (mut views, lists) = views::affected([&before, &after], &lists);
+        // 重复规则和跳过的期次决定计划视图的预测行，成员推导看不出来。
+        if peek
+            .iter()
+            .any(|(t, _)| t == "repeat_rules" || t == "skipped_occurrences")
+            && !views.contains(&crate::View::Upcoming)
+        {
+            views.push(crate::View::Upcoming);
+            views.sort_by_key(|v| views::view_rank(*v));
+        }
         Ok(ops::Applied {
             created: None,
             ids,

@@ -163,6 +163,8 @@ public struct TaskRow: Hashable, Sendable {
     public var version: Int64
     /// 项目本身也会作为一行出现在随时、某天、垃圾箱等列表里。
     public var isProject: Bool
+    /// 重复：模板、副本或计划视图里的预测行（C1）；普通项为 nil。
+    public var repeatBadge: RepeatBadge? = nil
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
@@ -396,6 +398,8 @@ public struct DayReport: Hashable, Sendable {
     public let snapshot: SnapshotRecord?
     /// 每日快照失败的错误码（磁盘满等），界面提示；不影响跨日处理。
     public let snapshotError: String?
+    /// 本次补生成的重复副本（C1）。
+    public var generated: [TaskID] = []
 
     public init(today: LocalDay, dayChanged: Bool, archived: [TaskID], snapshot: SnapshotRecord?, snapshotError: String?) {
         self.today = today

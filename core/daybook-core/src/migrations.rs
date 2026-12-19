@@ -29,7 +29,18 @@ const MIGRATIONS: &[Migration] = &[
         name: "settings",
         sql: V3_SETTINGS,
     },
+    Migration {
+        name: "skipped_occurrence_ids",
+        sql: V5_SKIPPED_OCCURRENCE_IDS,
+    },
 ];
+
+/// 跳过单次要能撤销：撤销栈按 `id` 列记录整行镜像，`skipped_occurrences` 原来只有复合主键。
+/// 协调者分配的编号是 5（4 号属于 C3）；合并时由协调者按编号排好顺序。表在此之前没有写入者，不用回填。
+const V5_SKIPPED_OCCURRENCE_IDS: &str = "
+ALTER TABLE skipped_occurrences ADD COLUMN id TEXT;
+CREATE UNIQUE INDEX skipped_occurrences_id ON skipped_occurrences(id);
+";
 
 /// 偏好与 DayClock 的状态：入日志模式（§2.3）、上次处理到的本地日（跨日与日期回拨判断）。
 /// 键值表：新增偏好不需要迁移。

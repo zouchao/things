@@ -1,0 +1,107 @@
+{
+  "name": "repeat",
+  "description": "C1 重复样例（requirements §2.4、UX17、UX18）。固定日程：每周一，12 月 14 日设置，离线到 28 日一次补齐 21、28 两份（积压不跳过），重复唤醒和重启不再生成，改期 21 日那份后也不重生；计划视图预测从 1 月 4 日起，跳过 1 月 11 日后不再预测；提前完成 1 月 4 日再撤销，预测回来，到日只生成一份。完成后模式：每 7 天，完成生成下一份，撤销同组回滚，隔两天再完成按完成日重算。",
+  "clock": { "day": "2026-12-14", "time": "09:00" },
+  "steps": [
+    { "system_event": "launch", "expect_report": { "day_changed": true, "generated": [] } },
+    {
+      "do": { "command": "todo.create", "title": "周一例会", "target": "anytime" },
+      "save_created_as": "t"
+    },
+    {
+      "do": { "command": "repeat.set", "id": "$t", "mode": "schedule", "rrule": "FREQ=WEEKLY;BYDAY=MO" }
+    },
+    {
+      "view": "today",
+      "expect_sections": [{ "kind": "plain", "rows": [
+        { "title": "周一例会", "start_date": "2026-12-14", "repeat_kind": "copy", "repeat_template_id": "$t", "occurrence_date": "2026-12-14" }
+      ] }]
+    },
+    { "set_today": "2026-12-28" },
+    { "system_event": "wake", "expect_report": { "day_changed": true, "generated_count": 2 } },
+    { "system_event": "wake", "expect_report": { "day_changed": false, "generated": [] }, "expect_no_change": true },
+    { "system_event": "launch", "expect_report": { "generated": [] } },
+    {
+      "view": "today",
+      "expect_rows_where": { "repeat_template_id": "$t" },
+      "expect_dates": ["2026-12-14", "2026-12-21", "2026-12-28"]
+    },
+    {
+      "view": "today",
+      "expect_rows_where": { "occurrence_date": "2026-12-21" },
+      "expect_dates": ["2026-12-21"],
+      "save_first_id_as": "c21"
+    },
+    { "do": { "command": "when.set", "ids": ["$c21"], "date": "2027-01-06" } },
+    { "set_today": "2026-12-29" },
+    { "system_event": "tick", "expect_report": { "day_changed": true, "generated": [] } },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "occurrence_date": "2026-12-21" },
+      "expect_dates": ["2027-01-06"]
+    },
+    { "do": { "command": "repeat.skip", "id": "$t", "date": "2027-01-11" } },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_kind": "forecast" },
+      "expect_dates": ["2027-01-04", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"]
+    },
+    {
+      "do": { "command": "repeat.complete_occurrence", "id": "$t", "date": "2027-01-04" },
+      "save_created_as": "c04"
+    },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_kind": "forecast" },
+      "expect_dates": ["2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"]
+    },
+    {
+      "do": { "command": "repeat.complete_occurrence", "id": "$t", "date": "2027-01-04" },
+      "expect_no_change": true
+    },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_kind": "forecast" },
+      "expect_dates": ["2027-01-04", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"]
+    },
+    { "set_today": "2027-01-04" },
+    { "system_event": "tick", "expect_report": { "generated_count": 1 } },
+    { "system_event": "launch", "expect_report": { "generated": [] } },
+
+    {
+      "do": { "command": "todo.create", "title": "浇花", "target": "anytime" },
+      "save_created_as": "w"
+    },
+    { "do": { "command": "repeat.set", "id": "$w", "mode": "after_completion", "rrule": "FREQ=DAILY;INTERVAL=7" } },
+    {
+      "view": "today",
+      "expect_rows_where": { "repeat_template_id": "$w" },
+      "expect_dates": ["2027-01-04"],
+      "save_first_id_as": "w1"
+    },
+    { "do": { "command": "todo.complete", "ids": ["$w1"] } },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_template_id": "$w" },
+      "expect_dates": ["2027-01-11"]
+    },
+    { "do": { "command": "edit.undo" } },
+    {
+      "expect_history": { "can_undo": true, "can_redo": true, "undo_label": "repeat.set", "redo_label": "todo.complete" }
+    },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_template_id": "$w" },
+      "expect_dates": []
+    },
+    { "set_today": "2027-01-06" },
+    { "system_event": "tick", "expect_report": { "generated": [] } },
+    { "do": { "command": "todo.complete", "ids": ["$w1"] } },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_template_id": "$w" },
+      "expect_dates": ["2027-01-13"]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 mod support;
 
 use daybook_core::quick_entry::{paste_lines, EntryInput, UrlOutcome};
-use daybook_core::{Command, CreateTarget, ItemRow, View, When};
+use daybook_core::{Command, CreateTarget, ItemRow, RepeatMode, RepeatSpec, View, When};
 use support::*;
 
 fn quick(core: &daybook_core::Core, text: &str) -> ItemRow {
@@ -418,4 +418,93 @@ fn malformed_urls_are_rejected_with_a_reason() {
         assert!(err.to_string().contains(needle), "{url}: {err}");
     }
     assert!(!core.history().can_undo());
+}
+
+fn weekly() -> RepeatSpec {
+    RepeatSpec {
+        mode: RepeatMode::Schedule,
+        rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
+        anchor: None,
+        lead_days: None,
+        reminder_time: None,
+    }
+}
+
+/// C1 的模板拒绝改日期（`repeat::check`）；Jump Start 是改日期的另一个入口，同样拒绝、不写。
+#[test]
+fn jump_start_on_a_repeating_template_is_rejected_like_when_set() {
+    let (core, _) = core();
+    let plain = anytime(&core, "普通");
+    let t = anytime(&core, "周报");
+    run(
+        &core,
+        Command::SetRepeat {
+            id: t.clone(),
+            spec: weekly(),
+        },
+    );
+    let before = (core.item(&t).unwrap(), core.history());
+    for ids in [vec![t.clone()], vec![plain.clone(), t.clone()]] {
+        let err = core
+            .execute(Command::JumpStart {
+                ids,
+                text: "tomorrow 8pm".into(),
+            })
+            .unwrap_err();
+        assert_eq!(err.code().as_str(), "invalid_argument", "{err}");
+    }
+    assert_eq!((core.item(&t).unwrap(), core.history()), before);
+    assert_eq!(core.item(&plain).unwrap().when, When::Anytime);
+}
+
+/// 快速添加、外部入口和粘贴只建普通任务，不会产生模板；按名称找列表时跳过模板项目。
+#[test]
+fn quick_entry_and_paste_never_create_templates() {
+    let (core, _) = core();
+    let p = project(&core, "月度复盘");
+    run(
+        &core,
+        Command::SetRepeat {
+            id: p.clone(),
+            spec: weekly(),
+        },
+    );
+    let a = quick(&core, "写周报 明天");
+    let b = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "整理".into(),
+            notes: "备注".into(),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let pasted = run(
+        &core,
+        Command::CreateTodos {
+            text: "一\n二".into(),
+            target: CreateTarget::Anytime,
+            after: None,
+        },
+    );
+    let mut ids = vec![a.id.clone(), b];
+    ids.extend(pasted.change().ids.clone());
+    assert_eq!(ids.len(), 4);
+    for id in &ids {
+        assert_eq!(core.item(id).unwrap().repeat, None, "{id}");
+    }
+    assert_eq!(core.repeat_templates().unwrap().len(), 1);
+    let err = core
+        .execute(Command::QuickEntry(EntryInput {
+            title: "x".into(),
+            list: Some("月度复盘".into()),
+            ..EntryInput::default()
+        }))
+        .unwrap_err();
+    assert_eq!(
+        err.code().as_str(),
+        "not_found",
+        "a template project is not a target by name"
+    );
 }

@@ -39,7 +39,7 @@ pub struct DayReport {
     pub clock_went_back: bool,
     /// 本次补归档的项。
     pub archived: Vec<String>,
-    /// 本次补生成的重复实例（C1 之前恒为空）。
+    /// 本次补生成的重复副本（顶层项，不含项目副本里的子任务）。
     pub generated: Vec<String>,
     /// 做了的每日快照；内存库、今天已有快照时为 `None`。
     pub snapshot: Option<SnapshotInfo>,
@@ -117,11 +117,11 @@ pub(crate) fn handle(
     Ok((report, change))
 }
 
-/// 固定日程的重复实例补生成（design.md §4.3）。M2 的 C1 在这里按出现日分批补齐到今天，
-/// 与补归档同一事务提交；返回新实例的 ID。现在没有重复规则，什么都不做。
+/// 固定日程的重复实例补生成（design.md §4.3）：按出现日分批补齐到今天，不跳过积压；
+/// 与补归档同一事务提交，返回新副本的 ID。规则与期次键见 `repeat.rs`。
 fn generate_due_occurrences(
-    _conn: &rusqlite::Connection,
-    _today: Day,
+    conn: &rusqlite::Connection,
+    today: Day,
 ) -> Result<Vec<String>, CoreError> {
-    Ok(Vec::new())
+    crate::repeat::generate_due(conn, today)
 }

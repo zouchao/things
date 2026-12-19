@@ -7,6 +7,8 @@ import DaybookStore
 /// 行背景：悬停 `--line` 30%、选中 `--select`。展开的卡片自己画背景，这里不画选中色。
 final class TaskTableRowView: NSTableRowView {
     var isCard = false { didSet { needsDisplay = true } }
+    /// 计划中的重复期次（§5.1）：预测行虚线框，副本实线框。
+    var repeatStyle: RepeatStyle? { didSet { needsDisplay = true } }
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func updateTrackingAreas() {
@@ -20,9 +22,19 @@ final class TaskTableRowView: NSTableRowView {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func drawBackground(in dirtyRect: NSRect) {
+        drawRepeatFrame()
         guard hovering, !isSelected, !isCard else { return }
         Theme.line.withAlphaComponent(0.3).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+
+    private func drawRepeatFrame() {
+        guard !isCard, let style = repeatStyle, style != .template else { return }
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 4.5, dy: 2.5), xRadius: 6, yRadius: 6)
+        path.lineWidth = 1
+        if style == .forecast { path.setLineDash([4, 3], count: 2, phase: 0) }
+        Theme.controlBorder.setStroke()
+        path.stroke()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
@@ -44,6 +56,8 @@ protocol TaskCardDelegate: AnyObject {
     func card(_ id: TaskID, didToggleStatus alternate: Bool)
     func card(_ id: TaskID, didRemoveChip chip: TaskCellView.Chip)
     func cardDidRequestMove(_ id: TaskID)
+    /// 副本卡片里的「打开模板」（§5.7）。
+    func cardDidRequestTemplate(_ id: TaskID)
 }
 
 /// 一行任务。折叠时是一行（复选框、星标、标题、备注图标、元信息），展开时变成卡片。
@@ -57,6 +71,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private let star = NSImageView()
     let titleLabel = NSTextField(labelWithString: "")
     private let notesIcon = NSImageView()
+    /// 模板用循环箭头（§5.1）。
+    private let repeatIcon = NSImageView()
+    /// 卡片里标明「模板」或「仅此副本」，副本可跳到模板（§5.7）。
+    let repeatChip = NSButton()
     private let meta = NSStackView()
     private let deadlineLabel = NSTextField(labelWithString: "")
     private let deadlineFlag = NSImageView()
@@ -64,6 +82,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     // 卡片
     private let card = NSView()
+    /// 当前画的是展开的卡片（而不是一行）。
+    var isShowingCard: Bool { !card.isHidden }
     let titleField = NSTextField()
     let notesView = CardNotesView()
     private let notesScroll = NSScrollView()
@@ -100,6 +120,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         star.contentTintColor = Theme.today
         notesIcon.image = symbol("doc.text", L10n["row.has_notes"])
         notesIcon.contentTintColor = Theme.fg2
+        repeatIcon.image = symbol("arrow.triangle.2.circlepath", L10n["repeat.badge.template"])
+        repeatIcon.contentTintColor = Theme.fg2
         deadlineFlag.image = symbol("flag.fill", L10n["row.deadline"])
         deadlineFlag.contentTintColor = Theme.deadlineIcon
 
@@ -152,7 +174,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesScroll.hasVerticalScroller = true
         notesScroll.autohidesScrollers = true
 
-        for chip in [whenChip, deadlineChip, moveButton] {
+        for chip in [whenChip, deadlineChip, moveButton, repeatChip] {
             chip.bezelStyle = .inline
             chip.font = Theme.Font.meta
             chip.target = self
@@ -163,13 +185,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         moveButton.title = ""
         moveButton.toolTip = "\(L10n["command.todo.move"])  ⇧⌘M"
         moveButton.action = #selector(requestMove)
+        repeatChip.action = #selector(openTemplate)
         moveButton.setAccessibilityLabel(L10n["command.todo.move"])
 
-        for view in [checkbox, star, titleLabel, notesIcon, meta, card] as [NSView] {
+        for view in [checkbox, star, titleLabel, notesIcon, repeatIcon, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        for view in [titleField, notesScroll, whenChip, deadlineChip, moveButton] as [NSView] {
+        for view in [titleField, notesScroll, whenChip, deadlineChip, moveButton, repeatChip] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -188,7 +211,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             notesIcon.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
             notesIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             notesIcon.widthAnchor.constraint(equalToConstant: 12),
-            meta.leadingAnchor.constraint(greaterThanOrEqualTo: notesIcon.trailingAnchor, constant: 8),
+            repeatIcon.leadingAnchor.constraint(equalTo: notesIcon.trailingAnchor, constant: 4),
+            repeatIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            repeatIcon.widthAnchor.constraint(equalToConstant: 12),
+            meta.leadingAnchor.constraint(greaterThanOrEqualTo: repeatIcon.trailingAnchor, constant: 8),
             meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             meta.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
 
@@ -209,6 +235,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             deadlineChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
             moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
             moveButton.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            repeatChip.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -8),
+            repeatChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
         ])
         let titleLeadingStar = titleLabel.leadingAnchor.constraint(equalTo: star.trailingAnchor, constant: 4)
         titleLeadingStar.priority = .defaultHigh
@@ -218,7 +246,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // Tab 顺序（UI04）：标题 → 备注 →（清单，T15 再加）→ 芯片 → 按钮。
         // 标题和备注里的 Tab 由 focusNext 按 cardTabOrder 处理；按钮之间靠 key view 链
         whenChip.nextKeyView = deadlineChip
-        deadlineChip.nextKeyView = moveButton
+        deadlineChip.nextKeyView = repeatChip
+        repeatChip.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
     }
 
@@ -236,6 +265,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         var order: [NSView] = [titleField, notesView]
         if !whenChip.isHidden { order.append(whenChip) }
         if !deadlineChip.isHidden { order.append(deadlineChip) }
+        if !repeatChip.isHidden { order.append(repeatChip) }
         order.append(moveButton)
         return order
     }
@@ -269,6 +299,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             star.contentTintColor = Theme.today
         }
         notesIcon.isHidden = row.notes.isEmpty
+        repeatIcon.isHidden = row.repeatStyle != .template
 
         if let deadline = row.deadline {
             deadlineFlag.isHidden = false
@@ -284,13 +315,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         containerLabel.stringValue = row.containerTitle ?? ""
 
         // 读屏：标题、状态、日期、所属项目一起读（§9 第 2 条）
-        let parts = [title, stateLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+        let repeatLabel: String? = switch row.repeatStyle {
+        case .template: L10n["repeat.badge.template"]
+        case .copy: L10n["repeat.badge.copy"]
+        case .forecast: L10n["repeat.badge.forecast"]
+        case nil: nil
+        }
+        let parts = [title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle].compactMap { $0 }
         setAccessibilityLabel(parts.joined(separator: L10n["list.separator"]))
         setAccessibilityExpanded(expanded)
 
         // 折叠行的元素在展开时让位给卡片
-        for view in [star, titleLabel, notesIcon, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        for view in [star, titleLabel, notesIcon, repeatIcon, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
         card.layer?.backgroundColor = Theme.bg.cgColor
         if expanded {
@@ -299,7 +336,25 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             let notes = draft?.notes ?? row.notes
             if notesView.string != notes { notesView.string = notes }
             configureChips(task, today: today)
+            configureRepeatChip(row.repeatStyle)
         }
+    }
+
+    private func configureRepeatChip(_ style: RepeatStyle?) {
+        switch style {
+        case .template:
+            repeatChip.isHidden = false
+            repeatChip.title = "⟳ \(L10n["repeat.badge.template"])"
+            repeatChip.isEnabled = false
+        case .copy, .forecast:
+            // 副本、预测行：标明「仅此副本」，点芯片跳到模板。
+            repeatChip.isHidden = false
+            repeatChip.title = "\(L10n["repeat.badge.copy"]) · \(L10n["repeat.open_template"])"
+            repeatChip.isEnabled = true
+        case nil:
+            repeatChip.isHidden = true
+        }
+        repeatChip.setAccessibilityLabel(repeatChip.isHidden ? nil : repeatChip.title)
     }
 
     private func configureChips(_ task: TaskRow?, today: LocalDay) {
@@ -329,6 +384,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     @objc private func removeWhen() { delegate?.card(rowID, didRemoveChip: .when) }
     @objc private func removeDeadline() { delegate?.card(rowID, didRemoveChip: .deadline) }
     @objc private func requestMove() { delegate?.cardDidRequestMove(rowID) }
+    @objc private func openTemplate() { delegate?.cardDidRequestTemplate(rowID) }
 
     // MARK: 输入
 

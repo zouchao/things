@@ -266,3 +266,35 @@ Info.plist：`CFBundleURLTypes` → `daybook`（`PlistBuddy` 读出）。试完�
 - ui-design.md §5.5：补「Esc 隐藏保留草稿、丢弃草稿的入口」和「点高亮改回文字」。
 - ui-design.md §7：首次录制在用户第一次切到 Daybook 时提示，而不是启动时（避免后台启动抢前台）。
 - design.md §6：仓库结构里 `daybook-cli/` 已经存在；应用包里的 CLI 位置是 `Contents/MacOS/daybook-cli`。
+
+## 11. 与 C1 合并
+
+`git merge main`（main 在 `79a9638`，含 C1 重复任务），没有 rebase。8 个文件 21 处冲突，全部是两边在同一位置追加。处理原则：两边都保留，C1 的在前，C2 的在后，不改任何一边的行为。
+
+**冲突怎么解的**
+
+| 文件 | 处理 |
+| --- | --- |
+| `daybook-core/src/commands.rs` | `DELIVERED_EARLY`：先放 C1 的 8 个 `repeat.*`，再放 `quick_add.show`、`edit.paste` |
+| `daybook-core/src/lib.rs` | `pub mod quick_entry;` 与 `mod repeat;` 都保留；`Command` 变体先放 8 个重复命令，再放 `QuickEntry`/`JumpStart`/`CreateTodos`；`id()` 同序；`impl Core` 里先放 C1 的 `repeat_*`、`occurrences_between`、`debug_*checklist`，再放 C2 的 `open_url`、外部添加开关、`parse_date`。有两处冲突切在变体或函数中间，补了缺的 `},` 和 `}` |
+| `daybook-core/src/ops.rs` | `targets()`：`JumpStart { ids }` 仍跟在 `Restore` 后面，C1 的单 ID 和多 ID 两组分支照原样放后面；`apply()`：先放 C1 的 `repeat::apply` 分支，再放 C2 的三个分支 |
+| `daybook-ffi/src/lib.rs` | `FfiCommand` 变体和转换：C1 在前，C2 在后 |
+| `tests/commands.rs` | import 合并成 `CreateTarget … RepeatMode, RepeatSpec`；穷举 match、变体样本、批量标志列表都两边保留 |
+| `tests/contract_fixtures.rs`、Swift、C# 的 `ContractFixtureTests` | `view` 步骤用 C1 的写法（`expect_rows_where` 或 `expect_sections`），后面接 C2 的 `item`/`expect_item` 分支；命令表先放 C1 的 `when.set`、`repeat.*`，再放 `when.jump_start`、`edit.paste`；C# 的 `CheckDates`（C1）和 `Expected`（C2）两个辅助方法都保留 |
+
+`catalog.json` 自动合并成功。
+
+**冲突以外的交互**
+
+1. **Jump Start 改模板的日期没被拒绝（已修）**。C1 在 `ops::run` 里调 `repeat::check`，拒绝对模板执行 `when.*`、截止日、取消、重开。但 `JumpStart` 不在这份名单里，而它内部的 `SetWhen` 走的是 `Ctx::run → apply`，不再经过 `check`，所以合并后 Jump Start 能改模板的日期和提醒。新测试 `jump_start_on_a_repeating_template_is_rejected_like_when_set` 先失败，在 `repeat::check` 的日期命令分支加上 `Command::JumpStart { .. }` 后通过。测试也覆盖了混选的情况（一个普通任务加一个模板）：整个命令失败，两项都不变，撤销栈也不变。
+2. **快速添加、外部入口、粘贴不会产生模板**。模板只能由 `SetRepeat` 产生（`repeat.rs` 里唯一写 `is_template = 1` 的地方），`ops::create` 不设这个字段。新测试 `quick_entry_and_paste_never_create_templates`：解析标题、带备注的快速添加、两行粘贴，结果都是 `repeat == None`，`repeat_templates()` 仍然只有 1 个。按名称找 `list=` 时跳过模板项目（`resolve_list` 原本就带 `is_template = 0`），所以用模板项目的名字会得到 `not_found`。按 ID 往模板项目里添加子任务不拦，和 C1 的 `todo.create` 一致。
+3. **命令目录**：用 `DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands` 重新导出，和自动合并的结果逐字节一致：共 86 条，启用 72 条。Rust 的 `exported_catalog_fixture_matches_the_catalog`、`delivered_early_*`，Swift 的 `testCatalogFromTheFFIMatchesTheBundledCatalog` 都通过。
+4. **Swift**：C1 给 `TaskRow`/`DayReport` 加的字段有默认值，给 `AppWindowActions` 加的方法，C2 的代码都不需要改就能编译。`testEveryEnabledCatalogCommandIsHandled` 通过。
+
+**测试（合并后全部重跑）**
+
+- `cd core && cargo test --no-fail-fast`：32 个测试二进制（含 doc-test），通过 268，失败 0，忽略 3
+- `cargo clippy --all-targets -- -D warnings`：无警告；`cargo fmt --check`：通过
+- `scripts/build-xcframework.sh && cd apps/macos && swift test`：8 个测试包共 274 个，失败 0，跳过 1（`NewTaskUserPathTests`，因为屏幕锁定，属预期）
+- `scripts/csharp-binding-smoke.sh`：27/27 通过
+- `scripts/app-smoke.sh`：12 项 `smoke ok`，后台启动正常，最后输出 `app smoke: ok`（全程用临时数据目录，没碰 `~/Applications/Daybook.app`）

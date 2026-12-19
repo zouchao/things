@@ -574,13 +574,90 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "dates",
       "id": "repeat.set",
       "milestone": "m2",
       "requirement": "T14",
       "requires_selection": true,
       "resource_key": "command.repeat.set",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.edit",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.edit",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.pause",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.pause",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.resume",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.resume",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.stop",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.stop",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.create_next",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.create_next",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.skip",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.skip",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.complete_occurrence",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": true,
+      "resource_key": "command.repeat.complete_occurrence",
       "scope": "list"
     },
     {

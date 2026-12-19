@@ -90,6 +90,15 @@ pub const CURRENT_MILESTONE: Milestone = Milestone::M1;
 /// 不必等整个阶段交付才出现在菜单里；`CURRENT_MILESTONE` 前移时清空这个列表。
 /// 只能列下一阶段的命令（测试会检查）。
 pub const DELIVERED_EARLY: &[&str] = &[
+    // C1 重复任务和项目
+    "repeat.set",
+    "repeat.edit",
+    "repeat.pause",
+    "repeat.resume",
+    "repeat.stop",
+    "repeat.create_next",
+    "repeat.skip",
+    "repeat.complete_occurrence",
     // C2：全局快速添加、列表中粘贴多行。
     "quick_add.show",
     "edit.paste",
@@ -195,6 +204,13 @@ static CATALOG: &[CommandSpec] = commands![
     "deadline.next_week", Dates, List, true, true, "T04", M1;
     "deadline.prev_week", Dates, List, true, true, "T04", M1;
     "repeat.set", Dates, List, false, true, "T14", M2;
+    "repeat.edit", Dates, List, false, true, "T14", M2;
+    "repeat.pause", Dates, List, true, true, "T14", M2;
+    "repeat.resume", Dates, List, true, true, "T14", M2;
+    "repeat.stop", Dates, List, true, true, "T14", M2;
+    "repeat.create_next", Dates, List, false, true, "T14", M2;
+    "repeat.skip", Dates, List, false, true, "T14", M2;
+    "repeat.complete_occurrence", Dates, List, false, true, "T14", M2;
     "reminder.set", Dates, List, false, true, "T17", M2;
 
     "tags.edit", Tags, List, true, true, "T16", M2;

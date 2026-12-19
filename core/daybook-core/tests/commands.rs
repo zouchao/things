@@ -5,7 +5,8 @@ use std::path::Path;
 
 use daybook_core::commands::{self, Milestone, Scope};
 use daybook_core::{
-    Command, CreateTarget, DayStep, ListTarget, NewTodo, Nudge, OrderList, WhenInput,
+    Command, CreateTarget, DayStep, ListTarget, NewTodo, Nudge, OrderList, RepeatMode, RepeatSpec,
+    WhenInput,
 };
 use serde_json::{json, Value};
 
@@ -34,6 +35,14 @@ fn every_core_command() -> Vec<Command> {
             | Command::Nudge { .. }
             | Command::Delete { .. }
             | Command::Restore { .. }
+            | Command::SetRepeat { .. }
+            | Command::EditRepeat { .. }
+            | Command::PauseRepeat { .. }
+            | Command::ResumeRepeat { .. }
+            | Command::StopRepeat { .. }
+            | Command::CreateNextOccurrence { .. }
+            | Command::SkipOccurrence { .. }
+            | Command::CompleteOccurrence { .. }
             | Command::QuickEntry(_)
             | Command::JumpStart { .. }
             | Command::CreateTodos { .. }
@@ -42,6 +51,13 @@ fn every_core_command() -> Vec<Command> {
         }
     }
     let ids = Vec::new;
+    let spec = || RepeatSpec {
+        mode: RepeatMode::Schedule,
+        rrule: String::new(),
+        anchor: None,
+        lead_days: None,
+        reminder_time: None,
+    };
     let steps = [
         DayStep::NextDay,
         DayStep::PrevDay,
@@ -93,6 +109,29 @@ fn every_core_command() -> Vec<Command> {
         Command::Restore {
             ids: ids(),
             to: None,
+        },
+        Command::SetRepeat {
+            id: String::new(),
+            spec: spec(),
+        },
+        Command::EditRepeat {
+            id: String::new(),
+            spec: spec(),
+        },
+        Command::PauseRepeat { ids: ids() },
+        Command::ResumeRepeat {
+            ids: ids(),
+            next: None,
+        },
+        Command::StopRepeat { ids: ids() },
+        Command::CreateNextOccurrence { id: String::new() },
+        Command::SkipOccurrence {
+            id: String::new(),
+            date: String::new(),
+        },
+        Command::CompleteOccurrence {
+            id: String::new(),
+            date: String::new(),
         },
         Command::QuickEntry(Default::default()),
         Command::JumpStart {
@@ -150,6 +189,9 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::Nudge { .. }
                 | Command::Delete { .. }
                 | Command::Restore { .. }
+                | Command::PauseRepeat { .. }
+                | Command::ResumeRepeat { .. }
+                | Command::StopRepeat { .. }
                 | Command::JumpStart { .. }
         );
         let spec = commands::find(command.id()).unwrap();
@@ -286,8 +328,8 @@ fn m1_keyboard_loop_is_enabled() {
 
 #[test]
 fn later_commands_are_registered_but_not_enabled() {
+    // repeat.set 已随 C1 提前交付（DELIVERED_EARLY），这里只留尚未交付的例子。
     for (id, milestone) in [
-        ("repeat.set", Milestone::M2),
         ("reminder.set", Milestone::M2),
         ("tags.edit", Milestone::M2),
         ("window.new", Milestone::V1_1),
