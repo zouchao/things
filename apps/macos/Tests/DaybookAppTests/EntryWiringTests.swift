@@ -150,4 +150,34 @@ final class EntryWiringTests: XCTestCase {
         settings.externalAddToggle.sendAction(settings.externalAddToggle.action, to: settings.externalAddToggle.target)
         XCTAssertTrue(try store.externalAddAllowed())
     }
+
+    /// ⌘V 在列表有焦点时经 CommandRouter 分派到 edit.paste；在文本输入里仍是普通粘贴（不建任务）。
+    func testCommandVInTheListRoutesToPaste() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        main.handler.pasteboard = board
+        board.clearContents()
+        board.setString("一\n二", forType: .string)
+        main.show(.inbox)
+        var routed: [String] = []
+        let dispatcher = KeyDispatcher(catalog: .shared, keymap: .standard)
+        let router = CommandRouter(
+            dispatcher: dispatcher,
+            context: { FocusContext(view: .inbox, listFocused: true) },
+            perform: { routed.append($0); main.handler.perform($0) }, typeTravel: { _ in })
+        let v = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9))
+        XCTAssertTrue(router.route(v))
+        XCTAssertEqual(routed, ["edit.paste"])
+        XCTAssertEqual(try store.query(.inbox).rows.map(\.title), ["一", "二"])
+
+        let editing = CommandRouter(
+            dispatcher: dispatcher,
+            context: { FocusContext(view: .inbox, listFocused: true, isTextEditing: true) },
+            perform: { routed.append($0) }, typeTravel: { _ in })
+        _ = editing.route(v)
+        XCTAssertEqual(routed, ["edit.paste"], "text editing keeps ⌘V for the field")
+    }
 }
