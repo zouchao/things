@@ -9,6 +9,7 @@ mod day_clock;
 mod domain;
 mod error;
 mod migrations;
+pub mod nlp_date;
 mod ops;
 mod search;
 pub mod seed;
