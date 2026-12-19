@@ -28,6 +28,7 @@ let package = Package(
             resources: [.copy("Catalog"), .copy("Localization")]
         ),
         // 快速查找与 Type Travel：查询状态机、分组、请求序号；任务结果来自核心的 search
+        .target(name: "DaybookQuickFind", dependencies: ["DaybookCommands"], path: "Sources/DaybookQuickFind"),
         // A1 ③④ 的验证 App，由 scripts/build-app.sh 组装成 DaybookSpike.app
         .executableTarget(
             name: "DaybookSpike",
@@ -40,6 +41,11 @@ let package = Package(
             path: "Tests/DaybookPlatformTests"
         ),
         .testTarget(name: "DaybookCommandsTests", dependencies: ["DaybookCommands"], path: "Tests/DaybookCommandsTests"),
+        .testTarget(
+            name: "DaybookQuickFindTests",
+            dependencies: ["DaybookQuickFind", "DaybookCommands"],
+            path: "Tests/DaybookQuickFindTests"
+        ),
         .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
         .testTarget(
             name: "DaybookCoreTests",

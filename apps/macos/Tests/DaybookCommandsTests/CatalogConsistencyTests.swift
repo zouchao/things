@@ -133,3 +133,28 @@ final class CatalogConsistencyTests: XCTestCase {
         }
     }
 }
+
+/// UI16：底部工具栏的按钮、提示和置灰都由同一套命令与可用条件生成（ui-design.md §5.12）。
+final class BottomToolbarTests: XCTestCase {
+    private let toolbar = BottomToolbar(dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard))
+    private let zh = Localizer(languages: ["zh-CN"])
+
+    func testHeadingButtonOnlyInProjectsAndDisabledButtonsKeepTheirSlot() {
+        let inbox = toolbar.buttons(in: FocusContext(view: .inbox, selectionCount: 0), localizer: zh)
+        XCTAssertEqual(inbox.map(\.commandID), ["todo.create", "when.jump_start", "todo.move", "nav.quick_find"])
+        XCTAssertEqual(inbox.map(\.isEnabled), [true, false, false, true], "no selection greys When and Move")
+        XCTAssertEqual(inbox[1].disabledReason, "先选中一项")
+        XCTAssertEqual(inbox[3].tooltip, "快速查找 (⌘F)")
+
+        let project = toolbar.buttons(in: FocusContext(view: .project, selectionCount: 2), localizer: zh)
+        XCTAssertEqual(project.map(\.commandID), BottomToolbar.commandIDs)
+        XCTAssertTrue(project.allSatisfy(\.isEnabled))
+    }
+
+    func testNewToDoIsGreyInLogbookAndTrash() {
+        for view in [ListKind.logbook, .trash] {
+            let buttons = toolbar.buttons(in: FocusContext(view: view, selectionCount: 1), localizer: zh)
+            XCTAssertEqual(buttons.first { $0.commandID == "todo.create" }?.isEnabled, false, "\(view)")
+        }
+    }
+}
