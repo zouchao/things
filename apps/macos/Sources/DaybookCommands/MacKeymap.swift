@@ -151,6 +151,22 @@ public struct MacKeymap: Sendable {
         "repeat.create_next": "template card, Upcoming and the Repeating list (requirements §2.4); no key in §7",
         "repeat.skip": "row menu on an upcoming occurrence; no key in §7",
         "repeat.complete_occurrence": "checking a forecast row or ⌘K on it (ui-design §5.1); no key of its own",
+        "checklist.edit": "typing in a checklist row of the open card; no key in §7",
+        "checklist.toggle": "clicking a checklist item's checkbox; no key in §7",
+        "checklist.delete": "⌫ in an empty checklist row, or its row menu; no key in §7",
+        "checklist.reorder": "dragging a checklist row inside the card; no key in §7",
+        "heading.reorder": "dragging a heading row (ui-design.md §5.16); no key in §7",
+        "heading.rename": "the heading's ··· menu (ui-design.md §5.16); no key in §7",
+        "heading.archive": "the heading's ··· menu or its Archive button (§5.16); no key in §7",
+        "heading.restore": "the Archived Headings section at the project's bottom (§5.16); no key in §7",
+        "heading.convert": "the heading's ··· menu (ui-design.md §5.16); no key in §7",
+        "trash.empty": "the Empty Trash button in the Trash, after confirming; no key in §7",
+        "tag.create": "the Tags window (⌃⌘T); no key in §7",
+        "tag.rename": "the Tags window (⌃⌘T); no key in §7",
+        "tag.set_parent": "the Tags window (⌃⌘T); no key in §7",
+        "tag.set_shortcut": "the Tags window (⌃⌘T); no key in §7",
+        "tag.delete": "the Tags window (⌃⌘T); no key in §7",
+        "search.continue": "the last row of Quick Find (ui-design.md §5.13); no key in §7",
     ]
 
     private static func c(_ s: String, _ m: Modifiers = []) -> KeyChord { KeyChord(.character(s), m) }

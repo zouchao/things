@@ -100,6 +100,9 @@ private final class Replayer {
                 XCTAssertEqual(h.canRedo, want["can_redo"] as? Bool, at)
                 XCTAssertEqual(h.undoLabel, want["undo_label"] as? String, at)
                 XCTAssertEqual(h.redoLabel, want["redo_label"] as? String, at)
+            } else if let list = step["open_children"] as? [String: Any] {
+                let got = try core.openChildren(ids: strings(list["ids"]))
+                XCTAssertEqual(got, (step["expect"] as? NSNumber)?.uint64Value, "\(at): open_children")
             } else if let mode = step["set_log_mode"] as? String {
                 try core.setLogMode(mode: mode)
             } else if let day = step["set_today"] as? String {
@@ -182,6 +185,8 @@ private final class Replayer {
             "in_today": r.inToday, "overdue": r.overdue,
             "repeat_kind": opt(r.repeatKind), "repeat_rule_id": opt(r.repeatRuleId),
             "repeat_template_id": opt(r.repeatTemplateId), "occurrence_date": opt(r.occurrenceDate),
+            "in_today": r.inToday, "overdue": r.overdue, "tag_ids": r.tagIds,
+            "checklist_done": r.checklistDone, "checklist_total": r.checklistTotal,
         ]
     }
 
@@ -193,6 +198,7 @@ private final class Replayer {
         case let (g as Bool, w as NSNumber): g == w.boolValue
         case let (g as [String], w as [Any]): g == strings(w)
         case let (g as Int, w as NSNumber): g == w.intValue
+        case let (g as UInt64, w as NSNumber): g == w.uint64Value
         default: false
         }
     }
@@ -218,8 +224,16 @@ private final class Replayer {
             }
             command = .create(title: text("title"), notes: text("notes"), target: target, after: opt("after"))
         case "project.create": command = .createProject(title: text("title"), notes: text("notes"), area: opt("area"))
+        case "todo.complete" where a.keys.contains("remaining"), "todo.cancel" where a.keys.contains("remaining"):
+            // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
+            let status = a["command"] as! String == "todo.cancel" ? "canceled" : "completed"
+            command = .close(ids: ids, status: status, remaining: a["remaining"] as? String)
         case "todo.complete": command = .complete(ids: ids)
         case "todo.cancel": command = .cancel(ids: ids)
+        case "checklist.add": command = .addChecklist(item: text("item"), after: opt("after"), titles: a["titles"] as! [String])
+        case "checklist.toggle": command = .toggleChecklist(id: text("id"))
+        case "tag.create": command = .createTag(title: text("title"), parent: opt("parent"))
+        case "tags.edit": command = .setTags(ids: ids, add: strings(a["add"]), remove: strings(a["remove"]))
         case "todo.reopen": command = .reopen(ids: ids)
         case "todo.delete": command = .delete(ids: ids)
         case "todo.restore": command = .restore(ids: ids, to: opt("to"))
