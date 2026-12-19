@@ -138,6 +138,12 @@ public struct MacKeymap: Sendable {
         "quick_add.show": "recorded on first launch (ui-design.md §7: 首次启用时录制)",
         "tags.toggle": "⌃ + the tag's own shortcut, defined per tag",
         "tags.filter": "user-defined per tag",
+        "area.create": "sidebar footer menu (ui-design.md §5.10); no key in §7",
+        "todo.reopen": "clicking a closed row's checkbox; no key in §7",
+        "todo.restore": "trash row menu and dragging out of the trash; no key in §7",
+        "todo.reorder": "drag and drop with neighbour IDs; ⌘↑/⌘↓ are todo.move_up/down",
+        "when.set": "a date picked in Jump Start or a drop on an Upcoming day/month; no key of its own",
+        "deadline.clear": "the clear button in the deadline picker; no key in §7",
     ]
 
     private static func c(_ s: String, _ m: Modifiers = []) -> KeyChord { KeyChord(.character(s), m) }

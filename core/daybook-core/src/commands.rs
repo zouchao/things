@@ -133,6 +133,7 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.create_below", Create, List, false, false, "T03", M1;
     "checklist.add", Create, TextEditing, false, false, "T15", M2;
     "project.create", Create, Window, false, false, "T07", M1;
+    "area.create", Create, Window, false, false, "T07", M1;
     "heading.create", Create, List, false, false, "T07", M1;
     "heading.create_from_selection", Create, List, true, true, "T07", M1;
     "quick_add.show", Create, Window, false, false, "T18", M2;
@@ -145,8 +146,10 @@ static CATALOG: &[CommandSpec] = commands![
     "edit.paste", Edit, List, false, false, "T26", M2;
     "todo.complete", Edit, List, true, true, "T03", M1;
     "todo.cancel", Edit, List, true, true, "T03", M1;
+    "todo.reopen", Edit, List, true, true, "T05", M1;
     "todo.log_completed", Edit, Window, false, false, "T05", M1;
     "todo.delete", Edit, List, true, true, "T03", M1;
+    "todo.restore", Edit, List, true, true, "T21", M1;
     "edit.undo", Edit, Window, false, false, "T10", M1;
     "edit.redo", Edit, Window, false, false, "T10", M1;
 
@@ -160,6 +163,7 @@ static CATALOG: &[CommandSpec] = commands![
 
     "todo.move", Move, List, true, true, "T26b", M1;
     "todo.move_copied_here", Move, List, false, false, "T08", M2;
+    "todo.reorder", Move, List, true, true, "T08", M1;
     "todo.move_up", Move, List, true, true, "T08", M1;
     "todo.move_down", Move, List, true, true, "T08", M1;
     "todo.move_top", Move, List, true, true, "T08", M1;
@@ -170,11 +174,13 @@ static CATALOG: &[CommandSpec] = commands![
     "when.evening", Dates, List, true, true, "T05", M1;
     "when.anytime", Dates, List, true, true, "T04", M1;
     "when.someday", Dates, List, true, true, "T04", M1;
+    "when.set", Dates, List, true, true, "T06", M1;
     "when.next_day", Dates, List, true, true, "T04", M1;
     "when.prev_day", Dates, List, true, true, "T04", M1;
     "when.next_week", Dates, List, true, true, "T04", M1;
     "when.prev_week", Dates, List, true, true, "T04", M1;
     "deadline.set", Dates, List, true, true, "T04", M1;
+    "deadline.clear", Dates, List, true, true, "T04", M1;
     "deadline.next_day", Dates, List, true, true, "T04", M1;
     "deadline.prev_day", Dates, List, true, true, "T04", M1;
     "deadline.next_week", Dates, List, true, true, "T04", M1;
