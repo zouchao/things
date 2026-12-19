@@ -86,6 +86,11 @@ impl Milestone {
 /// 当前交付阶段。进入下一阶段时只改这里。
 pub const CURRENT_MILESTONE: Milestone = Milestone::M1;
 
+/// 下一阶段里已经做完、提前启用的命令。阶段开发期间做完一条就加一条，
+/// 不必等整个阶段交付才出现在菜单里；`CURRENT_MILESTONE` 前移时清空这个列表。
+/// 只能列下一阶段的命令（测试会检查）。
+pub const DELIVERED_EARLY: &[&str] = &[];
+
 /// 一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandSpec {
@@ -107,7 +112,7 @@ pub struct CommandSpec {
 impl CommandSpec {
     /// 当期交付：平台层把它放进菜单、帮助面板并绑定默认键。
     pub fn is_enabled(&self) -> bool {
-        self.milestone <= CURRENT_MILESTONE
+        self.milestone <= CURRENT_MILESTONE || DELIVERED_EARLY.contains(&self.id)
     }
 }
 

@@ -336,3 +336,31 @@ fn exported_catalog_fixture_matches_the_catalog() {
         path.display()
     );
 }
+
+/// 提前交付：下一阶段的命令做完一条就启用一条，不必等整个阶段交付。
+#[test]
+fn delivered_early_commands_are_enabled_before_their_milestone() {
+    for id in commands::DELIVERED_EARLY {
+        let spec = commands::find(id)
+            .unwrap_or_else(|| panic!("DELIVERED_EARLY lists `{id}`, which is not in the catalog"));
+        assert!(
+            spec.milestone > commands::CURRENT_MILESTONE,
+            "`{id}` is already in the current milestone; remove it from DELIVERED_EARLY"
+        );
+        assert!(
+            spec.milestone <= next_milestone(commands::CURRENT_MILESTONE),
+            "`{id}` is more than one milestone ahead and cannot be delivered early"
+        );
+        assert!(spec.is_enabled(), "`{id}` is listed as delivered early");
+    }
+}
+
+#[test]
+fn next_milestone_commands_not_delivered_early_stay_disabled() {
+    let next = next_milestone(commands::CURRENT_MILESTONE);
+    for spec in commands::catalog() {
+        if spec.milestone == next && !commands::DELIVERED_EARLY.contains(&spec.id) {
+            assert!(!spec.is_enabled(), "`{}` is not delivered yet", spec.id);
+        }
+    }
+}
