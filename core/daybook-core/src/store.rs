@@ -4,10 +4,13 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::backup;
+use crate::date::Day;
 use crate::migrations;
+use crate::ops;
 use crate::search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
 use crate::undo;
-use crate::{CoreError, ImportBatch, Status, TodoRow};
+use crate::views;
+use crate::{CoreError, ImportBatch, ListKey, LogMode, Status};
 
 /// 别的连接持有写锁时最多等这么久，超时返回可重试的存储错误。
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -82,7 +85,7 @@ impl Store {
 
     /// 写事务一开始就拿写锁（IMMEDIATE）：撤销组要先读前镜像再写，
     /// 从读锁升级到写锁在 WAL 下遇到并发写者会直接返回 BUSY，不走 busy_timeout 等待。
-    fn write_tx(&self) -> Result<rusqlite::Transaction<'_>, CoreError> {
+    pub(crate) fn write_tx(&self) -> Result<rusqlite::Transaction<'_>, CoreError> {
         Ok(rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
@@ -97,63 +100,31 @@ impl Store {
         &self.conn
     }
 
-    /// 在同一事务里写入、记撤销组并递增 revision，返回 (新 ID, 新 revision)。
-    pub(crate) fn insert_inbox_todo(&self, title: &str) -> Result<(String, u64), CoreError> {
-        let id = uuid::Uuid::now_v7().to_string();
-        let now = now_ms();
-        let tx = self.write_tx()?;
-        let mut group = undo::Group::new("todo.create");
-        group.touch(&tx, "items", &id)?;
-        tx.execute(
-            "INSERT INTO items (id, kind, title, start_bucket, sort_order, created_at, updated_at)
-             VALUES (?1, 'todo', ?2, 'inbox', (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items), ?3, ?3)",
-            (&id, title, now),
-        )?;
-        index_item(&tx, &id)?;
-        group.record(&tx)?;
-        let revision = bump_revision(&tx)?;
-        tx.commit()?;
-        Ok((id, revision))
-    }
-
-    /// 整批成功或整批回滚：任一 ID 不存在时返回 NotFound，事务随 `tx` 丢弃而回滚。
-    /// 整批是一个撤销组；已关闭的项不改，也不进撤销组。
-    pub(crate) fn complete(&self, ids: &[String], today: &str) -> Result<u64, CoreError> {
-        let now = now_ms();
-        let tx = self.write_tx()?;
-        let mut group = undo::Group::new("todo.complete");
-        for id in ids {
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL)",
-                [id],
-                |r| r.get(0),
-            )?;
-            if !exists {
-                return Err(CoreError::NotFound { id: id.clone() });
-            }
-            group.touch(&tx, "items", id)?;
-            // 入日志模式设置还没有（B2）：先按默认「次日」记录。
-            tx.execute(
-                "UPDATE items SET status = 'completed', closed_at = ?3, closed_day = ?2,
-                   log_mode = 'next_day', version = version + 1, updated_at = ?3
-                 WHERE id = ?1 AND status = 'open'",
-                (id, today, now),
-            )?;
-        }
-        group.record(&tx)?;
-        let revision = bump_revision(&tx)?;
-        tx.commit()?;
-        Ok(revision)
-    }
-
-    /// 撤销或重做一组，同一事务里重算搜索投影并递增 revision；返回 (改动的项, 新 revision)。
-    /// 失败（空栈、冲突）时事务回滚，两个栈都不变。
+    /// 在调用方的写事务里撤销或重做一组，重算搜索投影并递增 revision。
+    /// 受影响的视图取还原前后两次成员的并集。失败（空栈、冲突）时调用方回滚，两个栈都不变。
     pub(crate) fn undo_step(
         &self,
+        tx: &Connection,
         direction: undo::Direction,
-    ) -> Result<(Vec<String>, u64), CoreError> {
-        let tx = self.write_tx()?;
-        let applied = undo::step(&tx, direction, now_ms())?;
+        today: Day,
+    ) -> Result<ops::Applied, CoreError> {
+        let peek = undo::peek(tx, direction)?;
+        let item_ids: Vec<String> = peek
+            .iter()
+            .filter(|(t, _)| t == "items")
+            .map(|(_, id)| id.clone())
+            .collect();
+        // 领域、分组标题本身也是列表。
+        let lists: Vec<ListKey> = peek
+            .iter()
+            .filter_map(|(t, id)| match t.as_str() {
+                "areas" => Some(ListKey::Area(id.clone())),
+                "headings" => Some(ListKey::Heading(id.clone())),
+                _ => None,
+            })
+            .collect();
+        let before = views::membership_map(tx, &item_ids, today)?;
+        let applied = undo::step(tx, direction, now_ms())?;
         let mut ids = Vec::new();
         for row in applied.iter().filter(|a| a.table == "items") {
             let exists: bool = tx.query_row(
@@ -162,7 +133,7 @@ impl Store {
                 |r| r.get(0),
             )?;
             if exists {
-                index_item(&tx, &row.id)?;
+                index_item(tx, &row.id)?;
             } else {
                 tx.execute("DELETE FROM search_docs WHERE entity_id = ?1", [&row.id])?;
             }
@@ -172,9 +143,19 @@ impl Store {
         if direction == undo::Direction::Undo {
             ids.reverse();
         }
-        let revision = bump_revision(&tx)?;
-        tx.commit()?;
-        Ok((ids, revision))
+        let after = views::membership_map(tx, &item_ids, today)?;
+        let (views, lists) = views::affected([&before, &after], &lists);
+        Ok(ops::Applied {
+            created: None,
+            ids,
+            views,
+            lists,
+            revision: Some(bump_revision(tx)?),
+        })
+    }
+
+    pub(crate) fn set_setting(&self, key: &str, value: &str) -> Result<(), CoreError> {
+        set_setting(&self.conn, key, value)
     }
 
     pub(crate) fn history(&self) -> Result<undo::History, CoreError> {
@@ -287,24 +268,6 @@ impl Store {
         Ok((ids, revision))
     }
 
-    pub(crate) fn inbox(&self) -> Result<Vec<TodoRow>, CoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, title, status, closed_day FROM items
-             WHERE start_bucket = 'inbox' AND kind = 'todo'
-               AND trashed_at IS NULL AND deleted_at IS NULL
-             ORDER BY sort_order, id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(TodoRow {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                status: status_of(&r.get::<_, String>(2)?),
-                closed_day: r.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
     /// 规范化后 ≥3 个标量走 FTS5 trigram 字面短语，1–2 个走 `instr`；两条路径同一字段范围和排序。
     pub(crate) fn search(
         &self,
@@ -381,7 +344,7 @@ fn body_text(notes: &str, checklist: &[String]) -> String {
 }
 
 /// 从领域表重算一个实体的投影；UPDATE 触发器会先从 FTS 移除旧词。
-fn index_item(conn: &Connection, id: &str) -> Result<(), CoreError> {
+pub(crate) fn index_item(conn: &Connection, id: &str) -> Result<(), CoreError> {
     let (kind, title, notes): (String, String, String) = conn.query_row(
         "SELECT kind, title, notes FROM items WHERE id = ?1",
         [id],
@@ -428,6 +391,31 @@ fn rebuild_search(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
+pub(crate) fn setting(conn: &Connection, key: &str) -> Result<Option<String>, CoreError> {
+    Ok(conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+pub(crate) fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![key, value, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// 当前的入日志模式，未设置时为默认「次日」。
+pub(crate) fn log_mode(conn: &Connection) -> Result<LogMode, CoreError> {
+    Ok(setting(conn, "log_mode")?
+        .as_deref()
+        .and_then(LogMode::parse)
+        .unwrap_or_default())
+}
+
 fn status_of(s: &str) -> Status {
     if s == "open" {
         Status::Open
@@ -436,7 +424,7 @@ fn status_of(s: &str) -> Status {
     }
 }
 
-fn bump_revision(conn: &Connection) -> Result<u64, CoreError> {
+pub(crate) fn bump_revision(conn: &Connection) -> Result<u64, CoreError> {
     let revision: i64 = conn.query_row(
         "UPDATE meta SET revision = revision + 1 RETURNING revision",
         [],

@@ -25,3 +25,29 @@ impl Clock for FixedClock {
         self.day.clone()
     }
 }
+
+/// 可推进的时钟：测试跨零点、唤醒、时区变化和日期回拨。克隆共享同一个日期，
+/// 测试留一份句柄，把另一份交给核心。
+#[derive(Debug, Clone)]
+pub struct ManualClock {
+    day: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl ManualClock {
+    pub fn new(day: &str) -> Self {
+        Self {
+            day: std::sync::Arc::new(std::sync::Mutex::new(day.to_owned())),
+        }
+    }
+
+    /// 改成另一个本地日：系统时间走过零点、睡眠后唤醒、换了时区或用户把日期往回调。
+    pub fn set(&self, day: &str) {
+        *self.day.lock().expect("clock lock") = day.to_owned();
+    }
+}
+
+impl Clock for ManualClock {
+    fn today(&self) -> String {
+        self.day.lock().expect("clock lock").clone()
+    }
+}

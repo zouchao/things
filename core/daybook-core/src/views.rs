@@ -1,0 +1,766 @@
+//! 视图推导（requirements.md §2.2、design.md §4.1）：列表是查询，不保存成员关系。
+//!
+//! 每个任务的列表成员由 `membership` 一个纯函数决定；视图查询、侧边栏计数和变更通知里的
+//! 受影响视图都用它，三处不会各算各的。
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use rusqlite::{params, Connection};
+
+use crate::date::Day;
+use crate::domain::{
+    AreaRow, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section, SectionKind, Sidebar,
+    ViewKey, ViewResult, When,
+};
+use crate::{CoreError, View};
+
+/// 计划视图逐日分组的天数（T06）：之后按月。
+pub(crate) const UPCOMING_DAYS: i64 = 7;
+/// 当前月份之后这么多个月即使没有任务也显示空的月份分组，作为拖放目标（ui-design.md §5.14）。
+pub(crate) const EMPTY_MONTHS_AHEAD: usize = 2;
+
+/// 推导成员所需的父项目事实。
+#[derive(Debug, Clone)]
+struct Parent {
+    open: bool,
+    gone: bool,
+    bucket: String,
+    start_date: Option<Day>,
+}
+
+/// 一行加上推导所需的全部事实。
+#[derive(Debug, Clone)]
+pub(crate) struct Loaded {
+    pub(crate) row: ItemRow,
+    project: bool,
+    deleted: bool,
+    template: bool,
+    start_date: Option<Day>,
+    evening: bool,
+    deadline: Option<Day>,
+    closed_day: Option<Day>,
+    parent: Option<Parent>,
+    pub(crate) sort_order: f64,
+    pub(crate) today_order: Option<f64>,
+    closed_at: Option<i64>,
+    trashed_at: Option<i64>,
+    log_mode: Option<String>,
+}
+
+impl Loaded {
+    pub(crate) fn deleted(&self) -> bool {
+        self.deleted
+    }
+
+    pub(crate) fn project(&self) -> bool {
+        self.project
+    }
+
+    pub(crate) fn start_day(&self) -> Option<Day> {
+        self.start_date
+    }
+
+    pub(crate) fn deadline_day(&self) -> Option<Day> {
+        self.deadline
+    }
+
+    pub(crate) fn closed(&self) -> Option<Day> {
+        self.closed_day
+    }
+
+    pub(crate) fn log_mode(&self) -> Option<crate::LogMode> {
+        self.log_mode.as_deref().and_then(crate::LogMode::parse)
+    }
+
+    /// 关闭未归档的项冻结在关闭日（§2.3：按关闭日计算原日期列表）。
+    fn day(&self, today: Day) -> Day {
+        self.closed_day.unwrap_or(today)
+    }
+
+    fn dormant(bucket: &str, start: Option<Day>, d: Day) -> bool {
+        bucket == "someday" || start.is_some_and(|s| s > d)
+    }
+
+    /// 系统视图成员。优先级：墓碑 → 垃圾箱 → 已归档 → 决策表。
+    fn system_views(&self, today: Day) -> Vec<View> {
+        let r = &self.row;
+        if self.deleted || self.template {
+            return Vec::new();
+        }
+        if r.trashed {
+            return vec![View::Trash];
+        }
+        // 项目在垃圾箱或已永久删除：子项随项目出现在垃圾箱，不单独成行。
+        if self.parent.as_ref().is_some_and(|p| p.gone) {
+            return Vec::new();
+        }
+        if r.logged {
+            return vec![View::Logbook];
+        }
+        // 已关闭的项目不再贡献活动子项。
+        if self.parent.as_ref().is_some_and(|p| !p.open) {
+            return Vec::new();
+        }
+        let d = self.day(today);
+        let due = self.deadline.is_some_and(|x| x <= d);
+        let mut views = Vec::new();
+        let mut push = |v: View| {
+            if !views.contains(&v) {
+                views.push(v)
+            }
+        };
+        match &r.when {
+            When::Inbox => {
+                push(View::Inbox);
+                // 收件箱项设截止日时命令会转成随时；这里只兜底，到期项不能从今天消失。
+                if due {
+                    push(View::Today);
+                }
+            }
+            When::Anytime => {
+                if due {
+                    push(View::Today);
+                }
+                push(View::Anytime);
+                if !due && self.deadline.is_some() {
+                    push(View::Upcoming);
+                }
+            }
+            When::On { .. } => {
+                let start = self.start_date.expect("dated item has a start date");
+                if start <= d {
+                    push(View::Today);
+                    push(View::Anytime);
+                } else if due {
+                    // 到期优先，临时覆盖休眠；保留原 When，移除截止日后恢复。
+                    push(View::Today);
+                } else {
+                    push(View::Upcoming);
+                }
+            }
+            When::Someday => push(if due { View::Today } else { View::Someday }),
+        }
+        // 休眠项目里没有独立排期的子项跟着休眠，只保留自己到期带来的今天。
+        let parent_dormant = self
+            .parent
+            .as_ref()
+            .is_some_and(|p| Self::dormant(&p.bucket, p.start_date, d));
+        if parent_dormant && matches!(r.when, When::Anytime | When::Inbox) {
+            views.retain(|v| !matches!(v, View::Anytime | View::Upcoming));
+        }
+        views.sort_by_key(|v| view_rank(*v));
+        views
+    }
+
+    /// 所在的领域、项目、分组标题列表：已归档和回收的项不在容器的活动列表里。
+    fn lists(&self) -> Vec<ListKey> {
+        let r = &self.row;
+        if self.deleted || self.template || r.trashed || r.logged {
+            return Vec::new();
+        }
+        if self.parent.as_ref().is_some_and(|p| p.gone) {
+            return Vec::new();
+        }
+        let mut lists = Vec::new();
+        if let Some(a) = &r.area_id {
+            lists.push(ListKey::Area(a.clone()));
+        }
+        if let Some(p) = &r.project_id {
+            lists.push(ListKey::Project(p.clone()));
+        }
+        if let Some(h) = &r.heading_id {
+            lists.push(ListKey::Heading(h.clone()));
+        }
+        lists
+    }
+
+    pub(crate) fn membership(&self, today: Day) -> Vec<ViewKey> {
+        let mut keys: Vec<ViewKey> = self
+            .system_views(today)
+            .into_iter()
+            .map(ViewKey::System)
+            .collect();
+        keys.extend(self.lists().into_iter().map(ViewKey::List));
+        keys
+    }
+
+    fn finish(mut self, today: Day) -> Self {
+        let d = self.day(today);
+        self.row.in_today = self.system_views(today).contains(&View::Today);
+        self.row.overdue = self.deadline.is_some_and(|x| x < d);
+        self
+    }
+
+    fn is_evening_today(&self, today: Day) -> bool {
+        self.evening && self.start_date == Some(today)
+    }
+
+    /// 计划视图里归到哪天：开始日优先；只有截止日的随时项按截止日（§4.1）。
+    fn upcoming_day(&self) -> Day {
+        match self.row.when {
+            When::On { .. } => self.start_date.expect("dated"),
+            _ => self.deadline.expect("upcoming anytime item has a deadline"),
+        }
+    }
+}
+
+/// 视图在通知与侧边栏里的固定顺序。
+pub(crate) fn view_rank(v: View) -> usize {
+    View::ALL.iter().position(|x| *x == v).unwrap_or(usize::MAX)
+}
+
+pub(crate) fn parse_day(s: &str) -> Result<Day, CoreError> {
+    Day::parse(s).ok_or_else(|| CoreError::Invalid {
+        reason: format!("`{s}` is not a calendar day (YYYY-MM-DD)"),
+    })
+}
+
+const SELECT: &str = "
+SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i.evening,
+       i.reminder_time, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
+       i.logged_at IS NOT NULL, i.trashed_at, i.deleted_at IS NOT NULL, i.is_template,
+       i.sort_order, i.today_order, i.closed_at, i.version,
+       p.id IS NOT NULL, p.status = 'open',
+       (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
+       i.log_mode
+FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
+
+fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
+    let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
+    let bucket: String = r.get(5)?;
+    let start: Option<String> = r.get(6)?;
+    let evening: bool = r.get(7)?;
+    let when = match bucket.as_str() {
+        "inbox" => When::Inbox,
+        "someday" => When::Someday,
+        "dated" => When::On {
+            date: start.clone().unwrap_or_default(),
+            evening,
+        },
+        _ => When::Anytime,
+    };
+    let deadline: Option<String> = r.get(9)?;
+    let closed_day: Option<String> = r.get(13)?;
+    let trashed_at: Option<i64> = r.get(15)?;
+    let has_parent: bool = r.get(22)?;
+    let parent = if has_parent {
+        Some(Parent {
+            open: r.get(23)?,
+            gone: r.get(24)?,
+            bucket: r.get(25)?,
+            start_date: day(r.get(26)?),
+        })
+    } else {
+        None
+    };
+    let kind: String = r.get(1)?;
+    Ok(Loaded {
+        project: kind == "project",
+        row: ItemRow {
+            id: r.get(0)?,
+            kind,
+            title: r.get(2)?,
+            notes: r.get(3)?,
+            status: ItemStatus::parse(&r.get::<_, String>(4)?),
+            when,
+            deadline: deadline.clone(),
+            reminder_time: r.get(8)?,
+            area_id: r.get(10)?,
+            project_id: r.get(11)?,
+            heading_id: r.get(12)?,
+            closed_day: closed_day.clone(),
+            logged: r.get(14)?,
+            trashed: trashed_at.is_some(),
+            in_today: false,
+            overdue: false,
+            version: r.get(21)?,
+        },
+        deleted: r.get(16)?,
+        template: r.get(17)?,
+        start_date: day(start),
+        evening,
+        deadline: day(deadline),
+        closed_day: day(closed_day),
+        parent,
+        sort_order: r.get(18)?,
+        today_order: r.get(19)?,
+        closed_at: r.get(20)?,
+        trashed_at,
+        log_mode: r.get(27)?,
+    })
+}
+
+/// 全部未永久删除的行。视图在 Rust 里按 `membership` 过滤：规则只有一份。
+pub(crate) fn load_all(conn: &Connection, today: Day) -> Result<Vec<Loaded>, CoreError> {
+    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
+    let rows = stmt.query_map([], read)?;
+    Ok(rows
+        .map(|r| r.map(|l| l.finish(today)))
+        .collect::<Result<_, _>>()?)
+}
+
+/// 指定的行（含已永久删除的，它们不属于任何视图）。
+pub(crate) fn load_ids(
+    conn: &Connection,
+    ids: &[String],
+    today: Day,
+) -> Result<Vec<Loaded>, CoreError> {
+    let json = serde_json_array(ids);
+    let mut stmt = conn.prepare_cached(&format!(
+        "{SELECT} WHERE i.id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = stmt.query_map([json], read)?;
+    Ok(rows
+        .map(|r| r.map(|l| l.finish(today)))
+        .collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn load_one(conn: &Connection, id: &str, today: Day) -> Result<Loaded, CoreError> {
+    load_ids(conn, &[id.to_owned()], today)?
+        .pop()
+        .ok_or_else(|| CoreError::NotFound { id: id.to_owned() })
+}
+
+/// 不引入 serde：ID 是 UUID 或测试里的短字符串，按 JSON 字符串转义拼一个数组。
+pub(crate) fn serde_json_array(ids: &[String]) -> String {
+    let mut out = String::from("[");
+    for (n, id) in ids.iter().enumerate() {
+        if n > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        for c in id.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
+            }
+        }
+        out.push('"');
+    }
+    out.push(']');
+    out
+}
+
+/// 一组项及其子项（项目改期、关闭或回收会改变子项的列表）此刻所在的视图。
+/// 命令前后各取一次，差异就是受影响的视图。不存在的项没有条目。
+pub(crate) fn membership_map(
+    conn: &Connection,
+    ids: &[String],
+    today: Day,
+) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    let mut all: Vec<String> = ids.to_vec();
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM items WHERE project_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let children: Vec<String> = stmt
+        .query_map([serde_json_array(ids)], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    all.extend(children);
+    all.sort();
+    all.dedup();
+    let mut map = HashMap::new();
+    for loaded in load_ids(conn, &all, today)? {
+        let mut keys = loaded.membership(today);
+        // 项目自己就是一个列表：新建、改名、回收都要刷新它。
+        if loaded.project {
+            keys.push(ViewKey::List(ListKey::Project(loaded.row.id.clone())));
+        }
+        map.insert(loaded.row.id.clone(), keys);
+    }
+    Ok(map)
+}
+
+/// 前后任一时刻包含受影响项的视图，按固定顺序；`extra` 是直接改动的领域、项目、分组标题。
+pub(crate) fn affected<'a>(
+    maps: impl IntoIterator<Item = &'a HashMap<String, Vec<ViewKey>>>,
+    extra: &[ListKey],
+) -> (Vec<View>, Vec<ListKey>) {
+    let mut views = BTreeSet::new();
+    let mut lists: BTreeSet<ListKey> = extra.iter().cloned().collect();
+    for map in maps {
+        for key in map.values().flatten() {
+            match key {
+                ViewKey::System(v) => {
+                    views.insert(view_rank(*v));
+                }
+                ViewKey::List(l) => {
+                    lists.insert(l.clone());
+                }
+            }
+        }
+    }
+    (
+        views.into_iter().map(|n| View::ALL[n]).collect(),
+        lists.into_iter().collect(),
+    )
+}
+
+fn plain(rows: Vec<ItemRow>) -> Vec<Section> {
+    vec![Section {
+        kind: SectionKind::Plain,
+        rows,
+    }]
+}
+
+fn sort_rows(rows: &mut [Loaded]) {
+    rows.sort_by(|a, b| {
+        a.sort_order
+            .total_cmp(&b.sort_order)
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+}
+
+/// 今天视图的顺序：独立的 `today_order`，没有的排在后面按容器顺序（T08）。
+pub(crate) fn sort_today(rows: &mut [Loaded]) {
+    rows.sort_by(|a, b| {
+        let key = |l: &Loaded| (l.today_order.is_none(), l.today_order.unwrap_or(0.0));
+        let (ka, kb) = (key(a), key(b));
+        ka.0.cmp(&kb.0)
+            .then(ka.1.total_cmp(&kb.1))
+            .then(a.sort_order.total_cmp(&b.sort_order))
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+}
+
+pub(crate) fn members(
+    conn: &Connection,
+    key: &ViewKey,
+    today: Day,
+) -> Result<Vec<Loaded>, CoreError> {
+    Ok(load_all(conn, today)?
+        .into_iter()
+        .filter(|l| l.membership(today).contains(key))
+        .collect())
+}
+
+/// 今天视图拆成普通组与今晚组，各自按 `today_order`。
+pub(crate) fn today_split(rows: Vec<Loaded>, today: Day) -> (Vec<Loaded>, Vec<Loaded>) {
+    let (mut evening, mut day): (Vec<Loaded>, Vec<Loaded>) =
+        rows.into_iter().partition(|l| l.is_evening_today(today));
+    sort_today(&mut day);
+    sort_today(&mut evening);
+    (day, evening)
+}
+
+pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<ViewResult, CoreError> {
+    if let ViewKey::List(list) = key {
+        ensure_list_exists(conn, list)?;
+    }
+    let mut rows = members(conn, key, today)?;
+    let into_rows = |v: Vec<Loaded>| v.into_iter().map(|l| l.row).collect::<Vec<_>>();
+    let sections = match key {
+        ViewKey::System(View::Today) => {
+            let (day, evening) = today_split(rows, today);
+            let mut sections = plain(into_rows(day));
+            if !evening.is_empty() {
+                sections.push(Section {
+                    kind: SectionKind::Evening,
+                    rows: into_rows(evening),
+                });
+            }
+            sections
+        }
+        ViewKey::System(View::Upcoming) => upcoming(rows, today),
+        ViewKey::System(View::Logbook) => {
+            // 按关闭日（不是归档日）分组，组内按关闭时间倒序（§2.3）。
+            rows.sort_by(|a, b| {
+                b.closed_day
+                    .cmp(&a.closed_day)
+                    .then(b.closed_at.cmp(&a.closed_at))
+                    .then_with(|| b.row.id.cmp(&a.row.id))
+            });
+            let mut groups: Vec<Section> = Vec::new();
+            for l in rows {
+                let day = l.row.closed_day.clone().unwrap_or_default();
+                match groups.last_mut() {
+                    Some(s) if s.kind == SectionKind::ClosedOn(day.clone()) => s.rows.push(l.row),
+                    _ => groups.push(Section {
+                        kind: SectionKind::ClosedOn(day),
+                        rows: vec![l.row],
+                    }),
+                }
+            }
+            groups
+        }
+        ViewKey::System(View::Trash) => {
+            rows.sort_by(|a, b| {
+                b.trashed_at
+                    .cmp(&a.trashed_at)
+                    .then_with(|| b.row.id.cmp(&a.row.id))
+            });
+            plain(into_rows(rows))
+        }
+        ViewKey::List(ListKey::Project(project)) => {
+            sort_rows(&mut rows);
+            let mut sections = vec![Section {
+                kind: SectionKind::Plain,
+                rows: Vec::new(),
+            }];
+            let headings = headings_of(conn, project)?;
+            let mut by_heading: BTreeMap<usize, Vec<ItemRow>> = BTreeMap::new();
+            for l in rows {
+                let slot = l
+                    .row
+                    .heading_id
+                    .as_ref()
+                    .and_then(|h| headings.iter().position(|(id, _)| id == h));
+                match slot {
+                    Some(n) => by_heading.entry(n).or_default().push(l.row),
+                    None => sections[0].rows.push(l.row),
+                }
+            }
+            for (n, (id, title)) in headings.into_iter().enumerate() {
+                sections.push(Section {
+                    kind: SectionKind::Heading { id, title },
+                    rows: by_heading.remove(&n).unwrap_or_default(),
+                });
+            }
+            sections
+        }
+        _ => {
+            sort_rows(&mut rows);
+            plain(into_rows(rows))
+        }
+    };
+    Ok(ViewResult { sections })
+}
+
+/// 计划视图：未来 7 天逐日（每天都有分组，没有任务也是拖放目标），之后按月（T06、ui-design §5.14）。
+fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
+    rows.sort_by(|a, b| {
+        a.upcoming_day()
+            .cmp(&b.upcoming_day())
+            .then(a.sort_order.total_cmp(&b.sort_order))
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+    let last_daily = today.add_days(UPCOMING_DAYS);
+    let mut days: BTreeMap<Day, Vec<ItemRow>> = (1..=UPCOMING_DAYS)
+        .map(|n| (today.add_days(n), Vec::new()))
+        .collect();
+    let mut months: BTreeMap<Day, Vec<ItemRow>> = BTreeMap::new();
+    let mut m = today.first_of_month();
+    for _ in 0..EMPTY_MONTHS_AHEAD {
+        m = m.next_month();
+        months.insert(m, Vec::new());
+    }
+    for l in rows {
+        let day = l.upcoming_day();
+        if day <= last_daily {
+            days.entry(day).or_default().push(l.row);
+        } else {
+            months.entry(day.first_of_month()).or_default().push(l.row);
+        }
+    }
+    days.into_iter()
+        .map(|(d, rows)| Section {
+            kind: SectionKind::Day(d.to_string()),
+            rows,
+        })
+        .chain(months.into_iter().map(|(d, rows)| Section {
+            kind: SectionKind::Month(d.to_string()),
+            rows,
+        }))
+        .collect()
+}
+
+/// 项目里未归档、未删除的分组标题，按 `sort_order`。
+fn headings_of(conn: &Connection, project: &str) -> Result<Vec<(String, String)>, CoreError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, title FROM headings
+         WHERE project_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL
+         ORDER BY sort_order, id",
+    )?;
+    let rows = stmt.query_map([project], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<(), CoreError> {
+    let (sql, id) = match list {
+        ListKey::Area(id) => (
+            "SELECT EXISTS(SELECT 1 FROM areas WHERE id = ?1 AND deleted_at IS NULL)",
+            id,
+        ),
+        ListKey::Project(id) => (
+            "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND kind = 'project' AND deleted_at IS NULL)",
+            id,
+        ),
+        ListKey::Heading(id) => (
+            "SELECT EXISTS(SELECT 1 FROM headings WHERE id = ?1 AND deleted_at IS NULL)",
+            id,
+        ),
+    };
+    let ok: bool = conn.query_row(sql, params![id], |r| r.get(0))?;
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::NotFound { id: id.clone() })
+    }
+}
+
+/// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
+pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
+    let all = load_all(conn, today)?;
+    let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
+    for l in all
+        .iter()
+        .filter(|l| !l.project && l.row.status == ItemStatus::Open)
+    {
+        for v in l.system_views(today) {
+            counts[view_rank(v)].1 += 1;
+        }
+    }
+    let areas: Vec<AreaRow> = conn
+        .prepare_cached(
+            "SELECT id, title FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
+        )?
+        .query_map([], |r| {
+            Ok(AreaRow {
+                id: r.get(0)?,
+                title: r.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut projects: Vec<(usize, f64, ProjectRow)> = Vec::new();
+    for p in all.iter().filter(|l| l.project) {
+        let r = &p.row;
+        // 休眠项目隐藏于侧栏；关闭、回收的项目也不在（§2.1、§2.2）。
+        if r.status != ItemStatus::Open
+            || r.trashed
+            || Loaded::dormant(bucket_of(&r.when), p.start_date, today)
+        {
+            continue;
+        }
+        let children = all
+            .iter()
+            .filter(|c| c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed);
+        let (mut open, mut completed) = (0, 0);
+        for c in children {
+            match c.row.status {
+                ItemStatus::Open => open += 1,
+                ItemStatus::Completed => completed += 1,
+                ItemStatus::Canceled => {}
+            }
+        }
+        let area_rank = match &r.area_id {
+            None => 0,
+            Some(a) => 1 + areas.iter().position(|x| &x.id == a).unwrap_or(areas.len()),
+        };
+        projects.push((
+            area_rank,
+            p.sort_order,
+            ProjectRow {
+                id: r.id.clone(),
+                title: r.title.clone(),
+                area_id: r.area_id.clone(),
+                open,
+                completed,
+            },
+        ));
+    }
+    projects.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    Ok(Sidebar {
+        counts,
+        areas,
+        projects: projects.into_iter().map(|p| p.2).collect(),
+    })
+}
+
+fn bucket_of(when: &When) -> &'static str {
+    match when {
+        When::Inbox => "inbox",
+        When::Anytime => "anytime",
+        When::Someday => "someday",
+        When::On { .. } => "dated",
+    }
+}
+
+/// 可手动排序的列表当前的显示顺序：(ID, 排序值)。今天两组用 `today_order`，其余用 `sort_order`。
+/// 项目列表只含不在分组标题下的任务，与项目视图的普通组一致。
+pub(crate) fn ordered(
+    conn: &Connection,
+    list: &OrderList,
+    today: Day,
+) -> Result<Vec<(String, Option<f64>)>, CoreError> {
+    let key = match list {
+        OrderList::Today | OrderList::Evening => ViewKey::System(View::Today),
+        OrderList::Inbox => ViewKey::System(View::Inbox),
+        OrderList::Anytime => ViewKey::System(View::Anytime),
+        OrderList::Someday => ViewKey::System(View::Someday),
+        OrderList::Area(a) => ViewKey::List(ListKey::Area(a.clone())),
+        OrderList::Project(p) => ViewKey::List(ListKey::Project(p.clone())),
+        OrderList::Heading(h) => ViewKey::List(ListKey::Heading(h.clone())),
+    };
+    if let ViewKey::List(l) = &key {
+        ensure_list_exists(conn, l)?;
+    }
+    let rows = members(conn, &key, today)?;
+    Ok(match list {
+        OrderList::Today | OrderList::Evening => {
+            let (day, evening) = today_split(rows, today);
+            let group = if *list == OrderList::Today {
+                day
+            } else {
+                evening
+            };
+            group
+                .into_iter()
+                .map(|l| (l.row.id, l.today_order))
+                .collect()
+        }
+        _ => {
+            let mut rows: Vec<Loaded> = rows
+                .into_iter()
+                .filter(|l| !matches!(list, OrderList::Project(_)) || l.row.heading_id.is_none())
+                .collect();
+            sort_rows(&mut rows);
+            rows.into_iter()
+                .map(|l| (l.row.id, Some(l.sort_order)))
+                .collect()
+        }
+    })
+}
+
+/// 全部行此刻所在的视图：跨日前后各取一次（DayClock）。
+pub(crate) fn all_memberships(
+    conn: &Connection,
+    day: Day,
+) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
+    let rows = stmt.query_map([], read)?;
+    let mut map = HashMap::new();
+    for l in rows {
+        let l = l?;
+        map.insert(l.row.id.clone(), l.membership(day));
+    }
+    Ok(map)
+}
+
+/// 两次快照之间成员变了的项所涉及的视图。
+pub(crate) fn changed_between(
+    before: &HashMap<String, Vec<ViewKey>>,
+    after: &HashMap<String, Vec<ViewKey>>,
+) -> (Vec<String>, Vec<View>, Vec<ListKey>) {
+    let mut ids = Vec::new();
+    let mut diff: HashMap<String, Vec<ViewKey>> = HashMap::new();
+    let empty = Vec::new();
+    for id in before.keys().chain(after.keys()) {
+        if diff.contains_key(id) {
+            continue;
+        }
+        let (a, b) = (
+            before.get(id).unwrap_or(&empty),
+            after.get(id).unwrap_or(&empty),
+        );
+        if a != b {
+            let mut keys = a.clone();
+            keys.extend(b.iter().cloned());
+            diff.insert(id.clone(), keys);
+            ids.push(id.clone());
+        }
+    }
+    ids.sort();
+    let (views, lists) = affected([&diff], &[]);
+    (ids, views, lists)
+}

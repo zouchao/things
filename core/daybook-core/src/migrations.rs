@@ -25,7 +25,19 @@ const MIGRATIONS: &[Migration] = &[
         name: "full_data_model",
         sql: V2_FULL_DATA_MODEL,
     },
+    Migration {
+        name: "settings",
+        sql: V3_SETTINGS,
+    },
 ];
+
+/// 偏好与 DayClock 的状态：入日志模式（§2.3）、上次处理到的本地日（跨日与日期回拨判断）。
+/// 键值表：新增偏好不需要迁移。
+const V3_SETTINGS: &str = "
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
+";
 
 /// FTS 表与同步触发器。迁移 1 和搜索重建共用，保证两处结构一致。
 pub(crate) const FTS_SCHEMA: &str = "
