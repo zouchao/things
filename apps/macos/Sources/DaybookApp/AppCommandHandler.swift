@@ -34,6 +34,15 @@ public protocol AppWindowActions: AnyObject {
     func report(_ error: Error)
     /// 新建项目、领域后进入标题编辑：M1 用一个输入框代替。
     func askTitle(prompt: String) -> String?
+    /// RepeatPicker（⇧⌘R，§5.7）：设置或修改一项的重复。
+    func pickRepeat(for id: TaskID)
+    /// 停止重复前说明模板将转为普通项（§5.7）；返回 true 表示确认。
+    func confirmStopRepeat() -> Bool
+}
+
+public extension AppWindowActions {
+    func pickRepeat(for id: TaskID) {}
+    func confirmStopRepeat() -> Bool { true }
 }
 
 @MainActor
@@ -67,8 +76,14 @@ public final class AppCommandHandler {
     /// 这条命令有没有去处（不看当前能不能用）。
     public func handles(_ id: String) -> Bool {
         TaskListController.commandIDs.contains(id) || Self.navigation[id] != nil || Self.scheduling.contains(id)
-            || Self.indirect.contains(id) || Self.direct.contains(id)
+            || Self.indirect.contains(id) || Self.direct.contains(id) || Self.repeating.contains(id)
     }
+
+    /// 重复（C1）：⇧⌘R 和卡片、行菜单里的模板操作。
+    static let repeating: Set<String> = [
+        "repeat.set", "repeat.edit", "repeat.pause", "repeat.resume", "repeat.stop",
+        "repeat.create_next", "repeat.skip", "repeat.complete_occurrence",
+    ]
 
     static let direct: Set<String> = [
         "edit.undo", "edit.redo", "todo.log_completed", "todo.reopen", "todo.restore", "todo.duplicate",
@@ -95,6 +110,10 @@ public final class AppCommandHandler {
         }
         if Self.scheduling.contains(id) {
             try schedule(id, selection)
+            return
+        }
+        if Self.repeating.contains(id) {
+            try repeating(id, selection)
             return
         }
         switch id {
@@ -188,6 +207,42 @@ public final class AppCommandHandler {
         default: break
         }
         warnConflicts(ids)
+    }
+
+    /// 重复命令。暂停、恢复、停止可以批量；其余只作用于第一项（§2.4：不批量改规则）。
+    /// 选中的预测行（`模板ID@期次`）按它的模板和期次处理。
+    private func repeating(_ id: String, _ ids: [TaskID]) throws {
+        guard let first = ids.first else { return }
+        let rows = try ids.map(row)
+        let targets = rows.map { $0.repeatBadge?.templateID ?? $0.id }
+        switch id {
+        case "repeat.set", "repeat.edit":
+            window?.pickRepeat(for: targets[0])
+        case "repeat.pause": try store.pauseRepeat(targets)
+        case "repeat.resume": try store.resumeRepeat(targets)
+        case "repeat.stop":
+            guard window?.confirmStopRepeat() ?? true else { return }
+            try store.stopRepeat(targets)
+        case "repeat.create_next": try store.createNextOccurrence(targets[0])
+        case "repeat.skip", "repeat.complete_occurrence":
+            guard let day = rows[0].repeatBadge?.occurrence else { return }
+            if id == "repeat.skip" {
+                try store.skipOccurrence(targets[0], on: day)
+            } else {
+                _ = try store.completeOccurrence(targets[0], on: day)
+            }
+        default: _ = first
+        }
+    }
+
+    /// 选中行的当前值；预测行没有对应的任务，从列表结果里取。
+    private func row(_ id: TaskID) throws -> TaskRow {
+        if let (template, day) = CoreTaskStore.forecastKey(id) {
+            var row = try store.task(template)
+            row.repeatBadge = .forecast(templateID: template, occurrence: day)
+            return row
+        }
+        return try store.task(id)
     }
 
     /// 排期或截止日改完后，开始日晚于截止日的逐个提示（B2 §8 第 2 条）。

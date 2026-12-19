@@ -29,24 +29,40 @@ pub(crate) struct Applied {
 /// 排序值的最小间隔：插值比这更密时重排当前列表（design.md §3）。
 const MIN_GAP: f64 = 1e-6;
 
-struct Ctx<'a> {
-    conn: &'a Connection,
-    group: undo::Group,
-    today: Day,
-    now: i64,
+pub(crate) struct Ctx<'a> {
+    pub(crate) conn: &'a Connection,
+    pub(crate) group: undo::Group,
+    pub(crate) today: Day,
+    pub(crate) now: i64,
     log_mode: LogMode,
     /// 本命令改动过的项，按首次改动的顺序。
-    touched: Vec<String>,
+    pub(crate) touched: Vec<String>,
     /// 直接新建或改动的领域、分组标题。
     lists: Vec<ListKey>,
+    /// 成员推导看不出来、但内容变了的系统视图（重复规则改变了计划视图的预测行）。
+    pub(crate) views: Vec<View>,
 }
 
 impl<'a> Ctx<'a> {
+    /// 系统维护（DayClock 补生成）也用这套写入工具；调用方不记录撤销组。
+    pub(crate) fn new(conn: &'a Connection, label: &'static str, today: Day) -> Self {
+        Ctx {
+            conn,
+            group: undo::Group::new(label),
+            today,
+            now: now_ms(),
+            log_mode: LogMode::default(),
+            touched: Vec::new(),
+            lists: Vec::new(),
+            views: Vec::new(),
+        }
+    }
+
     fn today(&self) -> String {
         self.today.to_string()
     }
 
-    fn touch(&mut self, id: &str) -> Result<(), CoreError> {
+    pub(crate) fn touch(&mut self, id: &str) -> Result<(), CoreError> {
         self.group.touch(self.conn, "items", id)?;
         if !self.touched.iter().any(|t| t == id) {
             self.touched.push(id.to_owned());
@@ -55,7 +71,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// 改一行的若干列：值都没变时不写，版本号也不动；否则 `version + 1`、`updated_at = now`。
-    fn set(&mut self, id: &str, cols: &[(&str, Value)]) -> Result<(), CoreError> {
+    pub(crate) fn set(&mut self, id: &str, cols: &[(&str, Value)]) -> Result<(), CoreError> {
         self.touch(id)?;
         let sets: Vec<String> = cols
             .iter()
@@ -79,7 +95,7 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    fn item(&self, id: &str) -> Result<views::Loaded, CoreError> {
+    pub(crate) fn item(&self, id: &str) -> Result<views::Loaded, CoreError> {
         let item = views::load_one(self.conn, id, self.today)?;
         if item.deleted() {
             return Err(CoreError::NotFound { id: id.to_owned() });
@@ -87,7 +103,7 @@ impl<'a> Ctx<'a> {
         Ok(item)
     }
 
-    fn next_sort(&self) -> Result<f64, CoreError> {
+    pub(crate) fn next_sort(&self) -> Result<f64, CoreError> {
         Ok(self.conn.query_row(
             "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items",
             [],
@@ -132,6 +148,14 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::Nudge { ids, .. }
         | Command::Delete { ids }
         | Command::Restore { ids, .. } => ids.clone(),
+        Command::SetRepeat { id, .. }
+        | Command::EditRepeat { id, .. }
+        | Command::CreateNextOccurrence { id }
+        | Command::SkipOccurrence { id, .. }
+        | Command::CompleteOccurrence { id, .. } => vec![id.clone()],
+        Command::PauseRepeat { ids }
+        | Command::ResumeRepeat { ids, .. }
+        | Command::StopRepeat { ids } => ids.clone(),
         _ => Vec::new(),
     }
 }
@@ -164,6 +188,7 @@ pub(crate) fn run(
         }
     }
     let ids = targets(command);
+    crate::repeat::check(conn, command, &ids, today)?;
     // ⇧⌘Y 不带 ID：变更前成员要取将被归档的项，否则通知漏掉它们离开的今天、随时和项目。
     let watched = match command {
         Command::LogCompleted => pending_log(conn)?,
@@ -178,12 +203,14 @@ pub(crate) fn run(
         log_mode,
         touched: Vec::new(),
         lists: Vec::new(),
+        views: Vec::new(),
     };
     let created = apply(&mut ctx, command)?;
     let Ctx {
         group,
         touched,
         lists,
+        views: extra_views,
         ..
     } = ctx;
     let mut all = ids.clone();
@@ -201,7 +228,13 @@ pub(crate) fn run(
     for id in &touched {
         index_item(conn, id)?;
     }
-    let (views, lists) = views::affected([&before, &after], &lists);
+    let (mut views, lists) = views::affected([&before, &after], &lists);
+    for v in extra_views {
+        if !views.contains(&v) {
+            views.push(v);
+        }
+    }
+    views.sort_by_key(|v| views::view_rank(*v));
     // 通知里的 ID：命令参数在前（按参数顺序），其余随之改动的项（重排、新建）在后。
     let mut out = ids;
     for id in touched {
@@ -441,6 +474,14 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             }
             Ok(None)
         }
+        Command::SetRepeat { .. }
+        | Command::EditRepeat { .. }
+        | Command::PauseRepeat { .. }
+        | Command::ResumeRepeat { .. }
+        | Command::StopRepeat { .. }
+        | Command::CreateNextOccurrence { .. }
+        | Command::SkipOccurrence { .. }
+        | Command::CompleteOccurrence { .. } => crate::repeat::apply(ctx, command),
         Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
     }
 }
@@ -549,13 +590,20 @@ fn set_deadline(
 
 /// 完成或取消：记录关闭时刻、关闭日和当时的入日志模式；立即模式同一事务入日志（§2.3）。
 /// 已关闭的项不改：完成与取消互不覆盖，重开走 `Reopen`。
-fn close(
+pub(crate) fn close(
     ctx: &mut Ctx<'_>,
     ids: &[String],
     status: ItemStatus,
 ) -> Result<Option<String>, CoreError> {
     for id in ids {
         let item = ctx.item(id)?;
+        // 勾选模板等于完成最近一期，模板本身不关闭（design.md §4.3）。
+        if item.template() {
+            if status == ItemStatus::Completed {
+                crate::repeat::complete_template(ctx, id)?;
+            }
+            continue;
+        }
         if item.row.status != ItemStatus::Open {
             continue;
         }
@@ -574,6 +622,7 @@ fn close(
                 ("logged_at", logged),
             ],
         )?;
+        crate::repeat::after_close(ctx, &item, status)?;
     }
     Ok(None)
 }

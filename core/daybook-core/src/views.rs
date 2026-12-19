@@ -26,6 +26,8 @@ struct Parent {
     gone: bool,
     bucket: String,
     start_date: Option<Day>,
+    /// 父项目是重复模板：子项属于模板子树，不进活动列表。
+    template: bool,
 }
 
 /// 一行加上推导所需的全部事实。
@@ -54,6 +56,10 @@ impl Loaded {
 
     pub(crate) fn project(&self) -> bool {
         self.project
+    }
+
+    pub(crate) fn template(&self) -> bool {
+        self.template
     }
 
     pub(crate) fn start_day(&self) -> Option<Day> {
@@ -85,6 +91,9 @@ impl Loaded {
     fn system_views(&self, today: Day) -> Vec<View> {
         let r = &self.row;
         if self.deleted || self.template {
+            return Vec::new();
+        }
+        if self.parent.as_ref().is_some_and(|p| p.template) {
             return Vec::new();
         }
         if r.trashed {
@@ -155,7 +164,8 @@ impl Loaded {
     /// 所在的领域、项目、分组标题列表：已归档和回收的项不在容器的活动列表里。
     fn lists(&self) -> Vec<ListKey> {
         let r = &self.row;
-        if self.deleted || self.template || r.trashed || r.logged {
+        // 模板留在所属容器里（显示为模板行，可在那里编辑），不进系统视图。
+        if self.deleted || r.trashed || r.logged {
             return Vec::new();
         }
         if self.parent.as_ref().is_some_and(|p| p.gone) {
@@ -222,7 +232,12 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        i.sort_order, i.today_order, i.closed_at, i.version,
        p.id IS NOT NULL, p.status = 'open',
        (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
-       i.log_mode, COALESCE(p.title, a.title)
+       i.log_mode, COALESCE(p.title, a.title),
+       i.repeat_rule_id, i.occurrence_date,
+       (SELECT r.template_item_id FROM repeat_rules AS r WHERE r.id = i.repeat_rule_id),
+       COALESCE(p.is_template, 0),
+       CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
+         WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -250,15 +265,19 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             gone: r.get(24)?,
             bucket: r.get(25)?,
             start_date: day(r.get(26)?),
+            template: r.get(32)?,
         })
     } else {
         None
     };
     let kind: String = r.get(1)?;
+    let id: String = r.get(0)?;
+    let template: bool = r.get(17)?;
+    let repeat = crate::repeat::info(&id, r.get(33)?, r.get(29)?, r.get(30)?, r.get(31)?);
     Ok(Loaded {
         project: kind == "project",
         row: ItemRow {
-            id: r.get(0)?,
+            id,
             kind,
             title: r.get(2)?,
             notes: r.get(3)?,
@@ -276,9 +295,10 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             in_today: false,
             overdue: false,
             version: r.get(21)?,
+            repeat,
         },
         deleted: r.get(16)?,
-        template: r.get(17)?,
+        template,
         start_date: day(start),
         evening,
         deadline: day(deadline),
@@ -464,7 +484,11 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             }
             sections
         }
-        ViewKey::System(View::Upcoming) => upcoming(rows, today),
+        ViewKey::System(View::Upcoming) => {
+            let mut sections = upcoming(rows, today);
+            crate::repeat::add_forecasts(conn, &mut sections, today)?;
+            sections
+        }
         ViewKey::System(View::Logbook) => {
             // 按关闭日（不是归档日）分组，组内按关闭时间倒序（§2.3）。
             rows.sort_by(|a, b| {
@@ -630,13 +654,14 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         // 休眠项目隐藏于侧栏；关闭、回收的项目也不在（§2.1、§2.2）。
         if r.status != ItemStatus::Open
             || r.trashed
+            || p.template
             || Loaded::dormant(bucket_of(&r.when), p.start_date, today)
         {
             continue;
         }
-        let children = all
-            .iter()
-            .filter(|c| c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed);
+        let children = all.iter().filter(|c| {
+            c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed && !c.template
+        });
         let (mut open, mut completed) = (0, 0);
         for c in children {
             match c.row.status {

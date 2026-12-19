@@ -19,6 +19,7 @@ use daybook_core::{
     ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope, Section,
     SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
+use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
 use clock::HandleClock;
 pub use clock::SystemClock;
@@ -109,6 +110,13 @@ pub struct FfiItemRow {
     pub in_today: bool,
     pub overdue: bool,
     pub version: i64,
+    /// `template` / `copy` / `forecast`（计划视图里尚未生成的期次）；普通项为空。
+    pub repeat_kind: Option<String>,
+    pub repeat_rule_id: Option<String>,
+    /// 模板 ID：副本、预测行跳转到模板，预测行的命令也作用于它。
+    pub repeat_template_id: Option<String>,
+    /// 期次键（名义重复日），副本和预测行才有。
+    pub occurrence_date: Option<String>,
 }
 
 impl From<ItemRow> for FfiItemRow {
@@ -119,7 +127,12 @@ impl From<ItemRow> for FfiItemRow {
             When::Someday => ("someday", None, false),
             When::On { date, evening } => ("dated", Some(date), evening),
         };
+        let repeat = r.repeat.clone();
         FfiItemRow {
+            repeat_kind: repeat.as_ref().map(|x| x.kind.as_str().into()),
+            repeat_rule_id: repeat.as_ref().map(|x| x.rule_id.clone()),
+            repeat_template_id: repeat.as_ref().map(|x| x.template_id.clone()),
+            occurrence_date: repeat.and_then(|x| x.occurrence_date),
             id: r.id,
             kind: r.kind,
             title: r.title,
@@ -323,8 +336,142 @@ pub enum FfiCommand {
         ids: Vec<String>,
         to: Option<String>,
     },
+    /// 设置重复：任务或项目变成模板。
+    SetRepeat {
+        id: String,
+        spec: FfiRepeatSpec,
+    },
+    /// 改规则（`id` 是模板或副本），不能批量。
+    EditRepeat {
+        id: String,
+        spec: FfiRepeatSpec,
+    },
+    PauseRepeat {
+        ids: Vec<String>,
+    },
+    /// `next`：完成后模式取消后恢复时选的下一日，默认今天。
+    ResumeRepeat {
+        ids: Vec<String>,
+        next: Option<String>,
+    },
+    /// 模板转普通项，保留已有副本。
+    StopRepeat {
+        ids: Vec<String>,
+    },
+    CreateNextOccurrence {
+        id: String,
+    },
+    /// 跳过期次 `date`（期次键）。
+    SkipOccurrence {
+        id: String,
+        date: String,
+    },
+    /// 勾选预测行：按期次键取出或建立副本并完成，返回副本 ID。
+    CompleteOccurrence {
+        id: String,
+        date: String,
+    },
     Undo,
     Redo,
+}
+
+/// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
+/// 可含 `UNTIL` 或 `COUNT`；`lead_days` 仅固定日程（有值时重复日是截止日）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatSpec {
+    pub mode: String,
+    pub rrule: String,
+    pub anchor: Option<String>,
+    pub lead_days: Option<i64>,
+    pub reminder_time: Option<String>,
+}
+
+/// 一条重复规则。`state`：`active` / `waiting` / `paused` / `stopped`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatRule {
+    pub id: String,
+    pub template_id: String,
+    pub state: String,
+    pub mode: String,
+    pub rrule: String,
+    pub anchor_date: String,
+    pub lead_days: Option<i64>,
+    pub reminder_time: Option<String>,
+    pub until_date: Option<String>,
+    pub remaining_count: Option<i64>,
+    pub next_date: Option<String>,
+}
+
+impl From<RepeatRule> for FfiRepeatRule {
+    fn from(r: RepeatRule) -> Self {
+        FfiRepeatRule {
+            id: r.id,
+            template_id: r.template_id,
+            state: r.state.as_str().into(),
+            mode: r.mode.as_str().into(),
+            rrule: r.rrule,
+            anchor_date: r.anchor_date,
+            lead_days: r.lead_days,
+            reminder_time: r.reminder_time,
+            until_date: r.until_date,
+            remaining_count: r.remaining_count,
+            next_date: r.next_date,
+        }
+    }
+}
+
+/// 预览的一次：期次、出现日与截止日。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatPreview {
+    pub occurrence_date: String,
+    pub appear: String,
+    pub deadline: Option<String>,
+}
+
+impl From<RepeatPreview> for FfiRepeatPreview {
+    fn from(p: RepeatPreview) -> Self {
+        FfiRepeatPreview {
+            occurrence_date: p.occurrence_date,
+            appear: p.appear,
+            deadline: p.deadline,
+        }
+    }
+}
+
+/// 尚未生成的期次（提醒排期用），期次键是 `(rule_id, occurrence_date)`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiOccurrence {
+    pub rule_id: String,
+    pub template_id: String,
+    pub title: String,
+    pub occurrence_date: String,
+    pub appear: String,
+    pub deadline: Option<String>,
+    pub reminder_time: Option<String>,
+}
+
+impl From<Occurrence> for FfiOccurrence {
+    fn from(o: Occurrence) -> Self {
+        FfiOccurrence {
+            rule_id: o.rule_id,
+            template_id: o.template_id,
+            title: o.title,
+            occurrence_date: o.occurrence_date,
+            appear: o.appear,
+            deadline: o.deadline,
+            reminder_time: o.reminder_time,
+        }
+    }
+}
+
+fn repeat_spec(spec: FfiRepeatSpec) -> Result<RepeatSpec, FfiError> {
+    Ok(RepeatSpec {
+        mode: RepeatMode::parse(&spec.mode).ok_or_else(|| unknown("repeat mode", &spec.mode))?,
+        rrule: spec.rrule,
+        anchor: spec.anchor,
+        lead_days: spec.lead_days,
+        reminder_time: spec.reminder_time,
+    })
 }
 
 /// 命令期望的对象版本（design.md §2.1）：界面读到的 `FfiItemRow.version`。
@@ -764,6 +911,53 @@ impl DaybookCore {
     pub fn restore(&self, path: String) -> Result<FfiChange, FfiError> {
         Ok((&self.writing(|core| core.restore(Path::new(&path)))?).into())
     }
+
+    /// 模板或副本的重复规则；普通项返回 `not_found`。
+    pub fn repeat_rule(&self, id: String) -> Result<FfiRepeatRule, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .repeat_rule(&id)?
+            .into())
+    }
+
+    /// 一条规则已生成的副本（含已关闭、垃圾箱里的），按期次。
+    pub fn repeat_copies(&self, rule_id: String) -> Result<Vec<FfiItemRow>, FfiError> {
+        let rows = self
+            .core
+            .lock()
+            .expect("core lock")
+            .repeat_copies(&rule_id)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 「重复任务」列表：未回收的模板。
+    pub fn repeat_templates(&self) -> Result<Vec<FfiItemRow>, FfiError> {
+        let rows = self.core.lock().expect("core lock").repeat_templates()?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// RepeatPicker 实时预览：固定日程最多 4 次；完成后模式一次（今天完成 → 下次）。
+    pub fn repeat_preview(&self, spec: FfiRepeatSpec) -> Result<Vec<FfiRepeatPreview>, FfiError> {
+        let spec = repeat_spec(spec)?;
+        let p = self.core.lock().expect("core lock").repeat_preview(&spec)?;
+        Ok(p.into_iter().map(Into::into).collect())
+    }
+
+    /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未生成也未跳过的期次。
+    pub fn occurrences_between(
+        &self,
+        from: String,
+        to: String,
+    ) -> Result<Vec<FfiOccurrence>, FfiError> {
+        let o = self
+            .core
+            .lock()
+            .expect("core lock")
+            .occurrences_between(&from, &to)?;
+        Ok(o.into_iter().map(Into::into).collect())
+    }
 }
 
 impl DaybookCore {
@@ -1017,6 +1211,20 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             ids,
             to: to.as_deref().map(list_target).transpose()?,
         },
+        FfiCommand::SetRepeat { id, spec } => Command::SetRepeat {
+            id,
+            spec: repeat_spec(spec)?,
+        },
+        FfiCommand::EditRepeat { id, spec } => Command::EditRepeat {
+            id,
+            spec: repeat_spec(spec)?,
+        },
+        FfiCommand::PauseRepeat { ids } => Command::PauseRepeat { ids },
+        FfiCommand::ResumeRepeat { ids, next } => Command::ResumeRepeat { ids, next },
+        FfiCommand::StopRepeat { ids } => Command::StopRepeat { ids },
+        FfiCommand::CreateNextOccurrence { id } => Command::CreateNextOccurrence { id },
+        FfiCommand::SkipOccurrence { id, date } => Command::SkipOccurrence { id, date },
+        FfiCommand::CompleteOccurrence { id, date } => Command::CompleteOccurrence { id, date },
         FfiCommand::Undo => Command::Undo,
         FfiCommand::Redo => Command::Redo,
     })

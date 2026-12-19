@@ -82,7 +82,12 @@ private final class Replayer {
                     XCTAssertEqual(got.closedDay, want["closed_day"] as? String, at)
                 }
             } else if let key = step["view"] as? String {
-                try checkSections(core.view(key: resolve(key)), step["expect_sections"] as! [[String: Any]], at)
+                let sections = try core.view(key: resolve(key))
+                if let filter = step["expect_rows_where"] as? [String: Any] {
+                    try checkDates(sections, filter, step, at)
+                } else {
+                    checkSections(sections, step["expect_sections"] as! [[String: Any]], at)
+                }
             } else if let want = step["expect_history"] as? [String: Any] {
                 let h = core.history()
                 XCTAssertEqual(h.canUndo, want["can_undo"] as? Bool, at)
@@ -98,6 +103,7 @@ private final class Replayer {
                 let got: [String: Any] = [
                     "day_changed": report.dayChanged, "previous_day": report.previousDay ?? NSNull(),
                     "today": report.today, "archived": report.archived,
+                    "generated": report.generated, "generated_count": report.generated.count,
                 ]
                 for (field, want) in step["expect_report"] as? [String: Any] ?? [:] {
                     XCTAssertTrue(same(got[field], want), "\(at): report \(field) \(String(describing: got[field])), expected \(want)")
@@ -145,6 +151,19 @@ private final class Replayer {
         }
     }
 
+    /// 按字段筛出的行，按显示顺序比较开始日；可把第一行的 ID 存成别名。
+    private func checkDates(_ sections: [FfiSection], _ filter: [String: Any], _ step: [String: Any], _ at: String) throws {
+        let rows = sections.flatMap(\.rows).filter { row in
+            let got = Self.json(row)
+            return filter.allSatisfy { same(got[$0.key] ?? NSNull(), $0.value) }
+        }
+        let want = (step["expect_dates"] as? [String]) ?? []
+        XCTAssertEqual(rows.map { $0.startDate ?? "" }, want, "\(at): rows where \(filter)")
+        if let alias = step["save_first_id_as"] as? String {
+            aliases[alias] = try XCTUnwrap(rows.first?.id, "\(at): no row to save")
+        }
+    }
+
     /// 行字段的名字与 FfiItemRow / 样例一致。
     private static func json(_ r: FfiItemRow) -> [String: Any] {
         func opt(_ s: String?) -> Any { s ?? NSNull() }
@@ -155,6 +174,8 @@ private final class Replayer {
             "heading_id": opt(r.headingId), "container_title": opt(r.containerTitle),
             "closed_day": opt(r.closedDay), "logged": r.logged, "trashed": r.trashed,
             "in_today": r.inToday, "overdue": r.overdue,
+            "repeat_kind": opt(r.repeatKind), "repeat_rule_id": opt(r.repeatRuleId),
+            "repeat_template_id": opt(r.repeatTemplateId), "occurrence_date": opt(r.occurrenceDate),
         ]
     }
 
@@ -165,6 +186,7 @@ private final class Replayer {
         case let (g as Bool, w as Bool): g == w
         case let (g as Bool, w as NSNumber): g == w.boolValue
         case let (g as [String], w as [Any]): g == strings(w)
+        case let (g as Int, w as NSNumber): g == w.intValue
         default: false
         }
     }
@@ -190,6 +212,17 @@ private final class Replayer {
         case "todo.delete": command = .delete(ids: ids)
         case "todo.restore": command = .restore(ids: ids, to: opt("to"))
         case "todo.log_completed": command = .logCompleted
+        case "when.set": command = .setWhen(ids: ids, when: "on", date: opt("date"))
+        case "repeat.set", "repeat.edit":
+            let spec = FfiRepeatSpec(mode: text("mode"), rrule: text("rrule"), anchor: opt("anchor"),
+                                     leadDays: (a["lead_days"] as? NSNumber)?.int64Value, reminderTime: opt("reminder_time"))
+            command = a["command"] as? String == "repeat.set" ? .setRepeat(id: text("id"), spec: spec) : .editRepeat(id: text("id"), spec: spec)
+        case "repeat.pause": command = .pauseRepeat(ids: ids)
+        case "repeat.resume": command = .resumeRepeat(ids: ids, next: opt("next"))
+        case "repeat.stop": command = .stopRepeat(ids: ids)
+        case "repeat.create_next": command = .createNextOccurrence(id: text("id"))
+        case "repeat.skip": command = .skipOccurrence(id: text("id"), date: text("date"))
+        case "repeat.complete_occurrence": command = .completeOccurrence(id: text("id"), date: text("date"))
         case "edit.undo": command = .undo
         case "edit.redo": command = .redo
         case let other:

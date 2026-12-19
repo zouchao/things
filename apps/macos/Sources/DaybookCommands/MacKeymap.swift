@@ -144,6 +144,13 @@ public struct MacKeymap: Sendable {
         "todo.reorder": "drag and drop with neighbour IDs; ⌘↑/⌘↓ are todo.move_up/down",
         "when.set": "a date picked in Jump Start or a drop on an Upcoming day/month; no key of its own",
         "deadline.clear": "the clear button in the deadline picker; no key in §7",
+        "repeat.edit": "⇧⌘R on a template or copy opens the same RepeatPicker; menu item; no key in §7",
+        "repeat.pause": "template card and row menu (ui-design §5.7); no key in §7",
+        "repeat.resume": "template card and row menu (ui-design §5.7); no key in §7",
+        "repeat.stop": "template card and row menu, after a confirmation (ui-design §5.7); no key in §7",
+        "repeat.create_next": "template card, Upcoming and the Repeating list (requirements §2.4); no key in §7",
+        "repeat.skip": "row menu on an upcoming occurrence; no key in §7",
+        "repeat.complete_occurrence": "checking a forecast row or ⌘K on it (ui-design §5.1); no key of its own",
     ]
 
     private static func c(_ s: String, _ m: Modifiers = []) -> KeyChord { KeyChord(.character(s), m) }

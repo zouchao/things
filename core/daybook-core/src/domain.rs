@@ -223,6 +223,8 @@ pub struct ItemRow {
     pub overdue: bool,
     /// 乐观并发：命令带上这个版本，别处改过时返回 `conflict`（design.md §2.1）。
     pub version: i64,
+    /// 重复：模板、副本或计划视图里的预测行；普通项为 `None`（requirements §2.4）。
+    pub repeat: Option<crate::RepeatInfo>,
 }
 
 /// 列表里的分组。

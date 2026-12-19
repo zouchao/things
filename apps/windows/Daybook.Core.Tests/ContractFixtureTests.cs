@@ -53,7 +53,13 @@ public class ContractFixtureTests
                 else if (step.TryGetProperty("query", out var view))
                     CheckRows(core.Query(view.GetString()!), step.GetProperty("expect_rows"), at);
                 else if (step.TryGetProperty("view", out var key))
-                    CheckSections(core.View(Resolve(key.GetString()!)), step.GetProperty("expect_sections"), at);
+                {
+                    var sections = core.View(Resolve(key.GetString()!));
+                    if (step.TryGetProperty("expect_rows_where", out var filter))
+                        CheckDates(sections, filter, step, at);
+                    else
+                        CheckSections(sections, step.GetProperty("expect_sections"), at);
+                }
                 else if (step.TryGetProperty("expect_history", out var history))
                 {
                     var h = core.History();
@@ -78,6 +84,8 @@ public class ContractFixtureTests
                                 "previous_day" => field.Value.GetString() == report.PreviousDay,
                                 "today" => field.Value.GetString() == report.Today,
                                 "archived" => Resolve(field.Value).SequenceEqual(report.Archived),
+                                "generated" => Resolve(field.Value).SequenceEqual(report.Generated),
+                                "generated_count" => field.Value.GetInt32() == report.Generated.Length,
                                 _ => throw new Xunit.Sdk.XunitException($"{at}: unknown report field {field.Name}"),
                             };
                             Assert.True(ok, $"{at}: report {field.Name}");
@@ -153,6 +161,18 @@ public class ContractFixtureTests
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
                 case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
                 case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;
+                case "when.set": command = new FfiCommand.SetWhen(Ids(), "on", Opt("date")); break;
+                case "repeat.set" or "repeat.edit":
+                    long? lead = a.TryGetProperty("lead_days", out var l) ? l.GetInt64() : null;
+                    var spec = new FfiRepeatSpec(Text("mode"), Text("rrule"), Opt("anchor"), lead, Opt("reminder_time"));
+                    command = id == "repeat.set" ? new FfiCommand.SetRepeat(Text("id"), spec) : new FfiCommand.EditRepeat(Text("id"), spec);
+                    break;
+                case "repeat.pause": command = new FfiCommand.PauseRepeat(Ids()); break;
+                case "repeat.resume": command = new FfiCommand.ResumeRepeat(Ids(), Opt("next")); break;
+                case "repeat.stop": command = new FfiCommand.StopRepeat(Ids()); break;
+                case "repeat.create_next": command = new FfiCommand.CreateNextOccurrence(Text("id")); break;
+                case "repeat.skip": command = new FfiCommand.SkipOccurrence(Text("id"), Text("date")); break;
+                case "repeat.complete_occurrence": command = new FfiCommand.CompleteOccurrence(Text("id"), Text("date")); break;
                 case "edit.undo": command = new FfiCommand.Undo(); break;
                 case "edit.redo": command = new FfiCommand.Redo(); break;
                 default: throw new Xunit.Sdk.XunitException($"{at}: unknown command id `{id}`");
@@ -208,6 +228,18 @@ public class ContractFixtureTests
             }
         }
 
+        /// 按字段筛出的行，按显示顺序比较开始日；可把第一行的 ID 存成别名。
+        private void CheckDates(FfiSection[] sections, JsonElement filter, JsonElement step, string at)
+        {
+            var rows = sections.SelectMany(s => s.Rows)
+                .Where(r => filter.EnumerateObject().All(f => Field(r, f.Name) == Resolve(f.Value.GetString()!)))
+                .ToArray();
+            var want = step.GetProperty("expect_dates").EnumerateArray().Select(d => d.GetString()).ToArray();
+            Same(want!, rows.Select(r => r.StartDate ?? "").ToArray(), $"{at}: rows where {filter}");
+            if (step.TryGetProperty("save_first_id_as", out var alias))
+                _aliases[alias.GetString()!] = rows.FirstOrDefault()?.Id ?? throw new Xunit.Sdk.XunitException($"{at}: no row to save");
+        }
+
         /// 行字段的名字与 FfiItemRow / 样例一致。
         private static string? Field(FfiItemRow r, string field) => field switch
         {
@@ -216,6 +248,8 @@ public class ContractFixtureTests
             "deadline" => r.Deadline, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
             "container_title" => r.ContainerTitle, "closed_day" => r.ClosedDay, "logged" => B(r.Logged),
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
+            "repeat_kind" => r.RepeatKind, "repeat_rule_id" => r.RepeatRuleId,
+            "repeat_template_id" => r.RepeatTemplateId, "occurrence_date" => r.OccurrenceDate,
             _ => throw new Xunit.Sdk.XunitException($"unknown row field {field}"),
         };
 

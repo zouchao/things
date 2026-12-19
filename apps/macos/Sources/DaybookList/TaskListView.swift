@@ -90,6 +90,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onError: ((Error) -> Void)?
     /// 选中变化：窗口据此刷新工具栏按钮的可用状态。
     public var onSelectionChange: (() -> Void)?
+    /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
+    public var onOpenTemplate: ((TaskID) -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
@@ -221,6 +223,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
+        rowView.repeatStyle = model.rows[row].repeatStyle
         return rowView
     }
 
@@ -407,6 +410,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
     }
 
+    func cardDidRequestTemplate(_ id: TaskID) {
+        guard let template = tasks[id]?.repeatBadge?.templateID else { return }
+        onOpenTemplate?(template)
+    }
+
     func cardDidRequestMove(_ id: TaskID) {
         requestMove()
     }
@@ -571,9 +579,18 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         let target: TaskStatus = cancel ? .canceled : .completed
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
+        // 命令提交后列表立刻重查，预测行会被副本替换：先记下第一行。
+        let firstRow = ids.first.flatMap { tasks[$0] }
         run { try store.setStatus(ids, allDone ? .open : target) }
-        if let first = ids.first, let title = tasks[first]?.title {
-            let text = if allDone {
+        if let firstRow {
+            let title = firstRow.title
+            // 计划里勾选副本、预测行：提示提前完成了哪一期（§5.1），可撤销。
+            let early = firstRow.repeatBadge?.occurrence.flatMap { day in
+                !allDone && !cancel && ids.count == 1 && day > (store.today) ? day : nil
+            }
+            let text = if let early {
+                L10n.format("repeat.completed_early", RowFormat.monthDay(early))
+            } else if allDone {
                 L10n.format("announce.reopened", title)
             } else if ids.count > 1 {
                 L10n.format(cancel ? "announce.canceled_many" : "announce.completed_many", ids.count)
