@@ -404,7 +404,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             if edit.isNew {
                 // 第一次有内容才入库（UX01：空白新建不存、不占撤销）。
                 let id = try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                // create 会同步发出变更通知：重查已经把表格刷新成"真实行 + 占位行"两行，
+                // adopt 随后删掉占位行。行数变了必须通知表格，否则它按旧行数排版，读到不存在的行就越界。
+                let before = model.rows.count
                 model.adopt(pending: edit.id, as: id)
+                if model.rows.count != before { reloadPreservingScroll() }
             } else {
                 try store.edit(edit.id, title: edit.title, notes: edit.notes)
             }
