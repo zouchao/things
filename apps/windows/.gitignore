@@ -1,0 +1,6 @@
+# 生成的绑定和构建产物不提交（与 apps/macos 一致），由 scripts/csharp-binding-smoke.sh 重建
+Generated/
+.tools/
+bin/
+obj/
+TestResults/

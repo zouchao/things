@@ -7,7 +7,7 @@ final class Recorder: ChangeListener, @unchecked Sendable {
 
 let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
 let recorder = Recorder()
-core.subscribe(listener: recorder)
+_ = core.subscribe(listener: recorder)
 
 let id = try core.createTodo(title: "买猫粮")
 try core.complete(ids: [id])

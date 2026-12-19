@@ -1,0 +1,6 @@
+# 固定用 rustup 的官方 stable：它的标准库按较低的 macOS 最低版本预编译，
+# 并且支持 rustup target add 的交叉编译目标（Homebrew 的 rust 两样都不满足）。
+[toolchain]
+channel = "1.97.1"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+components = ["rustfmt", "clippy"]
