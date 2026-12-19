@@ -493,7 +493,7 @@ pub fn command_catalog() -> FfiCommandCatalog {
 /// 全部稳定错误码。Swift / C# 的本地化表按 `error.<code>` 提供文案，测试用它检查没有漏翻。
 #[uniffi::export]
 pub fn error_codes() -> Vec<String> {
-    const ALL: [ErrorCode; 9] = [
+    const ALL: [ErrorCode; 10] = [
         ErrorCode::NotFound,
         ErrorCode::Storage,
         ErrorCode::SchemaTooNew,
@@ -503,6 +503,7 @@ pub fn error_codes() -> Vec<String> {
         ErrorCode::SnapshotInvalid,
         ErrorCode::InvalidArgument,
         ErrorCode::RestoreTargetMissing,
+        ErrorCode::ExternalAddDisabled,
     ];
     // 穷举 match：核心新增错误码时这里编译失败，提醒把它加进 ALL 并补上两端的文案。
     let _exhaustive = |c: ErrorCode| match c {
@@ -514,7 +515,8 @@ pub fn error_codes() -> Vec<String> {
         | ErrorCode::Conflict
         | ErrorCode::SnapshotInvalid
         | ErrorCode::InvalidArgument
-        | ErrorCode::RestoreTargetMissing => (),
+        | ErrorCode::RestoreTargetMissing
+        | ErrorCode::ExternalAddDisabled => (),
     };
     ALL.iter().map(|c| c.as_str().to_owned()).collect()
 }

@@ -17,6 +17,8 @@ pub enum ErrorCode {
     InvalidArgument,
     /// 从垃圾箱恢复时原归属已不存在：界面让用户选新归属或无项目后重发（UX08）。
     RestoreTargetMissing,
+    /// 外部入口（URL scheme、CLI）要新建任务，但设置里没有打开「允许外部添加」。
+    ExternalAddDisabled,
 }
 
 impl ErrorCode {
@@ -32,6 +34,7 @@ impl ErrorCode {
             ErrorCode::SnapshotInvalid => "snapshot_invalid",
             ErrorCode::InvalidArgument => "invalid_argument",
             ErrorCode::RestoreTargetMissing => "restore_target_missing",
+            ErrorCode::ExternalAddDisabled => "external_add_disabled",
         }
     }
 }
@@ -67,6 +70,8 @@ pub enum CoreError {
     /// 这些项的原项目、分组标题或领域已不存在。
     #[error("original list of {ids:?} no longer exists; choose where to restore")]
     RestoreTargetMissing { ids: Vec<String> },
+    #[error("external add is turned off; enable it in Settings > Integrations")]
+    ExternalAddDisabled,
 }
 
 impl CoreError {
@@ -81,6 +86,7 @@ impl CoreError {
             CoreError::Invalid { .. } => ErrorCode::InvalidArgument,
             CoreError::RestoreTargetMissing { .. } => ErrorCode::RestoreTargetMissing,
             CoreError::SnapshotInvalid { .. } => ErrorCode::SnapshotInvalid,
+            CoreError::ExternalAddDisabled => ErrorCode::ExternalAddDisabled,
         }
     }
 

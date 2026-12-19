@@ -11,6 +11,7 @@ use crate::domain::{
     CreateTarget, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ViewKey,
     WhenInput,
 };
+use crate::quick_entry;
 use crate::store::{bump_revision, index_item, now_ms};
 use crate::undo;
 use crate::views::{self, parse_day};
@@ -131,7 +132,8 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::Reorder { ids, .. }
         | Command::Nudge { ids, .. }
         | Command::Delete { ids }
-        | Command::Restore { ids, .. } => ids.clone(),
+        | Command::Restore { ids, .. }
+        | Command::JumpStart { ids, .. } => ids.clone(),
         _ => Vec::new(),
     }
 }
@@ -441,7 +443,33 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             }
             Ok(None)
         }
+        Command::QuickEntry(input) => quick_entry::create(ctx, input),
+        Command::JumpStart { ids, text } => quick_entry::jump_start(ctx, ids, text),
+        Command::CreateTodos {
+            text,
+            target,
+            after,
+        } => quick_entry::paste(ctx, text, target, after.as_deref()),
         Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
+    }
+}
+
+/// 录入命令（quick_entry.rs）在同一个事务、同一个撤销组里执行普通命令。
+impl quick_entry::Sink for Ctx<'_> {
+    fn conn(&self) -> &Connection {
+        self.conn
+    }
+
+    fn today(&self) -> Day {
+        self.today
+    }
+
+    fn run(&mut self, command: &Command) -> Result<Option<String>, CoreError> {
+        apply(self, command)
+    }
+
+    fn set_reminder(&mut self, id: &str, time: Option<&str>) -> Result<(), CoreError> {
+        self.set(id, &[("reminder_time", opt(time.map(str::to_owned)))])
     }
 }
 

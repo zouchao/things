@@ -4,7 +4,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use daybook_core::commands::{self, Milestone, Scope};
-use daybook_core::{Command, DayStep, ListTarget, NewTodo, Nudge, OrderList, WhenInput};
+use daybook_core::{
+    Command, CreateTarget, DayStep, ListTarget, NewTodo, Nudge, OrderList, WhenInput,
+};
 use serde_json::{json, Value};
 
 /// 核心的每个写命令变体各一个。`exhaustive` 里的 match 不带通配，
@@ -32,6 +34,9 @@ fn every_core_command() -> Vec<Command> {
             | Command::Nudge { .. }
             | Command::Delete { .. }
             | Command::Restore { .. }
+            | Command::QuickEntry(_)
+            | Command::JumpStart { .. }
+            | Command::CreateTodos { .. }
             | Command::Undo
             | Command::Redo => {}
         }
@@ -89,6 +94,16 @@ fn every_core_command() -> Vec<Command> {
             ids: ids(),
             to: None,
         },
+        Command::QuickEntry(Default::default()),
+        Command::JumpStart {
+            ids: ids(),
+            text: String::new(),
+        },
+        Command::CreateTodos {
+            text: String::new(),
+            target: CreateTarget::Inbox,
+            after: None,
+        },
         Command::Undo,
         Command::Redo,
     ];
@@ -135,6 +150,7 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::Nudge { .. }
                 | Command::Delete { .. }
                 | Command::Restore { .. }
+                | Command::JumpStart { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);
