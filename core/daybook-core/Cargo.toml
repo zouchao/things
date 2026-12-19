@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 caseless = "0.2"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.38", features = ["bundled", "backup"] }
 thiserror = "2"
 unicode-normalization = "0.1"
 uuid = { version = "1.29.3", features = ["v7"] }
