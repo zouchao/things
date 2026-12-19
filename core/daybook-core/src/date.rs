@@ -40,6 +40,21 @@ impl Day {
         let (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
         Day(days_from_civil(y, m, 1))
     }
+
+    /// 真实存在的年月日；2 月 30 日等返回 `None`。
+    pub(crate) fn from_ymd(y: i64, m: i64, d: i64) -> Option<Day> {
+        ((1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m))
+            .then(|| Day(days_from_civil(y, m, d)))
+    }
+
+    pub(crate) fn ymd(self) -> (i64, i64, i64) {
+        civil_from_days(self.0)
+    }
+
+    /// 星期几：0 = 周一 … 6 = 周日（1970-01-01 是周四）。
+    pub(crate) fn weekday(self) -> i64 {
+        (self.0 + 3).rem_euclid(7)
+    }
 }
 
 impl std::fmt::Display for Day {
@@ -53,7 +68,7 @@ fn is_leap(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
-fn days_in_month(y: i64, m: i64) -> i64 {
+pub(crate) fn days_in_month(y: i64, m: i64) -> i64 {
     match m {
         2 if is_leap(y) => 29,
         2 => 28,

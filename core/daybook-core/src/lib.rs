@@ -10,6 +10,7 @@ mod domain;
 mod error;
 mod migrations;
 mod ops;
+mod repeat;
 mod search;
 pub mod seed;
 mod store;
@@ -28,6 +29,7 @@ pub use domain::{
 };
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
+pub use repeat::repeat_dates;
 pub use search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
 pub use undo::{History, UNDO_LIMIT};
 
