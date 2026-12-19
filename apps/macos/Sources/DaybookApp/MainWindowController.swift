@@ -1,6 +1,8 @@
 // 主窗口（ui-design §3、UI01）：侧边栏 + 列表 + 底部工具栏。窗口控制器负责：
 // - 把 B4 的 FocusContext 填好（第一响应者、选中数、最上层弹窗、组字），CommandRouter 据此分派；
-// - 窗口宽度 < 760 时收起侧边栏，主列表最大 720 居中；
+// - 窗口尺寸只交给 AppKit 的自动保存；侧边栏的收起、展开只交给分栏视图（窄窗口自动收起、变宽自动展开，
+//   菜单 显示 ▸ 显示边栏 随时找回）。以前四套机制同时决定尺寸、互相打架，窗口总以最小尺寸打开、侧边栏丢失；
+// - 主列表最大 720 居中，但不限制窗口本身能拉多宽；
 // - 点到列表外（侧边栏、工具栏、空白处）时收起卡片并提交（B3 §7 第 8 条）；
 // - 弹窗：快速查找、移动、Jump Start（M1 简化版）、确认框。
 
@@ -30,20 +32,24 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public var onShortcutHelp: (() -> Void)?
     public var handler: AppCommandHandler!
 
-    public init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher, defaults: UserDefaults = .standard) {
+    public static let defaultContentSize = NSSize(width: 960, height: 640)
+
+    /// `frameAutosaveName` 为 nil 时不记忆窗口尺寸和侧边栏状态：冒烟测试用它。
+    /// 冒烟测试和正式应用共用 bundle ID，也就共用偏好；记下测试时的尺寸会留给用户。
+    public init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher, defaults: UserDefaults = .standard,
+                frameAutosaveName: String? = "DaybookMain") {
         self.store = store
         self.localizer = localizer
         self.dispatcher = dispatcher
         sidebar = SidebarController(store: store, defaults: defaults)
         list = TaskListController(store: store, view: .today)
-        let window = DaybookWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+        let window = DaybookWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
                                    styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                                    backing: .buffered, defer: false)
         window.title = "Daybook"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 560, height: 420) // ui-design §3
-        window.setFrameAutosaveName("DaybookMain")
         super.init(window: window)
         window.delegate = self
         window.onFirstResponderChange = { [weak self] responder in self?.firstResponderChanged(responder) }
@@ -71,12 +77,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         side.canCollapse = true
         split.addSplitViewItem(side)
         split.addSplitViewItem(NSSplitViewItem(viewController: content))
-        split.splitView.autosaveName = "DaybookSplit"
+        if let frameAutosaveName { split.splitView.autosaveName = "\(frameAutosaveName).split" }
         window.contentViewController = split
-        if !window.setFrameUsingName("DaybookMain") {
-            window.setContentSize(NSSize(width: 960, height: 640))
-            window.center()
-        }
+        // 装内容视图时窗口会按内容调整尺寸，所以先定回默认尺寸，再恢复上次记下的尺寸。
+        // 注意 setFrameAutosaveName 只登记名字、之后自动保存，不会恢复尺寸；恢复要靠 setFrameUsingName。
+        // 先恢复、后登记：先登记的话，上面这些调整会立刻写进偏好，把上次的尺寸覆盖掉。
+        window.setContentSize(Self.defaultContentSize)
+        let restored = frameAutosaveName.map { window.setFrameUsingName($0) } ?? false
+        if !restored { window.center() }
+        if let frameAutosaveName { window.setFrameAutosaveName(frameAutosaveName) }
 
         sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar() }
         sidebar.select(.today)
@@ -122,12 +131,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if !view.isDescendant(of: list.view) { list.collapseCard() }
     }
 
-    // MARK: 布局：窄窗口收起侧边栏（ui-design §3）
+    // MARK: 侧边栏（ui-design §3）
 
-    public func windowDidResize(_ notification: Notification) {
-        guard let width = window?.frame.width, let side = split.splitViewItems.first else { return }
-        let narrow = width < 760
-        if narrow != side.isCollapsed { side.animator().isCollapsed = narrow }
+    public var isSidebarCollapsed: Bool { split.splitViewItems.first?.isCollapsed ?? true }
+
+    /// 显示 / 隐藏边栏。转给分栏视图的原生动作，菜单 显示 ▸ 显示边栏 也走这里，侧边栏总能找回来。
+    @IBAction public func toggleSidebar(_ sender: Any?) {
+        split.toggleSidebar(sender)
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -384,13 +394,19 @@ final class ContentViewController: NSViewController {
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(listView)
         root.addSubview(toolbar)
-        let width = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
-        width.priority = .defaultHigh
+        // 列表在内容区里最宽 720、居中；内容区本身随窗口变宽。
+        // 以前"列表宽 = 内容区宽"是高优先级（750），和必需的"列表 ≤ 720"合起来，就把内容区钉死在 720，
+        // 窗口最宽只能到 720 + 侧边栏 320 = 1040，再也拉不宽。现在"列表宽 = 内容区宽"只是低优先级的偏好，
+        // 左右边距约束保证列表在内容区里：窗口更宽时列表停在 720 居中，内容区照样变宽。
+        let fill = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
+        fill.priority = .defaultLow
         NSLayoutConstraint.activate([
             listView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
             listView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            listView.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor),
+            listView.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor),
             listView.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
-            width,
+            fill,
             listView.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor),

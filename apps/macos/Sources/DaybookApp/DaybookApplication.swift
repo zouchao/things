@@ -24,12 +24,16 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     private var help: ShortcutHelpWindowController?
     /// `--smoke`：打开库、跑一遍完整流程后退出（开发包验证用，不显示窗口）。
     private let smoke: Bool
+    /// `--no-window-state`：正常启动，但不记忆窗口尺寸和侧边栏状态。冒烟脚本在后台启动应用时用它：
+    /// 测试和正式应用共用 bundle ID，也就共用偏好，不能把测试时的尺寸留给用户。
+    private let remembersWindowState: Bool
 
     public init(paths: AppPaths = .standard(), localizer: Localizer = .system,
                 arguments: [String] = CommandLine.arguments) {
         self.paths = paths
         self.localizer = localizer
         smoke = arguments.contains { $0.hasPrefix("--smoke") }
+        remembersWindowState = !smoke && !arguments.contains("--no-window-state")
         super.init()
     }
 
@@ -66,7 +70,9 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         let catalog = CommandCatalog.shared
         let keymap = MacKeymap.standard
         let dispatcher = KeyDispatcher(catalog: catalog, keymap: keymap)
-        let main = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher)
+        // 冒烟测试和正式应用共用 bundle ID 和偏好：测试时不记忆窗口尺寸，免得把测试的尺寸留给用户。
+        let main = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher,
+                                        frameAutosaveName: remembersWindowState ? "DaybookMain" : nil)
         self.main = main
         main.onSettings = { [weak self] in self?.showSettings() }
         main.onShortcutHelp = { [weak self] in self?.showHelp() }

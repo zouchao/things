@@ -235,3 +235,40 @@ final class RowFormatTests: XCTestCase {
         XCTAssertNil(inProject.containerTitle)
     }
 }
+
+/// 新任务入库时，核心的变更通知可能已经把真实行带进列表，于是同一个任务有占位行和真实行两行。
+/// 用户正在编辑的是占位行：要保留它（换成真实 ID），删掉重复的真实行；否则编辑中的单元格被删，
+/// 输入被打断，新任务也会排到别处、对不齐。
+final class AdoptPendingTests: XCTestCase {
+    private func model() -> TaskListModel {
+        TaskListModel(rows: [TaskListModel.Row(id: "a", title: "读苏轼传")])
+    }
+
+    func testWhenTheRealRowAlreadyArrivedTheEditedRowIsKeptAndTheDuplicateRemoved() {
+        var m = model()
+        m.insertPending(after: "a")
+        let pending = m.expandedID!
+        m.updateDraft(title: "买牛奶", notes: nil)
+        // 变更通知已经把真实行带进来（排在别处）
+        m.replace(with: TaskListModel(rows: [TaskListModel.Row(id: "real", title: "买牛奶"),
+                                             TaskListModel.Row(id: "a", title: "读苏轼传")]))
+        let pendingIndex = m.rows.firstIndex { $0.id == pending }!
+        let duplicateIndex = m.rows.firstIndex { $0.id == "real" }!
+
+        let removed = m.adopt(pending: pending, as: "real")
+
+        XCTAssertEqual(removed, duplicateIndex, "the duplicate real row is the one removed")
+        XCTAssertEqual(m.rows.map(\.id), ["a", "real"], "one row for the task, where the user was editing it")
+        XCTAssertEqual(m.rows.firstIndex { $0.id == "real" }, pendingIndex > duplicateIndex ? pendingIndex - 1 : pendingIndex)
+        XCTAssertEqual(m.expandedID, "real")
+        XCTAssertEqual(m.draft?.title, "买牛奶", "the draft carries on")
+    }
+
+    func testWhenTheRealRowHasNotArrivedThePendingRowIsRenamedInPlace() {
+        var m = model()
+        m.insertPending(after: "a")
+        let pending = m.expandedID!
+        XCTAssertNil(m.adopt(pending: pending, as: "real"), "nothing removed")
+        XCTAssertEqual(m.rows.map(\.id), ["a", "real"])
+    }
+}

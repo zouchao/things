@@ -202,13 +202,23 @@ public struct TaskListModel: Sendable {
     }
 
     /// 新任务入库后：把占位 ID 换成核心给的 ID，卡片和草稿接着用。
-    public mutating func adopt(pending id: String, as real: TaskID) {
-        guard pending?.id == id else { return }
+    /// 如果入库的变更通知已经把真实行带进来（重查发生在 create 返回之前），同一个任务就有两行：
+    /// 保留用户正在编辑的占位行（换成真实 ID），删掉重复的真实行，返回它原来的下标，
+    /// 让控制器只删这一行、不重建正在编辑的单元格。没有重复时返回 nil。
+    @discardableResult
+    public mutating func adopt(pending id: String, as real: TaskID) -> Int? {
+        guard pending?.id == id else { return nil }
         pending = nil
+        var removed: Int?
         if let i = rows.firstIndex(where: { $0.id == id }) {
-            if rows.contains(where: { $0.id == real }) {
-                // 入库的变更通知已经把真实行带进来了（重查发生在 create 返回之前）。
-                rows.remove(at: i)
+            if let dup = rows.firstIndex(where: { $0.id == real }) {
+                // 真实行带着核心算好的字段（今天星标、所属项目等），占位行带着用户的位置：
+                // 用真实行的内容、占位行的位置和分组。
+                var kept = rows[dup]
+                kept.section = rows[i].section
+                rows[i] = kept
+                rows.remove(at: dup)
+                removed = dup
             } else {
                 rows[i] = Row(id: real, title: rows[i].title).with(section: rows[i].section, notes: rows[i].notes)
             }
@@ -218,6 +228,7 @@ public struct TaskListModel: Sendable {
             draft = Draft(id: real, title: d.title, notes: d.notes, savedTitle: d.savedTitle, savedNotes: d.savedNotes)
         }
         if selectedIDs.remove(id) != nil { selectedIDs.insert(real) }
+        return removed
     }
 
     /// 卡片里的输入变化。不提交，等停输、失焦或收起时由 `saveDraft` 取出。
