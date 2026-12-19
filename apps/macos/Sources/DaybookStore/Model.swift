@@ -1,0 +1,302 @@
+// 界面和数据源之间传递的值类型。它们对应核心将来导出的 DTO（design.md §2 第 5 点），
+// 字段名尽量和 design.md §3 的列一致，B2 接上真实核心时只做类型转换。
+
+import Foundation
+
+public typealias TaskID = String
+
+/// 本地日历日（design.md §3：日期按本地日存储，不带时区）。
+public struct LocalDay: Hashable, Comparable, Sendable, CustomStringConvertible {
+    public let year: Int
+    public let month: Int
+    public let day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    /// 解析 `YYYY-MM-DD`。
+    public init?(_ text: String) {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        self.init(year: parts[0], month: parts[1], day: parts[2])
+    }
+
+    /// 用公历和 UTC 做日期运算，只算日历日，不受夏令时影响。
+    private static let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
+
+    private var date: Date {
+        Self.calendar.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    private init(_ date: Date) {
+        let c = Self.calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: c.year!, month: c.month!, day: c.day!)
+    }
+
+    public func adding(days: Int) -> LocalDay {
+        LocalDay(Self.calendar.date(byAdding: .day, value: days, to: date)!)
+    }
+
+    public func adding(months: Int) -> LocalDay {
+        LocalDay(Self.calendar.date(byAdding: .month, value: months, to: date)!)
+    }
+
+    public var firstOfMonth: LocalDay { LocalDay(year: year, month: month, day: 1) }
+
+    /// 1 = 周日 … 7 = 周六（与 Calendar 一致）。
+    public var weekday: Int { Self.calendar.component(.weekday, from: date) }
+
+    public static func < (a: LocalDay, b: LocalDay) -> Bool {
+        (a.year, a.month, a.day) < (b.year, b.month, b.day)
+    }
+
+    public var description: String { String(format: "%04d-%02d-%02d", year, month, day) }
+
+    /// 用户所在时区的今天。
+    public static func today(in timeZone: TimeZone = .current, now: Date = Date()) -> LocalDay {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = timeZone
+        let parts = c.dateComponents([.year, .month, .day], from: now)
+        return LocalDay(year: parts.year!, month: parts.month!, day: parts.day!)
+    }
+}
+
+/// When（计划日期），对应 `start_bucket` + `start_date` + `evening`。
+public enum When: Hashable, Sendable {
+    case inbox
+    case anytime
+    case someday
+    case on(LocalDay, evening: Bool)
+}
+
+/// 任务的归属容器。任务只能直接属于一个项目或一个领域，或都不属于。
+public enum Container: Hashable, Sendable {
+    case none
+    case project(String)
+    case area(String)
+}
+
+public enum TaskStatus: String, Hashable, Sendable {
+    case open, completed, canceled
+}
+
+/// 列表。系统视图七个，加上某个项目或领域。
+public enum ViewID: Hashable, Sendable, CustomStringConvertible {
+    case inbox, today, upcoming, anytime, someday, logbook, trash
+    case project(String)
+    case area(String)
+
+    public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
+
+    /// 与核心 `View::parse` 对应的字符串，例如 `today`、`project:<id>`。
+    public var description: String {
+        switch self {
+        case .inbox: "inbox"
+        case .today: "today"
+        case .upcoming: "upcoming"
+        case .anytime: "anytime"
+        case .someday: "someday"
+        case .logbook: "logbook"
+        case .trash: "trash"
+        case .project(let id): "project:\(id)"
+        case .area(let id): "area:\(id)"
+        }
+    }
+
+    /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
+    public var allowsManualOrder: Bool {
+        switch self {
+        case .upcoming, .logbook, .trash: false
+        default: true
+        }
+    }
+
+    public var allowsCreate: Bool {
+        switch self {
+        case .logbook, .trash: false
+        default: true
+        }
+    }
+}
+
+/// 一行任务。核心算好视图成员和分组，界面只负责显示。
+public struct TaskRow: Hashable, Sendable {
+    public let id: TaskID
+    public var title: String
+    public var notes: String
+    public var status: TaskStatus
+    public var when: When
+    public var deadline: LocalDay?
+    public var container: Container
+    /// 所属项目或领域的名字；聚合视图（今天、随时等）显示在行尾。
+    public var containerTitle: String?
+    /// 是否属于今天（视图决策表）。非今天视图据此显示黄星。
+    public var isInToday: Bool
+
+    public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
+                deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
+                isInToday: Bool = false) {
+        self.id = id
+        self.title = title
+        self.notes = notes
+        self.status = status
+        self.when = when
+        self.deadline = deadline
+        self.container = container
+        self.containerTitle = containerTitle
+        self.isInToday = isInToday
+    }
+}
+
+/// 列表里的一个分组。没有标题的分组不画标题行。
+public struct TaskSection: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        /// 今天的普通组、收件箱、随时等不分组的列表。
+        case plain
+        /// 今天视图的今晚组。拖进来 = 设为今晚。
+        case evening
+        /// 计划视图中的某一天。拖进来 = 开始日改为这天（ui-design.md §5.14）。
+        case day(LocalDay)
+        /// 计划视图中的某个月（值为该月 1 日）。
+        case month(LocalDay)
+        /// 日志按关闭日分组。
+        case closedOn(LocalDay)
+    }
+
+    public let kind: Kind
+    public var rows: [TaskRow]
+
+    public init(kind: Kind, rows: [TaskRow]) {
+        self.kind = kind
+        self.rows = rows
+    }
+
+    /// 分组的稳定 ID，界面用来识别"放进了哪个分组"。
+    public var id: String {
+        switch kind {
+        case .plain: "plain"
+        case .evening: "evening"
+        case .day(let d): "day:\(d)"
+        case .month(let d): "month:\(d)"
+        case .closedOn(let d): "closed:\(d)"
+        }
+    }
+}
+
+/// 一个视图的查询结果。
+public struct ViewResult: Hashable, Sendable {
+    public let view: ViewID
+    public var title: String
+    public var sections: [TaskSection]
+
+    public init(view: ViewID, title: String, sections: [TaskSection]) {
+        self.view = view
+        self.title = title
+        self.sections = sections
+    }
+
+    public var rows: [TaskRow] { sections.flatMap(\.rows) }
+}
+
+/// "移动到…"和拖到侧边栏的目标（T08、T26b）。
+public enum MoveDestination: Hashable, Sendable {
+    case inbox, today, anytime, someday, trash
+    case project(String)
+    case area(String)
+
+    /// 侧边栏上可以放下任务的视图。计划和日志不是放置目标。
+    public init?(_ view: ViewID) {
+        switch view {
+        case .inbox: self = .inbox
+        case .today: self = .today
+        case .anytime: self = .anytime
+        case .someday: self = .someday
+        case .trash: self = .trash
+        case .project(let id): self = .project(id)
+        case .area(let id): self = .area(id)
+        case .upcoming, .logbook: return nil
+        }
+    }
+}
+
+public struct ProjectSummary: Hashable, Sendable {
+    public let id: String
+    public var title: String
+    public var areaID: String?
+    public var openCount: Int
+    public var doneCount: Int
+
+    public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int) {
+        self.id = id
+        self.title = title
+        self.areaID = areaID
+        self.openCount = openCount
+        self.doneCount = doneCount
+    }
+}
+
+public struct AreaSummary: Hashable, Sendable {
+    public let id: String
+    public var title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
+/// 侧边栏需要的全部数据：各视图未完成计数、领域与项目树（休眠项目不在其中）。
+public struct SidebarSnapshot: Hashable, Sendable {
+    public var counts: [ViewID: Int]
+    /// 按侧边栏顺序：先是不属于领域的项目，再按领域顺序。
+    public var projects: [ProjectSummary]
+    public var areas: [AreaSummary]
+
+    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary]) {
+        self.counts = counts
+        self.projects = projects
+        self.areas = areas
+    }
+}
+
+/// 一次已提交命令的变更通知，对应核心的 `ChangeSet(revision, ids, views)`。
+public struct StoreChange: Hashable, Sendable {
+    public let revision: UInt64
+    public let ids: Set<TaskID>
+    /// 成员或顺序可能变化的视图；界面只需重查这些。
+    public let views: Set<ViewID>
+
+    public init(revision: UInt64, ids: Set<TaskID>, views: Set<ViewID>) {
+        self.revision = revision
+        self.ids = ids
+        self.views = views
+    }
+}
+
+/// 与 FfiError 同形：错误码稳定，界面按错误码选文案。
+public struct StoreError: Error, Hashable, Sendable {
+    public let code: String
+    public let message: String
+    public let retryable: Bool
+
+    public init(code: String, message: String, retryable: Bool = false) {
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+    }
+
+    public static func invalid(_ message: String) -> StoreError {
+        StoreError(code: "invalid_argument", message: message)
+    }
+
+    public static func notFound(_ id: String) -> StoreError {
+        StoreError(code: "not_found", message: "no task or list `\(id)`")
+    }
+}
