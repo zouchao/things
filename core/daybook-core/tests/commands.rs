@@ -12,7 +12,10 @@ use serde_json::{json, Value};
 fn every_core_command() -> Vec<Command> {
     fn exhaustive(command: &Command) {
         match command {
-            Command::CreateTodo { .. } | Command::Complete { .. } => {}
+            Command::CreateTodo { .. }
+            | Command::Complete { .. }
+            | Command::Undo
+            | Command::Redo => {}
         }
     }
     let all = vec![
@@ -20,6 +23,8 @@ fn every_core_command() -> Vec<Command> {
             title: String::new(),
         },
         Command::Complete { ids: Vec::new() },
+        Command::Undo,
+        Command::Redo,
     ];
     all.iter().for_each(exhaustive);
     all
