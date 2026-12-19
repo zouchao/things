@@ -21,6 +21,13 @@ let package = Package(
         .executableTarget(name: "ListSpike", dependencies: ["DaybookList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
         .target(name: "DaybookPlatform", path: "Sources/DaybookPlatform"),
+        // 命令分派、菜单、帮助面板与本地化：读核心导出的命令目录（Catalog/ 链到 core/fixtures/commands）
+        .target(
+            name: "DaybookCommands",
+            path: "Sources/DaybookCommands",
+            resources: [.copy("Catalog"), .copy("Localization")]
+        ),
+        // 快速查找与 Type Travel：查询状态机、分组、请求序号；任务结果来自核心的 search
         // A1 ③④ 的验证 App，由 scripts/build-app.sh 组装成 DaybookSpike.app
         .executableTarget(
             name: "DaybookSpike",
@@ -32,6 +39,7 @@ let package = Package(
             dependencies: ["DaybookPlatform", "DaybookCore"],
             path: "Tests/DaybookPlatformTests"
         ),
+        .testTarget(name: "DaybookCommandsTests", dependencies: ["DaybookCommands"], path: "Tests/DaybookCommandsTests"),
         .testTarget(name: "DaybookListTests", dependencies: ["DaybookList"], path: "Tests/DaybookListTests"),
         .testTarget(
             name: "DaybookCoreTests",

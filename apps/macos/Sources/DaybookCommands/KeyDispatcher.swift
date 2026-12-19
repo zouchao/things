@@ -1,0 +1,195 @@
+// 按焦点上下文分派按键（ui-design.md §7 规则 1）：输入法组合 → 文本编辑 → 最上层弹窗 → 列表 → 窗口，
+// 第一层认领后不再往下传，一次按键只消费一次。纯 Swift，AppKit 只负责把 NSEvent 和焦点状态交进来。
+
+import Foundation
+
+public struct KeyPress: Equatable, Sendable {
+    public let key: Key
+    public let modifiers: Modifiers
+    /// 按键产生的文字（NSEvent.characters），Type Travel 用它；测试里可省略。
+    public let text: String?
+
+    public init(key: Key, modifiers: Modifiers = [], text: String? = nil) {
+        self.key = key
+        self.modifiers = modifiers
+        self.text = text
+    }
+
+    var chord: KeyChord { KeyChord(key, modifiers) }
+}
+
+/// 当前显示的列表。决定"日志、垃圾箱中置灰""只在项目视图出现"等可用条件（ui-design.md §5.12）。
+public enum ListKind: String, Sendable, CaseIterable {
+    case inbox, today, upcoming, anytime, someday, logbook, trash, project, area
+    /// 快速查找打开的只读过滤视图（ui-design.md §5.13）。
+    case filtered
+}
+
+public enum PopoverKind: String, Sendable {
+    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker, reminder
+}
+
+public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
+    public var view: ListKind
+    public var selectionCount: Int
+    /// 主列表持有焦点（不是侧边栏、不是工具栏）。
+    public var listFocused: Bool
+    /// 第一响应者是文本输入（卡片标题、备注、弹窗里的过滤框）。
+    public var isTextEditing: Bool
+    /// 输入法正在组字（`NSTextInputClient.hasMarkedText()`）。
+    public var isComposing: Bool
+    /// 最上层弹窗；没有为 nil。
+    public var popover: PopoverKind?
+
+    public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
+                isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil) {
+        self.view = view
+        self.selectionCount = selectionCount
+        self.listFocused = listFocused
+        self.isTextEditing = isTextEditing
+        self.isComposing = isComposing
+        self.popover = popover
+    }
+
+    public var description: String {
+        "\(view) sel=\(selectionCount) list=\(listFocused) text=\(isTextEditing) ime=\(isComposing) pop=\(popover?.rawValue ?? "-")"
+    }
+}
+
+/// 命令禁用的原因：菜单、工具提示据此说明为什么不能用（ui-design.md §7 规则 1）。
+public enum DisabledReason: String, Sendable {
+    case noSelection = "no_selection"
+    case notBatch = "not_batch"
+    case notInThisView = "not_in_this_view"
+
+    public var resourceKey: String { "disabled.\(rawValue)" }
+}
+
+public enum DispatchResult: Equatable, Sendable {
+    /// 交给输入法（选字、回车上屏），命令一概不响应。
+    case composing
+    /// 交给文本输入框自己处理（插入字符、移动光标、文本撤销）。
+    case text
+    /// 交给最上层弹窗（过滤输入、↑↓、Return、Esc）。
+    case popover
+    /// 交给列表的原生处理（↑↓ 移动选中）。
+    case list
+    case perform(String, layer: CommandScope)
+    /// 命令认领了这个键，但当前不可用；按键被消费，不再往下传。
+    case disabled(String, reason: DisabledReason)
+    /// 在列表里直接打字：打开快速查找并把这段文字填进查找框。
+    case typeTravel(String)
+    case unhandled
+}
+
+public struct KeyDispatcher: Sendable {
+    public let catalog: CommandCatalog
+    public let keymap: MacKeymap
+
+    public init(catalog: CommandCatalog, keymap: MacKeymap) {
+        self.catalog = catalog
+        self.keymap = keymap
+    }
+
+    public func dispatch(_ press: KeyPress, in context: FocusContext) -> DispatchResult {
+        // 1. 输入法组合：组字期间的回车、Esc、方向键都属于输入法。
+        if context.isComposing { return .composing }
+
+        let spec = keymap.commandID(for: press.chord).flatMap { catalog[$0] }.flatMap { $0.isEnabled ? $0 : nil }
+        let shortcut = press.modifiers.isShortcut
+
+        // 2. 文本编辑
+        if context.isTextEditing {
+            if let spec, spec.scope == .textEditing { return run(spec, .textEditing, context) }
+            if !shortcut || Self.textEditingChords.contains(press.chord) { return .text }
+        }
+
+        // 3. 最上层弹窗：不带 ⌘/⌃ 的键全归弹窗；列表层被遮住，只有窗口层命令还能用。
+        if context.popover != nil {
+            if let spec, spec.scope == .popover { return run(spec, .popover, context) }
+            if !shortcut { return .popover }
+        } else if context.listFocused {
+            // 4. 列表
+            if let spec, spec.scope == .list { return run(spec, .list, context) }
+            if spec == nil, !shortcut {
+                if Self.listNavigationKeys.contains(press.key) { return .list }
+                if !press.modifiers.contains(.option), let text = Self.typedText(press) { return .typeTravel(text) }
+            }
+        }
+
+        // 5. 窗口
+        if let spec, spec.scope == .window { return run(spec, .window, context) }
+        return .unhandled
+    }
+
+    /// 菜单点击、工具栏按钮走同一套可用条件；nil 表示可用。
+    public func disabledReason(for commandID: String, in context: FocusContext) -> DisabledReason? {
+        guard let spec = catalog[commandID], spec.isEnabled else { return .notInThisView }
+        return reason(spec, context)
+    }
+
+    private func run(_ spec: CommandSpec, _ layer: CommandScope, _ context: FocusContext) -> DispatchResult {
+        if let reason = reason(spec, context) { return .disabled(spec.id, reason: reason) }
+        return .perform(spec.id, layer: layer)
+    }
+
+    private func reason(_ spec: CommandSpec, _ context: FocusContext) -> DisabledReason? {
+        if let views = Self.onlyIn[spec.id], !views.contains(context.view) { return .notInThisView }
+        if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
+        if spec.requiresSelection {
+            if context.selectionCount == 0 { return .noSelection }
+            if !spec.batch, context.selectionCount > 1 { return .notBatch }
+        }
+        return nil
+    }
+
+    /// 只在某些列表里可用的命令。
+    static let onlyIn: [String: Set<ListKind>] = [
+        "heading.create": [.project],
+        "heading.create_from_selection": [.project],
+        "view.toggle_later": [.project, .area],
+    ]
+
+    /// 在某些列表里置灰的命令（ui-design.md §5.12：日志、垃圾箱中不能新建）。
+    static let notIn: [String: Set<ListKind>] = [
+        "todo.create": [.logbook, .trash],
+        "todo.create_below": [.logbook, .trash],
+        "todo.duplicate": [.trash],
+    ]
+
+    /// 文本框里归文本编辑本身的 ⌘ 组合：撤销重做（UX12）、剪切拷贝粘贴、全选、按词/行移动光标。
+    static let textEditingChords: Set<KeyChord> = {
+        var chords: Set<KeyChord> = [
+            KeyChord(.character("z"), .command), KeyChord(.character("z"), [.command, .shift]),
+            KeyChord(.character("x"), .command), KeyChord(.character("c"), .command),
+            KeyChord(.character("v"), .command), KeyChord(.character("a"), .command),
+            KeyChord(.delete, .command), KeyChord(.delete, .option),
+        ]
+        for arrow: Key in [.up, .down, .left, .right] {
+            for mods: Modifiers in [.command, [.command, .shift], .option, [.option, .shift], .control] {
+                chords.insert(KeyChord(arrow, mods))
+            }
+        }
+        return chords
+    }()
+
+    static let listNavigationKeys: Set<Key> = [.up, .down, .left, .right, .tab, .escape]
+
+    private static func typedText(_ press: KeyPress) -> String? {
+        let text: String
+        if let typed = press.text {
+            text = typed
+        } else if case .character(let c) = press.key {
+            text = c
+        } else {
+            return nil
+        }
+        // 控制字符、方向键产生的私用区字符不算打字。
+        guard let first = text.unicodeScalars.first,
+              !CharacterSet.controlCharacters.contains(first),
+              !(0xF700...0xF8FF).contains(first.value),
+              !text.trimmingCharacters(in: .whitespaces).isEmpty
+        else { return nil }
+        return text
+    }
+}
