@@ -16,12 +16,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use daybook_core::quick_entry::EntryInput;
 use daybook_core::{
     ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ListKey, ListTarget, LogMode,
     ManualClock, NewTodo, Outcome, Section, SectionKind, Status, SystemEvent, TodoRow, View,
     ViewKey, When,
 };
-use daybook_core::quick_entry::EntryInput;
 use serde_json::Value;
 
 #[test]

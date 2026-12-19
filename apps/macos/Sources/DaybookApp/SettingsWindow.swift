@@ -33,6 +33,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let hotKeyLabel = NSTextField(labelWithString: "")
     private let hotKeyStatus = NSTextField(wrappingLabelWithString: "")
     private var recorder: Any?
+    private var tabs: NSTabViewController?
+
+    /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
+    func select(tab key: String) {
+        guard let tabs, let i = tabs.tabViewItems.firstIndex(where: { $0.identifier as? String == key }) else { return }
+        tabs.selectedTabViewItemIndex = i
+    }
 
     public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil) {
         self.store = store
@@ -54,6 +61,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
+        self.tabs = tabs
         window.setContentSize(NSSize(width: 560, height: 440))
     }
 
@@ -65,6 +73,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         vc.view = view
         let item = NSTabViewItem(viewController: vc)
         item.label = localizer[key]
+        item.identifier = key
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         return item
     }

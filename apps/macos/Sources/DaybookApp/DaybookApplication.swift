@@ -9,6 +9,7 @@ import AppKit
 import DaybookCommands
 import DaybookCoreStore
 import DaybookList
+import DaybookPlatform
 import DaybookStore
 
 @MainActor
@@ -22,6 +23,12 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     private var dayClock: DayClockDriver?
     private var settings: SettingsWindowController?
     private var help: ShortcutHelpWindowController?
+    /// C2：全局快速添加、`daybook://`、CLI 的本地 socket。
+    public private(set) var quickAdd: QuickAddCoordinator?
+    private var urls: URLHandler?
+    private var ipc: IPCServerHandle?
+    /// 启动完成前到达的链接（冷启动时系统先发 kAEGetURL），启动后依次处理。
+    private var pendingURLs: [String] = []
     /// `--smoke`：打开库、跑一遍完整流程后退出（开发包验证用，不显示窗口）。
     private let smoke: Bool
     /// `--no-window-state`：正常启动，但不记忆窗口尺寸和侧边栏状态。冒烟脚本在后台启动应用时用它：
@@ -53,6 +60,18 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             if !smoke { alert.runModal() }
             NSApp.terminate(nil)
         }
+    }
+
+    /// 链接事件在 didFinishLaunching 之前就会到，处理者必须更早装上（design.md §4.6 同理）。
+    public func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleURL(_:reply:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
+        if let urls { urls.open(url) } else { pendingURLs.append(url) }
     }
 
     func launch() throws {
@@ -91,8 +110,52 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         dayClock = clock
         clock.start()
 
+        startEntryPoints(store: store, main: main)
+
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
         main.window?.orderFront(nil)
+    }
+
+    /// 快速添加面板与全局快捷键、`daybook://`、CLI socket（C2）。
+    private func startEntryPoints(store: CoreTaskStore, main: MainWindowController) {
+        let quickAdd = QuickAddCoordinator(store: store, localizer: localizer)
+        quickAdd.start()
+        self.quickAdd = quickAdd
+        main.handler.showQuickAdd = { [weak quickAdd] in quickAdd?.show() }
+        Self.log("quick add hotkey \(quickAdd.binding.combo?.display ?? "not set")")
+
+        let urls = URLHandler(store: store, window: main, report: { [weak main] in main?.report($0) })
+        self.urls = urls
+        for url in pendingURLs { urls.open(url) }
+        pendingURLs = []
+
+        // CLI 连这个 socket；另一个 Daybook 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
+        let socket = paths.directory.appendingPathComponent("daybook.sock")
+        do {
+            ipc = try store.startIPC(socket: socket)
+            Self.log("cli socket \(socket.path)")
+        } catch {
+            Self.log("cli socket unavailable: \(error)")
+        }
+    }
+
+    /// 首次启用：用户切到 Daybook 时提示录制全局快捷键，可跳过（ui-design §7）。启动时不弹，免得抢前台。
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        guard let quickAdd, quickAdd.binding.shouldOfferFirstRecording, let window = main?.window else { return }
+        let alert = NSAlert()
+        alert.messageText = localizer["command.quick_add.show"]
+        alert.informativeText = localizer["settings.hotkey.first_run"]
+        alert.addButton(withTitle: localizer["settings.hotkey.record"])
+        alert.addButton(withTitle: localizer["settings.hotkey.skip"])
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                if response == .alertFirstButtonReturn {
+                    self?.showSettings(tab: "settings.tab.quick_add")
+                } else {
+                    quickAdd.binding.skipFirstRecording()
+                }
+            }
+        }
     }
 
     private func dayClockEvent(_ event: SystemEvent) {
@@ -112,15 +175,16 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func showSettings() {
+    private func showSettings(tab: String? = nil) {
         guard let store else { return }
         if settings == nil {
-            let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer)
+            let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd)
             settings.onError = { [weak self] in self?.main?.report($0) }
             self.settings = settings
         }
         settings?.showWindow(nil)
         settings?.window?.makeKeyAndOrderFront(nil)
+        if let tab { settings?.select(tab: tab) }
     }
 
     private func showHelp() {
@@ -139,6 +203,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         main?.list.commitDraft()
         dayClock?.stop()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        ipc?.stop()
         store?.close()
         Self.log("quit")
     }
