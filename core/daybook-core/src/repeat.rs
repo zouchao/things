@@ -1381,10 +1381,9 @@ fn copy_checklist(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreErr
     Ok(())
 }
 
-/// 标签复制的接入点。`item_tags` 还没有 `id` 列（C3 的 4 号迁移会加），撤销栈记录不了它的行，
-/// 所以 C1 暂不复制标签；C3 合并后在这里把模板的标签关系复制到副本（先 `group.touch` 再插入）。
-fn copy_tags(_ctx: &mut Ctx<'_>, _from: &str, _to: &str) -> Result<(), CoreError> {
-    Ok(())
+/// 标签关系复制到副本（item_tags 从第 5 版起有 `id`，撤销栈能记录它的行）。规则见 organize.rs。
+fn copy_tags(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError> {
+    crate::organize::copy_tags(ctx, from, to)
 }
 
 /// 项目副本：分组标题和子任务都用新 ID，子任务的分组标题重映射到副本的分组标题。

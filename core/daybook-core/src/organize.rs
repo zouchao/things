@@ -40,6 +40,12 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         }
         Command::ToggleChecklist { id } => {
             let item = checklist_owner(ctx.conn, id)?;
+            // 模板内清单不可勾选（requirements §2.4）：模板决定未来副本，副本从未勾选开始。
+            if in_template(ctx.conn, &item)? {
+                return Err(invalid(format!(
+                    "`{item}` is a repeat template; check items on its copies"
+                )));
+            }
             let done: bool = ctx.conn.query_row(
                 "SELECT done FROM checklist_items WHERE id = ?1",
                 [id],
@@ -570,7 +576,71 @@ fn strip_marker(line: &str) -> Option<&str> {
     None
 }
 
+/// 模板或模板项目子树里的一项。
+fn in_template(conn: &Connection, item: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT i.is_template = 1 OR COALESCE(p.is_template, 0) = 1
+         FROM items i LEFT JOIN items p ON p.id = i.project_id WHERE i.id = ?1",
+        [item],
+        |r| r.get(0),
+    )?)
+}
+
 // MARK: 标签
+
+/// 重复副本带上模板的标签（C1 的 `repeat::copy_tags` 接入点）：新关系行先进撤销组再插入，
+/// 撤销设置重复或生成时随副本一起撤回。
+pub(crate) fn copy_tags(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError> {
+    let tags: Vec<String> = ctx
+        .conn
+        .prepare_cached(
+            "SELECT it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
+             WHERE it.item_id = ?1 AND it.deleted_at IS NULL AND t.deleted_at IS NULL
+             ORDER BY it.rowid",
+        )?
+        .query_map([from], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for tag in tags {
+        let link = uuid::Uuid::now_v7().to_string();
+        ctx.group.touch(ctx.conn, "item_tags", &link)?;
+        ctx.conn.execute(
+            "INSERT INTO item_tags (id, item_id, tag_id, updated_at) VALUES (?1, ?2, ?3, ?4)",
+            params![link, to, tag, ctx.now],
+        )?;
+    }
+    Ok(())
+}
+
+/// 外部入口给的标签：ID 或不分大小写的完整名称（与 `list` 同一规则）。不存在返回 `not_found`，
+/// 同名多个返回 `invalid_argument`；外部输入不新建标签。
+pub(crate) fn resolve_tags(conn: &Connection, names: &[String]) -> Result<Vec<String>, CoreError> {
+    let mut out = Vec::new();
+    for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        let found: Vec<String> = conn
+            .prepare_cached(
+                "SELECT id FROM tags WHERE deleted_at IS NULL AND id = ?1
+                 UNION ALL
+                 SELECT id FROM tags WHERE deleted_at IS NULL AND id != ?1
+                   AND lower(trim(title)) = lower(?1)",
+            )?
+            .query_map([name], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let id = match found.as_slice() {
+            [] => return Err(CoreError::NotFound { id: name.into() }),
+            [id] => id.clone(),
+            [id, ..] if id == name => id.clone(),
+            _ => {
+                return Err(invalid(format!(
+                    "`{name}` names more than one tag; pass its id"
+                )))
+            }
+        };
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
 
 fn live_tag(conn: &Connection, id: &str) -> Result<Option<String>, CoreError> {
     conn.query_row(

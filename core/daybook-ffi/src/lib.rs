@@ -19,11 +19,11 @@ use daybook_core::{
     ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope, Section,
     SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
-use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 use daybook_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
     TextRange,
 };
+use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
 use daybook_core::nlp_date::{DateParse, ParsedWhen, Span};
 use daybook_core::quick_entry::{EntryInput, UrlOutcome};
@@ -396,6 +396,8 @@ pub enum FfiCommand {
         list: Option<String>,
         parse_title: bool,
         ignored: Vec<String>,
+        /// 标签：ID 或不分大小写的完整名称（C3）；任何一个不存在整个命令失败，不新建标签。
+        tags: Vec<String>,
     },
     /// Jump Start 输入框：整段文字是日期，带时间时同时设置提醒。
     JumpStart {
@@ -1569,6 +1571,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             list,
             parse_title,
             ignored,
+            tags,
         } => Command::QuickEntry(EntryInput {
             title,
             notes,
@@ -1577,6 +1580,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             list,
             parse_title,
             ignored,
+            tags,
         }),
         FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
         FfiCommand::CreateTodos {

@@ -11,9 +11,9 @@ mod error;
 mod migrations;
 pub mod nlp_date;
 mod ops;
+mod organize;
 pub mod quick_entry;
 mod repeat;
-mod organize;
 mod search;
 pub mod seed;
 mod store;
@@ -36,11 +36,11 @@ pub use domain::{
 };
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
+pub use organize::checklist_lines_from_paste;
 pub use repeat::{
     repeat_dates, Occurrence, RepeatInfo, RepeatKind, RepeatMode, RepeatPreview, RepeatRule,
     RepeatSpec, RepeatState,
 };
-pub use organize::checklist_lines_from_paste;
 pub use search::{
     highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, TextRange,
     NORMALIZATION_VERSION,
@@ -648,39 +648,6 @@ impl Core {
             views::parse_day(from)?,
             views::parse_day(to)?,
         )
-    }
-
-    /// 测试钩子：清单命令属于 C3。给一项加一条清单子项，不进撤销栈、不通知。
-    #[doc(hidden)]
-    pub fn debug_add_checklist(&self, id: &str, title: &str, done: bool) -> Result<(), CoreError> {
-        self.store.conn().execute(
-            "INSERT INTO checklist_items (id, item_id, title, done, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4,
-                     (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM checklist_items), ?5)",
-            rusqlite::params![
-                uuid::Uuid::now_v7().to_string(),
-                id,
-                title,
-                done,
-                store::now_ms()
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// 测试钩子：一项的清单子项 (标题, 已勾选)，按顺序。
-    #[doc(hidden)]
-    pub fn debug_checklist(&self, id: &str) -> Result<Vec<(String, bool)>, CoreError> {
-        let rows = self
-            .store
-            .conn()
-            .prepare(
-                "SELECT title, done FROM checklist_items WHERE item_id = ?1 AND deleted_at IS NULL
-                 ORDER BY sort_order, id",
-            )?
-            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        Ok(rows)
     }
 
     /// 外部入口（design.md §9.1）。`add` 需要先打开「允许外部添加」，否则返回

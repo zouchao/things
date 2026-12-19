@@ -165,11 +165,12 @@ public class ContractFixtureTests
             FfiCommand command;
             switch (id)
             {
-                case "todo.create" when new[] { "parse_title", "when", "deadline", "list", "ignored" }.Any(k => a.TryGetProperty(k, out _)):
+                case "todo.create" when new[] { "parse_title", "when", "deadline", "list", "ignored", "tags" }.Any(k => a.TryGetProperty(k, out _)):
                     // C2：带自然语言或外部入口字段的新建走 QuickEntry。
                     command = new FfiCommand.QuickEntry(Text("title"), Text("notes"), Opt("when"), Opt("deadline"), Opt("list"),
                         a.TryGetProperty("parse_title", out var parse) && parse.GetBoolean(),
-                        a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : []);
+                        a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : [],
+                        a.TryGetProperty("tags", out var tags) ? Resolve(tags) : []);
                     break;
                 case "todo.create" when Opt("target") is null:
                     // A0：没有目标时走收件箱新建。

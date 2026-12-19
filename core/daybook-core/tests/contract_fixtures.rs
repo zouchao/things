@@ -4,7 +4,7 @@
 //! 步骤类型：
 //! - `do`：执行一条命令（字段见 `build_command`），可带 `save_created_as`、`expect_error`、
 //!   `expect_change`（`revision`、`ids`、`lists` 可省略）、`expect_no_change`。
-//!   `todo.create` 带 `parse_title` / `when` / `deadline` / `list` / `ignored` 时是快速添加（QuickEntry）；
+//!   `todo.create` 带 `parse_title` / `when` / `deadline` / `list` / `ignored` / `tags` 时是快速添加（QuickEntry）；
 //!   `when.jump_start` 带 `ids` 和 `text`；`edit.paste` 带 `text`、`target`、可选的 `after`。
 //! - `query`：A0 的扁平查询，`expect_rows` 逐行比较四个字段。
 //! - `view`：带分组的查询，`expect_sections` 比较分组的 kind/date 与行数，行里只比较列出的字段。
@@ -26,8 +26,8 @@ use std::sync::{Arc, Mutex};
 use daybook_core::quick_entry::EntryInput;
 use daybook_core::{
     ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey, ListTarget,
-    LogMode, ManualClock, NewTodo, Outcome, Remaining, RepeatMode, RepeatSpec, Section, SectionKind,
-    Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
+    LogMode, ManualClock, NewTodo, Outcome, Remaining, RepeatMode, RepeatSpec, Section,
+    SectionKind, Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -105,7 +105,10 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 .open_children(&ids_of(list, &aliases))
                 .map_err(|e| at(e.to_string()))?;
             if Some(got as u64) != step["expect"].as_u64() {
-                return Err(at(format!("open_children {got}, expected {}", step["expect"])));
+                return Err(at(format!(
+                    "open_children {got}, expected {}",
+                    step["expect"]
+                )));
             }
         } else if let Some(mode) = step.get("set_log_mode") {
             let mode = LogMode::parse(str_of(mode)).ok_or_else(|| at(format!("mode {mode}")))?;
@@ -167,7 +170,7 @@ fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
 fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
     let ids = || ids_of(action, aliases);
     let text = |key: &str| opt_str(action, key, aliases).unwrap_or_default();
-    let entry_keys = ["parse_title", "when", "deadline", "list", "ignored"];
+    let entry_keys = ["parse_title", "when", "deadline", "list", "ignored", "tags"];
     Ok(match str_of(&action["command"]) {
         // C2：带自然语言或外部入口字段的新建走 QuickEntry。
         "todo.create" if entry_keys.iter().any(|k| action.get(k).is_some()) => {
@@ -182,6 +185,12 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                     .get("ignored")
                     .and_then(Value::as_array)
                     .map(|a| a.iter().map(|v| str_of(v).to_owned()).collect())
+                    .unwrap_or_default(),
+                // 标签名或 `$别名`（C3）。
+                tags: action
+                    .get("tags")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().map(|v| resolve(str_of(v), aliases)).collect())
                     .unwrap_or_default(),
             })
         }

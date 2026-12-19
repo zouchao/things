@@ -172,3 +172,73 @@ fn invalid_dates_are_refused_the_same_way_everywhere() {
         );
     }
 }
+
+/// 带标签的外部入口（C3 接上 C2 的 `tags=`）：URL 与 CLI 的 `--tags` 得到同样的标签，未知标签同样被拒绝。
+#[test]
+fn tags_are_the_same_from_the_url_and_the_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open_in_memory(ManualClock::new("2026-12-18")).unwrap();
+    core.set_external_add_allowed(true).unwrap();
+    let tag = core
+        .execute(Command::CreateTag {
+            title: "写作".into(),
+            parent: None,
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let core = Arc::new(Mutex::new(core));
+    let handler = core.clone();
+    let socket = server::socket_path(dir.path());
+    let server = server::Server::start(&socket, move |url| {
+        Reply::from_result(handler.lock().unwrap().open_url(url))
+    })
+    .unwrap();
+
+    let url = daybook_core::quick_entry::add_url(&EntryInput {
+        title: "写周报".into(),
+        tags: vec!["写作".into()],
+        ..EntryInput::default()
+    });
+    let daybook_core::quick_entry::UrlOutcome::Created { id } =
+        core.lock().unwrap().open_url(&url).unwrap()
+    else {
+        panic!("{url}")
+    };
+    assert_eq!(
+        core.lock().unwrap().item(&id).unwrap().tag_ids,
+        vec![tag.clone()]
+    );
+
+    let argv: Vec<String> = ["add", "写周报", "--tags", "写作"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let Request::Url(cli_url) = args::parse(&argv).unwrap() else {
+        panic!()
+    };
+    assert_eq!(cli_url, url, "the CLI builds the same link");
+    let Reply::Ok {
+        id: Some(cli_id), ..
+    } = client::send(&socket, &cli_url).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(
+        core.lock().unwrap().item(&cli_id).unwrap().tag_ids,
+        vec![tag]
+    );
+
+    let argv: Vec<String> = ["add", "x", "--tags", "没有"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let Request::Url(bad) = args::parse(&argv).unwrap() else {
+        panic!()
+    };
+    assert!(
+        !matches!(client::send(&socket, &bad).unwrap(), Reply::Ok { .. }),
+        "unknown tag refused"
+    );
+    server.stop();
+}

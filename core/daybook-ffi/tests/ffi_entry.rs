@@ -35,6 +35,7 @@ fn quick_entry_creates_with_the_parsed_date() {
                 list: None,
                 parse_title: true,
                 ignored: vec![],
+                tags: vec![],
             },
             vec![],
         )

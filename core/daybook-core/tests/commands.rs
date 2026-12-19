@@ -6,8 +6,7 @@ use std::path::Path;
 use daybook_core::commands::{self, Milestone, Scope};
 use daybook_core::{
     Command, CreateTarget, DayStep, ItemStatus, ListTarget, NewTodo, Nudge, OrderList, RepeatMode,
-    RepeatSpec,
-    WhenInput,
+    RepeatSpec, WhenInput,
 };
 use serde_json::{json, Value};
 

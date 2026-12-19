@@ -1098,3 +1098,169 @@ fn hide_later_items_in_projects_and_areas_with_a_count() {
     assert_eq!(anytime_page.rows().count(), 1);
     assert_eq!(anytime_page.hidden_later, 0);
 }
+
+// MARK: 与 C1、C2 的接缝
+
+fn template_of(core: &daybook_core::Core, title: &str) -> String {
+    let id = anytime(core, title);
+    run(
+        core,
+        Command::SetRepeat {
+            id: id.clone(),
+            spec: daybook_core::RepeatSpec {
+                mode: daybook_core::RepeatMode::Schedule,
+                rrule: "FREQ=DAILY".into(),
+                anchor: None,
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    id
+}
+
+/// C1 的 copy_tags 接入点：副本带上模板的标签；撤销设置重复时副本连同标签关系一起撤回。
+#[test]
+fn repeat_copies_carry_the_templates_tags_and_undo_removes_them() {
+    let (core, _) = core();
+    let t = tag(&core, "家务", None);
+    let id = anytime(&core, "倒垃圾");
+    set_tags(&core, &[&id], &[&t], &[]);
+    run(
+        &core,
+        Command::SetRepeat {
+            id: id.clone(),
+            spec: daybook_core::RepeatSpec {
+                mode: daybook_core::RepeatMode::Schedule,
+                rrule: "FREQ=DAILY".into(),
+                anchor: None,
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    let rule = core.repeat_rule(&id).unwrap();
+    let copies = core.repeat_copies(&rule.id).unwrap();
+    assert!(!copies.is_empty());
+    for c in &copies {
+        assert_eq!(
+            c.tag_ids,
+            vec![t.clone()],
+            "copy {} has the template's tag",
+            c.id
+        );
+    }
+    let copy = copies[0].id.clone();
+    undo(&core);
+    assert!(
+        core.item(&copy).is_err(),
+        "undo removes the copy and its tag rows"
+    );
+    assert_eq!(row(&core, &id).tag_ids, vec![t.clone()]);
+}
+
+/// C1：模板（及模板项目子树）里的清单不可勾选，返回 invalid_argument、不写入。
+#[test]
+fn checklist_ticks_are_refused_on_templates_and_template_subtrees() {
+    let (core, _) = core();
+    let id = anytime(&core, "周检");
+    let items = add_checklist(&core, &id, &["看水表"]);
+    let id = {
+        run(
+            &core,
+            Command::SetRepeat {
+                id: id.clone(),
+                spec: daybook_core::RepeatSpec {
+                    mode: daybook_core::RepeatMode::Schedule,
+                    rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
+                    anchor: None,
+                    lead_days: None,
+                    reminder_time: None,
+                },
+            },
+        );
+        id
+    };
+    let err = core
+        .execute(Command::ToggleChecklist {
+            id: items[0].clone(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::InvalidArgument);
+    assert!(!core.checklist(&id).unwrap()[0].done, "nothing written");
+    // 编辑模板的清单（改名、增删）仍可以：它决定未来副本的内容。
+    add_checklist(&core, &id, &["关窗"]);
+
+    let p = project(&core, "季度检修");
+    let child = new_in(&core, "换灯泡", CreateTarget::Project(p.clone()));
+    let child_items = add_checklist(&core, &child, &["买灯泡"]);
+    let _ = template_of(&core, "占位");
+    run(
+        &core,
+        Command::SetRepeat {
+            id: p.clone(),
+            spec: daybook_core::RepeatSpec {
+                mode: daybook_core::RepeatMode::Schedule,
+                rrule: "FREQ=MONTHLY;BYMONTHDAY=1".into(),
+                anchor: None,
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    let err = core
+        .execute(Command::ToggleChecklist {
+            id: child_items[0].clone(),
+        })
+        .unwrap_err();
+    assert_eq!(
+        err.code(),
+        ErrorCode::InvalidArgument,
+        "template project subtree"
+    );
+}
+
+/// C2 的 `daybook://add?tags=` 接入点：建任务与打标签是一个命令、一个撤销组；
+/// 标签按 ID 或不分大小写的完整名称解析，不存在就整个请求失败、不写入，外部输入不新建标签。
+#[test]
+fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
+    let (core, _) = core();
+    core.set_external_add_allowed(true).unwrap();
+    let work = tag(&core, "Work", None);
+    let urgent = tag(&core, "紧急", None);
+    let seen = record(&core);
+    let daybook_core::quick_entry::UrlOutcome::Created { id } = core
+        .open_url(&format!(
+            "daybook://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&tags=work,{urgent}"
+        ))
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(row(&core, &id).tag_ids, vec![work.clone(), urgent.clone()]);
+    assert_eq!(seen.lock().unwrap().len(), 1, "one command");
+    assert_eq!(core.history().undo_label(), Some("todo.create"));
+    undo(&core);
+    assert!(
+        core.item(&id).is_err(),
+        "one undo removes the to-do and its tags"
+    );
+
+    let before = core.history();
+    for (tags, code) in [
+        ("nope", ErrorCode::NotFound),
+        ("work,nope", ErrorCode::NotFound),
+    ] {
+        let err = core
+            .open_url(&format!("daybook://add?title=x&tags={tags}"))
+            .unwrap_err();
+        assert_eq!(err.code(), code, "{tags}");
+    }
+    assert_eq!(core.history(), before, "nothing written");
+    assert_eq!(
+        core.tags().unwrap().len(),
+        2,
+        "external input never creates tags"
+    );
+    assert!(core.query(View::Inbox).unwrap().is_empty());
+}

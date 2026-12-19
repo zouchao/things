@@ -409,7 +409,6 @@ fn malformed_urls_are_rejected_with_a_reason() {
         ),
         ("daybook://add?title=x&title=y", "twice"),
         ("daybook://add?title=%ZZ", "percent"),
-        ("daybook://add?title=x&tags=a", "tags"),
         ("daybook://show", "id"),
         ("daybook://show?view=nowhere", "nowhere"),
     ] {
