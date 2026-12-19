@@ -1,0 +1,229 @@
+// 菜单栏从命令目录生成（UI07）。所有按键先经过 KeyDispatcher：菜单的 performKeyEquivalent
+// 被 DaybookMainMenu 接管，否则 AppKit 会在输入法和文本框之前用菜单键位直接触发命令
+// （组字时回车触发"打开"、标题里 ⌫ 删掉整个任务、编辑器里 ⌘Z 撤销整条提交）。
+
+import AppKit
+
+public struct CommandMenuBuilder {
+    /// 每个顶层菜单收哪些分组，以及额外放进来的窗口类命令。
+    struct MenuSpec {
+        let titleKey: String
+        let groups: [String]
+        let extra: [String]
+    }
+
+    static let menus: [MenuSpec] = [
+        MenuSpec(titleKey: "menu.file", groups: ["create"], extra: ["window.new"]),
+        MenuSpec(titleKey: "menu.edit", groups: ["edit", "select"], extra: []),
+        MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"], extra: []),
+        MenuSpec(titleKey: "menu.view", groups: ["navigate"],
+                 extra: ["window.toggle_sidebar", "window.toggle_toolbar", "view.toggle_later"]),
+        MenuSpec(titleKey: "menu.help", groups: [], extra: ["help.shortcuts"]),
+    ]
+
+    /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
+    static let appMenuCommands = ["app.settings"]
+
+    public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
+
+    public let catalog: CommandCatalog
+    public let keymap: MacKeymap
+    public let localizer: Localizer
+
+    public init(catalog: CommandCatalog, keymap: MacKeymap, localizer: Localizer) {
+        self.catalog = catalog
+        self.keymap = keymap
+        self.localizer = localizer
+    }
+
+    /// - Parameter router: 菜单项的 target；为 nil 时只生成结构（测试）。
+    @MainActor
+    public func buildMainMenu(appName: String, router: CommandRouter? = nil) -> NSMenu {
+        let main = DaybookMainMenu(title: "Main")
+        main.router = router
+
+        let app = NSMenu(title: appName)
+        app.addItem(NSMenuItem(title: "\(localizer["menu.app.about"]) \(appName)",
+                               action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+        app.addItem(.separator())
+        Self.appMenuCommands.forEach { app.addItem(item(for: $0, router: router)) }
+        app.addItem(.separator())
+        app.addItem(NSMenuItem(title: "\(localizer["menu.app.hide"]) \(appName)",
+                               action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        app.addItem(NSMenuItem(title: "\(localizer["menu.app.quit"]) \(appName)",
+                               action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        main.addItem(top(app))
+
+        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands)
+        for spec in Self.menus {
+            let menu = NSMenu(title: localizer[spec.titleKey])
+            for group in spec.groups {
+                let ids = catalog.commands.filter { $0.group == group && $0.isEnabled && !placed.contains($0.id) }
+                guard !ids.isEmpty else { continue }
+                if !menu.items.isEmpty { menu.addItem(.separator()) }
+                ids.forEach { menu.addItem(item(for: $0.id, router: router)) }
+            }
+            let extra = spec.extra.filter { catalog[$0]?.isEnabled == true }
+            if !extra.isEmpty, !menu.items.isEmpty { menu.addItem(.separator()) }
+            extra.forEach { menu.addItem(item(for: $0, router: router)) }
+            if !menu.items.isEmpty { main.addItem(top(menu)) }
+        }
+        return main
+    }
+
+    private func top(_ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @MainActor
+    private func item(for id: String, router: CommandRouter?) -> NSMenuItem {
+        let spec = catalog[id]
+        let item = NSMenuItem(title: localizer[spec?.resourceKey ?? id],
+                              action: #selector(CommandRouter.performMenuCommand(_:)), keyEquivalent: "")
+        item.identifier = NSUserInterfaceItemIdentifier(id)
+        item.target = router
+        if let binding = keymap.binding(for: id), !binding.isGlobal, let chord = binding.chords.first {
+            item.keyEquivalent = chord.menuKeyEquivalent
+            item.keyEquivalentModifierMask = chord.menuModifierMask
+        }
+        item.toolTip = ShortcutHelp(catalog: catalog, keymap: keymap).tooltip(for: id, localizer: localizer)
+        return item
+    }
+}
+
+/// 主菜单：按键一律交给 CommandRouter，不让 NSMenu 自己按键位匹配菜单项。
+public final class DaybookMainMenu: NSMenu {
+    public weak var router: CommandRouter?
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let router else { return super.performKeyEquivalent(with: event) }
+        // KeyPress 是 Sendable 值；先取出来再进主线程隔离区，NSEvent 不跨隔离边界。
+        guard event.type == .keyDown, let press = KeyPress(event) else { return false }
+        return MainActor.assumeIsolated { router.route(press) }
+    }
+}
+
+/// 把 AppKit 的按键、菜单点击接到 KeyDispatcher，再交给应用的命令处理器。
+@MainActor
+public final class CommandRouter: NSObject, NSMenuItemValidation {
+    public let dispatcher: KeyDispatcher
+    private let context: @MainActor () -> FocusContext
+    private let perform: @MainActor (String) -> Void
+    private let typeTravel: @MainActor (String) -> Void
+
+    /// - Parameters:
+    ///   - context: 当前焦点上下文。`isComposing` 用 `InputMethodState.isComposing(_:)` 读第一响应者。
+    ///   - perform: 执行一条命令（按命令 ID）。
+    ///   - typeTravel: 在列表里直接打字时打开快速查找，参数是第一个字符。
+    public init(dispatcher: KeyDispatcher,
+                context: @escaping @MainActor () -> FocusContext,
+                perform: @escaping @MainActor (String) -> Void,
+                typeTravel: @escaping @MainActor (String) -> Void) {
+        self.dispatcher = dispatcher
+        self.context = context
+        self.perform = perform
+        self.typeTravel = typeTravel
+    }
+
+    /// 处理一次按键；返回 true 表示已消费，AppKit 不再把它交给别人。
+    @discardableResult
+    public func route(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let press = KeyPress(event) else { return false }
+        return route(press)
+    }
+
+    @discardableResult
+    public func route(_ press: KeyPress) -> Bool {
+        switch dispatcher.dispatch(press, in: context()) {
+        case .perform(let id, _):
+            perform(id)
+            return true
+        case .disabled:
+            NSSound.beep()
+            return true
+        case .typeTravel(let text):
+            typeTravel(text)
+            return true
+        case .text:
+            // 菜单不再替文本框处理 ⌘Z / ⌘C 等，改由第一响应者的标准动作处理（文本内撤销，UX12）。
+            if let action = Self.textAction[press.chord] {
+                return NSApp.sendAction(action, to: nil, from: self)
+            }
+            return false
+        case .composing, .popover, .list, .unhandled:
+            return false
+        }
+    }
+
+    /// 在 AppKit 分发按键之前拦截：Return、Space、⌫ 这类不带修饰键的键 AppKit 会先按菜单键位匹配，
+    /// 只靠 DaybookMainMenu 拦不全。消费了就吞掉事件；没消费的原样交回，菜单那边再路由一次也是同一结论。
+    public func installKeyMonitor() -> Any? {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let press = KeyPress(event) else { return event }
+            let consumed = MainActor.assumeIsolated { self?.route(press) ?? false }
+            return consumed ? nil : event
+        }
+    }
+
+    @objc public func performMenuCommand(_ sender: NSMenuItem) {
+        guard let id = sender.identifier?.rawValue,
+              dispatcher.disabledReason(for: id, in: context()) == nil
+        else { return }
+        perform(id)
+    }
+
+    public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let id = item.identifier?.rawValue else { return true }
+        return dispatcher.disabledReason(for: id, in: context()) == nil
+    }
+
+    static let textAction: [KeyChord: Selector] = [
+        KeyChord(.character("z"), .command): Selector(("undo:")),
+        KeyChord(.character("z"), [.command, .shift]): Selector(("redo:")),
+        KeyChord(.character("x"), .command): #selector(NSText.cut(_:)),
+        KeyChord(.character("c"), .command): #selector(NSText.copy(_:)),
+        KeyChord(.character("v"), .command): #selector(NSText.paste(_:)),
+        KeyChord(.character("a"), .command): #selector(NSText.selectAll(_:)),
+    ]
+}
+
+/// 输入法组合状态（ui-design.md §5.11）。
+public enum InputMethodState {
+    /// 第一响应者是文本输入且有未上屏的组合文字（拼音、假名）。
+    @MainActor
+    public static func isComposing(_ responder: NSResponder?) -> Bool {
+        (responder as? NSTextInputClient)?.hasMarkedText() ?? false
+    }
+
+    @MainActor
+    public static func isTextEditing(_ responder: NSResponder?) -> Bool {
+        responder is NSTextView
+    }
+}
+
+extension KeyPress {
+    /// 从 NSEvent 取按键。⇧ 标点还原成未按 ⇧ 的键（"}" → "]" + ⇧），字母取小写。
+    public init?(_ event: NSEvent) {
+        let modifiers = Modifiers(event.modifierFlags)
+        let text = event.characters
+        let key: Key
+        switch event.keyCode {
+        case 36, 76: key = .return
+        case 53: key = .escape
+        case 51: key = .delete
+        case 49: key = .space
+        case 48: key = .tab
+        case 126: key = .up
+        case 125: key = .down
+        case 123: key = .left
+        case 124: key = .right
+        default:
+            guard let raw = event.charactersIgnoringModifiers, !raw.isEmpty else { return nil }
+            let lower = raw.lowercased()
+            key = .character(KeyChord.unshifted[lower] ?? lower)
+        }
+        self.init(key: key, modifiers: modifiers, text: text)
+    }
+}

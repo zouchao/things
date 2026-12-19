@@ -1,0 +1,166 @@
+// 快速查找与 Type Travel（T20b、UI17、ui-design.md §5.13）。
+
+import XCTest
+import DaybookCommands
+@testable import DaybookQuickFind
+
+final class QuickFindModelTests: XCTestCase {
+    private let en = Localizer(languages: ["en"])
+    private let zh = Localizer(languages: ["zh-CN"])
+
+    private func todo(_ id: String, _ title: String) -> TaskHit {
+        TaskHit(id: id, kind: .todo, title: title, isOpen: true, inTitle: true)
+    }
+
+    // MARK: - 空查询
+
+    func testEmptyQueryShowsListsWithShortcutsAndQuickJumps() {
+        let model = QuickFindModel(localizer: zh)
+        XCTAssertEqual(model.sections.map(\.kind), [.lists, .quickJump])
+        let lists = model.sections[0].items
+        XCTAssertEqual(lists.map(\.destination), [
+            .list(.inbox), .list(.today), .list(.upcoming), .list(.anytime),
+            .list(.someday), .list(.logbook), .list(.trash),
+        ])
+        XCTAssertEqual(lists.map(\.shortcut), ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7"],
+                       "hints come from the same keymap as the menu")
+        XCTAssertEqual(lists.first?.title, "收件箱")
+        XCTAssertEqual(model.sections[1].items.map(\.destination), [
+            .quickJump(.tomorrow), .quickJump(.deadlines), .quickJump(.repeating),
+            .quickJump(.allProjects), .quickJump(.loggedProjects), .quickJump(.settings),
+        ])
+        XCTAssertEqual(model.selected?.destination, .list(.inbox))
+        XCTAssertNil(model.pendingSearch, "empty query never asks the core")
+    }
+
+    // MARK: - 中英文都能匹配快速跳转（§5.13）
+
+    func testQuickJumpsMatchEnglishAndChineseNamesInEitherUILanguage() {
+        let cases: [(String, QuickFindDestination)] = [
+            ("Tomo", .quickJump(.tomorrow)), ("Dead", .quickJump(.deadlines)), ("Repe", .quickJump(.repeating)),
+            ("Proj", .quickJump(.allProjects)), ("明天", .quickJump(.tomorrow)), ("截止", .quickJump(.deadlines)),
+        ]
+        for (query, expected) in cases {
+            var model = QuickFindModel(localizer: zh)
+            _ = model.setQuery(query, composing: false)
+            let lists = model.sections.first { $0.kind == .lists }?.items.map(\.destination) ?? []
+            XCTAssertTrue(lists.contains(expected), "\(query) → \(expected), got \(lists)")
+        }
+        var model = QuickFindModel(localizer: en)
+        _ = model.setQuery("Logg", composing: false)
+        let logg = model.sections.first { $0.kind == .lists }?.items.map(\.destination) ?? []
+        XCTAssertEqual(logg, [.quickJump(.loggedProjects)], "Logg → Logged Projects (Logbook is Logb…)")
+    }
+
+    func testListMatchingIgnoresCaseWidthAndAccents() {
+        var model = QuickFindModel(localizer: en)
+        _ = model.setQuery("ＩＮＢ", composing: false)
+        XCTAssertEqual(model.sections.first?.items.first?.destination, .list(.inbox))
+    }
+
+    // MARK: - 分组顺序
+
+    func testQueryGroupsListsHeadingsTagsTodosThenContinueSearch() {
+        let sources = StaticQuickFindSources(
+            headings: [.init(id: "h1", title: "Next Action Steps", projectID: "p1")],
+            tags: [.init(id: "t1", title: "Next")]
+        )
+        var model = QuickFindModel(localizer: en, sources: sources)
+        let request = try! XCTUnwrap(model.setQuery("next", composing: false))
+        XCTAssertEqual(request.query, "next")
+        model.receive([TaskHit(id: "p9", kind: .project, title: "Next Year", isOpen: true, inTitle: true),
+                       todo("a", "Next step")], for: request)
+
+        XCTAssertEqual(model.sections.map(\.kind), [.lists, .headings, .tags, .todos, .continueSearch])
+        XCTAssertEqual(model.sections[0].items.map(\.destination), [.project("p9")], "projects belong to Lists")
+        XCTAssertEqual(model.sections[1].items.map(\.destination), [.heading("h1", project: "p1")])
+        XCTAssertEqual(model.sections[2].items.map(\.destination), [.tag("t1")])
+        XCTAssertEqual(model.sections[3].items.map(\.destination), [.todo("a")])
+        XCTAssertEqual(model.sections[4].items.map(\.destination), [.continueSearch("next")])
+        XCTAssertEqual(model.sections[4].items.first?.title, "Continue Search")
+    }
+
+    func testAtMostEightTodosAndContinueSearchIsAlwaysLast() {
+        var model = QuickFindModel(localizer: en)
+        let request = try! XCTUnwrap(model.setQuery("zz", composing: false))
+        model.receive((0..<12).map { todo("t\($0)", "zz \($0)") }, for: request)
+        XCTAssertEqual(model.sections.first { $0.kind == .todos }?.items.count, 8)
+        XCTAssertEqual(model.items.last?.destination, .continueSearch("zz"))
+    }
+
+    func testNoMatchStillOffersContinueSearch() {
+        var model = QuickFindModel(localizer: en)
+        let request = try! XCTUnwrap(model.setQuery("qqqq", composing: false))
+        model.receive([], for: request)
+        XCTAssertEqual(model.items.map(\.destination), [.continueSearch("qqqq")])
+        XCTAssertEqual(model.selected?.destination, .continueSearch("qqqq"))
+    }
+
+    // MARK: - 键盘
+
+    func testArrowsMoveSelectionAndReturnJumps() {
+        var model = QuickFindModel(localizer: en)
+        let request = try! XCTUnwrap(model.setQuery("milk", composing: false))
+        model.receive([todo("a", "milk"), todo("b", "milk tea")], for: request)
+        XCTAssertEqual(model.selected?.destination, .todo("a"))
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selected?.destination, .todo("b"))
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selected?.destination, .continueSearch("milk"))
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selected?.destination, .continueSearch("milk"), "stops at the end")
+        model.moveSelection(by: -5)
+        XCTAssertEqual(model.selected?.destination, .todo("a"))
+        XCTAssertEqual(model.confirm(), .todo("a"))
+    }
+
+    func testSelectionFollowsTheSameItemWhenResultsGrow() {
+        var model = QuickFindModel(localizer: en)
+        let first = try! XCTUnwrap(model.setQuery("to", composing: false))
+        model.receive([todo("a", "to a"), todo("b", "to b")], for: first)
+        model.moveSelection(by: 2)
+        let picked = model.selected?.destination
+        let again = try! XCTUnwrap(model.setQuery("to", composing: false))
+        model.receive([todo("x", "to x"), todo("a", "to a"), todo("b", "to b")], for: again)
+        XCTAssertEqual(model.selected?.destination, picked)
+    }
+
+    // MARK: - 输入法（UX21、§5.11）
+
+    func testCompositionDoesNotRefreshResultsUntilItEnds() {
+        var model = QuickFindModel(localizer: zh)
+        let request = try! XCTUnwrap(model.setQuery("买", composing: false))
+        model.receive([todo("a", "买猫粮")], for: request)
+        let before = model.sections
+
+        XCTAssertNil(model.setQuery("买mao", composing: true), "no search while choosing a candidate")
+        XCTAssertEqual(model.sections, before, "results stay as they were")
+        XCTAssertNil(model.confirmIfNotComposing(composing: true), "Return picks a candidate, does not jump")
+
+        let after = try! XCTUnwrap(model.setQuery("买猫", composing: false))
+        XCTAssertEqual(after.query, "买猫")
+    }
+
+    // MARK: - 迟到结果（UX21 后半句）
+
+    func testLateResultForAnOldQueryIsDropped() {
+        var model = QuickFindModel(localizer: en)
+        let old = try! XCTUnwrap(model.setQuery("mi", composing: false))
+        let new = try! XCTUnwrap(model.setQuery("milk", composing: false))
+        XCTAssertGreaterThan(new.sequence, old.sequence)
+
+        model.receive([todo("n", "milk")], for: new)
+        model.receive([todo("o", "mint"), todo("n", "milk")], for: old)
+
+        XCTAssertEqual(model.query, "milk")
+        XCTAssertEqual(model.sections.first { $0.kind == .todos }?.items.map(\.destination), [.todo("n")])
+    }
+
+    func testResultArrivingAfterQueryWasClearedIsDropped() {
+        var model = QuickFindModel(localizer: en)
+        let old = try! XCTUnwrap(model.setQuery("milk", composing: false))
+        XCTAssertNil(model.setQuery("", composing: false))
+        model.receive([todo("n", "milk")], for: old)
+        XCTAssertEqual(model.sections.map(\.kind), [.lists, .quickJump])
+    }
+}

@@ -1,9 +1,12 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::backup;
+use crate::migrations;
 use crate::search::{normalize_for_search, SearchHit, SearchScope, NORMALIZATION_VERSION};
+use crate::undo;
 use crate::{CoreError, ImportBatch, Status, TodoRow};
 
 /// 别的连接持有写锁时最多等这么久，超时返回可重试的存储错误。
@@ -15,65 +18,26 @@ const QUICK_FIND_TODOS: usize = 8;
 /// Quick Find 也先取这么多，再截断任务数，项目不占任务名额。
 const SEARCH_LIMIT: usize = 200;
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS meta (
-  revision INTEGER NOT NULL,
-  search_norm_version INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS items (
-  id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL DEFAULT 'todo' CHECK (kind IN ('todo','project')),
-  title TEXT NOT NULL,
-  notes TEXT NOT NULL DEFAULT '',
-  project_id TEXT REFERENCES items(id),
-  start_bucket TEXT NOT NULL DEFAULT 'inbox' CHECK (start_bucket IN ('inbox','anytime')),
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed')),
-  closed_day TEXT,
-  CHECK ((status = 'open') = (closed_day IS NULL)),
-  CHECK (kind = 'todo' OR project_id IS NULL),
-  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND kind = 'todo'))
-);
-CREATE TABLE IF NOT EXISTS checklist_items (
-  id TEXT PRIMARY KEY,
-  item_id TEXT NOT NULL REFERENCES items(id),
-  title TEXT NOT NULL,
-  sort_order REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS checklist_by_item ON checklist_items(item_id, sort_order);
-
--- 搜索投影：每个实体一行，title/body 存规范化文本；原文留在领域表。
-CREATE TABLE IF NOT EXISTS search_docs (
-  doc_id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL, kind TEXT NOT NULL,
-  title TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind, entity_id)
-);
--- 输入已规范化，trigram 不再做自己的大小写折叠，避免和 Rust 端规则不一致。
-CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
-  title, body, content='search_docs', content_rowid='doc_id',
-  tokenize='trigram case_sensitive 1'
-);
-CREATE TRIGGER IF NOT EXISTS search_docs_ai AFTER INSERT ON search_docs BEGIN
-  INSERT INTO items_fts(rowid, title, body) VALUES (new.doc_id, new.title, new.body);
-END;
-CREATE TRIGGER IF NOT EXISTS search_docs_ad AFTER DELETE ON search_docs BEGIN
-  INSERT INTO items_fts(items_fts, rowid, title, body) VALUES ('delete', old.doc_id, old.title, old.body);
-END;
-CREATE TRIGGER IF NOT EXISTS search_docs_au AFTER UPDATE ON search_docs BEGIN
-  INSERT INTO items_fts(items_fts, rowid, title, body) VALUES ('delete', old.doc_id, old.title, old.body);
-  INSERT INTO items_fts(rowid, title, body) VALUES (new.doc_id, new.title, new.body);
-END;
-";
-
 pub(crate) struct Store {
     conn: Connection,
+    /// 磁盘库路径；内存库为 `None`，不做快照。
+    path: Option<PathBuf>,
 }
 
 impl Store {
     pub(crate) fn open_in_memory() -> Result<Self, CoreError> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
     /// 打开或新建磁盘库：WAL 让读快照不阻塞写，写者遇锁等待 `BUSY_TIMEOUT`。
+    /// 先收尾被打断的恢复，再按 `schema_migrations` 补跑迁移（有数据时先做迁移前快照）。
     pub(crate) fn open(path: &Path) -> Result<Self, CoreError> {
+        backup::recover_interrupted_restore(path)?;
+        Self::open_file(path, Some(path))
+    }
+
+    /// `snapshot_to`：迁移前快照写到哪个库的快照目录；恢复试开候选库时为 `None`。
+    pub(crate) fn open_file(path: &Path, snapshot_to: Option<&Path>) -> Result<Self, CoreError> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
@@ -82,15 +46,15 @@ impl Store {
                 format!("journal_mode stayed {mode}"),
             )));
         }
-        Self::init(conn)
+        Self::init(conn, snapshot_to.map(Path::to_owned))
     }
 
-    fn init(conn: Connection) -> Result<Self, CoreError> {
+    fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, CoreError> {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        // IMMEDIATE：两个连接同时首次打开时，建表和初始行只做一次。
+        migrations::migrate(&conn, path.as_deref())?;
+        // IMMEDIATE：两个连接同时首次打开时，初始行只写一次。
         let tx =
             rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
-        tx.execute_batch(SCHEMA)?;
         let version: Option<i64> = tx
             .query_row("SELECT search_norm_version FROM meta", [], |r| r.get(0))
             .optional()?;
@@ -111,56 +75,156 @@ impl Store {
             Some(_) => {}
         }
         tx.commit()?;
-        Ok(Self { conn })
+        // 撤销栈是这个连接的 TEMP 表：每次打开都是空的。
+        conn.execute_batch(undo::UNDO_SCHEMA)?;
+        Ok(Self { conn, path })
     }
 
-    /// 在同一事务里写入并递增 revision，返回 (新 ID, 新 revision)。
+    /// 写事务一开始就拿写锁（IMMEDIATE）：撤销组要先读前镜像再写，
+    /// 从读锁升级到写锁在 WAL 下遇到并发写者会直接返回 BUSY，不走 busy_timeout 等待。
+    fn write_tx(&self) -> Result<rusqlite::Transaction<'_>, CoreError> {
+        Ok(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?)
+    }
+
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// 在同一事务里写入、记撤销组并递增 revision，返回 (新 ID, 新 revision)。
     pub(crate) fn insert_inbox_todo(&self, title: &str) -> Result<(String, u64), CoreError> {
         let id = uuid::Uuid::now_v7().to_string();
-        let tx = self.conn.unchecked_transaction()?;
+        let now = now_ms();
+        let tx = self.write_tx()?;
+        let mut group = undo::Group::new("todo.create");
+        group.touch(&tx, "items", &id)?;
         tx.execute(
-            "INSERT INTO items (id, title, start_bucket) VALUES (?1, ?2, 'inbox')",
-            (&id, title),
+            "INSERT INTO items (id, kind, title, start_bucket, sort_order, created_at, updated_at)
+             VALUES (?1, 'todo', ?2, 'inbox', (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items), ?3, ?3)",
+            (&id, title, now),
         )?;
         index_item(&tx, &id)?;
+        group.record(&tx)?;
         let revision = bump_revision(&tx)?;
         tx.commit()?;
         Ok((id, revision))
     }
 
     /// 整批成功或整批回滚：任一 ID 不存在时返回 NotFound，事务随 `tx` 丢弃而回滚。
+    /// 整批是一个撤销组；已关闭的项不改，也不进撤销组。
     pub(crate) fn complete(&self, ids: &[String], today: &str) -> Result<u64, CoreError> {
-        let tx = self.conn.unchecked_transaction()?;
+        let now = now_ms();
+        let tx = self.write_tx()?;
+        let mut group = undo::Group::new("todo.complete");
         for id in ids {
             let exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)",
+                "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL)",
                 [id],
                 |r| r.get(0),
             )?;
             if !exists {
                 return Err(CoreError::NotFound { id: id.clone() });
             }
+            group.touch(&tx, "items", id)?;
+            // 入日志模式设置还没有（B2）：先按默认「次日」记录。
             tx.execute(
-                "UPDATE items SET status = 'completed', closed_day = ?2 WHERE id = ?1 AND status = 'open'",
-                (id, today),
+                "UPDATE items SET status = 'completed', closed_at = ?3, closed_day = ?2,
+                   log_mode = 'next_day', version = version + 1, updated_at = ?3
+                 WHERE id = ?1 AND status = 'open'",
+                (id, today, now),
             )?;
         }
+        group.record(&tx)?;
         let revision = bump_revision(&tx)?;
         tx.commit()?;
         Ok(revision)
     }
 
+    /// 撤销或重做一组，同一事务里重算搜索投影并递增 revision；返回 (改动的项, 新 revision)。
+    /// 失败（空栈、冲突）时事务回滚，两个栈都不变。
+    pub(crate) fn undo_step(
+        &self,
+        direction: undo::Direction,
+    ) -> Result<(Vec<String>, u64), CoreError> {
+        let tx = self.write_tx()?;
+        let applied = undo::step(&tx, direction, now_ms())?;
+        let mut ids = Vec::new();
+        for row in applied.iter().filter(|a| a.table == "items") {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1)",
+                [&row.id],
+                |r| r.get(0),
+            )?;
+            if exists {
+                index_item(&tx, &row.id)?;
+            } else {
+                tx.execute("DELETE FROM search_docs WHERE entity_id = ?1", [&row.id])?;
+            }
+            ids.push(row.id.clone());
+        }
+        // 通知里的 ID 按命令原来的顺序，不按撤销的倒序。
+        if direction == undo::Direction::Undo {
+            ids.reverse();
+        }
+        let revision = bump_revision(&tx)?;
+        tx.commit()?;
+        Ok((ids, revision))
+    }
+
+    pub(crate) fn history(&self) -> Result<undo::History, CoreError> {
+        undo::history(&self.conn)
+    }
+
+    pub(crate) fn revision(&self) -> Result<u64, CoreError> {
+        let revision: i64 = self
+            .conn
+            .query_row("SELECT revision FROM meta", [], |r| r.get(0))?;
+        Ok(revision as u64)
+    }
+
+    /// 恢复后：revision 必须高于界面层见过的值，否则「旧快照丢弃」规则会吞掉这次刷新。
+    /// 同时从领域表重建搜索投影。
+    pub(crate) fn after_restore(&self, seen_revision: u64) -> Result<u64, CoreError> {
+        let tx = self.write_tx()?;
+        rebuild_search(&tx)?;
+        let revision: i64 = tx.query_row(
+            "UPDATE meta SET revision = MAX(revision, ?1) + 1 RETURNING revision",
+            [seen_revision as i64],
+            |r| r.get(0),
+        )?;
+        tx.commit()?;
+        Ok(revision as u64)
+    }
+
+    /// 关闭前把 WAL 合并回主库，隔离或改名时只剩一个完整文件。
+    pub(crate) fn close(self) -> Result<(), CoreError> {
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        self.conn.close().map_err(|(_, e)| e)?;
+        Ok(())
+    }
+
     /// 一个事务写入整批项目、任务和清单，并维护搜索投影；返回 (新 ID, 新 revision)。
     pub(crate) fn import(&self, batch: &ImportBatch) -> Result<(Vec<String>, u64), CoreError> {
-        let tx = self.conn.unchecked_transaction()?;
+        let now = now_ms();
+        let tx = self.write_tx()?;
         let mut ids = Vec::with_capacity(batch.projects.len() + batch.todos.len());
         {
             let mut item = tx.prepare(
-                "INSERT INTO items (id, kind, title, notes, project_id, start_bucket)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO items (id, kind, title, notes, project_id, start_bucket,
+                                    sort_order, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6,
+                         (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items), ?7, ?7)",
             )?;
             let mut check = tx.prepare(
-                "INSERT INTO checklist_items (id, item_id, title, sort_order) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO checklist_items (id, item_id, title, sort_order, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
             let mut doc = tx.prepare(
                 "INSERT INTO search_docs (entity_id, kind, title, body) VALUES (?1, ?2, ?3, ?4)",
@@ -174,7 +238,8 @@ impl Store {
                     p.title,
                     p.notes,
                     None::<String>,
-                    "anytime"
+                    "anytime",
+                    now
                 ])?;
                 doc.execute(params![
                     id,
@@ -198,13 +263,14 @@ impl Store {
                 } else {
                     "inbox"
                 };
-                item.execute(params![id, "todo", t.title, t.notes, project, bucket])?;
+                item.execute(params![id, "todo", t.title, t.notes, project, bucket, now])?;
                 for (n, line) in t.checklist.iter().enumerate() {
                     check.execute(params![
                         uuid::Uuid::now_v7().to_string(),
                         id,
                         line,
-                        n as f64
+                        n as f64,
+                        now
                     ])?;
                 }
                 doc.execute(params![
@@ -224,7 +290,9 @@ impl Store {
     pub(crate) fn inbox(&self) -> Result<Vec<TodoRow>, CoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, title, status, closed_day FROM items
-             WHERE start_bucket = 'inbox' AND kind = 'todo' ORDER BY rowid",
+             WHERE start_bucket = 'inbox' AND kind = 'todo'
+               AND trashed_at IS NULL AND deleted_at IS NULL
+             ORDER BY sort_order, id",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok(TodoRow {
@@ -355,7 +423,7 @@ fn rebuild_search(conn: &Connection) -> Result<(), CoreError> {
     for id in ids {
         index_item(conn, &id)?;
     }
-    conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(migrations::FTS_SCHEMA)?;
     conn.execute("INSERT INTO items_fts(items_fts) VALUES ('rebuild')", [])?;
     Ok(())
 }
@@ -375,4 +443,12 @@ fn bump_revision(conn: &Connection) -> Result<u64, CoreError> {
         |r| r.get(0),
     )?;
     Ok(revision as u64)
+}
+
+/// 当前 UTC 毫秒：写入 `created_at`、`updated_at`、`closed_at` 和快照元数据。
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
