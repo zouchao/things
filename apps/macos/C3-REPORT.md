@@ -1,20 +1,21 @@
 # C3 报告：组织与搜索（清单、标签、继续搜索、垃圾箱、分组标题、关闭项目询问、Slim Mode、隐藏以后的项）
 
-分支 `w-c3-organize`，基于 main `cd87e5c`（含协调者的 `DELIVERED_EARLY`）。Apple M5 Pro，macOS 27.2.1（arm64），
+分支 `w-c3-organize`，**已变基到 main `74cf3b3`**（含 C1 重复任务、C2 录入）。Apple M5 Pro，macOS 27.2.1（arm64），
 Swift 6.4.4，cargo 1.97.1（rustup），.NET 11。
 
 提交（每个功能一个，按顺序）：
 
 | 提交 | 内容 |
 |---|---|
-| `99f3acf` | 核心：`organize.rs`（清单、标签、分组标题、关闭项目带剩余子项、清空垃圾箱、列表页筛选、隐藏以后的项）、搜索范围与高亮、第 4 号迁移 |
-| `65c0300` | 搜索基准加入领域、分组标题、标签和日志 |
-| `9b55ca4` | FFI 追加导出；契约样例 `organize.json`；三个重放器；Mac 键位与中英文文案 |
-| `43e76d2` | Mac 数据源的组织接口；快速查找改由核心提供领域、分组标题、标签（去掉 `StaticQuickFindSources` 占位） |
-| `2851a7b` | `DELIVERED_EARLY` 追加 C3 命令；按标签快捷键的路由钩子 |
-| `e0bcb44` | Mac 界面：关闭询问框、垃圾箱、列表头部、清单、分组标题操作、标签编辑与标签窗口、Slim Mode、导航弹窗、继续搜索结果页 |
-| `26ddbe7` | 契约重放器的 `cargo fmt` |
-| （见 §1 末） | 冒烟脚本加入 C3 场景 |
+| `b433654` | 核心：`organize.rs`（清单、标签、分组标题、关闭项目带剩余子项、清空垃圾箱、列表页筛选、隐藏以后的项）、搜索范围与高亮、迁移 `heading_versions` |
+| `1753166` | 搜索基准加入领域、分组标题、标签和日志 |
+| `cf94b37` | FFI 追加导出；契约样例 `organize.json`；三个重放器；Mac 键位与中英文文案 |
+| `84237d0` | Mac 数据源的组织接口；快速查找改由核心提供领域、分组标题、标签（去掉 `StaticQuickFindSources` 占位） |
+| `a7628e5` | `DELIVERED_EARLY` 追加 C3 命令；按标签快捷键的路由钩子 |
+| `c8e69c1` | Mac 界面：关闭询问框、垃圾箱、列表头部、清单、分组标题操作、标签编辑与标签窗口、Slim Mode、导航弹窗、继续搜索结果页 |
+| `4f05065` | 冒烟脚本加入 C3 场景；本报告 |
+| `02678c2` | 变基后的修正：Swift 重放器行字典的重复键、冒烟文案 |
+| `968522a` | 接上 C1、C2 留的接缝：副本复制标签、模板清单不可勾选、`daybook://add?tags=` 与 CLI `--tags`，删掉测试钩子 |
 
 测试先行：每一步先写测试、跑一次确认失败（编译失败或断言失败），再实现。核心的 `organize.rs`、`search_organize.rs`、
 `ffi_organize.rs`、Swift 的 `OrganizeStoreTests`、`OrganizeCommandTests`、`OrganizeListTests`、`TagShortcutRoutingTests`
@@ -23,27 +24,27 @@ Swift 6.4.4，cargo 1.97.1（rustup），.NET 11。
 
 ## 1. 测试汇总
 
+变基到 main `74cf3b3`（C1 + C2）之后重跑：
+
 ```
 $ cd core && cargo test --no-fail-fast          # cargo 1.97.1
-合计 passed 198, failed 0                        # 原 159；新增 39
-  organize.rs 25 · search_organize.rs 6 · migrations.rs 9（+1）· ffi_organize.rs 4 · commands.rs 12（原 12，改 1 条）
-  contract_fixtures 1（5 份样例，新增 organize.json）
+合计 passed 308, failed 0
+  C3 新增：organize.rs 28 · search_organize.rs 6 · migrations.rs +1 · ffi_organize.rs 4 · same_input_every_entry +1
+  contract_fixtures 1（全部样例，含 organize.json 和追加了标签步骤的 quick_entry.json）
 $ cargo clippy --all-targets -- -D warnings     → 无警告
 $ cargo fmt --all --check                       → 无差异
 
 $ scripts/build-xcframework.sh && cd apps/macos && swift test
-DaybookSidebarTests    19   DaybookQuickFindTests  16   DaybookPlatformTests 22
-DaybookListTests       64 (+7)                      DaybookCoreTests      2（重放 5 份样例）
-DaybookCoreStoreTests  55 (+7)                      DaybookCommandsTests 39 (+4)
-DaybookAppTests        23 (+10)
-TOTAL 240, failures 0（原 212）
+DaybookSidebarTests 19 · DaybookQuickFindTests 16 · DaybookPlatformTests 37 · DaybookListTests 78
+DaybookCoreTests 2 · DaybookCoreStoreTests 67 · DaybookCommandsTests 39 · DaybookAppTests 44（1 个跳过，见下）
+TOTAL 302, failures 0（跳过的是 C2 的空白新行动画测试：屏幕锁定或休眠时按设计跳过）
 swift build --build-tests：我们自己的模块 0 个 error；Swift 6 严格并发（生成的绑定模块除外）
 
 $ scripts/csharp-binding-smoke.sh
-Total tests: 26, Passed: 26（原 25；organize.json 多一个重放用例）
+Total tests: 28, Passed: 28
 
 $ scripts/app-smoke.sh
-app smoke: ok（见下方「冒烟」一行的更新）
+19 个 smoke ok（含 C3 的 7 个：清单 0/2、标签视图、关闭项目剩余 1 项、全部标为取消、一次撤销、按标签继续搜索、分组版本号），app smoke: ok
 ```
 
 ## 2. 退出条件「标签、清单、恢复、两种搜索性能达标」
@@ -83,13 +84,16 @@ Apple M5 Pro / macOS 27.2.1）。种子：1 万任务、50 项目，C3 另加 10
 | 关闭项目：批量只问一次、按合计 | `batch_close_asks_once_with_the_total`（选中的子项按用户操作关闭、不计入剩余）、Swift `testBatchCloseAsksOnceWithTheTotal`（询问 1 次，数量 3）✅ |
 | 契约 | `core/fixtures/contract/organize.json`：Rust、Swift、C# 三个重放器都通过 |
 
-## 4. 第 4 号迁移 `heading_versions`
+## 4. 迁移 `heading_versions`（最终是 schema 第 5 版）
+
+协调者分给 C3 的是 4 号，C1 的 `skipped_occurrence_ids` 先合并进 main，所以变基后它排在 C1 之后，**实际为第 5 版**
+（版本号就是 `MIGRATIONS` 里的位置）。
 
 - `headings.version INTEGER NOT NULL DEFAULT 1`：分组标题的期望版本校验（`execute_expecting` 先查 items，再查 headings）。
 - `item_tags.id TEXT` + 唯一索引 `item_tags_id`，旧行用随机值回填；外加 `item_tags_by_tag(tag_id)` 索引。
   **C1 请注意**：`item_tags` 已经有 `id` 列，撤销栈能记录打标签、去标签；去掉标签是软删除（`deleted_at`），再加回复用同一行。
 - 旧库升级：`migrations.rs::version_3_library_upgrades_to_heading_versions_and_item_tag_ids`（版本 3 的库写入分组标题和两条打标签关系 →
-  打开后版本为 4、分组版本为 1、`id` 已回填且唯一、新命令与撤销可用）✅。为了造出版本 3 的库，加了测试钩子
+  打开后跑完 C1 的第 4 版和这个第 5 版、分组版本为 1、`id` 已回填且唯一、新命令与撤销可用）✅；`app-smoke` 在磁盘库上也跑过。为了造出版本 3 的库，加了测试钩子
   `create_library_at_version`（`#[doc(hidden)]`）。
 
 ## 5. 新增命令与 FFI 导出
@@ -138,6 +142,24 @@ Apple M5 Pro / macOS 27.2.1）。种子：1 万任务、50 项目，C3 另加 10
 - **Slim Mode**：⌘/ 收起侧边栏（`isSlimMode`，窄窗口自动收起不改它）；⇧⌘O 导航弹窗复用移动弹窗组件。
 - **隐藏以后的项**：⇧⌘E 切换全局偏好（存在 `settings.hide_later`），只在项目和领域里生效，头部显示数量。
 
+## 6b. 与 C1、C2 的接缝（变基后完成）
+
+| 接缝 | 做法 | 测试 |
+|---|---|---|
+| C1 `repeat.rs::copy_tags` | 调 `organize::copy_tags`：模板的标签关系复制到副本和项目副本的子任务，新行先进撤销组 | `organize.rs::repeat_copies_carry_the_templates_tags_and_undo_removes_them` |
+| C1 模板清单不可勾选 | `checklist.toggle` 在模板及模板项目子树上返回 `invalid_argument`，不写入；改名、增删仍可（决定未来副本） | `checklist_ticks_are_refused_on_templates_and_template_subtrees` |
+| C1 测试钩子 | 删掉 `debug_add_checklist` / `debug_checklist`，C1 的 `copies_carry_notes_checklist_and_container_but_not_ticks` 改用清单命令 | `repeat.rs` 33 个全过 |
+| C2 `daybook://add?tags=` | `EntryInput.tags`（`Default` 为空）：逗号分隔的名称或 ID，按 `list` 同一规则先解析再写；未知 `not_found`、同名多个 `invalid_argument`，**不新建标签**；建任务和打标签同一个 `QuickEntry` 命令、一个撤销组 | `url_add_with_tags_is_one_command_and_bad_tags_write_nothing`；`same_input_every_entry::tags_are_the_same_from_the_url_and_the_cli`；`quick_entry.json` 新步骤（三个重放器） |
+| C2 CLI | `daybook add … --tags a,b`，生成的链接与 `add_url` 完全相同 | 同上 |
+
+快速添加面板的标题里还不识别 `#标签` 语法（协调者说这次不需要），列为未解决。
+
+**改到的 C2 文件**（协调者批准）：`core/daybook-core/src/quick_entry.rs`（`EntryInput.tags`、`create` 里解析并打标签、`parse_url` 去掉「不支持」、`add_url` 输出 `tags=`、单测）、
+`core/daybook-cli/src/args.rs`（`--tags`）、`core/daybook-cli/tests/same_input_every_entry.rs`（追加 1 个用例）、`core/daybook-core/tests/quick_entry.rs`（删掉「tags 不支持」那一条断言）、
+`core/fixtures/contract/quick_entry.json`（追加 5 步）、`core/daybook-ffi/src/lib.rs` 与 `tests/ffi_entry.rs`（`FfiCommand::QuickEntry` 末尾加 `tags`）、
+`apps/macos/Sources/DaybookCoreStore/CoreTaskStore+Entry.swift` 与 `Tests/DaybookPlatformTests/QuickAddPanelControllerTests.swift`（传 `tags: []`）。
+**改到的 C1 文件**：`core/daybook-core/src/repeat.rs`（`copy_tags` 填上实现）、`core/daybook-core/tests/repeat.rs`（改用清单命令）、`core/daybook-core/src/lib.rs`（删测试钩子）。
+
 ## 7. 需要人工验证（没有做过，不要当成已验证）
 
 试用：`scripts/build-daybook-app.sh`，然后 `open -n -g --env DAYBOOK_DATA_DIR=$(mktemp -d) apps/macos/build/Daybook.app`，用完退出。
@@ -162,11 +184,14 @@ Apple M5 Pro / macOS 27.2.1）。种子：1 万任务、50 项目，C3 另加 10
    界面已全部改走询问。导入、URL scheme（C2）若直接发 `todo.complete`，项目子项不会被一起关闭。
 7. **清空垃圾箱不可撤销**（墓碑），清空后 `undo` 栈里引用这些行的旧组撤销时会冲突（返回 `conflict`，不会复活）。
 8. **`tags.filter` 与 `tags.toggle` 没有菜单入口**（它们按每个标签的快捷键触发）；帮助面板列出但没有键位显示。
-9. **快速查找的领域**来自核心搜索，侧边栏里领域改名后靠 `index_list` 重算投影；领域改名命令属于后续包，届时要接 `ListKey::Area`。
+9. **快速添加不识别 `#标签`**：外部入口（URL、CLI）已支持标签，快速添加面板的标题还没有标签语法。
+10. **FFI 变动不是纯追加**：`FfiCommand::QuickEntry` 末尾加了 `tags` 字段（UniFFI 枚举字段没有默认值），Swift / C# 调用方要传 `tags`；已改完仓库里全部调用点。
+11. **Slim Mode 跟随 main 的分栏视图规则**：main 的 `ed194d1` 去掉了「窗口 < 760 收起侧边栏」的自定义规则（用户报的窗口尺寸问题），所以 Slim Mode 就是分栏视图的收起状态，⌘/ 与 显示 ▸ 显示边栏 同一个动作。
+12. **快速查找的领域**来自核心搜索，侧边栏里领域改名后靠 `index_list` 重算投影；领域改名命令属于后续包，届时要接 `ListKey::Area`。
 
 ## 9. 对 docs 的修改建议（未改 docs）
 
-- design.md §3：`headings` 加 `version`；`item_tags` 加 `id`（唯一）与 `(tag_id)` 索引；`settings` 新键 `hide_later`。
+- design.md §3：迁移顺序写明 C1 的 `skipped_occurrence_ids` 是第 4 版、C3 的 `heading_versions` 是第 5 版；`headings` 加 `version`；`item_tags` 加 `id`（唯一）与 `(tag_id)` 索引；`settings` 新键 `hide_later`。
 - design.md §4.7：写明 Quick Find 只查活动项（不含日志）；继续搜索的 body = 备注 + 清单 + **标签名**；高亮返回 UTF-16 偏移、字素边界；
   已归档分组和回收项目下的分组标题不进结果。
 - design.md §4.9：转换为项目时任务保留原 `sort_order`（顺序不变）；归档仍有未关闭任务的分组与关闭项目同一套「剩余子项」询问。
@@ -174,4 +199,5 @@ Apple M5 Pro / macOS 27.2.1）。种子：1 万任务、50 项目，C3 另加 10
 - requirements.md T21：清空垃圾箱不可撤销（墓碑），确认框说明这一点。
 - ui-design.md §7：C3 新增命令都没有默认键位，见 `MacKeymap.unboundByDesign` 的说明；`tags.clear_filter`（Esc）在没有筛选时退回收起卡片。
 - ui-design.md §5.13：标签结果打开的只读视图键为 `tag:<id>`。
-- 契约步骤类型（design.md §7 第 3 条）：新增 `open_children` 步骤和 `todo.complete` / `todo.cancel` 的 `remaining` 键。
+- 契约步骤类型（design.md §7 第 3 条）：新增 `open_children` 步骤、`todo.complete` / `todo.cancel` 的 `remaining` 键、`todo.create` 的 `tags` 键。
+- design.md §9.1：`tags=` 为逗号分隔的标签名或 ID，不存在即报错，外部入口不新建标签；CLI `--tags`。
