@@ -196,6 +196,8 @@ public final class ReminderCoordinator {
     /// 对账失败后的重试间隔（秒）。测试设成空。
     public var retryDelays: [TimeInterval] = [5, 30, 120]
     private var running = false
+    /// `stop()` 之后：不再对账、不重试、不请求权限（库已关闭）。
+    private var stopped = false
     private var again = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var retryTask: Task<Void, Never>?
@@ -212,18 +214,32 @@ public final class ReminderCoordinator {
         self.open = open
     }
 
+    /// 关闭库之前调用：取消重试、作废排队的触发；已交给系统的预约不动（退出后照样弹出）。
+    public func stop() {
+        stopped = true
+        again = false
+        retryTask?.cancel()
+        retryTask = nil
+        onStatus = nil
+    }
+
     /// 对账一次。正在对账时再来的触发合并成紧接着的一次，调用方等到包含自己的那次结束。
     public func reconcile(reason: ReconcileReason) async {
+        guard !stopped else { return }
         if running {
             again = true
             await withCheckedContinuation { waiters.append($0) }
             return
         }
         running = true
+        // 容量收紧要求的立刻重跑只允许一次：系统行为异常（持有数一直少于要求）时不能无限循环。
+        var remeasured = false
         repeat {
             again = false
-            await reconcileOnce(reason: reason)
-        } while again
+            let tightened = await reconcileOnce(reason: reason, mayTighten: !remeasured)
+            remeasured = remeasured || tightened
+            if tightened { again = !stopped }
+        } while again && !stopped
         running = false
         let done = waiters
         waiters.removeAll()
@@ -232,7 +248,9 @@ public final class ReminderCoordinator {
 
     /// 用户操作后（设置 › 提醒的「去授权」、第一次设置提醒）才请求权限；请求期间显示「等待授权」。
     public func requestPermission() async {
+        guard !stopped else { return }
         let current = await center.permission()
+        guard !stopped else { return }
         guard current == .notDetermined else {
             status.permission = current
             return
@@ -241,6 +259,7 @@ public final class ReminderCoordinator {
         log("notification permission requested")
         _ = await center.requestPermission()
         status.awaitingPermission = false
+        guard !stopped else { return }
         await reconcile(reason: .authorization)
     }
 
@@ -267,12 +286,17 @@ public final class ReminderCoordinator {
                                  capacity: capacity, pending: pending)
     }
 
-    private func reconcileOnce(reason: ReconcileReason) async {
+    /// 返回这一轮是否收紧了容量（调用方据此最多再跑一轮）。
+    @discardableResult
+    private func reconcileOnce(reason: ReconcileReason, mayTighten: Bool) async -> Bool {
+        var tightened = false
         let permission = await center.permission()
+        guard !stopped else { return false }
         status.permission = permission
         var errors: [String] = []
         do {
             let pending = await systemPending()
+            guard !stopped else { return false }
             let allowed = permission.allowsBooking
             let first = try planner(input(pending, capacity: allowed ? capacity : 0))
             var plan = first
@@ -286,15 +310,17 @@ public final class ReminderCoordinator {
                     } catch {
                         errors.append("\(booking.key): \(error)")
                     }
+                    guard !stopped else { return false }
                 }
                 // 只算系统确认的：回读后再规划一次（不交给系统，只取覆盖统计）。
                 let held = await systemPending()
+                guard !stopped else { return false }
                 // 要求系统持有的比它实际持有的多：系统拒收或默默丢掉了，它持有的数量就是实测容量。
                 // 每次启动从默认值重新测；收紧后立刻再对账一次，让规划器按新容量保留最近的。
-                if held.count < attempted.count, held.count > 0, held.count < capacity {
+                if mayTighten, held.count < attempted.count, held.count > 0, held.count < capacity {
                     log("notification capacity measured at \(held.count) (was \(capacity))")
                     capacity = held.count
-                    again = true
+                    tightened = true
                 }
                 plan = try planner(input(held, capacity: capacity))
             }
@@ -311,6 +337,7 @@ public final class ReminderCoordinator {
             log("reminder reconcile failed: \(status.lastError ?? "")")
             scheduleRetry()
         }
+        return tightened
     }
 
     /// 错过的提醒只出现在这一轮的第一次规划里（第二次规划的区间为空），所以从 `missed` 取。
@@ -333,7 +360,7 @@ public final class ReminderCoordinator {
         retryTask?.cancel()
         retryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self?.stopped == false else { return }
             await self?.reconcile(reason: .retry)
         }
     }

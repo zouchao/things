@@ -26,18 +26,28 @@ public final class ReminderService {
     public var onStatus: ((ReminderStatus) -> Void)?
     private let clock: () -> Date
 
-    /// 应用用这个：真实通知中心，代理立刻装上。
-    public convenience init() {
+    /// 应用用这个：真实通知中心，代理立刻装上。`customLibrary` 是非默认库（DAYBOOK_DATA_DIR）的路径：
+    /// 系统预约按 bundle ID 共用，非默认库只读写自己命名空间下的标识符，不碰用户正式库的预约。
+    public convenience init(customLibrary: URL? = nil) {
         let system = SystemNotificationCenter()
-        self.init(center: system, system: system)
+        self.init(center: system, system: system, library: customLibrary)
     }
 
     /// 测试用：注入假的通知中心。
-    public init(center: NotificationCenterClient, system: SystemNotificationCenter? = nil, clock: @escaping () -> Date = Date.init) {
-        self.center = center
+    public init(center: NotificationCenterClient, system: SystemNotificationCenter? = nil, library: URL? = nil,
+                clock: @escaping () -> Date = Date.init) {
+        let scoped = LibraryNotificationCenter(center, library: library)
+        self.center = scoped
         self.clock = clock
         self.system = system
-        system?.onClick { [weak self] info in self?.clicked(info) }
+        system?.onClick { [weak self, scoped] info in
+            // 别的库的通知（同一 bundle 的另一个数据目录）不归这个实例处理。
+            guard let local = scoped.localUserInfo(info) else {
+                DaybookApplication.log("ignored a notification click for another library")
+                return
+            }
+            self?.clicked(local)
+        }
     }
 
     /// 库打开后接上核心，做第一次对账。不会弹出权限请求。
@@ -76,23 +86,26 @@ public final class ReminderService {
         for t in early { open(t) }
     }
 
+    /// 关闭库之前调用：先停协调器（取消重试、作废排队的对账），再断开数据源。
     public func stop() {
+        coordinator?.stop()
+        coordinator = nil
         if let storeToken { store?.unsubscribe(storeToken) }
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
         storeToken = nil
         activeObserver = nil
+        store = nil
     }
 
     /// DayClock 的系统事件转来的对账（跨日、唤醒、时区变化）。
     public func trigger(_ reason: ReconcileReason) {
-        guard let coordinator else { return }
-        Task { await coordinator.reconcile(reason: reason) }
+        // 不让排队的 Task 延长协调器的生命：stop() 之后它就不在了。
+        Task { [weak coordinator] in await coordinator?.reconcile(reason: reason) }
     }
 
     /// 设置 › 提醒的「去授权」或第一次设置提醒：这是唯一会弹出系统权限请求的地方。
     public func requestPermission() {
-        guard let coordinator else { return }
-        Task { await coordinator.requestPermission() }
+        Task { [weak coordinator] in await coordinator?.requestPermission() }
     }
 
     public var status: ReminderStatus { coordinator?.status ?? ReminderStatus() }

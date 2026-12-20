@@ -67,7 +67,11 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     /// 链接事件在 didFinishLaunching 之前就会到，处理者必须更早装上（design.md §4.6 同理）。
     public func applicationWillFinishLaunching(_ notification: Notification) {
         // 冒烟测试不碰通知中心：不装代理、不读权限、不弹授权请求。
-        if !smoke { reminders = ReminderService() }
+        if !smoke {
+            let standard = AppPaths.standard(environment: [:]).library.standardizedFileURL.resolvingSymlinksInPath()
+            let library = paths.library.standardizedFileURL.resolvingSymlinksInPath()
+            reminders = ReminderService(customLibrary: library == standard ? nil : library)
+        }
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleURL(_:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))

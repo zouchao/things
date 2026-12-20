@@ -26,7 +26,16 @@ final class FakeCenter: NotificationCenterClient {
         return true
     }
     func pendingNotifications() async -> [ScheduledNotification] { pending }
+    /// 写系统时停住，测试退出时机。
+    var pauseAdd = false
+    private var paused: [CheckedContinuation<Void, Never>] = []
+    func resumeAdd() {
+        pauseAdd = false
+        for c in paused { c.resume() }
+        paused.removeAll()
+    }
     func add(_ n: ScheduledNotification) async throws {
+        if pauseAdd { await withCheckedContinuation { paused.append($0) } }
         guard status.allowsBooking else { throw StoreError.invalid("not allowed") }
         pending.removeAll { $0.identifier == n.identifier }
         guard pending.count < limit else { throw StoreError.invalid("full") }
@@ -232,5 +241,67 @@ final class ReminderWiringTests: XCTestCase {
         XCTAssertTrue(revealed.isEmpty)
         s.start(store: store)
         XCTAssertEqual(revealed, [a], "a cold-start click is delivered once the library is open")
+    }
+
+    /// 退出：先停对账再关库。stop 之后的触发（DayClock、回到前台、排队的重试）什么都不做、不报错。
+    func testStopBeforeClosingTheStoreEndsReconciliation() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let center = FakeCenter()
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        let s = service(store, center)
+        var errors: [Error] = []
+        s.report = { errors.append($0) }
+        try store.setReminder([a], time: "23:30")
+        s.trigger(.wake)
+        s.stop()
+        store.close()
+        s.trigger(.dayChanged)
+        s.requestPermission()
+        let before = center.pending.count
+        await settle(s, center)
+        XCTAssertNil(s.coordinator)
+        XCTAssertNil(s.status.lastError)
+        XCTAssertTrue(errors.isEmpty)
+        XCTAssertEqual(center.requested, 0)
+        XCTAssertEqual(center.pending.count, before, "nothing booked or removed after stop")
+    }
+
+    /// 试用库（DAYBOOK_DATA_DIR）不取消正式库已交给系统的预约。
+    func testATrialLibraryLeavesTheDefaultLibrarysBookingsAlone() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let center = FakeCenter()
+        let real = ScheduledNotification(identifier: "item:users-real-task", title: "真实",
+                                         fire: DateComponents(year: 2026, month: 12, day: 19, hour: 9, minute: 0),
+                                         userInfo: ["key": "item:users-real-task"])
+        center.pending = [real]
+        let morning = self.morning
+        let s = ReminderService(center: center, library: URL(fileURLWithPath: "/tmp/daybook-trial/daybook.sqlite"),
+                                clock: { morning })
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        try store.setReminder([a], time: "23:30")
+        s.start(store: store)
+        await settle(s, center) { center.pending.count == 2 }
+        XCTAssertTrue(center.pending.contains(real), "the user's real booking survives a trial run")
+        XCTAssertEqual(center.pending.count, 2)
+        XCTAssertEqual(s.status.covered, 1)
+        s.stop()
+    }
+
+    /// 对账正写到一半时退出：stop 之后这一轮不再读回、不再规划，库关了也不会被访问。
+    func testStopDuringAnInFlightReconcileEndsIt() async throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let center = FakeCenter()
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        try store.setReminder([a], time: "23:30")
+        center.pauseAdd = true
+        let s = service(store, center)
+        await settle(s, center)
+        let coordinator = try XCTUnwrap(s.coordinator)
+        s.stop()
+        store.close()
+        center.resumeAdd()
+        await settle(s, center)
+        XCTAssertNil(coordinator.status.lastError, "no planner call on the closed library")
+        XCTAssertEqual(coordinator.status.covered, 0, "the read-back plan never ran")
     }
 }
