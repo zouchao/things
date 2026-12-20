@@ -115,6 +115,55 @@ fn setting_a_reminder_keeps_an_existing_date_and_evening() {
     );
 }
 
+/// 用户报告：昨天排期、还没做的任务留在今天视图里，在那里设 09:30 提醒，到点没有提醒。
+/// 提醒挂在 When 日期上，日期还是昨天，提醒就成了「昨天 09:30」，永远不会触发。
+/// 开始日已经过去时，提醒按今天算：设置提醒同时把日期移到今天（和没有日期时一样），一次撤销还原。
+#[test]
+fn setting_a_reminder_on_an_overdue_start_date_moves_it_to_today() {
+    let (core, clock) = core();
+    let a = anytime(&core, "学习英语");
+    let b = anytime(&core, "以后的事");
+    on(&core, &[&a], "2026-12-17");
+    on(&core, &[&b], "2026-12-24");
+    clock.set(D);
+    assert!(
+        titles(&core, &daybook_core::ViewKey::System(View::Today)).contains(&"学习英语".to_owned()),
+        "an overdue start date is shown in Today"
+    );
+    set_reminder(&core, &[&a, &b], "09:30");
+    assert_eq!(
+        row(&core, &a).when,
+        When::On {
+            date: D.into(),
+            evening: false
+        },
+        "the reminder fires today, where the item is shown"
+    );
+    assert_eq!(
+        row(&core, &b).when,
+        When::On {
+            date: "2026-12-24".into(),
+            evening: false
+        },
+        "a future date is kept"
+    );
+    let p = plan(&core, &format!("{D}T08:00"), 64, &[]);
+    assert!(
+        keys(&p.add).contains(&format!("{}@{D}T09:30", item_key(&a))),
+        "the moved reminder is booked for today 09:30: {:?}",
+        keys(&p.add)
+    );
+    undo(&core);
+    assert_eq!(
+        row(&core, &a).when,
+        When::On {
+            date: "2026-12-17".into(),
+            evening: false
+        }
+    );
+    assert_eq!(row(&core, &a).reminder_time, None);
+}
+
 #[test]
 fn bad_times_and_missing_ids_write_nothing() {
     let (core, _) = core();

@@ -513,7 +513,8 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
                 }
                 let mut cols = vec![("reminder_time", text(time))];
                 // 提醒挂在 When 日期上：没有日期时同时安排到今天（ui-design §5.8）。
-                if item.start_day().is_none() {
+                // 开始日已经过去的项显示在今天视图里，提醒也按今天算；否则成了过去的时刻，永远不会触发。
+                if item.start_day().is_none_or(|day| day < ctx.today) {
                     cols.push(("start_bucket", text("dated")));
                     cols.push(("start_date", text(&ctx.today())));
                     cols.push(("evening", Value::Integer(0)));
