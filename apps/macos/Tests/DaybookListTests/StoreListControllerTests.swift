@@ -210,8 +210,12 @@ final class StoreListControllerTests: XCTestCase {
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
         cell.titleField.stringValue = "A1"
         cell.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
-        try await Task.sleep(for: .milliseconds(120))
+        // 等到停输保存发生（最多 3 秒），而不是固定睡 120ms：机器忙的时候保存的 Task 排不上，
+        // 固定等待会偶尔失败。测的仍是「停输后保存一次」。
+        for _ in 0..<300 where f.store.edits.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(f.store.edits.map(\.title), ["A1"])
+        try await Task.sleep(for: .milliseconds(60)) // 再等几个防抖周期：不能存第二次
+        XCTAssertEqual(f.store.edits.map(\.title), ["A1"], "saved once, not again")
         f.controller.show(.inbox)
         XCTAssertEqual(f.store.edits.count, 1)
     }
