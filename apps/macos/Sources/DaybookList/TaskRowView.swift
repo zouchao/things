@@ -274,6 +274,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             addSubview(view)
         }
         checklistStack.orientation = .vertical
+        // 不显示清单时把各行藏起来：藏起来的行不占高度，备注和底部一行之间不留清单的空。
+        checklistStack.detachesHiddenViews = true
         checklistStack.alignment = .leading
         checklistStack.spacing = 0
         checklistStack.setAccessibilityLabel(L10n["card.checklist"])
@@ -319,12 +321,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             meta.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
 
-            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.cardInset),
             card.topAnchor.constraint(equalTo: topAnchor, constant: 0),
             card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            titleField.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 36),
-            titleField.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            titleField.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: Self.textLeading),
+            titleField.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -Self.textTrailing),
             titleField.topAnchor.constraint(equalTo: card.topAnchor, constant: 7),
             notesScroll.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
             notesScroll.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
@@ -337,6 +339,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             checklistStack.bottomAnchor.constraint(equalTo: whenChip.topAnchor, constant: -6),
             whenChip.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             whenChip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            // 底部一行固定高：卡片高度由 TaskListModel 按内容算，这里不能随按钮样式变。
+            whenChip.heightAnchor.constraint(equalToConstant: 18),
             deadlineChip.leadingAnchor.constraint(equalTo: whenChip.trailingAnchor, constant: 8),
             deadlineChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
             reminderChip.leadingAnchor.constraint(equalTo: deadlineChip.trailingAnchor, constant: 8),
@@ -360,6 +364,27 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         reminderChip.nextKeyView = repeatChip
         repeatChip.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
+    }
+
+    private static let cardInset: CGFloat = 2
+    private static let textLeading: CGFloat = 36
+    private static let textTrailing: CGFloat = 12
+
+    /// 宽 `cellWidth` 的单元格里，备注框要多高才放得下 `notes`：按实际排版的行数，至少一行（空的时候是灰色提示），
+    /// 最多 maxNotesLines 行，再多就在框里滚动。行高由 TaskListModel 按这个高度算。
+    static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
+        let line = TaskListModel.notesLineHeight
+        let width = cellWidth - 2 * cardInset - textLeading - textTrailing
+        guard !notes.isEmpty, width > 0 else { return line }
+        let storage = NSTextStorage(string: notes, attributes: [.font: Theme.Font.meta])
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        layout.ensureLayout(for: container)
+        let used = ceil(layout.usedRect(for: container).height)
+        return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
     }
 
     /// 备注文字离备注框左边多远（文字容器的内边距 + 行片段的内边距）。
@@ -528,6 +553,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 没有清单项、也没点过清单图标：不显示清单（Things 一样），右下角放清单图标。
         let shows = items.map { !$0.isEmpty || checklistRequested } ?? false
         checklistStack.isHidden = !shows
+        defer { checklistStack.arrangedSubviews.forEach { $0.isHidden = !shows } }
         addChecklistButton.isHidden = items == nil || shows
         guard let items else { return }
         if checklistRows.map(\.id) != items.map(\.id) {
