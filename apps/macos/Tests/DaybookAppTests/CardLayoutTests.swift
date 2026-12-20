@@ -1,0 +1,95 @@
+// 用户报告：双击展开后卡片里的内容看不到，也改不了备注、清单、日期。
+// 根源：单元格按自动缩放跟着行视图变高，而重载时它已经是目标高度；展开动画让行视图从 32 长到 206，
+// 单元格又多长了同样的 174 点，变成 380 —— 比行高出一截，标题和备注被挤出了可见区域。
+// 收起时同样的机制把单元格压成 0（之前的空白新行）。单元格的高度必须始终等于它的行。
+// 动画只有在屏幕亮着时才跑，所以锁屏时跳过（和 NewTaskUserPathTests 一样）。
+
+import AppKit
+import CoreGraphics
+import DaybookCommands
+import DaybookCoreStore
+import DaybookStore
+import XCTest
+@testable import DaybookApp
+@testable import DaybookList
+
+@MainActor
+final class CardLayoutTests: XCTestCase {
+    private var main: MainWindowController?
+
+    override func tearDown() {
+        main?.window?.close()
+        main = nil
+        super.tearDown()
+    }
+
+    private func requireAwakeDisplay() throws {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        let locked = (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
+        try XCTSkipIf(locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
+                      "needs an awake, unlocked display: window animations do not run otherwise")
+    }
+
+    private func open() throws -> (MainWindowController, CoreTaskStore, TaskID, NSTableView) {
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
+        _ = try store.create(title: "读苏轼传", notes: "", in: .today, after: nil)
+        let a = try store.create(title: "打包行李", notes: "带充电器\n带护照", in: .today, after: nil)
+        try store.addChecklist(to: a, titles: ["衣服", "鞋"], after: nil)
+        try store.setDeadline([a], LocalDay(year: 2026, month: 12, day: 24))
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: UserDefaults(suiteName: "card.\(UUID())")!, frameAutosaveName: nil)
+        self.main = main
+        main.window?.orderFront(nil)
+        main.show(.today)
+        main.window?.layoutIfNeeded()
+        return (main, store, a, try XCTUnwrap(main.list.tableForFocus as? NSTableView))
+    }
+
+    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.6)) }
+
+    private func assertCellsFillTheirRows(_ table: NSTableView, _ note: String, file: StaticString = #filePath, line: UInt = #line) {
+        for r in 0..<table.numberOfRows {
+            guard let cell = table.view(atColumn: 0, row: r, makeIfNecessary: false) else { continue }
+            XCTAssertEqual(cell.frame.height, table.rect(ofRow: r).height, accuracy: 0.5, "\(note): row \(r)", file: file, line: line)
+        }
+    }
+
+    func testAnExpandedCardIsExactlyAsTallAsItsRow() throws {
+        try requireAwakeDisplay()
+        let (main, _, a, table) = try open()
+        main.list.expandCard(a)
+        settle()
+        assertCellsFillTheirRows(table, "after expanding")
+    }
+
+    func testTheCardsTitleNotesAndChecklistAreInsideTheVisibleRow() throws {
+        try requireAwakeDisplay()
+        let (main, _, a, table) = try open()
+        main.list.expandCard(a)
+        settle()
+        let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
+        cell.layoutSubtreeIfNeeded()
+        let visible = table.rect(ofRow: row)
+        for (name, view) in [("title", cell.titleField as NSView), ("notes", cell.notesView.enclosingScrollView!),
+                             ("checklist", cell.checklistStack), ("deadline", cell.deadlineChip)] {
+            let inTable = view.convert(view.bounds, to: table)
+            XCTAssertTrue(visible.contains(inTable), "\(name) \(inTable) is inside the visible row \(visible)")
+        }
+        XCTAssertGreaterThanOrEqual(cell.notesView.enclosingScrollView!.frame.height, 17, "notes show at least one line")
+    }
+
+    func testExpandCollapseAndExpandAgainKeepCellsTheSizeOfTheirRows() throws {
+        try requireAwakeDisplay()
+        let (main, _, a, table) = try open()
+        main.list.expandCard(a)
+        settle()
+        main.list.collapseCard()
+        settle()
+        assertCellsFillTheirRows(table, "after collapsing")
+        main.list.expandCard(a)
+        settle()
+        assertCellsFillTheirRows(table, "after expanding again")
+    }
+}

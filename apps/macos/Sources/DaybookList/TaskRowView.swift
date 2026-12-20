@@ -6,6 +6,25 @@ import DaybookStore
 
 /// 行背景：悬停 `--line` 30%、选中 `--select`。展开的卡片自己画背景，这里不画选中色。
 final class TaskTableRowView: NSTableRowView {
+    /// 单元格始终和行一样高。默认的自动缩放按「行视图变了多少，单元格跟着变多少」：重载时单元格已经是
+    /// 目标高度，行高动画再把差值加一遍 —— 展开时单元格比行高出一截（标题和备注被挤出可见区域），
+    /// 收起时被压成 0（空白新行）。这里直接把单元格设成行的大小。
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        fitCells()
+    }
+
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        fitCells()
+    }
+
+    private func fitCells() {
+        for case let cell as NSTableCellView in subviews where cell.frame.height != bounds.height || cell.frame.minY != 0 {
+            cell.frame = NSRect(x: cell.frame.minX, y: 0, width: cell.frame.width, height: bounds.height)
+        }
+    }
+
     var isCard = false { didSet { needsDisplay = true } }
     /// 计划中的重复期次（§5.1）：预测行虚线框，副本实线框。
     var repeatStyle: RepeatStyle? { didSet { needsDisplay = true } }
