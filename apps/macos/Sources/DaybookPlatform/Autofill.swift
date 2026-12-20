@@ -130,6 +130,9 @@ public final class SystemAutofillReader: AutofillReading {
         var error: NSDictionary?
         guard let result = NSAppleScript(source: source)?.executeAndReturnError(&error) else {
             let code = (error?[NSAppleScript.errorNumber] as? Int) ?? 0
+            // 读不到时记下系统给的错误号和说明：权限、窗口、超时各是不同的号，排查时要看。
+            let message = (error?[NSAppleScript.errorMessage] as? String) ?? ""
+            FileHandle.standardError.write(Data("daybook: autofill \(bundleID) failed \(code) \(message)\n".utf8))
             // -1743 errAEEventNotPermitted：用户拒绝了「自动化」；-1744 需要用户同意但现在不能问。
             return .failure(code == -1743 || code == -1744 ? .notPermitted : .unavailable)
         }
