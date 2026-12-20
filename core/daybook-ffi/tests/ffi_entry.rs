@@ -208,3 +208,41 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
     server.stop();
     assert!(daybook_cli::client::send(&socket, "daybook://show?view=today").is_err());
 }
+
+struct Shown(Mutex<Vec<daybook_ffi::FfiUrlOutcome>>);
+
+impl daybook_ffi::IpcObserver for Shown {
+    fn on_outcome(&self, outcome: daybook_ffi::FfiUrlOutcome) {
+        self.0.lock().unwrap().push(outcome);
+    }
+}
+
+/// C5：第二个实例（或 `daybook show`）经 socket 请求显示时，正在运行的应用收到结果，
+/// 由界面层激活并显示主窗口。`send_ipc` 是同一个客户端，应用的第二个实例用它，不必在 Swift 里重写协议。
+#[test]
+fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
+    let core = core();
+    let shown = Arc::new(Shown(Mutex::new(vec![])));
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock").to_string_lossy().into_owned();
+    let server = core
+        .clone()
+        .start_ipc_observed(socket.clone(), shown.clone())
+        .unwrap();
+
+    let outcome =
+        daybook_ffi::send_ipc(socket.clone(), "daybook://show?view=today".into()).unwrap();
+    assert_eq!(outcome.kind, "show_view");
+    assert_eq!(outcome.view.as_deref(), Some("today"));
+    assert_eq!(shown.0.lock().unwrap().clone(), vec![outcome]);
+
+    // 应用拒绝的请求照常报错，不通知界面。
+    let err = daybook_ffi::send_ipc(socket.clone(), "daybook://add?title=x".into()).unwrap_err();
+    assert_eq!(code(err), "external_add_disabled");
+    assert_eq!(shown.0.lock().unwrap().len(), 1);
+
+    server.stop();
+    // 没有应用在服务：连接失败是 not_running，第二个实例据此决定重试或放弃。
+    let err = daybook_ffi::send_ipc(socket, "daybook://show?view=today".into()).unwrap_err();
+    assert_eq!(code(err), "not_running");
+}
