@@ -627,9 +627,8 @@ final class ContentViewController: NSViewController {
     var banner: ReminderBanner!
 
     override func loadView() {
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = Theme.bg.cgColor
+        // 背景跟着深色 / 浅色切换（固定的 cgColor 在切外观后不会变，深色模式下外围会留白）。
+        let root = ThemedBackgroundView(color: Theme.bg)
         let listView = list.view
         addChild(list)
         listView.translatesAutoresizingMaskIntoConstraints = false

@@ -41,3 +41,32 @@ public enum Theme {
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
+
+/// 背景跟着外观走的视图。`layer.backgroundColor = color.cgColor` 只在那一刻按当时的外观解析一次，
+/// 切深色 / 浅色后不会更新；这里在 `updateLayer`（外观变化时 AppKit 会调用）里重新解析。
+public final class ThemedBackgroundView: NSView {
+    public var color: NSColor { didSet { needsDisplay = true } }
+
+    public init(color: NSColor) {
+        self.color = color
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    public override var wantsUpdateLayer: Bool { true }
+
+    public override func updateLayer() {
+        var resolved = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { resolved = color.cgColor }
+        layer?.backgroundColor = resolved
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
