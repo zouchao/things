@@ -45,6 +45,29 @@ test -f "$WORK/data-gui/daybook.sqlite" || { echo "library was not created"; exi
 echo "library created at $WORK/data-gui/daybook.sqlite"
 ls "$WORK/data-gui/daybook.sqlite.backups" | sed 's/^/  backup: /'
 pgrep -fl "$BIN" >/dev/null || { echo "Daybook exited after launch"; exit 1; }
-echo "still running after launch: $(pgrep -f "$BIN")"
+FIRST="$(pgrep -f "$BIN")"
+echo "still running after launch: $FIRST"
+
+# C5：同一数据目录只运行一个实例。第二次打开同一个目录：它把「显示」转给第一个后自己退出，
+# 第一个还在；换一个目录的可以并排运行（requirements §2.3a）。两次都用 -g，不抢前台。
+echo "==> second instance on the same library hands off and exits"
+test -f "$WORK/data-gui/daybook.lock" || { echo "no daybook.lock in the data directory"; exit 1; }
+open -g -n "$WORK/Daybook.app" --env DAYBOOK_DATA_DIR="$WORK/data-gui" --args --no-window-state
+for _ in $(seq 1 50); do
+  [[ "$(pgrep -f "$BIN" | wc -l | tr -d ' ')" == 1 ]] && sleep 0.5 && break
+  sleep 0.2
+done
+sleep 1
+[[ "$(pgrep -f "$BIN")" == "$FIRST" ]] || { echo "expected only the first instance, got: $(pgrep -f "$BIN" | tr '\n' ' ')"; exit 1; }
+echo "second instance exited; first still running: $FIRST"
+echo "==> another library runs side by side"
+open -g -n "$WORK/Daybook.app" --env DAYBOOK_DATA_DIR="$WORK/data-other" --args --no-window-state
+for _ in $(seq 1 50); do
+  test -f "$WORK/data-other/daybook.sqlite" && break
+  sleep 0.2
+done
+test -f "$WORK/data-other/daybook.sqlite" || { echo "the second library did not open"; exit 1; }
+[[ "$(pgrep -f "$BIN" | wc -l | tr -d ' ')" == 2 ]] || { echo "expected two instances side by side"; exit 1; }
+echo "two libraries running: $(pgrep -f "$BIN" | tr '\n' ' ')"
 pkill -f "$BIN"
 echo "app smoke: ok"
