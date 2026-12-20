@@ -72,7 +72,7 @@ final class TestApp {
     var terminations = 0
     var quickAddShown = 0
 
-    init(directory: URL, defaults: UserDefaults) {
+    init(directory: URL, defaults: UserDefaults, installsMenu: Bool = false) {
         var services = AppServices()
         services.defaults = defaults
         services.hotKeys = hotKeys
@@ -80,7 +80,7 @@ final class TestApp {
         services.statusItem = { status }
         services.loginItem = login
         services.reminders = { library in ReminderService(center: center, library: library) }
-        services.installsMenu = false
+        services.installsMenu = installsMenu
         app = DaybookApplication(paths: AppPaths(directory: directory), localizer: Localizer(languages: ["zh-Hans"]),
                                  arguments: ["Daybook", "--no-window-state"], services: services)
         app.services.activate = { [unowned self] in activations += 1 }

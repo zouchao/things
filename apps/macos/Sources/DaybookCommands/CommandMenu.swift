@@ -50,6 +50,9 @@ public struct CommandMenuBuilder {
         app.addItem(.separator())
         app.addItem(NSMenuItem(title: "\(localizer["menu.app.hide"]) \(appName)",
                                action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        // ⌘W：关闭（隐藏）当前窗口，标准动作交给最前面的窗口。
+        app.addItem(NSMenuItem(title: localizer["menu.window.close"],
+                               action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         app.addItem(NSMenuItem(title: "\(localizer["menu.app.quit"]) \(appName)",
                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         main.addItem(top(app))
@@ -100,9 +103,27 @@ public final class DaybookMainMenu: NSMenu {
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard let router else { return super.performKeyEquivalent(with: event) }
         // KeyPress 是 Sendable 值；先取出来再进主线程隔离区，NSEvent 不跨隔离边界。
-        guard event.type == .keyDown, let press = KeyPress(event) else { return false }
-        return MainActor.assumeIsolated { router.route(press) }
+        guard event.type == .keyDown, let press = KeyPress(event) else { return super.performKeyEquivalent(with: event) }
+        let number = event.windowNumber
+        let chord = press.chord
+        return MainActor.assumeIsolated {
+            // Daybook 自己的命令（菜单项带命令 ID）只经路由器：防止重复触发，组字时也不触发。
+            // 只替主窗口路由；别的窗口（快速添加、设置）里不替它们处理命令。
+            if router.owns(NSApp.window(withWindowNumber: number)), router.route(press) { return true }
+            // 系统的标准菜单项（退出 ⌘Q、隐藏 ⌘H、关闭窗口 ⌘W）不是 Daybook 命令，键位表里没有，
+            // 路由器不认领；按标准动作发给响应链（关闭窗口发给按键所在的窗口）。
+            guard let action = Self.standardActions[chord] else { return false }
+            // 关闭窗口发给按键所在的窗口（不依赖 key 窗口）；退出、隐藏发给 NSApp。
+            let target: Any? = action == #selector(NSWindow.performClose(_:)) ? NSApp.window(withWindowNumber: number) : NSApp
+            return NSApp.sendAction(action, to: target, from: nil)
+        }
     }
+
+    static let standardActions: [KeyChord: Selector] = [
+        KeyChord(.character("q"), .command): #selector(NSApplication.terminate(_:)),
+        KeyChord(.character("h"), .command): #selector(NSApplication.hide(_:)),
+        KeyChord(.character("w"), .command): #selector(NSWindow.performClose(_:)),
+    ]
 }
 
 /// 把 AppKit 的按键、菜单点击接到 KeyDispatcher，再交给应用的命令处理器。
@@ -169,12 +190,24 @@ public final class CommandRouter: NSObject, NSMenuItemValidation {
 
     /// 在 AppKit 分发按键之前拦截：Return、Space、⌫ 这类不带修饰键的键 AppKit 会先按菜单键位匹配，
     /// 只靠 DaybookMainMenu 拦不全。消费了就吞掉事件；没消费的原样交回，菜单那边再路由一次也是同一结论。
+    /// 只拦主窗口的按键：路由器按主窗口的焦点上下文分派，快速添加面板、设置等别的窗口的键原样放过
+    /// （否则面板里的 Esc 会被当成列表里的「退出标签过滤」吞掉）。
     public func installKeyMonitor() -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let press = KeyPress(event) else { return event }
-            let consumed = MainActor.assumeIsolated { self?.route(press) ?? false }
+            let number = event.windowNumber
+            let consumed = MainActor.assumeIsolated {
+                (self?.owns(NSApp.window(withWindowNumber: number)) ?? false) && (self?.route(press) ?? false)
+            }
             return consumed ? nil : event
         }
+    }
+
+    /// 这个路由器管哪些窗口的按键；nil 表示不限（只有一个窗口的测试与旧调用方）。
+    public var routesWindow: (@MainActor (NSWindow?) -> Bool)?
+
+    func owns(_ window: NSWindow?) -> Bool {
+        routesWindow?(window) ?? true
     }
 
     @objc public func performMenuCommand(_ sender: NSMenuItem) {

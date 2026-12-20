@@ -125,3 +125,32 @@ final class QuickAddStateTests: XCTestCase {
         return state
     }
 }
+
+/// 用户报告「有时候失灵」：面板没成为 key 窗口（非激活面板、别的应用在前台）时，状态停在 opening，
+/// 回车、⌘回车什么都不做。opening 只是用来量「到可输入」的耗时，不该挡住已经打了字的回车。
+@MainActor
+final class QuickAddStateOpeningTests: XCTestCase {
+    func testReturnWhileStillOpeningSavesTheTypedText() {
+        var s = QuickAddState()
+        _ = s.requestShow(at: 0)
+        s.edit(title: "买牛奶")
+        XCTAssertEqual(s.submit(), .create(QuickAddDraft(title: "买牛奶")), "typing proves the field has focus")
+        XCTAssertEqual(s.didCreate(), .hide)
+    }
+
+    func testCommandReturnWhileStillOpeningKeepsThePanelForTheNext() {
+        var s = QuickAddState()
+        _ = s.requestShow(at: 0)
+        s.edit(title: "买牛奶")
+        XCTAssertEqual(s.submit(keepOpen: true), .create(QuickAddDraft(title: "买牛奶")))
+        XCTAssertEqual(s.didCreate(), .clearForNext)
+        XCTAssertEqual(s.phase, .editing)
+    }
+
+    func testReturnOnAnEmptyPanelThatIsStillOpeningJustHides() {
+        var s = QuickAddState()
+        _ = s.requestShow(at: 0)
+        XCTAssertEqual(s.submit(), .hide)
+        XCTAssertEqual(s.phase, .hidden)
+    }
+}

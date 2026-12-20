@@ -97,6 +97,9 @@ public struct QuickAddState: Equatable, Sendable {
 
     /// 回车（`keepOpen` 为 ⌘回车）。空白草稿不建，直接隐藏。
     public mutating func submit(keepOpen: Bool = false) -> Effect {
+        // opening 只用来量「到可输入」的耗时；面板没成为 key 窗口时（别的应用在前台）它可能一直停在这里。
+        // 用户已经在输入框里打字、按回车，就说明输入已经到了：按编辑中处理。
+        if case .opening = phase { phase = .editing }
         guard phase == .editing else { return .none }
         if draft.isBlank {
             draft = QuickAddDraft()

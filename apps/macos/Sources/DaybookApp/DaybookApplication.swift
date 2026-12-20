@@ -199,6 +199,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             guard let main, case .character(let key) = press.key else { return false }
             return press.modifiers.contains(.option) ? main.handler.filterTag(shortcut: key) : main.handler.toggleTag(shortcut: key)
         }
+        // 路由器按主窗口的焦点上下文分派，只管主窗口的按键；快速添加面板、设置、帮助窗口各自处理。
+        router.routesWindow = { [weak main] window in window == nil || window === main?.window }
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)

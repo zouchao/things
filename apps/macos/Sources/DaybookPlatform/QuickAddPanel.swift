@@ -269,7 +269,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     /// ⌘回车：保存并继续。没在编辑时返回 false，让按键照常传下去。
     @discardableResult
     public func saveAndContinue() -> Bool {
-        guard state.phase == .editing else { return false }
+        // 看面板里是不是真的在输入（焦点在标题或备注），不看状态机：面板没成为 key 窗口时状态可能还停在 opening。
+        let responder = panel.firstResponder
+        let typing = responder === field.currentEditor() || responder === notes
+        guard state.phase == .editing || (typing && panel.isVisible) else { return false }
         syncDraft()
         apply(state.submit(keepOpen: true))
         return true
@@ -446,6 +449,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 
 #if DEBUG
 extension QuickAddPanelController {
+    /// 应用层测试：面板窗口和标题输入框（真实按键路径要用到）。
+    public var windowForTesting: NSPanel { panel }
+    public var titleFieldForTesting: NSTextField { field }
+
     /// 测试用：不把面板放上屏幕，直接进入编辑态（避免单测抢走用户的键盘焦点）。
     func beginEditingOffscreenForTesting() {
         _ = state.requestShow(at: 0)
