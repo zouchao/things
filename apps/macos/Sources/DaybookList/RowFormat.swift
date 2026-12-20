@@ -36,4 +36,18 @@ public enum RowFormat {
     }
 
     static func monthDay(_ day: LocalDay) -> String { L10n.format("date.month_day", day.month, day.day) }
+
+    /// 卡片日期行上的日期：「周二 11月11日」（Things 的「Tue, Nov 11」）。
+    public static func cardDate(_ day: LocalDay) -> String { L10n.format("card.date", weekday(day), day.month, day.day) }
+
+    /// 卡片截止日那一行后面的灰字：「还剩 17 天」「今天到期」「已过期 2 天」。
+    public static func daysLeft(until deadline: LocalDay, today: LocalDay) -> String {
+        let days = today.days(until: deadline)
+        switch days {
+        case ..<0: return L10n.format("card.days_overdue", -days)
+        case 0: return L10n["card.due_today"]
+        case 1: return L10n["card.day_left"]
+        default: return L10n.format("card.days_left", days)
+        }
+    }
 }

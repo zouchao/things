@@ -53,8 +53,8 @@ final class NotesHeightTests: XCTestCase {
         let stack = frame(c.checklistStack, in: c)
         // 单元格不翻转：y 向上。清单的顶边紧挨着备注的底边（中间 4pt）。
         XCTAssertEqual(notes.minY - stack.maxY, 4, accuracy: 1, "the checklist starts right under the notes")
-        XCTAssertEqual(stack.height, 3 * TaskListModel.checklistRowHeight, accuracy: 0.5)
-        XCTAssertLessThan(rect.height, TaskListModel.expandedHeight + 3 * TaskListModel.checklistRowHeight + 1)
+        XCTAssertEqual(stack.height, 2 * TaskListModel.checklistRowHeight, accuracy: 0.5, "two items, no extra new-item row")
+        XCTAssertLessThan(rect.height, TaskListModel.expandedHeight + 2 * TaskListModel.checklistRowHeight + 1)
         assertFits(c)
     }
 
@@ -115,7 +115,7 @@ final class NotesHeightTests: XCTestCase {
     /// 卡片正好装下内容：底部一行离卡片底边 8pt，备注上面离标题 4pt。
     private func assertFits(_ c: TaskCellView, file: StaticString = #filePath, line: UInt = #line) {
         let card = frame(c.card, in: c)
-        let chip = frame(c.whenChip, in: c)
+        let chip = frame(c.addTagsButton, in: c)
         XCTAssertEqual(chip.minY - card.minY, 8, accuracy: 1, "chip row sits at the bottom of the card", file: file, line: line)
         let title = frame(c.titleField, in: c)
         let notes = frame(c.notesView.enclosingScrollView!, in: c)

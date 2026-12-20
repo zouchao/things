@@ -263,7 +263,7 @@ final class StoreListControllerTests: XCTestCase {
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
         // UI04：标题 → 备注 →（清单：只有有清单项或点过清单图标时才有）→ 芯片 → 右下角的图标 → 按钮。
         // 这一项有日期和截止日：右下角只剩标签和清单图标。
-        XCTAssertEqual(cell.cardTabOrder, [cell.titleField, cell.notesView, cell.whenChip, cell.deadlineChip,
+        XCTAssertEqual(cell.cardTabOrder, [cell.titleField, cell.notesView, cell.whenRow.button, cell.deadlineRow.button,
                                            cell.addTagsButton, cell.addChecklistButton, cell.moveButton])
         // 在不上屏的窗口里按 Tab，看焦点实际落在哪
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled],
@@ -274,7 +274,7 @@ final class StoreListControllerTests: XCTestCase {
         XCTAssertTrue(cell.control(cell.titleField, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))))
         XCTAssertTrue(window.firstResponder === cell.notesView)
         XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertTab(_:))))
-        XCTAssertTrue(window.firstResponder === cell.whenChip, "no checklist yet: Tab goes on to the chips")
+        XCTAssertTrue(window.firstResponder === cell.whenRow.button, "no checklist yet: Tab goes on to the date rows")
         XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertBacktab(_:))))
         XCTAssertTrue(window.firstResponder === cell.titleField.currentEditor() || window.firstResponder === cell.titleField)
     }
@@ -293,12 +293,12 @@ final class StoreListControllerTests: XCTestCase {
         XCTAssertNil(f.controller.modelForTesting.expandedID)
     }
 
-    func testRemovingTheWhenChipSendsTheTaskToAnytime() throws {
+    func testRemovingTheWhenRowSendsTheTaskToAnytime() throws {
         let f = try fixture()
         f.controller.expandCard(f.ids[0])
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
-        XCTAssertFalse(cell.whenChip.isHidden)
-        cell.whenChip.performClick(nil)
+        XCTAssertFalse(cell.whenRow.isHidden)
+        cell.whenRow.removeButton.performClick(nil)
         XCTAssertEqual(try f.store.task(f.ids[0]).when, .anytime)
     }
 

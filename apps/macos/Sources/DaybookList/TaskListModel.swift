@@ -59,8 +59,10 @@ public struct TaskListModel: Sendable {
         public var containerTitle: String?
         /// 重复样式（ui-design §5.1）：预测行虚线框、副本实线框、模板循环箭头。
         public var repeatStyle: RepeatStyle?
-        /// 任务行的「2/5」（T15）；没有清单时为 nil。
+        /// 清单进度「2/5」（T15），行上只显示清单图标，进度给读屏；没有清单时为 nil。
         public var checklistText: String?
+        /// 开始于某天：复选框画虚线（Things 一样）。
+        public var isSomeday = false
         /// 标签名，行尾显示（T16）。
         public var tagTitles: [String] = []
         /// 铃铛 + HH:MM（ui-design §5.8）；只有开放的项显示，关闭的不再提醒。
@@ -87,6 +89,7 @@ public struct TaskListModel: Sendable {
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
             reminderTime = row.status == .open ? row.reminderTime : nil
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
+            isSomeday = row.when == .someday
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {
@@ -115,6 +118,8 @@ public struct TaskListModel: Sendable {
 
     /// 折叠行高（ui-design.md §4.3）。
     public static let rowHeight: CGFloat = 32
+    /// 标题下面有所属项目 / 领域那一行灰字时的行高（Things 约 44pt）。
+    public static let subtitledRowHeight: CGFloat = 44
     public static let headerHeight: CGFloat = 36
     /// 展开卡片的高度：标题、一行备注、芯片行（没有清单时）。备注多一行，卡片高一行（Things 一样）。
     public static let expandedHeight: CGFloat = 85
@@ -125,8 +130,13 @@ public struct TaskListModel: Sendable {
     public var expandedNotesHeight: CGFloat?
     /// 清单一行（ChecklistRowView）：24pt，放得下 24×24 的复选框热区。
     public static let checklistRowHeight: CGFloat = 24
-    /// 展开的卡片里有几项清单；nil 表示不显示清单。
+    /// 展开的卡片里有几行清单（已有的项加上正在新建的那一项）；nil 表示不显示清单。
     public var expandedChecklistRows: Int?
+    /// 卡片里的日期行（When、截止日）各一行，最后一行和底部的图标在同一行上，再多一行卡片高一行。
+    public static let dateRowHeight: CGFloat = 18
+    public static let dateRowSpacing: CGFloat = 6
+    /// 展开的卡片里设置了几个日期（When、截止日：0…2）。
+    public var expandedDateRows = 0
 
     public private(set) var rows: [Row]
     /// 同一时间只有一行展开（ui-design.md §5.2）。
@@ -162,10 +172,13 @@ public struct TaskListModel: Sendable {
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .header { return Self.headerHeight }
-        guard rows[index].id == expandedID else { return Self.rowHeight }
-        // 清单每项一行，再加一行新建（T15）；没有清单能力的数据源不加。
+        guard rows[index].id == expandedID else {
+            return rows[index].containerTitle == nil ? Self.rowHeight : Self.subtitledRowHeight
+        }
+        // 清单每项一行（T15），没有常驻的新建一格；没有清单能力的数据源不加。
         let notes = expandedNotesHeight.map { $0 - Self.notesLineHeight } ?? 0
-        return Self.expandedHeight + notes + (expandedChecklistRows.map { CGFloat($0 + 1) * Self.checklistRowHeight } ?? 0)
+        let dates = CGFloat(max(0, expandedDateRows - 1)) * (Self.dateRowHeight + Self.dateRowSpacing)
+        return Self.expandedHeight + notes + dates + (expandedChecklistRows.map { CGFloat($0) * Self.checklistRowHeight } ?? 0)
     }
 
     // MARK: 选择与展开

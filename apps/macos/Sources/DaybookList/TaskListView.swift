@@ -92,8 +92,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onSelectionChange: (() -> Void)?
     /// 卡片右下角的图标请求一条命令（when.jump_start、tags.edit、deadline.set）：窗口交给命令处理器。
     public var onRequestCommand: ((String) -> Void)?
-    /// 展开的卡片里用户点过清单图标：没有清单项时也显示第一格。换卡片时清掉。
-    var checklistRequested = false
+    /// 展开的卡片里正在新建（还没入库）的清单项插在哪一项后面；nil 是没有在新建。重载后单元格按它还原，换卡片时清掉。
+    var checklistPending: String??
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
     public var onOpenTemplate: ((TaskID) -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
@@ -486,12 +486,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         requestMove()
     }
 
-    /// 卡片右下角的日期、标签、截止日图标：选中这一项，发和菜单同一条命令（窗口层处理）。
-    /// 命令执行期间记下按下的是哪个图标，弹窗据此挂在它下面（anchorRect(for:)）。
-    func card(_ id: TaskID, didRequestCommand command: String) {
+    /// 卡片右下角的日期、标签、截止日图标和日期行：选中这一项，发和菜单同一条命令（窗口层处理）。
+    /// 命令执行期间记下按下的是哪个图标或哪一行，弹窗据此挂在它下面（anchorRect(for:)）。
+    func card(_ id: TaskID, didRequestCommand command: String, from source: NSView) {
         guard model.expandedID == id else { return }
         commitDraft()
-        lastCommandSource = cell(of: id).flatMap { cell in cell.iconButton(command).map { (command, $0) } }
+        lastCommandSource = (command, source)
         defer { lastCommandSource = nil }
         onRequestCommand?(command)
     }
@@ -530,12 +530,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         return (table, rect)
     }
 
-    /// 清单图标：显示第一格并聚焦。
+    /// 清单图标：新建第一项并聚焦。
     func cardDidRequestChecklist(_ id: TaskID) {
         guard model.expandedID == id else { return }
-        checklistRequested = true
-        setChecklistRows(checklistItems.count)
-        noteExpansionChanged(id)
         addChecklistToOpenCard()
     }
 
@@ -863,8 +860,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     func setChecklistRows(_ count: Int?) {
         // 没有清单项、也没点过清单图标：不留清单的高度（清单不显示）。
         let n = count.flatMap { checklistRowsToShow($0) }
-        guard model.expandedChecklistRows != n else { return }
+        let dates = model.expandedID.map { TaskCellView.dateRows(for: tasks[$0]) } ?? 0
+        guard model.expandedChecklistRows != n || model.expandedDateRows != dates else { return }
         model.expandedChecklistRows = n
+        model.expandedDateRows = dates
         if let row = expandedRowIndex { table.noteHeightOfRows(withIndexesChanged: [row]) }
     }
 
@@ -881,13 +880,13 @@ extension TaskCellView {
         [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].first { $0.identifier?.rawValue == command }
     }
 
-    /// 从键盘或菜单对打开的卡片发命令：日期类挂在日期芯片上（还没有日期时挂在日历图标上），其余挂在各自的图标上。
+    /// 从键盘或菜单对打开的卡片发命令：日期类挂在日期行上（还没有日期时挂在日历图标上），其余挂在各自的图标上。
     func anchorView(for command: String) -> NSView? {
-        let when: NSView = whenChip.isHidden ? addWhenButton : whenChip
+        let when: NSView = whenRow.isHidden ? addWhenButton : whenRow
         switch command {
         case "when.jump_start", "when.set": return when
-        case "deadline.set": return deadlineChip.isHidden ? addDeadlineButton : deadlineChip
-        case "reminder.set": return reminderChip.isHidden ? when : reminderChip
+        case "deadline.set": return deadlineRow.isHidden ? addDeadlineButton : deadlineRow
+        case "reminder.set": return when
         case "repeat.set", "repeat.edit": return repeatChip.isHidden ? when : repeatChip
         case "tags.edit": return addTagsButton
         case "todo.move": return moveButton

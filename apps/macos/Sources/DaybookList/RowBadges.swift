@@ -1,0 +1,174 @@
+// 行上和卡片里的小部件（E1，对照 Things 3 的列表行和展开的卡片）：
+// - 标签：灰色描边的胶囊（Errand、Phone），不是逗号分隔的文字；
+// - 「某天」的虚线复选框；
+// - 卡片底部的日期行：「📅 周二 11月11日 🔔 19:00」「⚑ 截止：周五 11月14日  还剩 17 天」，点了打开对应的编辑，× 移除。
+// 颜色全部来自 Theme，在 draw 里按当时的外观解析。
+
+import AppKit
+
+/// 标签胶囊：圆角描边 + 小号灰字。
+final class TagPillView: NSView {
+    static let font = NSFont.systemFont(ofSize: 10.5)
+    static let hPadding: CGFloat = 6
+    static let height: CGFloat = 15
+
+    let title: String
+
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize {
+        let w = ceil((title as NSString).size(withAttributes: [.font: Self.font]).width)
+        return NSSize(width: w + 2 * Self.hPadding, height: Self.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        border.lineWidth = 1
+        Theme.controlBorder.withAlphaComponent(0.6).setStroke()
+        border.stroke()
+        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Theme.fg2]
+        let size = (title as NSString).size(withAttributes: attrs)
+        (title as NSString).draw(at: NSPoint(x: Self.hPadding, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+enum CheckboxImage {
+    /// 「某天」里的任务：虚线方框（模板图，颜色由 contentTintColor 给）。
+    static let dashed: NSImage = {
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 2.5, dy: 2.5), xRadius: 3, yRadius: 3)
+            path.lineWidth = 1.2
+            path.setLineDash([2, 2], count: 2, phase: 0)
+            NSColor.black.setStroke()
+            path.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+}
+
+/// 卡片底部的一行日期：图标 + 文字（+ 灰色补充，比如「还剩 17 天」），点文字打开编辑，× 移除。
+final class CardDateRow: NSView {
+    let button = NSButton()
+    let detailLabel = NSTextField(labelWithString: "")
+    let removeButton = NSButton()
+
+    static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+
+    init(command: String) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.imagePosition = .imageLeading
+        button.imageHugsTitle = true
+        button.identifier = NSUserInterfaceItemIdentifier(command)
+        detailLabel.font = NSFont.systemFont(ofSize: 13)
+        detailLabel.textColor = Theme.fg2
+        removeButton.isBordered = false
+        removeButton.bezelStyle = .regularSquare
+        removeButton.imagePosition = .imageOnly
+        removeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        removeButton.contentTintColor = Theme.fg2
+        for view in [button, detailLabel, removeButton] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: TaskListModel.dateRowHeight),
+            button.leadingAnchor.constraint(equalTo: leadingAnchor),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            detailLabel.leadingAnchor.constraint(equalTo: button.trailingAnchor, constant: 10),
+            detailLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            removeButton.leadingAnchor.constraint(equalTo: detailLabel.trailingAnchor, constant: 8),
+            removeButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            removeButton.widthAnchor.constraint(equalToConstant: 16),
+            removeButton.heightAnchor.constraint(equalToConstant: 16),
+            removeButton.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// `text` 是读屏和按钮上的字；`detail` 为空时不占位置。
+    /// `reminder`（HH:MM）跟在日期后面，前面一个小铃铛（Things：「Tue, Nov 11 🔔 19:00」，单色的铃铛）。
+    func show(symbol: String, tint: NSColor, text: String, reminder: String? = nil, detail: String = "", textColor: NSColor = Theme.fg,
+              spoken: String, removeLabel: String) {
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+        button.contentTintColor = tint
+        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: textColor]
+        let title = NSMutableAttributedString(string: " \(text)", attributes: attrs)
+        if let reminder {
+            let bell = NSTextAttachment()
+            bell.image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 10, weight: .regular).applying(.init(paletteColors: [textColor])))
+            title.append(NSAttributedString(string: "  ", attributes: attrs))
+            title.append(NSAttributedString(attachment: bell))
+            title.append(NSAttributedString(string: " \(reminder)", attributes: attrs))
+        }
+        button.attributedTitle = title
+        button.setAccessibilityLabel(spoken)
+        detailLabel.stringValue = detail
+        detailLabel.isHidden = detail.isEmpty
+        removeButton.toolTip = removeLabel
+        removeButton.setAccessibilityLabel(removeLabel)
+    }
+}
+
+/// 清单项右端的拖动把手 ☰：悬停在这一行时出现，按住上下拖改顺序（松手时交给 onDrop）。
+final class ChecklistDragHandle: NSImageView {
+    /// 拖动中：y 是在清单栈（checklistStack）坐标里的位置。
+    var onDrag: ((CGFloat) -> Void)?
+    var onDrop: ((CGFloat) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: L10n["command.checklist.reorder"])
+        contentTintColor = Theme.fg2
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    override func mouseDown(with event: NSEvent) {
+        NSCursor.closedHand.push()
+        defer { NSCursor.pop() }
+        guard let window else { return }
+        // 自己跟踪鼠标直到松开（和系统的拖动排序一样，一次松手一次命令）。
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let y = stackY(next)
+            if next.type == .leftMouseUp {
+                onDrop?(y)
+                return
+            }
+            onDrag?(y)
+        }
+    }
+
+    private func stackY(_ event: NSEvent) -> CGFloat {
+        let space = superview?.superview ?? self
+        return space.convert(event.locationInWindow, from: nil).y
+    }
+}
