@@ -575,6 +575,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         delegate?.card(rowID, didChangeTitle: titleField.stringValue)
     }
 
+    /// 标题结束编辑（点到备注、清单、别处）：字段编辑器撤走后由输入框自己画字。用户在真实应用里点备注下面的空白后
+    /// 标题变成空白，诊断日志里输入框的内容、位置、可见性都正常、只是没有重画；这里显式要求重画。
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard (obj.object as? NSTextField) === titleField else { return }
+        titleField.needsDisplay = true
+        titleField.superview?.setNeedsDisplay(titleField.frame)
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         // 输入法组字期间的回车 / Esc 属于输入法（§5.11）
         if textView.hasMarkedText() { return false }
