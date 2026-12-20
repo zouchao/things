@@ -19,6 +19,9 @@ CONFIG="${CONFIG:-release}"
 NAME=Daybook
 BUNDLE_ID=app.daybook.dev
 APP="$PKG/build/$NAME.app"
+# Spotlight 会在后台索引新出现的 .app 并把它登记进 LaunchServices，启动台就多一个 Daybook。
+# 构建目录不需要被索引：放一个 .metadata_never_index。
+mkdir -p "$PKG/build" && touch "$PKG/build/.metadata_never_index"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/core/daybook-core/Cargo.toml" | head -1)"
 BUILD="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
