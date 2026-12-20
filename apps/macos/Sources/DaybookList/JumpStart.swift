@@ -83,7 +83,7 @@ public struct JumpStartModel: Equatable, Sendable {
     public enum Item: Equatable, Sendable { case today, evening, calendar, someday, addReminder, clear }
 
     /// 键盘选中的是哪一行，日历里是哪一天。
-    public enum Selection: Equatable, Sendable { case today, evening, day(LocalDay), someday, addReminder, clear }
+    public enum Selection: Hashable, Sendable { case today, evening, day(LocalDay), someday, addReminder, clear }
 
     public enum Outcome: Equatable, Sendable {
         case when(When)

@@ -239,14 +239,26 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func pickWhen(for ids: [TaskID]) {
-        let picker = DatePickerController(localizer: localizer, mode: .when, today: store.today,
-                                          preview: { [store] in try? store.parseDate($0) }) { [weak self] choice in
+        let picker = makeWhenPicker(for: ids)
+        _ = picker.view
+        present(picker, kind: .jumpStart, size: picker.preferredContentSize)
+    }
+
+    /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
+    func makeWhenPicker(for ids: [TaskID]) -> DatePickerController {
+        let hasDate = ids.contains { id in
+            switch (try? store.task(id))?.when {
+            case .on?, .someday?: true
+            default: false
+            }
+        }
+        return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
+                                    preview: { [store] in try? store.parseDate($0) }) { [weak self] choice in
             guard let self else { return }
             self.closePopover()
             guard let choice else { return }
             self.apply(choice, toWhenOf: ids)
         }
-        present(picker, kind: .jumpStart, size: NSSize(width: 300, height: 380))
     }
 
     /// Jump Start 的选择：按钮和日历走 setWhen；输入框的文字交给核心的 JumpStart（同一个日期解析）。
@@ -301,7 +313,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func pickDeadline(for ids: [TaskID]) {
-        let picker = DatePickerController(localizer: localizer, mode: .deadline, today: store.today) { [weak self] choice in
+        let picker = makeDeadlinePicker(for: ids)
+        _ = picker.view
+        present(picker, kind: .deadline, size: picker.preferredContentSize)
+    }
+
+    /// 截止日弹窗：月历 + 已有截止日期时的「清除」。
+    func makeDeadlinePicker(for ids: [TaskID]) -> DatePickerController {
+        let hasDate = ids.contains { (try? store.task($0))?.deadline != nil }
+        return DatePickerController(localizer: localizer, mode: .deadline, today: store.today, hasDate: hasDate) { [weak self] choice in
             guard let self else { return }
             self.closePopover()
             guard case .deadline(let day)? = choice else { return }
@@ -310,7 +330,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                 self.handler.warnConflicts(ids)
             } catch { self.report(error) }
         }
-        present(picker, kind: .deadline, size: NSSize(width: 300, height: 260))
     }
 
     /// ⇧⌘R：没有重复时设置，已有时修改；模板另可创建下一份、暂停/恢复（§5.7）。
