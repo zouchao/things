@@ -84,59 +84,12 @@ impl Milestone {
 }
 
 /// 当前交付阶段。进入下一阶段时只改这里。
-pub const CURRENT_MILESTONE: Milestone = Milestone::M1;
+pub const CURRENT_MILESTONE: Milestone = Milestone::M2;
 
 /// 下一阶段里已经做完、提前启用的命令。阶段开发期间做完一条就加一条，
 /// 不必等整个阶段交付才出现在菜单里；`CURRENT_MILESTONE` 前移时清空这个列表。
 /// 只能列下一阶段的命令（测试会检查）。
-pub const DELIVERED_EARLY: &[&str] = &[
-    // C1 重复任务和项目
-    "repeat.set",
-    "repeat.edit",
-    "repeat.pause",
-    "repeat.resume",
-    "repeat.stop",
-    "repeat.create_next",
-    "repeat.skip",
-    "repeat.complete_occurrence",
-    // C4 提醒
-    "reminder.set",
-    "reminder.clear",
-    "repeat.materialise",
-    // C2：全局快速添加、列表中粘贴多行。
-    "quick_add.show",
-    "edit.paste",
-    // C3（组织与搜索）
-    "checklist.add",
-    "checklist.edit",
-    "checklist.toggle",
-    "checklist.delete",
-    "checklist.reorder",
-    "heading.reorder",
-    "heading.rename",
-    "heading.archive",
-    "heading.restore",
-    "heading.convert",
-    "trash.empty",
-    "tags.edit",
-    "tags.window",
-    "tags.toggle",
-    "tags.filter",
-    "tags.clear_filter",
-    "tag.create",
-    "tag.rename",
-    "tag.set_parent",
-    "tag.set_shortcut",
-    "tag.delete",
-    "nav.popover",
-    "search.continue",
-    "window.toggle_sidebar",
-    "view.toggle_later",
-    // C5：拷贝、把拷贝的项移到这里、快速添加并自动填充（C2、C3 没有做的三条）
-    "edit.copy",
-    "todo.move_copied_here",
-    "quick_add.autofill",
-];
+pub const DELIVERED_EARLY: &[&str] = &[];
 
 /// 一条命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

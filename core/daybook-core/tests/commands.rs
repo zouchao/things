@@ -432,16 +432,15 @@ fn m1_keyboard_loop_is_enabled() {
 
 #[test]
 fn later_commands_are_registered_but_not_enabled() {
-    // repeat.set 已随 C1 提前交付（DELIVERED_EARLY），这里只留尚未交付的例子。
-    for (id, milestone) in [
-        ("tags.edit", Milestone::M2),
-        ("window.new", Milestone::V1_1),
+    // 当前阶段（M2）的命令已启用；后续阶段的命令登记在目录里但不启用，除非提前交付。
+    for (id, milestone, enabled) in [
+        ("tags.edit", Milestone::M2, true),
+        ("window.new", Milestone::V1_1, false),
     ] {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert_eq!(spec.milestone, milestone, "{id}");
-        // 提前交付的命令（DELIVERED_EARLY）已启用，其余后续阶段的命令未启用。
         let early = commands::DELIVERED_EARLY.contains(&id);
-        assert_eq!(spec.is_enabled(), early, "{id} is not M1");
+        assert_eq!(spec.is_enabled(), enabled || early, "{id}");
     }
     assert!(commands::find("no.such").is_none());
 }

@@ -10,11 +10,11 @@ final class CatalogConsistencyTests: XCTestCase {
     let keymap = MacKeymap.standard
 
     func testCatalogLoadsFromCoreExportIncludingCoreCommandIDs() {
-        XCTAssertEqual(catalog.currentMilestone, "m1")
+        XCTAssertEqual(catalog.currentMilestone, "m2")
         for id in ["todo.create", "todo.complete", "edit.undo", "nav.quick_find"] {
             XCTAssertEqual(catalog[id]?.isEnabled, true, id)
         }
-        // repeat.set、reminder.set 随 C1、C4 提前交付（DELIVERED_EARLY）；多窗口是 V1.1、未启用。
+        // repeat.set、reminder.set 是当前阶段 M2 的命令，已启用；多窗口是 V1.1、未启用。
         XCTAssertEqual(catalog["repeat.set"]?.isEnabled, true)
         XCTAssertEqual(catalog["reminder.set"]?.isEnabled, true)
         XCTAssertEqual(catalog["window.new"]?.isEnabled, false)

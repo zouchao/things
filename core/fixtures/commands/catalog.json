@@ -1145,6 +1145,6 @@
       "scope": "window"
     }
   ],
-  "current_milestone": "m1",
+  "current_milestone": "m2",
   "description": "Generated from daybook-core/src/commands.rs by tests/commands.rs. Do not edit; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands."
 }

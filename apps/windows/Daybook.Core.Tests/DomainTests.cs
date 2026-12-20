@@ -111,7 +111,7 @@ public class DomainTests
     public void CatalogAndSearchAreExported()
     {
         var catalog = DaybookFfiMethods.CommandCatalog();
-        Assert.Equal("m1", catalog.CurrentMilestone);
+        Assert.Equal("m2", catalog.CurrentMilestone);
         Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
         using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "Buy milk", "inbox");

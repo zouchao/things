@@ -480,7 +480,7 @@ fn in_memory_library_has_no_snapshots() {
 #[test]
 fn catalog_search_and_command_ids() {
     let catalog = command_catalog();
-    assert_eq!(catalog.current_milestone, "m1");
+    assert_eq!(catalog.current_milestone, "m2");
     let undo = catalog
         .commands
         .iter()
