@@ -195,6 +195,18 @@ final class ChecklistDesignTests: XCTestCase {
         assertClose(dark, resolved(Theme.accent, .darkAqua), "dark")
     }
 
+    /// 截图发现：系统是深色、窗口是浅色时，卡片背景还是深色 —— 背景在配置时按当时的外观解析成了固定的 cgColor。
+    func testTheCardBackgroundFollowsTheAppearance() throws {
+        let (_, _, cell) = try expandedCard()
+        for appearance in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+            cell.appearance = NSAppearance(named: appearance)
+            cell.card.displayIfNeeded()
+            var expected = Theme.bg.cgColor
+            NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance { expected = Theme.bg.cgColor }
+            XCTAssertEqual(cell.card.layer?.backgroundColor, expected, "\(appearance)")
+        }
+    }
+
     func testAFaintSeparatorUnderEachItemFromTheTextToTheTrailingEdge() throws {
         let (_, _, cell) = try expandedCard()
         for row in cell.checklistRows {

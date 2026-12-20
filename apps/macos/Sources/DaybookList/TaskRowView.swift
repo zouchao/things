@@ -123,7 +123,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     var onPaste: ((String, PasteTarget) -> Bool)?
 
     // 卡片
-    private let card = NSView()
+    /// 背景跟着外观走（ThemedBackgroundView）：不能在配置时设一次 cgColor。
+    let card = ThemedBackgroundView(color: Theme.bg)
     /// 当前画的是展开的卡片（而不是一行）。
     var isShowingCard: Bool { !card.isHidden }
     let titleField = NSTextField()
@@ -200,7 +201,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         meta.setContentHuggingPriority(.required, for: .horizontal)
 
         // 卡片：圆角 8 + 阴影（§4.3）
-        card.wantsLayer = true
         card.layer?.cornerRadius = 8
         card.shadow = {
             let s = NSShadow()
@@ -466,7 +466,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 折叠行的元素在展开时让位给卡片
         for view in [star, titleLabel, notesIcon, repeatIcon, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
-        card.layer?.backgroundColor = Theme.bg.cgColor
         if expanded {
             let text = draft?.title ?? row.title
             if titleField.stringValue != text { titleField.stringValue = text }
