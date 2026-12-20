@@ -65,7 +65,13 @@ final class WindowFrameTests: XCTestCase {
     /// 用户报告的根源：启动恢复尺寸时，列表的 720 上限经分栏首选尺寸把窗口压到 720。
     /// 这一刻窗口还没显示，所以要在 open() 之前就检查——显示之后用户设的尺寸会盖过首选尺寸，测不出来。
     func testRestoringAWideWindowIsNotNarrowedByTheListCap() throws {
-        UserDefaults.standard.set("100 100 1300 700 0 0 1512 949 ", forKey: "NSWindow Frame \(autosaveName)")
+        // 窗口会被系统限制在屏幕内：恢复宽度取当前屏幕放得下的值，但要明显宽于「列表 720 + 侧边栏 320」，
+        // 否则测不出被 720 上限压窄。屏幕太小放不下时跳过。
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let target = min(1300, screen.width - 20)
+        try XCTSkipIf(target < 1100, "screen too narrow (\(screen.width)pt) to tell a restored width from the 1040 cap")
+        UserDefaults.standard.set("0 0 \(Int(target)) \(Int(min(700, screen.height - 20))) 0 0 \(Int(screen.width)) \(Int(screen.height)) ",
+                                  forKey: "NSWindow Frame \(autosaveName)")
         let main = MainWindowController(store: try CoreTaskStore.inMemory(today: d),
                                         localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
@@ -73,7 +79,7 @@ final class WindowFrameTests: XCTestCase {
                                         frameAutosaveName: autosaveName)
         opened.append(main)
         main.window?.layoutIfNeeded()
-        XCTAssertEqual(try width(main), 1300, accuracy: 1, "restored width survives layout")
+        XCTAssertEqual(try width(main), target, accuracy: 1, "restored width survives layout")
     }
 
     func testTheListStillCapsAt720AndCenters() throws {
