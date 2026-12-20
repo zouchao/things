@@ -27,6 +27,20 @@ final class QuickAddPanelWindow: NSPanel {
     }
 }
 
+/// 标题输入框。字段编辑器的代理必须是输入框本身：回车、Esc 由输入框转成 control(_:textView:doCommandBy:)。
+/// 但 NSTextField 自己实现了链接点击、返回 false 且不转给代理，所以在这里按 Objective-C 选择器接住，
+/// 交给 `onClickLink`（点高亮撤回，UX10）。
+final class QuickAddTitleField: NSTextField {
+    var onClickLink: ((Int) -> Void)?
+
+    @objc(textView:clickedOnLink:atIndex:)
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, atIndex charIndex: Int) -> Bool {
+        guard let onClickLink else { return false }
+        onClickLink(charIndex)
+        return true
+    }
+}
+
 /// 核心对当前输入的解析：识别出的片段、无效片段（UTF-16 范围）和一行预览。
 public struct QuickAddPreview: Equatable, Sendable {
     public var spans: [NSRange]
@@ -66,7 +80,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     public static let width: CGFloat = 560
 
     let panel: QuickAddPanelWindow
-    let field = NSTextField()
+    let field = QuickAddTitleField()
     let notes = NSTextView()
     let previewLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(labelWithString: "")
@@ -134,6 +148,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.delegate = self
+        field.onClickLink = { [weak self] index in self?.revertHighlight(at: index) }
         field.setAccessibilityIdentifier("quickadd.title")
 
         notes.font = .systemFont(ofSize: 13)
@@ -326,7 +341,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             let selection = editor.selectedRanges
             storage.setAttributedString(attributed)
             editor.selectedRanges = selection
-            editor.delegate = self
+            // 不能把字段编辑器的代理换成自己：它的代理必须是输入框，输入框才会把回车、Esc 转给
+            // control(_:textView:doCommandBy:)。点高亮由 QuickAddTitleField 接住链接点击。
         } else {
             field.attributedStringValue = attributed
         }
