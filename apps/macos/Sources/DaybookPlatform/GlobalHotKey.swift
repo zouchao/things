@@ -13,16 +13,24 @@ public final class GlobalHotKey {
     private var handlerRef: EventHandlerRef?
     private let box: HandlerBox
 
+    /// Carbon 把热键事件交给分派目标上的每个处理者：每个热键一个 ID，回调只处理自己的（C5 有两个全局键）。
+    private static var lastID: UInt32 = 0
+    static func nextID() -> UInt32 {
+        lastID += 1
+        return lastID
+    }
+
     /// 注册失败（例如组合键已被其他应用占用）时抛出 OSStatus。
     public init(keyCode: UInt32, modifiers: UInt32, handler: @escaping Handler) throws {
-        box = HandlerBox(handler)
+        let hotKeyID = Self.nextID()
+        box = HandlerBox(handler, id: hotKeyID)
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         var status = InstallEventHandler(
             GetEventDispatcherTarget(), hotKeyCallback, 1, &spec,
             Unmanaged.passUnretained(box).toOpaque(), &handlerRef
         )
         guard status == noErr else { throw HotKeyError(status: status) }
-        let id = EventHotKeyID(signature: OSType(0x4459_424B) /* 'DYBK' */, id: 1)
+        let id = EventHotKeyID(signature: OSType(0x4459_424B) /* 'DYBK' */, id: hotKeyID)
         status = RegisterEventHotKey(keyCode, modifiers, id, GetEventDispatcherTarget(), 0, &hotKey)
         guard status == noErr else {
             if let handlerRef { RemoveEventHandler(handlerRef) }
@@ -49,17 +57,26 @@ public struct HotKeyError: Error, CustomStringConvertible {
 @MainActor
 private final class HandlerBox {
     let handler: GlobalHotKey.Handler
-    init(_ handler: @escaping GlobalHotKey.Handler) { self.handler = handler }
+    let id: UInt32
+    init(_ handler: @escaping GlobalHotKey.Handler, id: UInt32) {
+        self.handler = handler
+        self.id = id
+    }
 }
 
 /// Carbon 在主线程的事件循环里调用它。
 private func hotKeyCallback(_: EventHandlerCallRef?, event: EventRef?, userData: UnsafeMutableRawPointer?) -> OSStatus {
     guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+    var pressed = EventHotKeyID()
+    let read = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                 MemoryLayout<EventHotKeyID>.size, nil, &pressed)
+    guard read == noErr else { return OSStatus(eventNotHandledErr) }
     let eventTime = GetEventTime(event)
     let pointer = UInt(bitPattern: userData)
-    MainActor.assumeIsolated {
+    return MainActor.assumeIsolated {
         let box = Unmanaged<HandlerBox>.fromOpaque(UnsafeRawPointer(bitPattern: pointer)!).takeUnretainedValue()
+        guard box.id == pressed.id else { return OSStatus(eventNotHandledErr) }
         box.handler(eventTime)
+        return noErr
     }
-    return noErr
 }
