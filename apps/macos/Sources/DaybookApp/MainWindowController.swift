@@ -166,6 +166,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     private func firstResponderChanged(_ responder: NSResponder?) {
         guard list.isViewLoaded, let view = responder as? NSView else { return }
+        // 弹窗（Jump Start 的输入框等）拿到焦点时，AppKit 也经主窗口登记一次：那不是点到列表外，
+        // 卡片要留着——弹窗正挂在卡片的图标上（E2）。
+        guard view.window == nil || view.window === window else { return }
         if !view.isDescendant(of: list.view) { list.collapseCard() }
     }
 
