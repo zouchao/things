@@ -166,6 +166,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     private func firstResponderChanged(_ responder: NSResponder?) {
         guard list.isViewLoaded, let view = responder as? NSView else { return }
+        // 弹窗（Jump Start 的输入框等）拿到焦点时，AppKit 也经主窗口登记一次：那不是点到列表外，
+        // 卡片要留着——弹窗正挂在卡片的图标上（E2）。
+        guard view.window == nil || view.window === window else { return }
         if !view.isDescendant(of: list.view) { list.collapseCard() }
     }
 
@@ -605,12 +608,42 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
             if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
         }
-        let anchor = list.view
-        popover.show(relativeTo: NSRect(x: anchor.bounds.midX - 1, y: anchor.bounds.maxY - 40, width: 2, height: 2),
-                     of: anchor, preferredEdge: .maxY)
+        let anchor = popoverAnchor(for: kind)
+        popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
+        lastPopoverAnchor = anchor
         self.popover = popover
         popoverKind = kind
     }
+
+    struct PopoverAnchor {
+        let view: NSView
+        let rect: NSRect
+        let edge: NSRectEdge
+    }
+
+    /// 弹窗挂在哪里（E2，像 Things 3）：卡片图标发出的挂在图标下面，有选中项的挂在第一个选中的行下面
+    /// （打开的卡片挂在它的日期或图标上），都由列表算；否则在列表顶部正中。快速查找、导航始终在顶部正中。
+    /// 表格是翻转坐标，.maxY 是矩形的下边：优先放在下面；放不下时 AppKit 会翻到上面，仍贴着这一行。
+    private func popoverAnchor(for kind: PopoverKind) -> PopoverAnchor {
+        let command: String? = switch kind {
+        case .jumpStart: "when.jump_start"
+        case .deadline: "deadline.set"
+        case .reminder: "reminder.set"
+        case .repeatPicker: "repeat.set"
+        case .tags: "tags.edit"
+        case .move: "todo.move"
+        case .quickFind, .navigation: nil
+        }
+        if let command, let (view, rect) = list.anchorRect(for: command) {
+            return PopoverAnchor(view: view, rect: rect, edge: view.isFlipped ? .maxY : .minY)
+        }
+        let top = list.view
+        return PopoverAnchor(view: top, rect: NSRect(x: top.bounds.midX - 1, y: top.bounds.maxY - 40, width: 2, height: 2),
+                             edge: .maxY)
+    }
+
+    private var lastPopoverAnchor: PopoverAnchor?
+    var lastPopoverAnchorForTesting: PopoverAnchor? { lastPopoverAnchor }
 
     private func closePopover() {
         popover?.close()
