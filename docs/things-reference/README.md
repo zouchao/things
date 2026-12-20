@@ -25,3 +25,22 @@
 
 已有日期时最下面还有 **Clear**（官方文字：Clear 清除日期，任务回到 Anytime）。
 键盘：↑↓ 在各行和日历之间移动，回车确认，Esc 关闭。
+
+## 列表行（list-*.jpg，官方 [Today, Upcoming, Anytime, Someday](https://culturedcode.com/things/support/articles/4001304/) 配图）
+
+- **标题紧挨复选框**（约 8pt），不为图标预留位置。
+- 标题**前面**的小图标只在适用时出现，出现时插在复选框和标题之间：
+  - ⭐ 今天：任务在今天，但当前列表不是「今天」（list-anytime「Borrow Emma's travel guide」）。
+  - 🌙 今晚：同上，属于今晚（list-anytime「Pack bag for Olivia's field trip」）。
+  - 🔄 重复：重复副本（list-upcoming「Practice Italian for 10 minutes」）。
+  - 在「今天」列表里不显示 ⭐（今晚的在「今晚」分组里，也不显示 🌙）。
+- 标题**后面**依次是：📄 备注图标、☰ 清单图标（小、灰），再后面是标签：灰色描边的胶囊（Errand、Phone）。
+- 所属项目或领域：聚合列表（今天、收件箱、计划）里在标题**下面一行**灰字显示；按项目分组的列表（随时、某天）由分组标题代替，不重复显示。
+- 截止日：最右边，红色旗 + 相对日期（today）。
+- 「某天」里的任务复选框是**虚线**的；项目行是饼图进度圈 + 剩余数量的小框。
+- 计划：按天分组（「19 Tomorrow」），组内照常是行。
+
+## 展开的卡片里的日期（list-inbox.jpg）
+
+- 有日期时，卡片底部单独一行「📅 Tue, Nov 11 🔔 19:00」；有截止日时再一行「⚑ Deadline: Fri, Nov 14  17 days left」。右下角只剩还没设置的图标（标签、清单）。
+- 备注里的网址、邮箱自动识别成蓝色链接。
