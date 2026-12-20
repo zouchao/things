@@ -1,6 +1,7 @@
 // 设置（⌘,，ui-design §5.10）。「常规」的移入日志，「快速添加」的全局快捷键录制（C2），
 // 「集成」的允许外部添加（C2，design.md §9.1），「高级」的数据位置、备份与恢复；
-// 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）；日历事件随对应功能交付。
+// 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）、开机时启动（C5）；
+// 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；日历事件随对应功能交付。
 
 import AppKit
 import DaybookCommands
@@ -42,6 +43,15 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let coverageLabel = NSTextField(wrappingLabelWithString: "")
     let authorizeButton = NSButton()
     let openSystemButton = NSButton()
+    /// C5：开机时启动（SMAppService.mainApp，测试里是替身）。只在用户拨动开关时注册。
+    private let loginItem: LoginItemControlling?
+    let launchAtLogin = NSButton()
+    let loginStatus = NSTextField(wrappingLabelWithString: "")
+    let openLoginItems = NSButton()
+    /// C5：菜单栏图标开关；改了以后由应用装上或拿掉图标。
+    private let statusItemPreference: StatusItemPreference
+    let showStatusItem = NSButton()
+    public var onStatusItemVisible: ((Bool) -> Void)?
 
     /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
     func select(tab key: String) {
@@ -50,8 +60,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     }
 
     public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil,
-                reminders: ReminderService? = nil) {
+                reminders: ReminderService? = nil, loginItem: LoginItemControlling? = nil,
+                statusItemPreference: StatusItemPreference = StatusItemPreference()) {
         self.reminders = reminders
+        self.loginItem = loginItem
+        self.statusItemPreference = statusItemPreference
         self.store = store
         self.paths = paths
         self.localizer = localizer
@@ -105,12 +118,26 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let note = NSTextField(wrappingLabelWithString: localizer["settings.log_mode.note"])
         note.textColor = .secondaryLabelColor
         let row = NSStackView(views: [label, logMode])
-        let stack = NSStackView(views: [row, note])
+        showStatusItem.setButtonType(.switch)
+        showStatusItem.title = localizer["settings.status_item"]
+        showStatusItem.state = statusItemPreference.isVisible ? .on : .off
+        showStatusItem.target = self
+        showStatusItem.action = #selector(showStatusItemChanged)
+        let statusNote = NSTextField(wrappingLabelWithString: localizer["settings.status_item.note"])
+        statusNote.textColor = .secondaryLabelColor
+        for v in [note, statusNote] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        let stack = NSStackView(views: [row, note, showStatusItem, statusNote])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
         stack.frame = NSRect(x: 0, y: 0, width: 560, height: 380)
         return stack
+    }
+
+    @objc func showStatusItemChanged() {
+        let visible = showStatusItem.state == .on
+        statusItemPreference.isVisible = visible
+        onStatusItemVisible?(visible)
     }
 
     @objc private func logModeChanged() {
@@ -195,8 +222,51 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let note = NSTextField(wrappingLabelWithString: localizer["settings.reminders.note"])
         note.textColor = .secondaryLabelColor
         showReminderStatus(reminders?.status ?? ReminderStatus())
-        return pane([remindersEnabled, remindersSound, permission, coverageLabel, retry, note])
+        var views: [NSView] = [remindersEnabled, remindersSound, permission, coverageLabel, retry, note]
+        if loginItem != nil { views.append(loginRow()) }
+        return pane(views)
     }
+
+    // MARK: 开机时启动（ui-design §5.10 提醒分页；默认关）
+
+    private func loginRow() -> NSView {
+        launchAtLogin.setButtonType(.switch)
+        launchAtLogin.title = localizer["settings.login"]
+        launchAtLogin.target = self
+        launchAtLogin.action = #selector(launchAtLoginChanged)
+        openLoginItems.title = localizer["settings.login.open_system"]
+        openLoginItems.target = self
+        openLoginItems.action = #selector(openLoginItemSettings)
+        loginStatus.textColor = .secondaryLabelColor
+        loginStatus.setAccessibilityIdentifier("settings.login.status")
+        refreshLogin()
+        let row = NSStackView(views: [launchAtLogin, loginStatus, openLoginItems])
+        row.alignment = .firstBaseline
+        return row
+    }
+
+    /// 只反映系统状态，从不在这里注册。等待批准也算「开着」，旁边说明要去系统设置里允许。
+    private func refreshLogin(failure: Error? = nil) {
+        guard let loginItem else { return }
+        let status = loginItem.status
+        launchAtLogin.state = status == .enabled || status == .requiresApproval ? .on : .off
+        loginStatus.stringValue = failure.map { String(format: localizer["settings.login.failed"], $0.localizedDescription) }
+            ?? LoginItemText.status(status, localizer: localizer)
+        openLoginItems.isHidden = status != .requiresApproval
+    }
+
+    @objc func launchAtLoginChanged() {
+        guard let loginItem else { return }
+        do {
+            if launchAtLogin.state == .on { try loginItem.register() } else { try loginItem.unregister() }
+            refreshLogin()
+        } catch {
+            DaybookApplication.log("login item: \(error)")
+            refreshLogin(failure: error)
+        }
+    }
+
+    @objc private func openLoginItemSettings() { loginItem?.openSystemSettings() }
 
     /// 权限：未决定 → 去授权（请求挂起时「等待授权」）；被拒 → 未覆盖 + 打开系统设置。
     func showReminderStatus(_ status: ReminderStatus) {

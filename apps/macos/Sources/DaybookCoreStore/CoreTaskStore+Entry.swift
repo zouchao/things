@@ -109,4 +109,32 @@ public extension CoreTaskStore {
     func startIPC(socket: URL) throws -> IPCServerHandle {
         IPCServerHandle(try Self.wrap { try core.startIpc(socket: socket.path) })
     }
+
+    /// 同上，另外把每个成功请求的结果切回主线程交给 `onOutcome`（C5：`daybook show` 和第二个实例
+    /// 让应用显示主窗口）。
+    func startIPC(socket: URL, onOutcome: @escaping @MainActor (URLOutcome) -> Void) throws -> IPCServerHandle {
+        let observer = OutcomeBridge(onOutcome)
+        return IPCServerHandle(try Self.wrap { try core.startIpcObserved(socket: socket.path, observer: observer) })
+    }
+}
+
+/// socket 线程上的回调 → 主线程。
+private final class OutcomeBridge: IpcObserver, @unchecked Sendable {
+    private let handler: @MainActor (URLOutcome) -> Void
+
+    init(_ handler: @escaping @MainActor (URLOutcome) -> Void) {
+        self.handler = handler
+    }
+
+    func onOutcome(outcome: FfiUrlOutcome) {
+        let result: URLOutcome? = switch (outcome.kind, outcome.id, outcome.view.flatMap(ViewID.init(key:))) {
+        case ("created", let id?, _): .created(id)
+        case ("show_item", let id?, _): .showItem(id)
+        case ("show_view", _, let view?): .showView(view)
+        default: nil
+        }
+        guard let result else { return }
+        let handler = self.handler
+        DispatchQueue.main.async { MainActor.assumeIsolated { handler(result) } }
+    }
 }

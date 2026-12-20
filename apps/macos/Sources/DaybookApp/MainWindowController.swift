@@ -176,6 +176,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         refreshHeader()
     }
 
+    /// 关窗口（红色按钮、⌘W）只是隐藏（requirements §2.3a）：列表和侧边栏继续跟着数据源，
+    /// 重新打开时就是同一个、内容最新的窗口。卡片里的修改先提交。窗口尺寸由 AppKit 自动保存（移动、
+    /// 调整时就写），隐藏不影响。真正销毁只在退出时，由应用关库。
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        list.commitDraft()
+        closePopover()
+        sender.orderOut(nil)
+        return false
+    }
+
     public func windowWillClose(_ notification: Notification) {
         list.detach()
         sidebar.detach()

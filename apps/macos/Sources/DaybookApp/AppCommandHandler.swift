@@ -82,6 +82,8 @@ public final class AppCommandHandler {
     public var pasteboard: NSPasteboard = .general
     /// 快速添加（全局面板）；应用启动后设置。
     public var showQuickAdd: (() -> Void)?
+    /// ⌃⌥Space 的菜单入口：快速添加并自动填充（C5）。
+    public var showAutofill: (() -> Void)?
 
     public init(store: CoreTaskStore, window: AppWindowActions?, list: @escaping () -> TaskListController?) {
         self.store = store
