@@ -20,6 +20,10 @@ public enum Theme {
     public static let deadlineText = token("deadline-text", light: 0xB52935, dark: 0xFF999C)
     public static let someday = token("someday", light: 0xB89A6A, dark: 0xC9AE82)
     public static let logbook = token("logbook", light: 0x3BA55C, dark: 0x5CC37A)
+    /// Jump Start 里键盘 / 鼠标选中的那一行或那一天（Things 是实心蓝底白字）。
+    public static let pickerSelection = token("picker-selection", light: 0x2F6FDE, dark: 0x3A73D9)
+    /// 实心强调色上的文字。
+    public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
 
     /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
     public enum Font {
