@@ -420,7 +420,37 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     func card(_ id: TaskID, didChangeNotes notes: String) {
         guard model.draft?.id == id else { return }
         model.updateDraft(title: nil, notes: notes)
+        // 备注多了一行（或少了一行）：卡片跟着变高
+        noteNotesHeightChanged()
         scheduleDraftSave()
+    }
+
+    /// 按展开卡片的备注（草稿）和现在的宽度重算备注框的高度；返回是否变了。
+    @discardableResult
+    func measureNotes() -> Bool {
+        guard let id = model.expandedID else {
+            defer { model.expandedNotesHeight = nil }
+            return model.expandedNotesHeight != nil
+        }
+        let notes = model.draft?.notes ?? model.rows.first { $0.id == id }?.notes ?? ""
+        let width = table.tableColumns.first.map(\.width).flatMap { $0 > 0 ? $0 : nil } ?? table.bounds.width
+        let height = TaskCellView.notesHeight(for: notes, cellWidth: width)
+        guard model.expandedNotesHeight != height else { return false }
+        model.expandedNotesHeight = height
+        return true
+    }
+
+    /// 备注框的高度变了（打字、改窗口宽度）：只改展开那一行的高度，不重建单元格（光标留在原处）。
+    func noteNotesHeightChanged() {
+        guard measureNotes(), let row = expandedRowIndex else { return }
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            table.noteHeightOfRows(withIndexesChanged: [row])
+        }
+    }
+
+    public func tableViewColumnDidResize(_ notification: Notification) {
+        noteNotesHeightChanged()
     }
 
     func cardDidRequestClose(_ id: TaskID) {

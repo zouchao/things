@@ -116,9 +116,15 @@ public struct TaskListModel: Sendable {
     /// 折叠行高（ui-design.md §4.3）。
     public static let rowHeight: CGFloat = 32
     public static let headerHeight: CGFloat = 36
-    /// 展开卡片的高度：标题、三行备注、芯片行。
-    public static let expandedHeight: CGFloat = 140
-    public static let checklistRowHeight: CGFloat = 22
+    /// 展开卡片的高度：标题、一行备注、芯片行（没有清单时）。备注多一行，卡片高一行（Things 一样）。
+    public static let expandedHeight: CGFloat = 85
+    /// 备注一行的高度（12pt 系统字体）；备注最多长到 maxNotesLines 行，再多就在框里滚动。
+    public static let notesLineHeight: CGFloat = 15
+    public static let maxNotesLines = 8
+    /// 展开的卡片里备注框的高度（按当时的宽度排出来的行数，1…maxNotesLines 行）；nil 表示一行。
+    public var expandedNotesHeight: CGFloat?
+    /// 清单一行（ChecklistRowView）：24pt，放得下 24×24 的复选框热区。
+    public static let checklistRowHeight: CGFloat = 24
     /// 展开的卡片里有几项清单；nil 表示不显示清单。
     public var expandedChecklistRows: Int?
 
@@ -158,7 +164,8 @@ public struct TaskListModel: Sendable {
         if rows[index].kind == .header { return Self.headerHeight }
         guard rows[index].id == expandedID else { return Self.rowHeight }
         // 清单每项一行，再加一行新建（T15）；没有清单能力的数据源不加。
-        return Self.expandedHeight + (expandedChecklistRows.map { CGFloat($0 + 1) * Self.checklistRowHeight } ?? 0)
+        let notes = expandedNotesHeight.map { $0 - Self.notesLineHeight } ?? 0
+        return Self.expandedHeight + notes + (expandedChecklistRows.map { CGFloat($0 + 1) * Self.checklistRowHeight } ?? 0)
     }
 
     // MARK: 选择与展开

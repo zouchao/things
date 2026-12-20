@@ -213,6 +213,8 @@ extension TaskListController {
         // 换了一张卡（或收起）：清单图标的「已点过」不带过去。
         if expanded != checklistOwner { checklistRequested = false }
         checklistOwner = expanded
+        // 备注框的高度也跟着展开的那一行（和它的草稿）走
+        measureNotes()
         guard let organizer, let id = expanded, !TaskListModel.isPendingID(id) else {
             checklistItems = []
             // 没有展开的卡片：不占清单行；新建（还没入库）的卡片只留新建清单项那一格。
