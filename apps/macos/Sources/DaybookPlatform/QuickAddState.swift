@@ -61,8 +61,14 @@ public struct QuickAddState: Equatable, Sendable {
 
     public var hasDraft: Bool { !draft.isBlank }
 
-    public mutating func requestShow(at time: TimeInterval) -> Effect {
+    /// 「丢弃」按钮显示与否（ui-design §5.5）：标题或备注不为空。撤回过的识别片段不单独算：
+    /// 它总在标题里（标题里删掉它时 `edit` 一并忘掉），所以有它时标题必然不为空。
+    public var canDiscard: Bool { !draft.isBlank }
+
+    /// `prefill`：自动填充（⌃⌥Space）读到的内容；已有草稿时保留草稿，不覆盖。
+    public mutating func requestShow(at time: TimeInterval, prefill: QuickAddDraft? = nil) -> Effect {
         guard phase == .hidden else { return .refocus }
+        if let prefill, !canDiscard { draft = prefill }
         phase = .opening(requestedAt: time)
         return .show(draft: draft)
     }

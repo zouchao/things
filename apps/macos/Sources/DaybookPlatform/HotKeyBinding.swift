@@ -107,30 +107,41 @@ public final class HotKeyBinding {
         case needsModifier
     }
 
-    static let comboKey = "quickAdd.hotKey"
-    static let skippedKey = "quickAdd.hotKey.skipped"
+    public static let comboKey = "quickAdd.hotKey"
 
     private let defaults: UserDefaults
     private let registrar: HotKeyRegistering
     private let handler: GlobalHotKey.Handler
     private var registration: AnyObject?
     public private(set) var combo: HotKeyCombo?
+    private let comboKey: String
+    private let defaultCombo: HotKeyCombo?
+    private var skippedKey: String { comboKey + ".skipped" }
+    /// 用户清除了有默认键的绑定：下次启动不把默认键装回来。
+    private var clearedKey: String { comboKey + ".cleared" }
 
+    /// - Parameters:
+    ///   - key: 存组合键的偏好键；每个全局快捷键一个（快速添加、C5 的快速添加并自动填充）。
+    ///   - defaultCombo: 默认键（ui-design §7 的 Mac 列）。有默认键的不提示首次录制。
     public init(defaults: UserDefaults = .standard, registrar: HotKeyRegistering = CarbonHotKeyRegistrar(),
+                key: String = HotKeyBinding.comboKey, defaultCombo: HotKeyCombo? = nil,
                 handler: @escaping GlobalHotKey.Handler) {
         self.defaults = defaults
         self.registrar = registrar
         self.handler = handler
-        combo = defaults.data(forKey: Self.comboKey).flatMap { try? JSONDecoder().decode(HotKeyCombo.self, from: $0) }
+        comboKey = key
+        self.defaultCombo = defaultCombo
+        let saved = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(HotKeyCombo.self, from: $0) }
+        combo = saved ?? (defaults.bool(forKey: key + ".cleared") ? nil : defaultCombo)
     }
 
-    /// 首次启动还没录制、也没跳过：应用提示录制。
+    /// 首次启动还没录制、也没跳过：应用提示录制。有默认键的绑定不提示。
     public var shouldOfferFirstRecording: Bool {
-        combo == nil && !defaults.bool(forKey: Self.skippedKey)
+        defaultCombo == nil && combo == nil && !defaults.bool(forKey: skippedKey)
     }
 
     public func skipFirstRecording() {
-        defaults.set(true, forKey: Self.skippedKey)
+        defaults.set(true, forKey: skippedKey)
     }
 
     /// 启动时注册已保存的组合键。被别的应用占了就先不注册，设置里显示冲突。
@@ -155,13 +166,20 @@ public final class HotKeyBinding {
             return .conflict(new, kept: combo)
         }
         combo = new
-        defaults.set(try? JSONEncoder().encode(new), forKey: Self.comboKey)
+        defaults.set(try? JSONEncoder().encode(new), forKey: comboKey)
+        defaults.removeObject(forKey: clearedKey)
         return .bound(new)
     }
 
     public func clear() {
         registration = nil
         combo = nil
-        defaults.removeObject(forKey: Self.comboKey)
+        defaults.removeObject(forKey: comboKey)
+        if defaultCombo != nil { defaults.set(true, forKey: clearedKey) }
+    }
+
+    /// 退出时注销系统热键；组合键和设置不变。
+    public func deactivate() {
+        registration = nil
     }
 }

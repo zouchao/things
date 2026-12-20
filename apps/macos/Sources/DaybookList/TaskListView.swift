@@ -599,7 +599,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
     }
 
-    private func announce(_ text: String) {
+    public func announce(_ text: String) {
         lastAnnouncement = text
         NSAccessibility.post(element: table, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

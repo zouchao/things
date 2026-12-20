@@ -1689,6 +1689,29 @@ pub struct FfiDateParse {
     pub rejected: Vec<FfiSpan>,
 }
 
+/// 经 socket 处理完一个请求（C5）：界面层据此激活应用、显示主窗口并定位。会在 socket 线程上调用。
+#[uniffi::export(with_foreign)]
+pub trait IpcObserver: Send + Sync {
+    fn on_outcome(&self, outcome: FfiUrlOutcome);
+}
+
+/// 把一条 `daybook://` 请求发给正在服务 `socket` 的应用（CLI 用的同一个客户端）。C5：同一数据目录的
+/// 第二个应用实例用它让第一个显示主窗口。连不上（没有应用在服务）返回 `not_running`；
+/// 应用拒绝时返回应用给的错误码。
+#[uniffi::export]
+pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> {
+    let failed = |code: &str, message: String| FfiError::Failed {
+        code: code.into(),
+        message,
+        retryable: false,
+    };
+    match daybook_cli::client::send(Path::new(&socket), &url) {
+        Ok(daybook_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
+        Ok(daybook_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
+        Err(e) => Err(failed("not_running", e.to_string())),
+    }
+}
+
 /// `daybook://` 的结果。`kind`：`created` / `show_item` / `show_view`。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiUrlOutcome {
@@ -1791,11 +1814,37 @@ impl DaybookCore {
     /// 在 `socket` 上服务 `daybook` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
     /// 返回 `already_running`：同一数据目录只有一个写入宿主。
     pub fn start_ipc(self: Arc<Self>, socket: String) -> Result<Arc<IpcServer>, FfiError> {
+        self.serve_ipc(socket, None)
+    }
+
+    /// 同 `start_ipc`，另外把每个成功请求的结果交给 `observer`（C5）：`daybook show` 和同一数据目录的
+    /// 第二个应用实例发来的 `show` 由界面层激活并显示主窗口。回调在 socket 线程上，界面层自行切回主线程。
+    pub fn start_ipc_observed(
+        self: Arc<Self>,
+        socket: String,
+        observer: Arc<dyn IpcObserver>,
+    ) -> Result<Arc<IpcServer>, FfiError> {
+        self.serve_ipc(socket, Some(observer))
+    }
+}
+
+impl DaybookCore {
+    fn serve_ipc(
+        self: Arc<Self>,
+        socket: String,
+        observer: Option<Arc<dyn IpcObserver>>,
+    ) -> Result<Arc<IpcServer>, FfiError> {
         let core = Arc::downgrade(&self);
         let server = daybook_cli::server::Server::start(Path::new(&socket), move |url| match core
             .upgrade()
         {
-            Some(core) => daybook_cli::Reply::from_result(core.writing(|c| c.open_url(url))),
+            Some(core) => {
+                let result = core.writing(|c| c.open_url(url));
+                if let (Ok(outcome), Some(observer)) = (&result, &observer) {
+                    observer.on_outcome(outcome.clone().into());
+                }
+                daybook_cli::Reply::from_result(result)
+            }
             None => daybook_cli::Reply::Error {
                 code: "storage".into(),
                 message: "library is closed".into(),

@@ -109,6 +109,57 @@ final class HotKeyBindingTests: XCTestCase {
             keyCode: UInt16(kVK_Space)))
         XCTAssertEqual(HotKeyCombo(event: event), ctrlOptSpace)
     }
+
+    // MARK: C5 快速添加并自动填充（⌃⌥Space，可录制）
+
+    /// 有默认键的绑定：第一次启动就注册默认键，不提示首次录制；清除后记住「不要」，下次启动也不回来。
+    func testABindingWithADefaultRegistersItAndRemembersClearing() {
+        let d = defaults()
+        let registrar = FakeRegistrar()
+        let autofill = HotKeyBinding(defaults: d, registrar: registrar, key: "quickAdd.autofill.hotKey",
+                                     defaultCombo: ctrlOptSpace) { _ in }
+        XCTAssertEqual(autofill.combo, ctrlOptSpace)
+        XCTAssertFalse(autofill.shouldOfferFirstRecording)
+        XCTAssertTrue(autofill.activate())
+        XCTAssertEqual(registrar.active, ctrlOptSpace)
+
+        autofill.clear()
+        XCTAssertNil(registrar.active)
+        let again = HotKeyBinding(defaults: d, registrar: registrar, key: "quickAdd.autofill.hotKey",
+                                  defaultCombo: ctrlOptSpace) { _ in }
+        XCTAssertNil(again.combo, "a cleared default stays cleared")
+        XCTAssertFalse(again.activate())
+        XCTAssertEqual(again.record(cmdShiftK), .bound(cmdShiftK))
+        let third = HotKeyBinding(defaults: d, registrar: registrar, key: "quickAdd.autofill.hotKey",
+                                  defaultCombo: ctrlOptSpace) { _ in }
+        XCTAssertEqual(third.combo, cmdShiftK, "a recorded combo replaces the default")
+    }
+
+    /// 两个绑定各存各的：录制自动填充不改快速添加的键，也不算快速添加的「首次录制」。
+    func testTwoBindingsKeepTheirOwnCombos() {
+        let d = defaults()
+        let quick = HotKeyBinding(defaults: d, registrar: FakeRegistrar()) { _ in }
+        let autofill = HotKeyBinding(defaults: d, registrar: FakeRegistrar(), key: "quickAdd.autofill.hotKey",
+                                     defaultCombo: ctrlOptSpace) { _ in }
+        XCTAssertEqual(autofill.record(cmdShiftK), .bound(cmdShiftK))
+        XCTAssertNil(HotKeyBinding(defaults: d, registrar: FakeRegistrar()) { _ in }.combo)
+        XCTAssertTrue(quick.shouldOfferFirstRecording)
+    }
+
+    func testDeactivateReleasesTheRegistrationButKeepsTheCombo() {
+        let registrar = FakeRegistrar()
+        let binding = HotKeyBinding(defaults: defaults(), registrar: registrar, key: "k", defaultCombo: ctrlOptSpace) { _ in }
+        binding.activate()
+        binding.deactivate()
+        XCTAssertNil(registrar.active)
+        XCTAssertEqual(binding.combo, ctrlOptSpace)
+    }
+
+    /// Carbon 把每个热键事件发给所有装在分派目标上的处理者：每个热键要有自己的 ID，回调只认自己的。
+    func testEachGlobalHotKeyGetsItsOwnID() {
+        let a = GlobalHotKey.nextID(), b = GlobalHotKey.nextID()
+        XCTAssertNotEqual(a, b)
+    }
 }
 
 /// 真实的 Carbon 注册：同一组合键第二次注册被系统拒绝，绑定报冲突并保留原值。

@@ -2,6 +2,8 @@
 // - 预览：每次输入调用核心的 parse_date，识别片段高亮，下方"→ 2026-12-25 · 提醒 20:00"；
 // - 回车：核心的 QuickEntry（没识别出日期进收件箱，否则按解析出的 When），主窗口经变更通知刷新；
 // - 快捷键：Mac 不预设，首次启用时提示录制，可跳过（HotKeyBinding）；菜单「快速添加」随时可用。
+// - C5 快速添加并自动填充（⌃⌥Space，可在设置里改）：按下时读最前面的应用，读到的内容填进面板；
+//   读不到（没有权限）时面板照常打开、为空，底部一行说明。
 
 import AppKit
 import DaybookCommands
@@ -14,7 +16,15 @@ public final class QuickAddCoordinator {
     private let store: CoreTaskStore
     private let localizer: Localizer
     public let binding: HotKeyBinding
+    /// ⌃⌥Space：快速添加并自动填充（T18）。默认键来自 MacKeymap，用户可以改或清除。
+    public let autofillBinding: HotKeyBinding
     public private(set) lazy var panel: QuickAddPanelController = makePanel()
+    /// 读最前面的应用（浏览器页、选中文字）。测试换成替身，从不发 Apple Event。
+    public var autofillReader: AutofillReading = SystemAutofillReader()
+    /// 显示面板；nil 表示普通的快速添加。测试换成记录，不放上屏幕。
+    public var presenter: ((AutofillContent?) -> Void)?
+
+    public static let autofillKey = "quickAdd.autofill.hotKey"
 
     public init(store: CoreTaskStore, localizer: Localizer, defaults: UserDefaults = .standard,
                 registrar: HotKeyRegistering = CarbonHotKeyRegistrar()) {
@@ -23,7 +33,20 @@ public final class QuickAddCoordinator {
         // 快捷键回调要找回 self，但 binding 在 self 初始化完之前就要建好：经一个弱引用盒子转一下。
         let target = WeakTarget()
         binding = HotKeyBinding(defaults: defaults, registrar: registrar) { time in target.value?.show(at: time) }
+        autofillBinding = HotKeyBinding(defaults: defaults, registrar: registrar, key: Self.autofillKey,
+                                        defaultCombo: Self.defaultAutofillCombo) { time in target.value?.showAutofill(at: time) }
         target.value = self
+    }
+
+    /// MacKeymap 里 quick_add.autofill 的全局键（⌃⌥Space）换成 Carbon 的组合键。
+    static var defaultAutofillCombo: HotKeyCombo? {
+        guard let chord = MacKeymap.standard.binding(for: "quick_add.autofill")?.chords.first, chord.key == .space else { return nil }
+        var m: HotKeyCombo.Modifiers = []
+        if chord.modifiers.contains(.command) { m.insert(.command) }
+        if chord.modifiers.contains(.option) { m.insert(.option) }
+        if chord.modifiers.contains(.control) { m.insert(.control) }
+        if chord.modifiers.contains(.shift) { m.insert(.shift) }
+        return HotKeyCombo(keyCode: 49 /* kVK_Space */, modifiers: m)
     }
 
     @MainActor private final class WeakTarget {
@@ -33,11 +56,38 @@ public final class QuickAddCoordinator {
     /// 启动时：注册已保存的快捷键，预先创建面板（首次显示也不用等创建）。
     public func start() {
         binding.activate()
+        if !autofillBinding.activate(), let combo = autofillBinding.combo {
+            DaybookApplication.log("autofill hotkey \(combo.display) unavailable")
+        }
         _ = panel
     }
 
+    /// 退出时注销两个全局快捷键（设置不变）。
+    public func stop() {
+        binding.deactivate()
+        autofillBinding.deactivate()
+    }
+
     public func show(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let presenter { return presenter(nil) }
         panel.requestShow(at: time)
+    }
+
+    /// ⌃⌥Space：从最前面的应用取内容再打开（菜单「快速添加并自动填充」也走这里）。
+    public func showAutofill(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let content = autofillContent()
+        if let presenter { return presenter(content) }
+        panel.requestShow(prefill: content.draft, hint: content.hint, at: time)
+    }
+
+    func autofillContent() -> AutofillContent {
+        var texts = AutofillTexts()
+        let denied = localizer["quick_add.autofill.not_permitted"], none = localizer["quick_add.autofill.unavailable"]
+        let from = localizer["quick_add.autofill.from"]
+        texts.browserNotPermitted = { String(format: denied, $0) }
+        texts.browserUnavailable = { String(format: none, $0) }
+        texts.from = { String(format: from, $0) }
+        return AutofillResolver(reader: autofillReader, texts: texts).resolve()
     }
 
     /// 核心对输入的解析 → 面板的高亮与预览行。
@@ -73,6 +123,7 @@ public final class QuickAddCoordinator {
         texts.hint = l["quick_add.hint"]
         texts.draftKept = l["quick_add.draft_kept"]
         texts.discard = l["quick_add.discard"]
+        texts.discardButton = l["quick_add.discard_button"]
         let invalid = l["quick_add.preview.invalid"], failed = l["quick_add.save_failed"]
         texts.invalid = { String(format: invalid, $0) }
         texts.saveFailed = { String(format: failed, $0) }

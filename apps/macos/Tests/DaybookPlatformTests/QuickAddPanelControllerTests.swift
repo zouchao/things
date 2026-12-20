@@ -146,4 +146,88 @@ final class QuickAddPanelControllerTests: XCTestCase {
         XCTAssertFalse(panel.hidesOnDeactivate, "app is never active while the panel is up")
         XCTAssertEqual(panel.frame.width, QuickAddPanelController.width)
     }
+
+    // MARK: C5 丢弃按钮（ui-design §5.5）
+
+    /// 草稿不为空（标题、备注或撤回过的识别）时才显示；空草稿不显示。
+    func testDiscardButtonShowsOnlyForANonEmptyDraft() throws {
+        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let c = controller(core)
+        c.beginEditingOffscreenForTesting()
+        XCTAssertTrue(c.discardButton.isHidden, "nothing to discard")
+        XCTAssertEqual(c.discardButton.title, QuickAddTexts().discardButton)
+        XCTAssertEqual(c.discardButton.accessibilityLabel(), QuickAddTexts().discard)
+
+        type("买牛奶", in: c)
+        XCTAssertFalse(c.discardButton.isHidden)
+        type("   ", in: c)
+        XCTAssertTrue(c.discardButton.isHidden, "blank title is an empty draft")
+
+        c.notes.string = "备注"
+        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
+        XCTAssertFalse(c.discardButton.isHidden, "notes alone count")
+        c.notes.string = ""
+        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
+        XCTAssertTrue(c.discardButton.isHidden)
+    }
+
+    /// 撤回过的识别片段总在标题里：撤回后按钮还在，删掉文字后片段和按钮一起没了。
+    func testARevertedSpanKeepsTheButtonUntilItsTextIsGone() throws {
+        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let c = controller(core)
+        c.beginEditingOffscreenForTesting()
+        type("tom", in: c)
+        c.revertHighlight(at: 1)
+        XCTAssertFalse(c.discardButton.isHidden)
+        type("", in: c)
+        XCTAssertTrue(c.discardButton.isHidden, "the reverted span went with the text")
+    }
+
+    /// 点击：清空草稿并收起；下次唤起是空的，什么都没建；按钮随之隐藏。
+    func testClickingDiscardClearsTheDraftAndHides() throws {
+        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let c = controller(core)
+        c.beginEditingOffscreenForTesting()
+        type("明天 交报告", in: c)
+        c.notes.string = "第三版"
+        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
+
+        c.discardButton.performClick(nil)
+
+        XCTAssertEqual(c.phaseForTesting, .hidden)
+        XCTAssertTrue(c.discardButton.isHidden)
+        c.showOffscreenForTesting()
+        XCTAssertEqual(c.field.stringValue, "")
+        XCTAssertEqual(c.notes.string, "")
+        XCTAssertEqual(try core.query(view: "inbox"), [])
+        XCTAssertEqual(try core.view(key: "upcoming").flatMap(\.rows), [])
+    }
+
+    /// 草稿保留着再次唤起时，按钮跟着草稿出现。
+    func testDiscardButtonComesBackWithAKeptDraft() throws {
+        let c = QuickAddPanelController(create: { _ in })
+        c.beginEditingOffscreenForTesting()
+        type("留着", in: c)
+        XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
+        c.showOffscreenForTesting()
+        XCTAssertFalse(c.discardButton.isHidden)
+    }
+
+    /// C5 自动填充：面板以给定的草稿打开（已有草稿时不覆盖），提示显示在底部。
+    func testShowingWithAPrefilledDraftAndHint() {
+        let c = QuickAddPanelController(create: { _ in })
+        c.showOffscreenForTesting(prefill: QuickAddDraft(title: "Daybook", notes: "https://daybook.app"), hint: nil)
+        XCTAssertEqual(c.field.stringValue, "Daybook")
+        XCTAssertEqual(c.notes.string, "https://daybook.app")
+        XCTAssertFalse(c.discardButton.isHidden)
+        XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
+
+        c.showOffscreenForTesting(prefill: QuickAddDraft(title: "别的"), hint: "没有权限")
+        XCTAssertEqual(c.field.stringValue, "Daybook", "a kept draft is not overwritten")
+        XCTAssertEqual(c.autofillHintForTesting, "没有权限")
+        XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
+
+        c.showOffscreenForTesting()
+        XCTAssertNil(c.autofillHintForTesting, "an ordinary show clears the hint")
+    }
 }

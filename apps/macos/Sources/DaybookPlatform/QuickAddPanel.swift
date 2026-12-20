@@ -64,7 +64,9 @@ public struct QuickAddTexts: Sendable {
     public var notes = "备注"
     public var hint = "回车保存 · ⌘回车保存并继续 · Esc 隐藏"
     public var draftKept = "草稿已保留"
+    /// 丢弃按钮的读屏标签与工具提示；按钮上的字是 `discardButton`。
     public var discard = "丢弃草稿"
+    public var discardButton = "丢弃"
     public var invalid: @Sendable (String) -> String = { "「\($0)」不是有效日期，会留在标题里" }
     public var saveFailed: @Sendable (String) -> String = { "没有保存：\($0)" }
 
@@ -88,6 +90,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     let previewLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(labelWithString: "")
     private let hintLabel = NSTextField(labelWithString: "")
+    /// 右下角的「丢弃」（ui-design §5.5）：草稿不为空时才显示。没有快捷键：⌘⌫ 是输入框的删到行首。
+    let discardButton = NSButton()
+    /// 自动填充读不到时的一行说明（权限不够等），显示在提示行的位置。
+    private var autofillHint: String?
     private var state = QuickAddState()
     private let create: @MainActor (QuickAddDraft) throws -> Void
     private let preview: @MainActor (String, [String]) -> QuickAddPreview?
@@ -184,8 +190,24 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         hintLabel.stringValue = texts.hint
         hintLabel.font = .systemFont(ofSize: 11)
         hintLabel.textColor = .tertiaryLabelColor
+        hintLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        hintLabel.lineBreakMode = .byTruncatingTail
 
-        let stack = NSStackView(views: [field, notesScroll, previewLabel, errorLabel, hintLabel])
+        discardButton.title = texts.discardButton
+        discardButton.bezelStyle = .inline
+        discardButton.controlSize = .small
+        discardButton.font = .systemFont(ofSize: 11)
+        discardButton.target = self
+        discardButton.action = #selector(discardClicked)
+        discardButton.toolTip = texts.discard
+        discardButton.setAccessibilityLabel(texts.discard)
+        discardButton.setAccessibilityIdentifier("quickadd.discard")
+        discardButton.isHidden = true
+        let footer = NSStackView(views: [hintLabel, discardButton])
+        footer.orientation = .horizontal
+        footer.distribution = .fill
+
+        let stack = NSStackView(views: [field, notesScroll, previewLabel, errorLabel, footer])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 4
@@ -199,6 +221,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
             field.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
             notesScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
+            footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
         ])
         panel.contentView = background
 
@@ -217,7 +240,16 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 
     public func requestShow(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         requestedAt = time
+        autofillHint = nil
         apply(state.requestShow(at: time))
+    }
+
+    /// 自动填充（⌃⌥Space）：以读到的内容打开；已有草稿时保留草稿。`hint` 是读不到时的一行说明。
+    public func requestShow(prefill: QuickAddDraft, hint: String?,
+                            at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        requestedAt = time
+        autofillHint = hint
+        apply(state.requestShow(at: time, prefill: prefill))
     }
 
     public func cancel() {
@@ -228,6 +260,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     public func discardDraft() {
         apply(state.discard())
         fill(QuickAddDraft())
+    }
+
+    @objc private func discardClicked() {
+        discardDraft()
     }
 
     /// ⌘回车：保存并继续。没在编辑时返回 false，让按键照常传下去。
@@ -245,6 +281,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         let text = (field.stringValue as NSString).substring(with: range)
         state.revert(text)
         refreshPreview()
+        refreshDiscard()
     }
 
     // MARK: - NSTextFieldDelegate / NSTextViewDelegate
@@ -320,12 +357,20 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 
     private func syncDraft() {
         state.edit(title: field.stringValue, notes: notes.string)
+        refreshDiscard()
     }
 
     private func fill(_ draft: QuickAddDraft) {
         field.stringValue = draft.title
         notes.string = draft.notes
         refreshPreview()
+        refreshDiscard()
+        hintLabel.stringValue = autofillHint ?? texts.hint
+        hintLabel.textColor = autofillHint == nil ? .tertiaryLabelColor : .secondaryLabelColor
+    }
+
+    private func refreshDiscard() {
+        discardButton.isHidden = !state.canDiscard
     }
 
     /// 重新解析并高亮：识别片段用 accent 底色（可点，撤回），无效日期加红色下划线并在预览里说明。
@@ -409,9 +454,19 @@ extension QuickAddPanelController {
 
     /// 测试用：再次唤起（填入草稿），但不上屏。
     func showOffscreenForTesting() {
+        autofillHint = nil
         if case .show(let draft) = state.requestShow(at: 0) { fill(draft) }
         _ = state.didFocusInput(at: 0)
     }
+
+    /// 测试用：自动填充的唤起，不上屏。
+    func showOffscreenForTesting(prefill: QuickAddDraft, hint: String?) {
+        autofillHint = hint
+        if case .show(let draft) = state.requestShow(at: 0, prefill: prefill) { fill(draft) }
+        _ = state.didFocusInput(at: 0)
+    }
+
+    var autofillHintForTesting: String? { autofillHint }
 
     var phaseForTesting: QuickAddState.Phase { state.phase }
     var highlightedRangesForTesting: [NSRange] { highlighted }

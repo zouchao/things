@@ -132,6 +132,10 @@ pub const DELIVERED_EARLY: &[&str] = &[
     "search.continue",
     "window.toggle_sidebar",
     "view.toggle_later",
+    // C5：拷贝、把拷贝的项移到这里、快速添加并自动填充（C2、C3 没有做的三条）
+    "edit.copy",
+    "todo.move_copied_here",
+    "quick_add.autofill",
 ];
 
 /// 一条命令。

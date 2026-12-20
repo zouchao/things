@@ -183,4 +183,43 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertEqual(hidden, 0)
         XCTAssertEqual(c.notes.string, "第一行\n", "it inserts a line break")
     }
+
+    // MARK: C5 丢弃按钮，经真实面板
+
+    /// 经字段编辑器打字后按钮出现；点它清空并收起，字段编辑器仍归输入框，下次唤起是空的。
+    func testTypingShowsDiscardAndClickingItClearsAndHides() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        XCTAssertTrue(c.discardButton.isHidden, "an empty draft has nothing to discard")
+        type("交报告 明天", into: editor)
+        XCTAssertFalse(c.discardButton.isHidden, "typed text shows the button")
+        XCTAssertTrue(editor.delegate === c.field, "showing the button leaves the field editor alone")
+        XCTAssertTrue(c.discardButton.superview?.isDescendant(of: c.panel.contentView!) ?? false, "the button is in the panel")
+
+        c.discardButton.performClick(nil)
+
+        XCTAssertEqual(hidden, 1, "discarding hides the panel")
+        XCTAssertFalse(c.panel.isVisible)
+        XCTAssertTrue(created.isEmpty, "nothing is created")
+        let again = try open(c)
+        XCTAssertEqual(c.field.stringValue, "", "the next show starts empty")
+        XCTAssertTrue(c.discardButton.isHidden)
+        // 丢弃后回车、Esc 照常经字段编辑器生效。
+        type("下一条", into: again)
+        again.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(created.map(\.title), ["下一条"])
+    }
+
+    /// 删光文字后按钮消失（经字段编辑器删除）。
+    func testDeletingEverythingHidesDiscard() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("x", into: editor)
+        XCTAssertFalse(c.discardButton.isHidden)
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        XCTAssertEqual(c.field.stringValue, "")
+        XCTAssertTrue(c.discardButton.isHidden)
+    }
 }
