@@ -77,6 +77,10 @@ protocol TaskCardDelegate: AnyObject {
     func cardDidRequestMove(_ id: TaskID)
     /// 副本卡片里的「打开模板」（§5.7）。
     func cardDidRequestTemplate(_ id: TaskID)
+    /// 卡片右下角的图标（日期、标签、截止日）：发和菜单、快捷键同一条命令。
+    func card(_ id: TaskID, didRequestCommand command: String)
+    /// 右下角的清单图标：显示第一格并把焦点放进去。
+    func cardDidRequestChecklist(_ id: TaskID)
 }
 
 /// 一行任务。折叠时是一行（复选框、星标、标题、备注图标、元信息），展开时变成卡片。
@@ -125,6 +129,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let deadlineChip = NSButton()
     let reminderChip = NSButton()
     let moveButton = NSButton()
+    /// 右下角：只为还没设置的属性放图标（Things 的卡片；ui-design §5.2）。点了打开对应的编辑。
+    let addWhenButton = NSButton()
+    let addTagsButton = NSButton()
+    let addChecklistButton = NSButton()
+    let addDeadlineButton = NSButton()
+    private lazy var iconBar = NSStackView(views: [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton])
     private var collapsedConstraints: [NSLayoutConstraint] = []
     private var expandedConstraints: [NSLayoutConstraint] = []
 
@@ -211,6 +221,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesView.drawsBackground = false
         notesView.delegate = self
         notesView.setAccessibilityLabel(L10n["card.notes"])
+        notesView.placeholderText = L10n["card.notes"]
         notesView.isVerticallyResizable = true
         notesView.textContainer?.widthTracksTextView = true
         notesScroll.documentView = notesView
@@ -232,6 +243,25 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         moveButton.action = #selector(requestMove)
         repeatChip.action = #selector(openTemplate)
         moveButton.setAccessibilityLabel(L10n["command.todo.move"])
+        for (button, symbolName, command, label) in [
+            (addWhenButton, "calendar", "when.jump_start", L10n["command.when.jump_start"]),
+            (addTagsButton, "tag", "tags.edit", L10n["command.tags.edit"]),
+            (addChecklistButton, "checklist", "checklist.add", L10n["command.checklist.add"]),
+            (addDeadlineButton, "flag", "deadline.set", L10n["command.deadline.set"]),
+        ] {
+            button.isBordered = false
+            button.bezelStyle = .regularSquare
+            button.imagePosition = .imageOnly
+            button.image = symbol(symbolName, label)
+            button.contentTintColor = Theme.fg2
+            button.toolTip = label
+            button.setAccessibilityLabel(label)
+            button.identifier = NSUserInterfaceItemIdentifier(command)
+            button.target = self
+            button.action = #selector(iconPressed(_:))
+        }
+        iconBar.orientation = .horizontal
+        iconBar.spacing = 10
 
         for view in [checkbox, star, titleLabel, notesIcon, repeatIcon, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -250,7 +280,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         newChecklistField.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
         notesView.onPaste = { [weak self] text in self?.onPaste?(text, .notes) ?? false }
-        for view in [titleField, notesScroll, checklistStack, whenChip, deadlineChip, reminderChip, moveButton, repeatChip] as [NSView] {
+        for view in [titleField, notesScroll, checklistStack, whenChip, deadlineChip, reminderChip, moveButton, repeatChip, iconBar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -298,7 +328,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             reminderChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
             moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
             moveButton.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
-            repeatChip.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -8),
+            iconBar.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -12),
+            iconBar.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            repeatChip.trailingAnchor.constraint(equalTo: iconBar.leadingAnchor, constant: -8),
             repeatChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
         ])
         let titleLeadingStar = titleLabel.leadingAnchor.constraint(equalTo: star.trailingAnchor, constant: 4)
@@ -332,6 +364,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if !deadlineChip.isHidden { order.append(deadlineChip) }
         if !reminderChip.isHidden { order.append(reminderChip) }
         if !repeatChip.isHidden { order.append(repeatChip) }
+        // 右下角的图标（还没设置的属性）：按从左到右的顺序。
+        order += [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].filter { !$0.isHidden }
         order.append(moveButton)
         return order
     }
@@ -455,11 +489,21 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         reminderChip.isHidden = reminder == nil
         reminderChip.title = reminder.map { "\(L10n.format("reminder.chip", $0)) ×" } ?? ""
         reminderChip.setAccessibilityLabel(reminder.map { L10n.format("card.remove_reminder", $0) })
+        addWhenButton.isHidden = !whenChip.isHidden
+        addDeadlineButton.isHidden = !deadlineChip.isHidden
+        // 标签：没有标签时放图标；有标签时也放（Things 里标签编辑总在这里），点了打开标签编辑。
+        addTagsButton.isHidden = false
     }
 
     /// 卡片里的清单；nil 表示数据源不支持清单（不显示）。
+    /// 用户点了右下角的清单图标：没有清单项时也显示第一格。收起或换一张卡时清掉。
+    var checklistRequested = false
+
     func configureChecklist(_ items: [ChecklistItem]?) {
-        checklistStack.isHidden = items == nil
+        // 没有清单项、也没点过清单图标：不显示清单（Things 一样），右下角放清单图标。
+        let shows = items.map { !$0.isEmpty || checklistRequested } ?? false
+        checklistStack.isHidden = !shows
+        addChecklistButton.isHidden = items == nil || shows
         guard let items else { return }
         if checklistRows.map(\.id) != items.map(\.id) {
             checklistStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -514,6 +558,15 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     @objc private func removeDeadline() { delegate?.card(rowID, didRemoveChip: .deadline) }
     @objc private func removeReminder() { delegate?.card(rowID, didRemoveChip: .reminder) }
     @objc private func requestMove() { delegate?.cardDidRequestMove(rowID) }
+
+    @objc private func iconPressed(_ sender: NSButton) {
+        guard let command = sender.identifier?.rawValue else { return }
+        if command == "checklist.add" {
+            delegate?.cardDidRequestChecklist(rowID)
+        } else {
+            delegate?.card(rowID, didRequestCommand: command)
+        }
+    }
     @objc private func openTemplate() { delegate?.cardDidRequestTemplate(rowID) }
 
     // MARK: 输入
@@ -563,6 +616,23 @@ final class CardNotesView: NSTextView {
     var onCommandReturn: (() -> Void)?
     /// 粘贴带列表符号的多行文本时转为清单项（ui-design §5.19），返回 true 表示已处理。
     var onPaste: ((String) -> Bool)?
+    /// 空的时候显示的灰色提示（Things 的「Notes」）：没有它，空备注框在卡片里看不出来，也不知道该点哪儿。
+    var placeholderText = "" { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !hasMarkedText(), !placeholderText.isEmpty else { return }
+        let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0),
+                             y: textContainerInset.height)
+        (placeholderText as NSString).draw(at: origin, withAttributes: [
+            .font: font ?? Theme.Font.meta, .foregroundColor: Theme.textPlaceholder,
+        ])
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        needsDisplay = true
+    }
 
     override func paste(_ sender: Any?) {
         if let text = NSPasteboard.general.string(forType: .string), onPaste?(text) == true { return }

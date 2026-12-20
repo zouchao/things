@@ -159,9 +159,10 @@ final class OrganizeListTests: XCTestCase {
         let pending = try XCTUnwrap(c.modelForTesting.expandedID)
         XCTAssertTrue(TaskListModel.isPendingID(pending))
         XCTAssertEqual(c.cardChecklist, [], "the new card starts without a checklist")
-        XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 0, "height has room for the new-item field only")
+        // 新卡片没有清单项：不显示清单、不留它的高度（右下角是清单图标，Things 一样）。
+        XCTAssertNil(c.modelForTesting.expandedChecklistRows, "no checklist until it has items or is asked for")
         let row = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == pending })
-        XCTAssertEqual(c.modelForTesting.height(ofRowAt: row), TaskListModel.expandedHeight + TaskListModel.checklistRowHeight)
+        XCTAssertEqual(c.modelForTesting.height(ofRowAt: row), TaskListModel.expandedHeight)
         let cell = try XCTUnwrap(c.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
         XCTAssertEqual(cell.checklistRows.map(\.id), [], "no cells pointing at T's items")
         // 在新卡片里点一下清单（假如还有残留的单元格）也不能改到 T。
@@ -172,7 +173,7 @@ final class OrganizeListTests: XCTestCase {
         c.collapseCard()
         c.expandCard(other)
         XCTAssertEqual(c.cardChecklist, [])
-        XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 0)
+        XCTAssertNil(c.modelForTesting.expandedChecklistRows)
         c.expandCard(t)
         XCTAssertEqual(c.cardChecklist.count, 3)
         c.selectIDs([other])

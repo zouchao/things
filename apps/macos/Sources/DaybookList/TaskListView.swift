@@ -90,6 +90,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onError: ((Error) -> Void)?
     /// 选中变化：窗口据此刷新工具栏按钮的可用状态。
     public var onSelectionChange: (() -> Void)?
+    /// 卡片右下角的图标请求一条命令（when.jump_start、tags.edit、deadline.set）：窗口交给命令处理器。
+    public var onRequestCommand: ((String) -> Void)?
+    /// 展开的卡片里用户点过清单图标：没有清单项时也显示第一格。换卡片时清掉。
+    var checklistRequested = false
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
     public var onOpenTemplate: ((TaskID) -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
@@ -450,6 +454,22 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         requestMove()
     }
 
+    /// 卡片右下角的日期、标签、截止日图标：选中这一项，发和菜单同一条命令（窗口层处理）。
+    func card(_ id: TaskID, didRequestCommand command: String) {
+        guard model.expandedID == id else { return }
+        commitDraft()
+        onRequestCommand?(command)
+    }
+
+    /// 清单图标：显示第一格并聚焦。
+    func cardDidRequestChecklist(_ id: TaskID) {
+        guard model.expandedID == id else { return }
+        checklistRequested = true
+        setChecklistRows(checklistItems.count)
+        noteExpansionChanged(id)
+        addChecklistToOpenCard()
+    }
+
     /// 停输 300ms 自动保存（T03）；切列表、多选、收起会更早提交，之后这里取到的是空修改。
     private func scheduleDraftSave() {
         draftTimer?.cancel()
@@ -771,7 +791,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var tableForFocus: NSView { table }
 
     /// 卡片里清单的行数变了：只改展开那一行的高度。
-    func setChecklistRows(_ n: Int?) {
+    func setChecklistRows(_ count: Int?) {
+        // 没有清单项、也没点过清单图标：不留清单的高度（清单不显示）。
+        let n = count.flatMap { checklistRowsToShow($0) }
         guard model.expandedChecklistRows != n else { return }
         model.expandedChecklistRows = n
         if let row = expandedRowIndex { table.noteHeightOfRows(withIndexesChanged: [row]) }

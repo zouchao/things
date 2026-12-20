@@ -257,9 +257,10 @@ final class StoreListControllerTests: XCTestCase {
         try f.store.setDeadline([f.ids[0]], d.adding(days: 2))
         f.controller.expandCard(f.ids[0])
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TaskCellView)
-        // UI04：标题 → 备注 → 清单（C3 接上真实核心后出现：这里是新建清单项那一格）→ 芯片 → 按钮。
-        XCTAssertEqual(cell.cardTabOrder, [cell.titleField, cell.notesView, cell.newChecklistField, cell.whenChip,
-                                           cell.deadlineChip, cell.moveButton])
+        // UI04：标题 → 备注 →（清单：只有有清单项或点过清单图标时才有）→ 芯片 → 右下角的图标 → 按钮。
+        // 这一项有日期和截止日：右下角只剩标签和清单图标。
+        XCTAssertEqual(cell.cardTabOrder, [cell.titleField, cell.notesView, cell.whenChip, cell.deadlineChip,
+                                           cell.addTagsButton, cell.addChecklistButton, cell.moveButton])
         // 在不上屏的窗口里按 Tab，看焦点实际落在哪
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled],
                               backing: .buffered, defer: true)
@@ -269,7 +270,7 @@ final class StoreListControllerTests: XCTestCase {
         XCTAssertTrue(cell.control(cell.titleField, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))))
         XCTAssertTrue(window.firstResponder === cell.notesView)
         XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertTab(_:))))
-        XCTAssertTrue(window.firstResponder === cell.newChecklistField.currentEditor() || window.firstResponder === cell.newChecklistField)
+        XCTAssertTrue(window.firstResponder === cell.whenChip, "no checklist yet: Tab goes on to the chips")
         XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertBacktab(_:))))
         XCTAssertTrue(window.firstResponder === cell.titleField.currentEditor() || window.firstResponder === cell.titleField)
     }

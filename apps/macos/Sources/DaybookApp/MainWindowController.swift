@@ -123,6 +123,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader() }
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
+        // 卡片右下角的日期、标签、截止日图标：和菜单、快捷键同一条命令。
+        list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.handlerReveal(id) }

@@ -210,6 +210,8 @@ extension TaskListController {
     /// 无条件重读当前展开行的清单（数据变了时，refresh 调用）。
     func reloadCardChecklist() {
         let expanded = modelForTesting.expandedID
+        // 换了一张卡（或收起）：清单图标的「已点过」不带过去。
+        if expanded != checklistOwner { checklistRequested = false }
         checklistOwner = expanded
         guard let organizer, let id = expanded, !TaskListModel.isPendingID(id) else {
             checklistItems = []
@@ -221,12 +223,18 @@ extension TaskListController {
         setChecklistRows(checklistItems.count)
     }
 
+    /// 卡片里显示几行清单：没有清单项、也没点过清单图标时不显示（nil）；否则每项一行加新建那一格。
+    func checklistRowsToShow(_ count: Int) -> Int? {
+        count == 0 && !checklistRequested ? nil : count
+    }
+
     func configureChecklist(in cell: TaskCellView) {
         guard organizer != nil else {
             cell.configureChecklist(nil)
             return
         }
         syncCardChecklist()
+        cell.checklistRequested = checklistRequested
         cell.configureChecklist(checklistItems)
         cell.onChecklistToggle = { [weak self] id in self?.perform { try self?.organizer?.toggleChecklist(id) } }
         cell.onChecklistRename = { [weak self] id, title in
