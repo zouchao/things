@@ -111,4 +111,8 @@ if [[ -n "${OUT:-}" ]]; then
   rm -rf "$OUT/$NAME.app"
   ditto "$APP" "$OUT/$NAME.app"
   echo "copied to $OUT/$NAME.app"
+  # 用户装的是 $OUT 里那份：注销仓库里的构建产物，启动台、Spotlight、URL scheme 只认一个 Daybook。
+  LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  "$LSREGISTER" -u "$APP" 2>/dev/null || true
+  "$LSREGISTER" -f "$OUT/$NAME.app" 2>/dev/null || true
 fi

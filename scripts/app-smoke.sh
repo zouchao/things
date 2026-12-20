@@ -12,7 +12,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_SRC="$ROOT/apps/macos/build/Daybook.app"
 
 WORK="$(mktemp -d)"
-trap 'pkill -f "$WORK/Daybook.app/Contents/MacOS/Daybook" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+# open 会把临时副本登记进 LaunchServices；只删文件不注销，启动台和 Spotlight 里就会多出一个 Daybook。
+trap 'pkill -f "$WORK/Daybook.app/Contents/MacOS/Daybook" 2>/dev/null || true; "$LSREGISTER" -u "$WORK/Daybook.app" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 ditto "$APP_SRC" "$WORK/Daybook.app"
 BIN="$WORK/Daybook.app/Contents/MacOS/Daybook"
 export DAYBOOK_DATA_DIR="$WORK/data"
