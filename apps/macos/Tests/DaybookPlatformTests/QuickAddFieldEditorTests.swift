@@ -90,16 +90,97 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertEqual(c.field.stringValue, "", "ready for the next one")
     }
 
-    /// 点高亮撤回：字段编辑器把链接点击交给输入框，输入框再交给控制器（不需要抢字段编辑器的代理）。
-    func testClickingAHighlightThroughTheFieldEditorRevertsIt() throws {
+    /// 点高亮撤回：在面板上真的点一下「明天」那几个字的位置。
+    func testClickingAHighlightRevertsIt() throws {
         let c = try controller()
         defer { c.panel.orderOut(nil) }
         let editor = try open(c)
         type("买牛奶 明天", into: editor)
         let span = try XCTUnwrap(c.highlightedRangesForTesting.first, "明天 is highlighted")
-        editor.clicked(onLink: "daybook-revert:\(span.location)", at: span.location)
+        click(editor, onCharacterAt: span.location, in: c.panel)
         XCTAssertTrue(c.highlightedRangesForTesting.isEmpty, "the click reverts the highlight")
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         XCTAssertEqual(created.first?.ignored, ["明天"], "and the text is saved as plain text")
+    }
+
+    /// 点到不是高亮的字只是普通的放光标，不撤回什么。
+    func testClickingPlainTextDoesNothing() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("买牛奶 明天", into: editor)
+        click(editor, onCharacterAt: 0, in: c.panel)
+        XCTAssertEqual(c.highlightedRangesForTesting.count, 1, "the date stays highlighted")
+    }
+
+    private func click(_ editor: NSTextView, onCharacterAt index: Int, in panel: NSWindow) {
+        let manager = editor.layoutManager!, container = editor.textContainer!
+        let glyphs = manager.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
+        let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
+            .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+        let point = editor.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                           windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+        }
+    }
+
+    /// 用户报告：⌘回车保存后再按 Esc，面板不隐藏。
+    func testEscapeAfterCommandReturnStillHides() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("买牛奶 明天", into: editor)
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                   windowNumber: c.panel.windowNumber, context: nil, characters: "\r",
+                                                   charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: event))
+        let next = try XCTUnwrap(c.panel.firstResponder as? NSTextView, "focus is back in a text view")
+        print("after cmd-return: firstResponder delegate =", String(describing: next.delegate), "field editor =", String(describing: c.field.currentEditor()))
+        XCTAssertTrue(next === c.field.currentEditor(), "focus is in the title field again")
+        next.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertEqual(hidden, 1, "Esc hides after saving one")
+        // 再来一次：再打字、⌘回车、再 Esc
+    }
+
+    /// 还没在编辑时点高亮（字段编辑器不在），也不能交给系统当成网址打开。
+    func testHighlightsAreNotRealLinks() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("买牛奶 明天", into: editor)
+        let storage = try XCTUnwrap(editor.textStorage)
+        var links = 0
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { v, _, _ in if v != nil { links += 1 } }
+        XCTAssertEqual(links, 0, "no .link attribute: a link the field does not handle is opened by the system")
+    }
+
+    /// 用户的诊断日志：Esc 失灵时，第一响应者是备注框而不是标题。备注框里的 Esc 没人处理。
+    func testEscapeInTheNotesHidesAndKeepsTheDraft() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("写周报", into: editor)
+        XCTAssertTrue(c.panel.makeFirstResponder(c.notes), "move into the notes")
+        c.notes.insertText("周五前", replacementRange: c.notes.selectedRange())
+        c.notes.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertEqual(hidden, 1, "Esc in the notes hides the panel too")
+        XCTAssertTrue(created.isEmpty)
+        XCTAssertEqual(c.notes.string, "周五前", "the notes are kept in the draft")
+    }
+
+    /// 备注里回车是换行，不保存（多行备注）。
+    func testReturnInTheNotesIsANewLine() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("写周报", into: editor)
+        XCTAssertTrue(c.panel.makeFirstResponder(c.notes))
+        c.notes.insertText("第一行", replacementRange: c.notes.selectedRange())
+        c.notes.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertTrue(created.isEmpty, "Return in the notes does not save")
+        XCTAssertEqual(hidden, 0)
+        XCTAssertEqual(c.notes.string, "第一行\n", "it inserts a line break")
     }
 }

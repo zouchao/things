@@ -14,8 +14,25 @@ import AppKit
 final class QuickAddPanelWindow: NSPanel {
     var onCommandReturn: (() -> Bool)?
 
+    /// 点到标题里的一个高亮片段：参数是字符下标，返回 true 表示已处理（撤回这一段），吞掉这次点击。
+    var onClickHighlight: ((NSTextView, Int) -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let onClickHighlight,
+           let editor = contentView?.hitTest(contentView!.convert(event.locationInWindow, from: nil)) as? NSTextView,
+           let manager = editor.layoutManager, let container = editor.textContainer {
+            var point = editor.convert(event.locationInWindow, from: nil)
+            point.x -= editor.textContainerOrigin.x
+            point.y -= editor.textContainerOrigin.y
+            var fraction: CGFloat = 0
+            let index = manager.characterIndex(for: point, in: container, fractionOfDistanceBetweenInsertionPoints: &fraction)
+            if index < (editor.string as NSString).length, onClickHighlight(editor, index) { return }
+        }
+        super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.keyCode == 36 || event.keyCode == 76, // Return / keypad Enter
@@ -24,20 +41,6 @@ final class QuickAddPanelWindow: NSPanel {
             return true
         }
         return super.performKeyEquivalent(with: event)
-    }
-}
-
-/// 标题输入框。字段编辑器的代理必须是输入框本身：回车、Esc 由输入框转成 control(_:textView:doCommandBy:)。
-/// 但 NSTextField 自己实现了链接点击、返回 false 且不转给代理，所以在这里按 Objective-C 选择器接住，
-/// 交给 `onClickLink`（点高亮撤回，UX10）。
-final class QuickAddTitleField: NSTextField {
-    var onClickLink: ((Int) -> Void)?
-
-    @objc(textView:clickedOnLink:atIndex:)
-    func textView(_ textView: NSTextView, clickedOnLink link: Any, atIndex charIndex: Int) -> Bool {
-        guard let onClickLink else { return false }
-        onClickLink(charIndex)
-        return true
     }
 }
 
@@ -80,7 +83,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     public static let width: CGFloat = 560
 
     let panel: QuickAddPanelWindow
-    let field = QuickAddTitleField()
+    let field = NSTextField()
     let notes = NSTextView()
     let previewLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(labelWithString: "")
@@ -129,6 +132,14 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         panel.isOpaque = false
         panel.hasShadow = true
         panel.onCommandReturn = { [weak self] in self?.saveAndContinue() ?? false }
+        // 高亮不是真链接（真链接没人接时会交给系统，弹出「没有应用能打开 daybook-revert:」）；
+        // 点击在面板这里按字符位置判断。
+        panel.onClickHighlight = { [weak self] editor, index in
+            guard let self, editor === self.field.currentEditor(),
+                  self.current?.spans.contains(where: { NSLocationInRange(index, $0) }) == true else { return false }
+            self.revertHighlight(at: index)
+            return true
+        }
         panel.setAccessibilityLabel(texts.placeholder)
 
         let background = NSVisualEffectView()
@@ -148,7 +159,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.delegate = self
-        field.onClickLink = { [weak self] index in self?.revertHighlight(at: index) }
         field.setAccessibilityIdentifier("quickadd.title")
 
         notes.font = .systemFont(ofSize: 13)
@@ -264,9 +274,11 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         }
     }
 
-    /// 字段编辑器里点到高亮片段（链接属性）：撤回这一段。
-    public func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        revertHighlight(at: charIndex)
+    /// 备注框里的命令：Esc 和标题一样隐藏并保留草稿；回车照常换行（备注可以多行）。
+    public func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard textView === notes, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        syncDraft()
+        apply(state.cancel())
         return true
     }
 
@@ -326,7 +338,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         for range in current?.spans ?? [] where NSMaxRange(range) <= attributed.length {
             attributed.addAttributes([
                 .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.25),
-                .link: "daybook-revert:\(range.location)",
+                .cursor: NSCursor.pointingHand,
             ], range: range)
         }
         for range in current?.rejected ?? [] where NSMaxRange(range) <= attributed.length {
@@ -342,7 +354,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             storage.setAttributedString(attributed)
             editor.selectedRanges = selection
             // 不能把字段编辑器的代理换成自己：它的代理必须是输入框，输入框才会把回车、Esc 转给
-            // control(_:textView:doCommandBy:)。点高亮由 QuickAddTitleField 接住链接点击。
+            // control(_:textView:doCommandBy:)。点高亮由面板按点击位置判断（onClickHighlight）。
         } else {
             field.attributedStringValue = attributed
         }
