@@ -124,7 +124,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     var isShowingCard: Bool { !card.isHidden }
     let titleField = NSTextField()
     let notesView = CardNotesView()
-    private let notesScroll = NSScrollView()
+    private let notesScroll = NotesScrollView()
     let whenChip = NSButton()
     let deadlineChip = NSButton()
     let reminderChip = NSButton()
@@ -645,6 +645,29 @@ final class CardNotesView: NSTextView {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+/// 备注的滚动框：每次布局都让里面的文本和自己一样宽。
+/// 用户看不到备注时，真实应用里的诊断日志是：滚动框 668 宽，文本视图 0 宽（text=(0,0,0,84)）——
+/// 行高动画里单元格被直接改尺寸，滚动框跟着约束变宽了，文档视图却没被重新铺开，60 个字排在 0 宽的一列里。
+/// 这里不依赖那一步：布局时按可见宽度设文本视图的宽。
+final class NotesScrollView: NSScrollView {
+    override func layout() {
+        super.layout()
+        fitDocumentWidth()
+    }
+
+    override func tile() {
+        super.tile()
+        fitDocumentWidth()
+    }
+
+    private func fitDocumentWidth() {
+        guard let text = documentView as? NSTextView else { return }
+        let width = contentSize.width
+        guard width > 0, abs(text.frame.width - width) > 0.5 else { return }
+        text.setFrameSize(NSSize(width: width, height: max(text.frame.height, contentSize.height)))
     }
 }
 

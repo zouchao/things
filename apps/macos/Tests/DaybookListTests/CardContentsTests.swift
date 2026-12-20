@@ -120,3 +120,32 @@ final class CardContentsTests: XCTestCase {
         }
     }
 }
+
+/// 用户看不到备注。真实应用里的诊断日志：备注滚动框 668 宽，但里面的文本视图宽度是 0（text=(0,0,0,84)），
+/// 60 个字全排在 0 宽的一列里，什么都画不出来。文本视图建的时候是零尺寸，没有跟着滚动框变宽：
+/// 卡片第一次布局时滚动框还是 0 宽，之后滚动框变宽了，文本视图停在 0。
+@MainActor
+final class CardNotesWidthTests: XCTestCase {
+    func testTheNotesTextFollowsTheWidthOfItsBoxAfterTheCardWidens() throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let cell = TaskCellView(identifier: NSUserInterfaceItemIdentifier("TaskRow"))
+        var row = TaskListModel.Row(id: "a", title: "Stephen Wolfram自述")
+        row.notes = "https://www.ruanyifeng.com/blog/2011/07/stephen_wolfram.html"
+        // 第一次布局时还没有宽度（真实应用里卡片刚建好时就是这样）
+        cell.frame = NSRect(x: 0, y: 0, width: 0, height: 184)
+        cell.configure(row, task: nil, expanded: true, draft: nil, today: LocalDay(year: 2026, month: 12, day: 18))
+        cell.layoutSubtreeIfNeeded()
+        // 之后得到真实宽度
+        cell.frame = NSRect(x: 0, y: 0, width: 720, height: 184)
+        cell.layoutSubtreeIfNeeded()
+        let box = try XCTUnwrap(cell.notesView.enclosingScrollView)
+        // 真实应用里的状态：滚动框已经变宽，文本视图却停在 0 宽（诊断日志 text=(0,0,0,84)）。
+        // 不管是哪一步漏了，下一次布局都要把它拉回滚动框的宽度。
+        cell.notesView.setFrameSize(NSSize(width: 0, height: cell.notesView.frame.height))
+        box.needsLayout = true
+        cell.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(box.frame.width, 600, "the notes box is wide")
+        XCTAssertEqual(cell.notesView.frame.width, box.contentSize.width, accuracy: 1,
+                       "the text inside it is as wide as the box, not 0")
+    }
+}
