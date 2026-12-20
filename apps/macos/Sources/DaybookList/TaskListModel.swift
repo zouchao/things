@@ -118,7 +118,8 @@ public struct TaskListModel: Sendable {
     public static let headerHeight: CGFloat = 36
     /// 展开卡片的高度：标题、三行备注、芯片行。
     public static let expandedHeight: CGFloat = 140
-    public static let checklistRowHeight: CGFloat = 22
+    /// 清单一行（ChecklistRowView）：24pt，放得下 24×24 的复选框热区。
+    public static let checklistRowHeight: CGFloat = 24
     /// 展开的卡片里有几项清单；nil 表示不显示清单。
     public var expandedChecklistRows: Int?
 
