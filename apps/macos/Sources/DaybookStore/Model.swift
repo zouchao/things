@@ -183,6 +183,8 @@ public struct TaskRow: Hashable, Sendable {
     public var checklist: ChecklistProgress?
     /// 所属分组标题（项目里）。
     public var headingID: String?
+    /// 提醒时刻 `HH:MM`（T17）；挂在 When 日期上，没有日期就没有提醒。
+    public var reminderTime: String? = nil
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
@@ -422,6 +424,8 @@ public struct DayReport: Hashable, Sendable {
     public let snapshotError: String?
     /// 本次补生成的重复副本（C1）。
     public var generated: [TaskID] = []
+    /// 需要重新对账提醒：跨日、唤醒、时区变化、启动（C4、design.md §4.2）。
+    public var reconcileReminders = false
 
     public init(today: LocalDay, dayChanged: Bool, archived: [TaskID], snapshot: SnapshotRecord?, snapshotError: String?) {
         self.today = today

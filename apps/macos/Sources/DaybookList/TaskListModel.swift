@@ -63,6 +63,8 @@ public struct TaskListModel: Sendable {
         public var checklistText: String?
         /// 标签名，行尾显示（T16）。
         public var tagTitles: [String] = []
+        /// 铃铛 + HH:MM（ui-design §5.8）；只有开放的项显示，关闭的不再提醒。
+        public var reminderTime: String?
 
         public init(id: String, title: String) {
             self.id = id
@@ -83,6 +85,7 @@ public struct TaskListModel: Sendable {
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
+            reminderTime = row.status == .open ? row.reminderTime : nil
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
         }
 

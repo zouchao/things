@@ -41,6 +41,8 @@ private final class Replayer {
     let name: String
     let fixture: [String: Any]
     var aliases: [String: String] = [:]
+    /// 模拟的系统待触发预约（C4 的 plan_reminders 步骤）。
+    var system: [FfiPendingReminder] = []
 
     init(name: String, fixture: [String: Any]) {
         self.name = name
@@ -103,6 +105,11 @@ private final class Replayer {
             } else if let list = step["open_children"] as? [String: Any] {
                 let got = try core.openChildren(ids: strings(list["ids"]))
                 XCTAssertEqual(got, (step["expect"] as? NSNumber)?.uint64Value, "\(at): open_children")
+            } else if let input = step["plan_reminders"] as? [String: Any] {
+                let plan = try core.planReminders(now: input["now"] as! String, zone: FfiTimeZone(offsetMinutes: 0, transitions: []),
+                                                  capacity: (input["capacity"] as! NSNumber).uint64Value, pending: system)
+                try checkPlan(plan, step, at)
+                handToSystem(plan, accept: (input["accept"] as? NSNumber)?.intValue ?? .max)
             } else if let mode = step["set_log_mode"] as? String {
                 try core.setLogMode(mode: mode)
             } else if let day = step["set_today"] as? String {
@@ -122,6 +129,49 @@ private final class Replayer {
             }
             checkChanges(step, recorder.since(before), failed: failed, at)
         }
+    }
+
+    /// 模拟的系统：先取消、再按同一标识符更新、再补；新增超过 `accept` 的被拒（权限被拒时为 0）。
+    private func handToSystem(_ plan: FfiReminderPlan, accept: Int) {
+        system.removeAll { plan.remove.contains($0.key) }
+        for e in plan.update {
+            if let i = system.firstIndex(where: { $0.key == e.key }) {
+                system[i] = FfiPendingReminder(key: e.key, fire: e.fire, title: e.title)
+            }
+        }
+        for e in plan.add.prefix(accept) { system.append(FfiPendingReminder(key: e.key, fire: e.fire, title: e.title)) }
+    }
+
+    private func checkPlan(_ plan: FfiReminderPlan, _ step: [String: Any], _ at: String) throws {
+        func opt(_ s: String?) -> Any { s ?? NSNull() }
+        let got: [String: Any] = [
+            "remove": plan.remove, "desired_count": Int(plan.desiredCount), "covered": Int(plan.covered),
+            "uncovered_count": Int(plan.uncoveredCount), "earliest_uncovered": opt(plan.earliestUncovered),
+            "beyond_capacity": Int(plan.beyondCapacity), "earliest_beyond_capacity": opt(plan.earliestBeyondCapacity),
+            "missed_count": Int(plan.missedCount), "earliest_missed": opt(plan.earliestMissed),
+        ]
+        for (field, want) in step["expect_plan"] as! [String: Any] {
+            switch field {
+            case "add", "update":
+                let entries = field == "add" ? plan.add : plan.update
+                let want = want as! [[String: Any]]
+                XCTAssertEqual(entries.count, want.count, "\(at): plan \(field) \(entries.map(\.key))")
+                for (i, (e, w)) in zip(entries, want).enumerated() {
+                    let json: [String: Any] = [
+                        "key": e.key, "item_id": opt(e.itemId), "template_id": opt(e.templateId), "rule_id": opt(e.ruleId),
+                        "occurrence_date": opt(e.occurrenceDate), "title": e.title, "fire": e.fire, "fire_utc": e.fireUtc,
+                    ]
+                    for (k, v) in w {
+                        XCTAssertTrue(same(json[k], v), "\(at): plan \(field)[\(i)].\(k) = \(String(describing: json[k])), expected \(v)")
+                    }
+                }
+            case "beyond_capacity_at_least":
+                XCTAssertGreaterThanOrEqual(Int(plan.beyondCapacity), (want as! NSNumber).intValue, at)
+            default:
+                XCTAssertTrue(same(got[field], want), "\(at): plan \(field) = \(String(describing: got[field])), expected \(want)")
+            }
+        }
+        for (name, e) in zip(step["save_added_keys_as"] as? [String] ?? [], plan.add) { aliases[name] = e.key }
     }
 
     /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
@@ -235,6 +285,10 @@ private final class Replayer {
         case "tag.create": command = .createTag(title: text("title"), parent: opt("parent"))
         case "tags.edit": command = .setTags(ids: ids, add: strings(a["add"]), remove: strings(a["remove"]))
         case "todo.reopen": command = .reopen(ids: ids)
+        case "reminder.set": command = .setReminder(ids: ids, time: text("time"))
+        case "reminder.clear": command = .clearReminder(ids: ids)
+        case "repeat.materialise": command = .materialiseOccurrence(id: text("id"), date: text("date"))
+        case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
         case "todo.delete": command = .delete(ids: ids)
         case "todo.restore": command = .restore(ids: ids, to: opt("to"))
         case "todo.log_completed": command = .logCompleted

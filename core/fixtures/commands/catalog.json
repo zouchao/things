@@ -772,13 +772,35 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.materialise",
+      "milestone": "m2",
+      "requirement": "T17",
+      "requires_selection": false,
+      "resource_key": "command.repeat.materialise",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
       "group": "dates",
       "id": "reminder.set",
       "milestone": "m2",
       "requirement": "T17",
       "requires_selection": true,
       "resource_key": "command.reminder.set",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "dates",
+      "id": "reminder.clear",
+      "milestone": "m2",
+      "requirement": "T17",
+      "requires_selection": true,
+      "resource_key": "command.reminder.clear",
       "scope": "list"
     },
     {

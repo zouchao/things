@@ -99,6 +99,10 @@ pub const DELIVERED_EARLY: &[&str] = &[
     "repeat.create_next",
     "repeat.skip",
     "repeat.complete_occurrence",
+    // C4 提醒
+    "reminder.set",
+    "reminder.clear",
+    "repeat.materialise",
     // C2：全局快速添加、列表中粘贴多行。
     "quick_add.show",
     "edit.paste",
@@ -247,7 +251,9 @@ static CATALOG: &[CommandSpec] = commands![
     "repeat.create_next", Dates, List, false, true, "T14", M2;
     "repeat.skip", Dates, List, false, true, "T14", M2;
     "repeat.complete_occurrence", Dates, List, false, true, "T14", M2;
-    "reminder.set", Dates, List, false, true, "T17", M2;
+    "repeat.materialise", Dates, List, false, false, "T17", M2;
+    "reminder.set", Dates, List, true, true, "T17", M2;
+    "reminder.clear", Dates, List, true, true, "T17", M2;
 
     "tags.edit", Tags, List, true, true, "T16", M2;
     "tags.window", Tags, Window, false, false, "T16", M2;

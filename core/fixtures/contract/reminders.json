@@ -1,0 +1,156 @@
+{
+  "name": "reminders",
+  "description": "C4 提醒样例（T17、design §4.6、UX05、UX06、UX14）。重放器维护一个模拟的系统待触发集合：每次 plan_reminders 用它作 pending，然后把计划交给它（先取消、再更新、再补；accept 限制系统接受的新增数）。权限被拒（accept 0）时全部未覆盖，到点后错过只汇总一次；容量 2 时按最近时间填充，更近的提醒挤掉最远的；批量改期保留各自时刻、旧预约按同一标识符更新，一次撤销恢复；清除 When 取消预约；关闭停止、重开恢复；重复规则的未来期次用期次键预约，落实副本后键交给 item:，重复对账不产生重复预约。",
+  "clock": { "day": "2026-12-18", "time": "08:00" },
+  "steps": [
+    { "do": { "command": "todo.create", "title": "A", "target": "today" }, "save_created_as": "a" },
+    { "do": { "command": "todo.create", "title": "B", "target": "today" }, "save_created_as": "b" },
+    { "do": { "command": "todo.create", "title": "C", "target": "today" }, "save_created_as": "c" },
+    { "do": { "command": "todo.create", "title": "D", "target": "inbox" }, "save_created_as": "d" },
+    {
+      "do": { "command": "reminder.set", "ids": ["$a"], "time": "09:00" },
+      "expect_change": { "ids": ["$a"], "views": ["today", "anytime"] }
+    },
+    { "do": { "command": "reminder.set", "ids": ["$b"], "time": "18:00" } },
+    {
+      "do": { "command": "reminder.set", "ids": ["$d"], "time": "20:00" },
+      "expect_change": { "ids": ["$d"], "views": ["inbox", "today", "anytime"] }
+    },
+    { "item": "$d", "expect_item": { "start_bucket": "dated", "start_date": "2026-12-18", "reminder_time": "20:00" } },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "reminder.set", "redo_label": null } },
+    { "do": { "command": "reminder.set", "ids": ["$c"], "time": "7pm" }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+
+    {
+      "plan_reminders": { "now": "2026-12-18T08:00", "capacity": 64, "accept": 0 },
+      "expect_plan": {
+        "add": [
+          { "key": "item:$a", "fire": "2026-12-18T09:00", "title": "A" },
+          { "key": "item:$b", "fire": "2026-12-18T18:00" },
+          { "key": "item:$d", "fire": "2026-12-18T20:00" }
+        ],
+        "remove": [], "update": [],
+        "covered": 0, "uncovered_count": 3, "earliest_uncovered": "2026-12-18T09:00",
+        "beyond_capacity": 0, "missed_count": 0
+      }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:30", "capacity": 64, "accept": 0 },
+      "expect_plan": { "uncovered_count": 2, "earliest_uncovered": "2026-12-18T18:00", "missed_count": 1, "earliest_missed": "2026-12-18T09:00" }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:35", "capacity": 64, "accept": 0 },
+      "expect_plan": { "missed_count": 0 }
+    },
+
+    {
+      "plan_reminders": { "now": "2026-12-18T09:40", "capacity": 1 },
+      "expect_plan": {
+        "add": [{ "key": "item:$b", "fire": "2026-12-18T18:00" }],
+        "covered": 0, "uncovered_count": 2, "beyond_capacity": 1, "earliest_beyond_capacity": "2026-12-18T20:00"
+      }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:41", "capacity": 1 },
+      "expect_plan": { "add": [], "remove": [], "update": [], "covered": 1, "uncovered_count": 1, "earliest_uncovered": "2026-12-18T20:00" }
+    },
+    { "do": { "command": "reminder.set", "ids": ["$c"], "time": "12:00" } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:42", "capacity": 1 },
+      "expect_plan": { "add": [{ "key": "item:$c", "fire": "2026-12-18T12:00" }], "remove": ["item:$b"], "earliest_beyond_capacity": "2026-12-18T18:00" }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:43", "capacity": 64 },
+      "expect_plan": {
+        "add": [{ "key": "item:$b" }, { "key": "item:$d" }],
+        "remove": [], "covered": 1, "uncovered_count": 2
+      }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:44", "capacity": 64 },
+      "expect_plan": { "add": [], "remove": [], "update": [], "covered": 3, "uncovered_count": 0, "earliest_uncovered": null }
+    },
+
+    { "do": { "command": "when.set", "ids": ["$b", "$c"], "date": "2026-12-21" } },
+    { "item": "$b", "expect_item": { "start_date": "2026-12-21", "reminder_time": "18:00" } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:45", "capacity": 64 },
+      "expect_plan": {
+        "add": [], "remove": [],
+        "update": [{ "key": "item:$c", "fire": "2026-12-21T12:00" }, { "key": "item:$b", "fire": "2026-12-21T18:00" }],
+        "covered": 1, "uncovered_count": 2
+      }
+    },
+    { "do": { "command": "edit.undo" } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:46", "capacity": 64 },
+      "expect_plan": {
+        "update": [{ "key": "item:$c", "fire": "2026-12-18T12:00" }, { "key": "item:$b", "fire": "2026-12-18T18:00" }]
+      }
+    },
+
+    { "do": { "command": "when.anytime", "ids": ["$d"] } },
+    { "item": "$d", "expect_item": { "start_bucket": "anytime", "reminder_time": null } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:47", "capacity": 64 },
+      "expect_plan": { "add": [], "remove": ["item:$d"], "update": [] }
+    },
+    { "do": { "command": "todo.complete", "ids": ["$c"] } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:48", "capacity": 64 },
+      "expect_plan": { "remove": ["item:$c"], "covered": 1, "uncovered_count": 0 }
+    },
+    { "do": { "command": "todo.reopen", "ids": ["$c"] } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:49", "capacity": 64 },
+      "expect_plan": { "add": [{ "key": "item:$c", "fire": "2026-12-18T12:00" }], "remove": [] }
+    },
+    { "do": { "command": "reminder.clear", "ids": ["$c"] } },
+    { "item": "$c", "expect_item": { "start_date": "2026-12-18", "reminder_time": null } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:50", "capacity": 64 },
+      "expect_plan": { "remove": ["item:$c"], "covered": 1 }
+    },
+
+    { "do": { "command": "todo.create", "title": "周一例会", "target": "anytime" }, "save_created_as": "t" },
+    {
+      "do": { "command": "repeat.set", "id": "$t", "mode": "schedule", "rrule": "FREQ=WEEKLY;BYDAY=MO", "reminder_time": "09:30" }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:51", "capacity": 3 },
+      "expect_plan": {
+        "add": [
+          { "item_id": null, "template_id": "$t", "occurrence_date": "2026-12-21", "fire": "2026-12-21T09:30", "title": "周一例会" },
+          { "item_id": null, "template_id": "$t", "occurrence_date": "2026-12-28", "fire": "2026-12-28T09:30" }
+        ],
+        "remove": [], "covered": 1, "beyond_capacity_at_least": 1
+      },
+      "save_added_keys_as": ["occ21", "occ28"]
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:52", "capacity": 3 },
+      "expect_plan": { "add": [], "remove": [], "update": [], "covered": 3 }
+    },
+    {
+      "do": { "command": "repeat.materialise", "id": "$t", "date": "2026-12-28" },
+      "save_created_as": "copy28"
+    },
+    { "item": "$copy28", "expect_item": { "status": "open", "start_date": "2026-12-28", "reminder_time": "09:30", "occurrence_date": "2026-12-28" } },
+    { "do": { "command": "repeat.materialise", "id": "$t", "date": "2026-12-28" }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:53", "capacity": 3 },
+      "expect_plan": {
+        "add": [{ "key": "item:$copy28", "item_id": "$copy28", "template_id": "$t", "occurrence_date": "2026-12-28", "fire": "2026-12-28T09:30" }],
+        "remove": ["$occ28"], "update": []
+      }
+    },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:54", "capacity": 3 },
+      "expect_plan": { "add": [], "remove": [], "update": [], "covered": 3 }
+    },
+    { "do": { "command": "edit.undo" } },
+    {
+      "plan_reminders": { "now": "2026-12-18T09:55", "capacity": 3 },
+      "expect_plan": { "add": [{ "key": "$occ28", "fire": "2026-12-28T09:30" }], "remove": ["item:$copy28"] }
+    }
+  ]
+}

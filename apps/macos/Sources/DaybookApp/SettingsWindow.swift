@@ -1,10 +1,11 @@
 // 设置（⌘,，ui-design §5.10）。「常规」的移入日志，「快速添加」的全局快捷键录制（C2），
 // 「集成」的允许外部添加（C2，design.md §9.1），「高级」的数据位置、备份与恢复；
-// 其余分页（提醒、日历事件）随对应功能交付，这里先不放空页面。
+// 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）；日历事件随对应功能交付。
 
 import AppKit
 import DaybookCommands
 import DaybookCoreStore
+import DaybookList
 import DaybookPlatform
 import DaybookStore
 
@@ -34,6 +35,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let hotKeyStatus = NSTextField(wrappingLabelWithString: "")
     private var recorder: Any?
     private var tabs: NSTabViewController?
+    private let reminders: ReminderService?
+    let remindersEnabled = NSButton()
+    let remindersSound = NSButton()
+    let permissionLabel = NSTextField(labelWithString: "")
+    let coverageLabel = NSTextField(wrappingLabelWithString: "")
+    let authorizeButton = NSButton()
+    let openSystemButton = NSButton()
 
     /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
     func select(tab key: String) {
@@ -41,7 +49,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         tabs.selectedTabViewItemIndex = i
     }
 
-    public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil) {
+    public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil,
+                reminders: ReminderService? = nil) {
+        self.reminders = reminders
         self.store = store
         self.paths = paths
         self.localizer = localizer
@@ -58,6 +68,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         if quickAdd != nil {
             tabs.addTabViewItem(item("settings.tab.quick_add", "keyboard", quickAddPane()))
         }
+        tabs.addTabViewItem(item("settings.tab.reminders", "bell", remindersPane()))
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
@@ -155,6 +166,78 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     @objc private func clearHotKey() {
         quickAdd?.binding.clear()
         refreshHotKey()
+    }
+
+    // MARK: 提醒（ui-design §5.10）：通知开关、声音、系统通知权限状态
+
+    private func remindersPane() -> NSView {
+        remindersEnabled.setButtonType(.switch)
+        remindersEnabled.title = localizer["settings.reminders.enabled"]
+        remindersEnabled.state = ReminderPreferences.enabled ? .on : .off
+        remindersEnabled.target = self
+        remindersEnabled.action = #selector(remindersEnabledChanged)
+        remindersSound.setButtonType(.switch)
+        remindersSound.title = localizer["settings.reminders.sound"]
+        remindersSound.state = ReminderPreferences.sound ? .on : .off
+        remindersSound.target = self
+        remindersSound.action = #selector(remindersSoundChanged)
+        permissionLabel.setAccessibilityIdentifier("settings.reminders.permission")
+        authorizeButton.title = localizer["settings.reminders.authorize"]
+        authorizeButton.target = self
+        authorizeButton.action = #selector(authorize)
+        openSystemButton.title = localizer["settings.reminders.open_system"]
+        openSystemButton.target = self
+        openSystemButton.action = #selector(openSystemSettings)
+        let retry = NSButton(title: localizer["settings.reminders.retry"], target: self, action: #selector(reconcileNow))
+        let permission = NSStackView(views: [NSTextField(labelWithString: localizer["settings.reminders.permission"]), permissionLabel,
+                                             authorizeButton, openSystemButton])
+        coverageLabel.textColor = .secondaryLabelColor
+        let note = NSTextField(wrappingLabelWithString: localizer["settings.reminders.note"])
+        note.textColor = .secondaryLabelColor
+        showReminderStatus(reminders?.status ?? ReminderStatus())
+        return pane([remindersEnabled, remindersSound, permission, coverageLabel, retry, note])
+    }
+
+    /// 权限：未决定 → 去授权（请求挂起时「等待授权」）；被拒 → 未覆盖 + 打开系统设置。
+    func showReminderStatus(_ status: ReminderStatus) {
+        let permission: String = switch status.permission {
+        case .authorized: "authorized"
+        case .provisional: "provisional"
+        case .notDetermined: "not_determined"
+        case .denied: "denied"
+        }
+        let key = status.awaitingPermission ? "waiting" : permission
+        permissionLabel.stringValue = localizer["settings.reminders.permission.\(key)"]
+        permissionLabel.textColor = status.permission == .denied ? .systemRed : .labelColor
+        authorizeButton.isHidden = status.permission != .notDetermined || status.awaitingPermission
+        openSystemButton.isHidden = status.permission != .denied
+        var coverage = String(format: localizer["settings.reminders.coverage"], status.covered, status.uncovered)
+        if let earliest = status.earliestUncovered, status.uncovered > 0 {
+            coverage += "\n" + String(format: localizer["settings.reminders.coverage_earliest"],
+                                       ReminderBannerText.when(earliest, today: store.today))
+        }
+        coverageLabel.stringValue = coverage
+    }
+
+    @objc private func remindersEnabledChanged() {
+        ReminderPreferences.enabled = remindersEnabled.state == .on
+        reminders?.trigger(.settings)
+    }
+
+    @objc private func remindersSoundChanged() {
+        ReminderPreferences.sound = remindersSound.state == .on
+        reminders?.trigger(.settings)
+    }
+
+    @objc private func authorize() { reminders?.requestPermission() }
+
+    @objc private func reconcileNow() { reminders?.trigger(.settings) }
+
+    @objc private func openSystemSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)")
+            ?? URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
+        NSWorkspace.shared.open(url)
     }
 
     // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）

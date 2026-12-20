@@ -16,6 +16,12 @@
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 //!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
 //! - `open_children`：关闭这些项会留下的未关闭子项合计（只读），`expect` 为数量。
+//! - `plan_reminders`（C4）：`now`（本地墙钟）、`capacity`、可选 `accept`（系统接受的新增上限，
+//!   0 表示权限被拒）。时区固定 UTC。重放器维护一个模拟的系统待触发集合作为 `pending`，
+//!   计划算出后按 先取消 → 更新 → 补 交给它。`expect_plan` 比较列出的字段：`add` / `update`
+//!   逐条比较列出的子字段（`key`、`fire`、`title`、`item_id`、`template_id`、`occurrence_date`），
+//!   `remove` 是键列表，其余是数量或时刻；`beyond_capacity_at_least` 是下限。
+//!   `save_added_keys_as` 把新增的键依次存成别名。
 //!
 //! `todo.complete` / `todo.cancel` 带 `remaining` 键（`complete_all` / `cancel_all` / `null`）时
 //! 走带剩余子项处理的关闭命令（requirements.md §2.3 末尾）。
@@ -24,6 +30,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use daybook_core::quick_entry::EntryInput;
+use daybook_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use daybook_core::{
     ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey, ListTarget,
     LogMode, ManualClock, NewTodo, Outcome, Remaining, RepeatMode, RepeatSpec, Section,
@@ -56,6 +63,7 @@ fn replay(fixture: &Value) -> Result<(), String> {
     let sink = changes.clone();
     core.subscribe(Box::new(move |c| sink.lock().unwrap().push(c.clone())));
     let mut aliases = Aliases::new();
+    let mut system: Vec<PendingReminder> = Vec::new();
 
     for (n, step) in fixture["steps"].as_array().unwrap().iter().enumerate() {
         let at = |msg: String| format!("step {n}: {msg}");
@@ -110,6 +118,24 @@ fn replay(fixture: &Value) -> Result<(), String> {
                     step["expect"]
                 )));
             }
+        } else if let Some(input) = step.get("plan_reminders") {
+            let plan = core
+                .plan_reminders(
+                    str_of(&input["now"]),
+                    &TimeZoneRules {
+                        offset_minutes: 0,
+                        transitions: Vec::new(),
+                    },
+                    input["capacity"].as_u64().unwrap() as usize,
+                    &system,
+                )
+                .map_err(|e| at(e.to_string()))?;
+            check_plan(step, &plan, &mut aliases).map_err(at)?;
+            let accept = input
+                .get("accept")
+                .and_then(Value::as_u64)
+                .map_or(usize::MAX, |n| n as usize);
+            hand_to_system(&mut system, &plan, accept);
         } else if let Some(mode) = step.get("set_log_mode") {
             let mode = LogMode::parse(str_of(mode)).ok_or_else(|| at(format!("mode {mode}")))?;
             core.set_log_mode(mode).map_err(|e| at(e.to_string()))?;
@@ -248,6 +274,19 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             remove: ids_of(&serde_json::json!({ "ids": action["remove"] }), aliases),
         },
         "todo.reopen" => Command::Reopen { ids: ids() },
+        "reminder.set" => Command::SetReminder {
+            ids: ids(),
+            time: text("time"),
+        },
+        "reminder.clear" => Command::ClearReminder { ids: ids() },
+        "repeat.materialise" => Command::MaterialiseOccurrence {
+            id: text("id"),
+            date: text("date"),
+        },
+        "when.anytime" => Command::SetWhen {
+            ids: ids(),
+            when: WhenInput::Anytime,
+        },
         "todo.delete" => Command::Delete { ids: ids() },
         "todo.restore" => Command::Restore {
             ids: ids(),
@@ -632,6 +671,11 @@ fn resolve_value(v: &Value, aliases: &Aliases) -> Value {
     match v {
         Value::String(s) => Value::String(resolve(s, aliases)),
         Value::Array(a) => Value::Array(a.iter().map(|x| resolve_value(x, aliases)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, v)| (k.clone(), resolve_value(v, aliases)))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
@@ -639,4 +683,88 @@ fn resolve_value(v: &Value, aliases: &Aliases) -> Value {
 fn str_of(v: &Value) -> &str {
     v.as_str()
         .unwrap_or_else(|| panic!("expected string, got {v}"))
+}
+
+/// 模拟的系统：先取消、再按同一标识符更新、再补；新增超过 `accept` 的被拒（权限被拒时为 0）。
+fn hand_to_system(system: &mut Vec<PendingReminder>, plan: &ReminderPlan, accept: usize) {
+    system.retain(|p| !plan.remove.contains(&p.key));
+    for e in &plan.update {
+        if let Some(p) = system.iter_mut().find(|p| p.key == e.key) {
+            p.fire = e.fire.clone();
+            p.title = e.title.clone();
+        }
+    }
+    for e in plan.add.iter().take(accept) {
+        system.push(PendingReminder {
+            key: e.key.clone(),
+            fire: e.fire.clone(),
+            title: e.title.clone(),
+        });
+    }
+}
+
+fn entry_json(e: &ReminderEntry) -> Value {
+    serde_json::json!({
+        "key": e.key, "item_id": e.item_id, "template_id": e.template_id,
+        "rule_id": e.rule_id, "occurrence_date": e.occurrence_date,
+        "title": e.title, "fire": e.fire, "fire_utc": e.fire_utc,
+    })
+}
+
+fn check_plan(step: &Value, plan: &ReminderPlan, aliases: &mut Aliases) -> Result<(), String> {
+    let got = serde_json::json!({
+        "remove": plan.remove,
+        "desired_count": plan.desired_count,
+        "covered": plan.covered,
+        "uncovered_count": plan.uncovered_count,
+        "earliest_uncovered": plan.earliest_uncovered,
+        "beyond_capacity": plan.beyond_capacity,
+        "earliest_beyond_capacity": plan.earliest_beyond_capacity,
+        "missed_count": plan.missed_count,
+        "earliest_missed": plan.earliest_missed,
+    });
+    for (field, want) in step["expect_plan"].as_object().unwrap() {
+        let want = resolve_value(want, aliases);
+        match field.as_str() {
+            "add" | "update" => {
+                let entries = if field == "add" {
+                    &plan.add
+                } else {
+                    &plan.update
+                };
+                let want = want.as_array().unwrap();
+                if want.len() != entries.len() {
+                    let keys: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+                    return Err(format!(
+                        "plan {field} {keys:?}, expected {} entries",
+                        want.len()
+                    ));
+                }
+                for (i, (w, e)) in want.iter().zip(entries).enumerate() {
+                    let e = entry_json(e);
+                    for (k, v) in w.as_object().unwrap() {
+                        if &e[k] != v {
+                            return Err(format!("plan {field}[{i}].{k} = {}, expected {v}", e[k]));
+                        }
+                    }
+                }
+            }
+            "beyond_capacity_at_least" => {
+                if (plan.beyond_capacity as u64) < want.as_u64().unwrap() {
+                    return Err(format!("beyond_capacity {}", plan.beyond_capacity));
+                }
+            }
+            _ => {
+                if got[field] != want {
+                    return Err(format!("plan {field} {}, expected {want}", got[field]));
+                }
+            }
+        }
+    }
+    if let Some(names) = step.get("save_added_keys_as") {
+        for (name, e) in names.as_array().unwrap().iter().zip(&plan.add) {
+            aliases.insert(str_of(name).to_owned(), e.key.clone());
+        }
+    }
+    Ok(())
 }

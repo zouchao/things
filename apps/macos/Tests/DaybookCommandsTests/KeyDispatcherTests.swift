@@ -133,9 +133,10 @@ final class KeyDispatcherTests: XCTestCase {
     }
 
     func testLaterMilestoneCommandsAreNotDispatched() {
-        XCTAssertEqual(dispatcher.dispatch(char("a", [.command, .shift]), in: listWithOne), .unhandled, "reminder.set is M2")
-        // 提前交付的 M2 命令照常分派（C1：⇧⌘R）。
+        XCTAssertEqual(dispatcher.dispatch(char("n", [.command, .control]), in: listWithOne), .unhandled, "window.new is V1.1")
+        // 提前交付的 M2 命令照常分派（C1：⇧⌘R，C4：⇧⌘A）。
         XCTAssertEqual(dispatcher.dispatch(char("r", [.command, .shift]), in: listWithOne), .perform("repeat.set", layer: .list))
+        XCTAssertEqual(dispatcher.dispatch(char("a", [.command, .shift]), in: listWithOne), .perform("reminder.set", layer: .list))
     }
 
     // MARK: - 只消费一次

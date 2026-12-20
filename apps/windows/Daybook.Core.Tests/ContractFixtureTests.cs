@@ -34,6 +34,8 @@ public class ContractFixtureTests
     private sealed class Replayer(string name, JsonElement fixture)
     {
         private readonly Dictionary<string, string> _aliases = new();
+        /// 模拟的系统待触发预约（C4 的 plan_reminders 步骤）。
+        private readonly List<FfiPendingReminder> _system = new();
 
         public void Run()
         {
@@ -82,6 +84,13 @@ public class ContractFixtureTests
                 {
                     var got = core.OpenChildren(Resolve(list.GetProperty("ids")));
                     Assert.True(step.GetProperty("expect").GetUInt64() == got, $"{at}: open_children {got}");
+                }
+                else if (step.TryGetProperty("plan_reminders", out var input))
+                {
+                    var plan = core.PlanReminders(Str(input, "now"), new FfiTimeZone(0, []),
+                        input.GetProperty("capacity").GetUInt64(), _system.ToArray());
+                    CheckPlan(plan, step, at);
+                    HandToSystem(plan, input.TryGetProperty("accept", out var accept) ? accept.GetInt32() : int.MaxValue);
                 }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
                     core.SetLogMode(mode.GetString()!);
@@ -133,6 +142,69 @@ public class ContractFixtureTests
             if (step.TryGetProperty("expect_no_change", out _))
                 Assert.True(outcome.Unchanged, $"{at}: expected no change");
             return false;
+        }
+
+        /// 模拟的系统：先取消、再按同一标识符更新、再补；新增超过 `accept` 的被拒（权限被拒时为 0）。
+        private void HandToSystem(FfiReminderPlan plan, int accept)
+        {
+            _system.RemoveAll(p => plan.Remove.Contains(p.Key));
+            foreach (var e in plan.Update)
+            {
+                var i = _system.FindIndex(p => p.Key == e.Key);
+                if (i >= 0) _system[i] = new FfiPendingReminder(e.Key, e.Fire, e.Title);
+            }
+            foreach (var e in plan.Add.Take(accept)) _system.Add(new FfiPendingReminder(e.Key, e.Fire, e.Title));
+        }
+
+        private static string? EntryField(FfiReminderEntry e, string field) => field switch
+        {
+            "key" => e.Key, "item_id" => e.ItemId, "template_id" => e.TemplateId, "rule_id" => e.RuleId,
+            "occurrence_date" => e.OccurrenceDate, "title" => e.Title, "fire" => e.Fire, "fire_utc" => e.FireUtc,
+            _ => throw new Xunit.Sdk.XunitException($"unknown plan entry field {field}"),
+        };
+
+        private void CheckPlan(FfiReminderPlan plan, JsonElement step, string at)
+        {
+            foreach (var field in step.GetProperty("expect_plan").EnumerateObject())
+            {
+                var where = $"{at}: plan {field.Name}";
+                switch (field.Name)
+                {
+                    case "add" or "update":
+                        var entries = field.Name == "add" ? plan.Add : plan.Update;
+                        Assert.True(field.Value.GetArrayLength() == entries.Length,
+                            $"{where} [{string.Join(", ", entries.Select(e => e.Key))}], expected {field.Value.GetArrayLength()}");
+                        var i = 0;
+                        foreach (var (e, w) in entries.Zip(field.Value.EnumerateArray()))
+                        {
+                            foreach (var f in w.EnumerateObject())
+                            {
+                                var got = EntryField(e, f.Name);
+                                var want = Expected(f.Value);
+                                Assert.True(want == got, $"{where}[{i}].{f.Name} = {got ?? "null"}, expected {want ?? "null"}");
+                            }
+                            i++;
+                        }
+                        break;
+                    case "remove": Same(Resolve(field.Value), plan.Remove, where); break;
+                    case "beyond_capacity_at_least": Assert.True(plan.BeyondCapacity >= field.Value.GetUInt64(), where); break;
+                    default:
+                        string? actual = field.Name switch
+                        {
+                            "desired_count" => plan.DesiredCount.ToString(), "covered" => plan.Covered.ToString(),
+                            "uncovered_count" => plan.UncoveredCount.ToString(), "earliest_uncovered" => plan.EarliestUncovered,
+                            "beyond_capacity" => plan.BeyondCapacity.ToString(), "earliest_beyond_capacity" => plan.EarliestBeyondCapacity,
+                            "missed_count" => plan.MissedCount.ToString(), "earliest_missed" => plan.EarliestMissed,
+                            _ => throw new Xunit.Sdk.XunitException($"{at}: unknown plan field {field.Name}"),
+                        };
+                        var expected = Expected(field.Value);
+                        Assert.True(expected == actual, $"{where} = {actual ?? "null"}, expected {expected ?? "null"}");
+                        break;
+                }
+            }
+            if (step.TryGetProperty("save_added_keys_as", out var names))
+                foreach (var (name, e) in names.EnumerateArray().Zip(plan.Add))
+                    _aliases[name.GetString()!] = e.Key;
         }
 
         /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
@@ -192,6 +264,10 @@ public class ContractFixtureTests
                 case "tags.edit": command = new FfiCommand.SetTags(Ids(), Resolve(a.GetProperty("add")), Resolve(a.GetProperty("remove"))); break;
                 case "todo.cancel": command = new FfiCommand.Cancel(Ids()); break;
                 case "todo.reopen": command = new FfiCommand.Reopen(Ids()); break;
+                case "reminder.set": command = new FfiCommand.SetReminder(Ids(), Text("time")); break;
+                case "reminder.clear": command = new FfiCommand.ClearReminder(Ids()); break;
+                case "repeat.materialise": command = new FfiCommand.MaterialiseOccurrence(Text("id"), Text("date")); break;
+                case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
                 case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
                 case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;

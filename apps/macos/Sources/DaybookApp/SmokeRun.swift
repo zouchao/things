@@ -41,6 +41,7 @@ struct SmokeRun {
         try check(try store.task(id).status == .open, "undo reopened it")
         try check(try store.query(.today).rows.contains { $0.id == id && $0.status == .open }, "still in today after undo")
         try organize()
+        try reminders()
         try "\(id)\n".write(to: marker, atomically: true, encoding: .utf8)
         DaybookApplication.log("smoke write done id=\(id)")
     }
@@ -63,6 +64,25 @@ struct SmokeRun {
         try check(try store.fullSearch("冒烟标签").contains { $0.id == a }, "continue search finds the to-do by its tag")
         try store.moveHeading(h, after: nil, before: nil)
         try check(try store.headings(in: p).first?.version ?? 0 >= 1, "heading has a version (migration 5)")
+    }
+
+    /// C4：在磁盘库上走一遍提醒：设置（无日期的同时排到今天）、规划交给假定的系统、关闭后取消、撤销恢复。
+    /// 只调核心的规划，不碰通知中心，冒烟不会弹授权请求。
+    private func reminders() throws {
+        let a = try store.create(title: "冒烟：提醒", notes: "", in: .anytime, after: nil)
+        try store.setReminder([a], time: "23:59")
+        let row = try store.task(a)
+        try check(row.reminderTime == "23:59" && row.when == .on(store.today, evening: false), "reminder set, scheduled for today")
+        let now = "\(store.today)T00:00"
+        let plan = try store.planReminders(now: now, offsetMinutes: 0, transitions: [], capacity: 64, pending: [])
+        try check(plan.add.contains { $0.key == "item:\(a)" && $0.fire == "\(store.today)T23:59" }, "planner books it at 23:59")
+        let held = plan.add.map { ReminderPlanEntry(key: $0.key, title: $0.title, fire: $0.fire) }
+        try store.setStatus([a], .completed)
+        let closed = try store.planReminders(now: now, offsetMinutes: 0, transitions: [], capacity: 64, pending: held)
+        try check(closed.remove.contains("item:\(a)"), "completing it cancels the booking")
+        try store.undo()
+        let back = try store.planReminders(now: now, offsetMinutes: 0, transitions: [], capacity: 64, pending: [])
+        try check(back.add.contains { $0.key == "item:\(a)" }, "undo brings the reminder back")
     }
 
     private func verify() throws {

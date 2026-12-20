@@ -868,14 +868,19 @@ fn ux18_undoing_an_after_completion_close_rolls_back_the_next_copy() {
 
 #[test]
 fn undo_of_an_after_completion_close_conflicts_if_the_next_copy_was_edited() {
-    let (core, _clock) = at("2026-12-18");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("daybook.sqlite");
+    let clock = ManualClock::new("2026-12-18");
+    let core = Core::open(&path, clock.clone()).unwrap();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
     let id = anytime(&core, "浇花");
     set_repeat(&core, &id, after_completion("FREQ=WEEKLY"));
     let first = copies(&core, &id)[0].id.clone();
     complete(&core, &[&first]);
     let next = copies(&core, &id)[1].id.clone();
-    // 另一个窗口改了新副本，但这次修改发生在撤销栈之外（别的连接写入的等价物）。
-    core.debug_set_reminder(&next, "08:00").unwrap();
+    // 另一个连接（另一个窗口、CLI）改了新副本：这次修改在本连接的撤销栈之外。
+    let other = Core::open(&path, clock).unwrap();
+    set_reminder(&other, &next, "08:00");
     assert_eq!(err(&core, Command::Undo), ErrorCode::Conflict);
     assert_eq!(copies(&core, &id).len(), 2, "nothing discarded");
 }

@@ -27,6 +27,9 @@ use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec
 
 use daybook_core::nlp_date::{DateParse, ParsedWhen, Span};
 use daybook_core::quick_entry::{EntryInput, UrlOutcome};
+use daybook_core::reminder::{
+    PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules, TzTransition,
+};
 
 use clock::HandleClock;
 pub use clock::SystemClock;
@@ -487,6 +490,19 @@ pub enum FfiCommand {
         remaining: Option<String>,
     },
     EmptyTrash,
+    /// 提醒（C4）：批量设置 `HH:MM`；没有 When 日期的项同时安排到今天。
+    SetReminder {
+        ids: Vec<String>,
+        time: String,
+    },
+    ClearReminder {
+        ids: Vec<String>,
+    },
+    /// 点击预测期次的通知：按期次键落实副本、不完成，返回副本 ID（C4）。
+    MaterialiseOccurrence {
+        id: String,
+        date: String,
+    },
 }
 
 /// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
@@ -1640,6 +1656,11 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             remaining: remaining(r)?,
         },
         FfiCommand::EmptyTrash => Command::EmptyTrash,
+        FfiCommand::SetReminder { ids, time } => Command::SetReminder { ids, time },
+        FfiCommand::ClearReminder { ids } => Command::ClearReminder { ids },
+        FfiCommand::MaterialiseOccurrence { id, date } => {
+            Command::MaterialiseOccurrence { id, date }
+        }
     })
 }
 
@@ -1792,5 +1813,137 @@ impl DaybookCore {
         Ok(Arc::new(IpcServer {
             server: Mutex::new(Some(server)),
         }))
+    }
+}
+
+// ---- C4：提醒 ----
+
+/// 时区规则：`offset_minutes` 是现在的 UTC 偏移；`transitions` 是规划范围内的切换点（夏令时）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTimeZone {
+    pub offset_minutes: i32,
+    pub transitions: Vec<FfiTzTransition>,
+}
+
+/// 从 `utc`（`YYYY-MM-DDTHH:MM`，UTC）起偏移变成 `offset_minutes`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTzTransition {
+    pub utc: String,
+    pub offset_minutes: i32,
+}
+
+/// 系统里一条待触发的预约：标识符（稳定键）和预约的本地墙钟。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPendingReminder {
+    pub key: String,
+    pub fire: String,
+    pub title: String,
+}
+
+/// 一条应当存在的预约。`key` 是 `item:<id>` 或 `occurrence:<rule>:<date>`，用作系统通知标识符。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiReminderEntry {
+    pub key: String,
+    pub item_id: Option<String>,
+    pub template_id: Option<String>,
+    pub rule_id: Option<String>,
+    pub occurrence_date: Option<String>,
+    pub title: String,
+    /// 本地墙钟 `YYYY-MM-DDTHH:MM`（夏令时缺失时已顺延），平台按日期分量预约。
+    pub fire: String,
+    pub fire_utc: String,
+}
+
+impl From<ReminderEntry> for FfiReminderEntry {
+    fn from(e: ReminderEntry) -> Self {
+        FfiReminderEntry {
+            key: e.key,
+            item_id: e.item_id,
+            template_id: e.template_id,
+            rule_id: e.rule_id,
+            occurrence_date: e.occurrence_date,
+            title: e.title,
+            fire: e.fire,
+            fire_utc: e.fire_utc,
+        }
+    }
+}
+
+/// 一次对账：要新增、取消、更新的预约，以及覆盖与错过的汇总（design.md §4.6）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiReminderPlan {
+    pub add: Vec<FfiReminderEntry>,
+    pub remove: Vec<String>,
+    pub update: Vec<FfiReminderEntry>,
+    pub target: Vec<FfiReminderEntry>,
+    pub desired_count: u64,
+    /// 系统已确认（键和时刻一致）的数量；只有它们算已覆盖。
+    pub covered: u64,
+    pub uncovered_count: u64,
+    pub earliest_uncovered: Option<String>,
+    pub beyond_capacity: u64,
+    pub earliest_beyond_capacity: Option<String>,
+    /// 上次对账之后错过、系统也没替我们弹出的：只报告一次。
+    pub missed_count: u64,
+    pub earliest_missed: Option<String>,
+}
+
+impl From<ReminderPlan> for FfiReminderPlan {
+    fn from(p: ReminderPlan) -> Self {
+        let entries = |v: Vec<ReminderEntry>| v.into_iter().map(Into::into).collect();
+        FfiReminderPlan {
+            add: entries(p.add),
+            remove: p.remove,
+            update: entries(p.update),
+            target: entries(p.target),
+            desired_count: p.desired_count as u64,
+            covered: p.covered as u64,
+            uncovered_count: p.uncovered_count as u64,
+            earliest_uncovered: p.earliest_uncovered,
+            beyond_capacity: p.beyond_capacity as u64,
+            earliest_beyond_capacity: p.earliest_beyond_capacity,
+            missed_count: p.missed_count as u64,
+            earliest_missed: p.earliest_missed,
+        }
+    }
+}
+
+#[uniffi::export]
+impl DaybookCore {
+    /// 提醒对账（design.md §4.6）：`now` 是本地墙钟 `YYYY-MM-DDTHH:MM`，`capacity` 是平台实测容量，
+    /// `pending` 是系统当前待触发的预约。不进撤销栈、不发变更通知。
+    pub fn plan_reminders(
+        &self,
+        now: String,
+        zone: FfiTimeZone,
+        capacity: u64,
+        pending: Vec<FfiPendingReminder>,
+    ) -> Result<FfiReminderPlan, FfiError> {
+        let zone = TimeZoneRules {
+            offset_minutes: zone.offset_minutes,
+            transitions: zone
+                .transitions
+                .into_iter()
+                .map(|t| TzTransition {
+                    utc: t.utc,
+                    offset_minutes: t.offset_minutes,
+                })
+                .collect(),
+        };
+        let pending: Vec<PendingReminder> = pending
+            .into_iter()
+            .map(|p| PendingReminder {
+                key: p.key,
+                fire: p.fire,
+                title: p.title,
+            })
+            .collect();
+        let capacity = usize::try_from(capacity).unwrap_or(usize::MAX);
+        let plan = self
+            .core
+            .lock()
+            .expect("core lock")
+            .plan_reminders(&now, &zone, capacity, &pending)?;
+        Ok(plan.into())
     }
 }

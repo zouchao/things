@@ -171,3 +171,14 @@ pub fn record(core: &Core) -> Arc<Mutex<Vec<ChangeSet>>> {
     core.subscribe(Box::new(move |c| sink.lock().unwrap().push(c.clone())));
     seen
 }
+
+/// 设置提醒（`reminder.set`，C4）。
+pub fn set_reminder(core: &Core, id: &str, time: &str) {
+    run(
+        core,
+        Command::SetReminder {
+            ids: vec![id.to_owned()],
+            time: time.into(),
+        },
+    );
+}
