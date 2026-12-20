@@ -1,4 +1,4 @@
-// 任务行（ui-design.md §5.1）、展开的卡片（§5.2）和分组标题。只负责显示和把用户输入交给控制器；
+// 任务行（ui-design.md §5.1，对照 Things 3 的列表行）、展开的卡片（§5.2）和分组标题。只负责显示和把用户输入交给控制器；
 // 颜色全部来自 Theme 的语义 token。
 
 import AppKit
@@ -77,13 +77,14 @@ protocol TaskCardDelegate: AnyObject {
     func cardDidRequestMove(_ id: TaskID)
     /// 副本卡片里的「打开模板」（§5.7）。
     func cardDidRequestTemplate(_ id: TaskID)
-    /// 卡片右下角的图标（日期、标签、截止日）：发和菜单、快捷键同一条命令。
-    func card(_ id: TaskID, didRequestCommand command: String)
-    /// 右下角的清单图标：显示第一格并把焦点放进去。
+    /// 卡片右下角的图标和日期行（日期、标签、截止日）：发和菜单、快捷键同一条命令。
+    func card(_ id: TaskID, didRequestCommand command: String, from source: NSView)
+    /// 右下角的清单图标：新建第一项并把焦点放进去。
     func cardDidRequestChecklist(_ id: TaskID)
 }
 
-/// 一行任务。折叠时是一行（复选框、星标、标题、备注图标、元信息），展开时变成卡片。
+/// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
+/// 展开时变成卡片。
 final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelegate {
     enum Chip { case when, deadline, reminder }
 
@@ -91,34 +92,47 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private(set) var rowID: TaskID = ""
 
     let checkbox = NSButton()
-    private let star = NSImageView()
+    /// 标题前面的图标：只放适用的那几个（Things：标题紧挨复选框，不为图标留位置）。
+    let leadingIcons = NSStackView()
+    let starIcon = NSImageView()
+    let eveningIcon = NSImageView()
+    let repeatIcon = NSImageView()
     let titleLabel = NSTextField(labelWithString: "")
-    private let notesIcon = NSImageView()
-    /// 模板用循环箭头（§5.1）。
-    private let repeatIcon = NSImageView()
+    /// 标题后面：📄 备注、☰ 清单，再后面是标签胶囊。
+    let trailingIcons = NSStackView()
+    let notesIcon = NSImageView()
+    let checklistIcon = NSImageView()
+    let tagPills = NSStackView()
+    /// 聚合列表里标题下面的项目 / 领域名（灰字）。
+    let containerLabel = NSTextField(labelWithString: "")
     /// 卡片里标明「模板」或「仅此副本」，副本可跳到模板（§5.7）。
     let repeatChip = NSButton()
+    /// 最右边：铃铛 + HH:MM（§5.8）、红旗 + 截止日。
     private let meta = NSStackView()
-    private let deadlineLabel = NSTextField(labelWithString: "")
-    private let deadlineFlag = NSImageView()
-    /// 铃铛 + HH:MM（ui-design §5.8）。
+    let deadlineLabel = NSTextField(labelWithString: "")
+    let deadlineFlag = NSImageView()
     private let reminderIcon = NSImageView()
     private let reminderLabel = NSTextField(labelWithString: "")
-    private let containerLabel = NSTextField(labelWithString: "")
-    /// 「2/5」与标签名（T15、T16）。
-    let checklistLabel = NSTextField(labelWithString: "")
-    let tagsLabel = NSTextField(labelWithString: "")
-    /// 卡片里的清单（T15）：每项一个圆形复选框和输入框，最后一行新建。文字和备注文字左对齐，复选框在左边的空白里。
+    /// 清单项（T15）：每项一个圆形复选框和输入框。没有常驻的新建一格：回车在当前项后面新建一项（Things 一样），
+    /// 新建的那一项在输入之前只在界面上（pendingChecklist），有了文字才入库。
     let checklistStack = NSStackView()
-    let newChecklistField = PasteAwareTextField()
-    /// 新建那一格：左边一个空心圆，「清单项」和清单文字对齐。
-    private(set) lazy var newChecklistRow = ChecklistRowView(box: nil, field: newChecklistField)
     private(set) var checklistRows: [(id: String, box: ChecklistCheckbox, field: PasteAwareTextField)] = []
+    /// 正在新建的那一项：插在哪一项后面（nil 是最前面）和它的输入框。
+    private(set) var pendingChecklist: (after: String?, field: PasteAwareTextField)?
     /// 每项现在的标题：失焦时没改就不提交（否则 Tab 经过每一项都写一次库）。
     private var checklistTitles: [String: String] = [:]
     var onChecklistToggle: ((String) -> Void)?
     var onChecklistRename: ((String, String) -> Void)?
-    var onChecklistAdd: ((String) -> Void)?
+    /// 新建一项：标题、插在哪一项后面；返回新项的 ID（入库失败时 nil）。
+    var onChecklistAdd: ((String, String?) -> String?)?
+    var onChecklistDelete: ((String) -> Void)?
+    /// 拖动把手：把这一项移到 after / before 之间（核心的 checklist.reorder，一次撤销）。
+    var onChecklistMove: ((String, String?, String?) -> Void)?
+    /// 正在新建的清单项变了（出现、换位置、消失）：控制器记下来（重载后还原）并改卡片高度。
+    var onPendingChecklistChange: ((String??) -> Void)?
+    /// 这一行现在的单元格。写库会同步重查、重载表格，单元格可能换了一个：之后的聚焦要在现在的那个上做。
+    var liveCell: (() -> TaskCellView?)?
+    private var live: TaskCellView { liveCell?() ?? self }
     /// 粘贴列表变成清单（ui-design §5.19）；返回 true 表示已转换，不再粘贴文本。
     var onPaste: ((String, PasteTarget) -> Bool)?
 
@@ -130,9 +144,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let titleField = NSTextField()
     let notesView = CardNotesView()
     private let notesScroll = NotesScrollView()
-    let whenChip = NSButton()
-    let deadlineChip = NSButton()
-    let reminderChip = NSButton()
+    /// 有日期时底部单独一行（list-inbox.jpg）：「📅 周二 11月11日 🔔 19:00」「⚑ 截止：周五 11月14日  还剩 17 天」。
+    let whenRow = CardDateRow(command: "when.jump_start")
+    let deadlineRow = CardDateRow(command: "deadline.set")
+    private let dateStack = NSStackView()
     let moveButton = NSButton()
     /// 右下角：只为还没设置的属性放图标（Things 的卡片；ui-design §5.2）。点了打开对应的编辑。
     let addWhenButton = NSButton()
@@ -140,8 +155,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let addChecklistButton = NSButton()
     let addDeadlineButton = NSButton()
     private lazy var iconBar = NSStackView(views: [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton])
-    private var collapsedConstraints: [NSLayoutConstraint] = []
-    private var expandedConstraints: [NSLayoutConstraint] = []
+    private var titleCenter: NSLayoutConstraint!
+    private var titleTop: NSLayoutConstraint!
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -156,8 +171,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         NSImage(systemSymbolName: name, accessibilityDescription: label)
     }
 
+    private static let iconSize: CGFloat = 12
+
+    private func icon(_ view: NSImageView, _ name: String, _ label: String, _ tint: NSColor, size: CGFloat = iconSize) {
+        view.image = symbol(name, label)?.withSymbolConfiguration(.init(pointSize: size - 1, weight: .regular))
+        view.contentTintColor = tint
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.widthAnchor.constraint(equalToConstant: size).isActive = true
+        view.heightAnchor.constraint(equalToConstant: size).isActive = true
+        view.setAccessibilityElement(false)
+    }
+
     private func build() {
-        // 复选框 16×16，热区 28×28（§4.3）。图标随状态变化：方框 / 勾 / ×
+        // 复选框 16×16，热区 28×28（§4.3）。图标随状态变化：方框 / 勾 / ×；某天里是虚线框
         checkbox.isBordered = false
         checkbox.bezelStyle = .regularSquare
         checkbox.imagePosition = .imageOnly
@@ -166,12 +192,22 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.action = #selector(toggleStatus)
         checkbox.setAccessibilityRole(.checkBox)
 
-        star.image = symbol("star.fill", L10n["row.today"])
-        star.contentTintColor = Theme.today
-        notesIcon.image = symbol("doc.text", L10n["row.has_notes"])
-        notesIcon.contentTintColor = Theme.fg2
-        repeatIcon.image = symbol("arrow.triangle.2.circlepath", L10n["repeat.badge.template"])
-        repeatIcon.contentTintColor = Theme.fg2
+        icon(starIcon, "star.fill", L10n["row.today"], Theme.today)
+        icon(eveningIcon, "moon.fill", L10n["section.evening"], Theme.evening)
+        icon(repeatIcon, "arrow.triangle.2.circlepath", L10n["repeat.badge.template"], Theme.fg2)
+        icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
+        icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
+        for (stack, views) in [(leadingIcons, [starIcon, eveningIcon, repeatIcon]), (trailingIcons, [notesIcon, checklistIcon, tagPills])] {
+            stack.orientation = .horizontal
+            stack.spacing = 4
+            stack.detachesHiddenViews = true
+            views.forEach { stack.addArrangedSubview($0) }
+            stack.setContentHuggingPriority(.required, for: .horizontal)
+            stack.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+        trailingIcons.setCustomSpacing(6, after: checklistIcon)
+        tagPills.orientation = .horizontal
+        tagPills.spacing = 4
         deadlineFlag.image = symbol("flag.fill", L10n["row.deadline"])
         deadlineFlag.contentTintColor = Theme.deadlineIcon
         reminderIcon.image = symbol("bell", L10n["reminder.picker.title"])
@@ -181,24 +217,26 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleLabel.textColor = Theme.fg
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for label in [deadlineLabel, containerLabel, checklistLabel, tagsLabel, reminderLabel] {
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        for label in [deadlineLabel, reminderLabel] {
             label.font = Theme.Font.meta
             label.textColor = Theme.fg2
         }
+        deadlineLabel.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        containerLabel.font = Theme.Font.meta
+        containerLabel.textColor = Theme.fg2
+        containerLabel.lineBreakMode = .byTruncatingTail
+        containerLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         meta.orientation = .horizontal
         meta.spacing = 4
-        meta.addArrangedSubview(checklistLabel)
-        meta.setCustomSpacing(12, after: checklistLabel)
-        meta.addArrangedSubview(tagsLabel)
-        meta.setCustomSpacing(12, after: tagsLabel)
+        meta.detachesHiddenViews = true
         meta.addArrangedSubview(reminderIcon)
         meta.addArrangedSubview(reminderLabel)
         meta.setCustomSpacing(12, after: reminderLabel)
         meta.addArrangedSubview(deadlineFlag)
         meta.addArrangedSubview(deadlineLabel)
-        meta.setCustomSpacing(12, after: deadlineLabel)
-        meta.addArrangedSubview(containerLabel)
         meta.setContentHuggingPriority(.required, for: .horizontal)
+        meta.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         // 卡片：圆角 8 + 阴影（§4.3）
         card.layer?.cornerRadius = 8
@@ -220,10 +258,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         notesView.isRichText = false
         notesView.font = Theme.Font.meta
+        // 备注是正文颜色（Things 一样，不比标题淡）。网址和邮箱识别成链接（强调色），点了打开。
         notesView.textColor = Theme.fg
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
+        notesView.isAutomaticLinkDetectionEnabled = true
+        notesView.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]
         notesView.setAccessibilityLabel(L10n["card.notes"])
         notesView.placeholderText = L10n["card.notes"]
         // 备注文字和标题文字左对齐（Things 一样）：备注框和标题输入框的文字区左边重合，行片段不再缩进。
@@ -235,14 +276,24 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesScroll.hasVerticalScroller = true
         notesScroll.autohidesScrollers = true
 
-        for chip in [whenChip, deadlineChip, reminderChip, moveButton, repeatChip] {
+        for chip in [moveButton, repeatChip] {
             chip.bezelStyle = .inline
             chip.font = Theme.Font.meta
             chip.target = self
         }
-        whenChip.action = #selector(removeWhen)
-        deadlineChip.action = #selector(removeDeadline)
-        reminderChip.action = #selector(removeReminder)
+        for row in [whenRow, deadlineRow] {
+            row.button.target = self
+            row.button.action = #selector(dateRowPressed(_:))
+            row.removeButton.target = self
+        }
+        whenRow.removeButton.action = #selector(removeWhen)
+        deadlineRow.removeButton.action = #selector(removeDeadline)
+        dateStack.orientation = .vertical
+        dateStack.alignment = .leading
+        dateStack.spacing = TaskListModel.dateRowSpacing
+        dateStack.detachesHiddenViews = true
+        dateStack.addArrangedSubview(whenRow)
+        dateStack.addArrangedSubview(deadlineRow)
         moveButton.image = symbol("arrow.right", L10n["command.todo.move"])
         moveButton.title = ""
         moveButton.toolTip = "\(L10n["command.todo.move"])  ⇧⌘M"
@@ -269,7 +320,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         iconBar.orientation = .horizontal
         iconBar.spacing = 10
 
-        for view in [checkbox, star, titleLabel, notesIcon, repeatIcon, meta, card] as [NSView] {
+        for view in [checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -279,47 +330,33 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checklistStack.alignment = .leading
         checklistStack.spacing = 0
         checklistStack.setAccessibilityLabel(L10n["card.checklist"])
-        styleChecklistField(newChecklistField)
-        newChecklistField.placeholderAttributedString = NSAttributedString(string: L10n["checklist.placeholder"], attributes: [
-            .font: Theme.Font.meta, .foregroundColor: Theme.textPlaceholder,
-        ])
-        newChecklistField.setAccessibilityPlaceholderValue(L10n["checklist.placeholder"])
-        newChecklistField.onTab = { [weak self] backwards in
-            guard let self else { return false }
-            return focusNext(from: newChecklistField, backwards: backwards)
-        }
-        newChecklistField.onCommit = { [weak self] text in
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-            self?.newChecklistField.stringValue = ""
-            self?.onChecklistAdd?(text)
-        }
-        newChecklistField.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
         notesView.onPaste = { [weak self] text in self?.onPaste?(text, .notes) ?? false }
-        for view in [titleField, notesScroll, checklistStack, whenChip, deadlineChip, reminderChip, moveButton, repeatChip, iconBar] as [NSView] {
+        for view in [titleField, notesScroll, checklistStack, dateStack, moveButton, repeatChip, iconBar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
         // 卡片在复选框之下，复选框在两种状态下都可用
         addSubview(checkbox, positioned: .above, relativeTo: card)
 
+        titleCenter = titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor)
+        titleTop = titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6)
         NSLayoutConstraint.activate([
             checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             checkbox.widthAnchor.constraint(equalToConstant: 28),
             checkbox.heightAnchor.constraint(equalToConstant: 28),
-            star.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: 2),
-            star.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
-            star.widthAnchor.constraint(equalToConstant: 12),
-            titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
-            notesIcon.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
-            notesIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
-            notesIcon.widthAnchor.constraint(equalToConstant: 12),
-            repeatIcon.leadingAnchor.constraint(equalTo: notesIcon.trailingAnchor, constant: 4),
-            repeatIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
-            repeatIcon.widthAnchor.constraint(equalToConstant: 12),
-            meta.leadingAnchor.constraint(greaterThanOrEqualTo: repeatIcon.trailingAnchor, constant: 8),
+            // 标题紧挨复选框（Things 约 8pt，从方框的右边算）；前面的图标插在中间，没有图标时不占位置。
+            leadingIcons.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
+            leadingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            titleCenter,
+            trailingIcons.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
+            trailingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            trailingIcons.trailingAnchor.constraint(lessThanOrEqualTo: meta.leadingAnchor, constant: -8),
+            containerLabel.leadingAnchor.constraint(equalTo: leadingIcons.leadingAnchor),
+            containerLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 0),
+            containerLabel.trailingAnchor.constraint(lessThanOrEqualTo: meta.leadingAnchor, constant: -8),
             meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            meta.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            meta.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
 
             card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset),
             card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.cardInset),
@@ -332,36 +369,31 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             notesScroll.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
             notesScroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 4),
             notesScroll.bottomAnchor.constraint(equalTo: checklistStack.topAnchor, constant: -4),
-            // 清单文字的起点 = 备注文字的起点：备注框左边 + 文字的内边距，再减去复选框那一栏。
+            // 清单的圆在备注文字下面（Things）：圆的左边 = 备注文字的起点，文字跟在圆后面。
             checklistStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor,
-                                                    constant: notesTextOffset - ChecklistRowView.textInset),
+                                                    constant: notesTextOffset - ChecklistRowView.circleInset),
             checklistStack.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            checklistStack.bottomAnchor.constraint(equalTo: whenChip.topAnchor, constant: -6),
-            whenChip.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
-            whenChip.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            // 底部一行固定高：卡片高度由 TaskListModel 按内容算，这里不能随按钮样式变。
-            whenChip.heightAnchor.constraint(equalToConstant: 18),
-            deadlineChip.leadingAnchor.constraint(equalTo: whenChip.trailingAnchor, constant: 8),
-            deadlineChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
-            reminderChip.leadingAnchor.constraint(equalTo: deadlineChip.trailingAnchor, constant: 8),
-            reminderChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            checklistStack.bottomAnchor.constraint(equalTo: dateStack.topAnchor, constant: -6),
+            // 日期行（有日期时）和备注文字对齐；最后一行和右下角的图标在同一行上。没有日期时只占底部一行的高度。
+            dateStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor, constant: notesTextOffset - 1),
+            dateStack.trailingAnchor.constraint(lessThanOrEqualTo: iconBar.leadingAnchor, constant: -12),
+            dateStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            dateStack.heightAnchor.constraint(greaterThanOrEqualToConstant: TaskListModel.dateRowHeight),
+            whenRow.widthAnchor.constraint(lessThanOrEqualTo: dateStack.widthAnchor),
             moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            moveButton.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            moveButton.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
             iconBar.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -12),
-            iconBar.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            iconBar.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            iconBar.heightAnchor.constraint(equalToConstant: TaskListModel.dateRowHeight),
             repeatChip.trailingAnchor.constraint(equalTo: iconBar.leadingAnchor, constant: -8),
-            repeatChip.centerYAnchor.constraint(equalTo: whenChip.centerYAnchor),
+            repeatChip.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
         ])
-        let titleLeadingStar = titleLabel.leadingAnchor.constraint(equalTo: star.trailingAnchor, constant: 4)
-        titleLeadingStar.priority = .defaultHigh
-        titleLeadingStar.isActive = true
         textField = titleLabel
 
-        // Tab 顺序（UI04）：标题 → 备注 → 清单各项 → 新建清单项 → 芯片 → 图标 → 按钮。
+        // Tab 顺序（UI04）：标题 → 备注 → 清单各项 → 日期行 → 图标 → 按钮。
         // 标题和备注里的 Tab 由 focusNext 按 cardTabOrder 处理；按钮之间靠 key view 链
-        whenChip.nextKeyView = deadlineChip
-        deadlineChip.nextKeyView = reminderChip
-        reminderChip.nextKeyView = repeatChip
+        whenRow.button.nextKeyView = deadlineRow.button
+        deadlineRow.button.nextKeyView = repeatChip
         repeatChip.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
     }
@@ -369,6 +401,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private static let cardInset: CGFloat = 2
     private static let textLeading: CGFloat = 36
     private static let textTrailing: CGFloat = 12
+    /// 复选框热区右边到标题（或前面的图标）的距离：方框本身右边还有 6pt 空白，合起来约 8pt（Things）。
+    static let titleGap: CGFloat = 2
 
     /// 宽 `cellWidth` 的单元格里，备注框要多高才放得下 `notes`：按实际排版的行数，至少一行（空的时候是灰色提示），
     /// 最多 maxNotesLines 行，再多就在框里滚动。行高由 TaskListModel 按这个高度算。
@@ -395,8 +429,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 备注文字在这个单元格里的 x。
     var notesTextX: CGFloat { notesView.convert(NSPoint(x: notesTextOffset, y: 0), to: self).x }
 
-    /// 清单文字在这个单元格里的 x（各行一样，取新建那一格）。
-    var checklistTextX: CGFloat { newChecklistRow.convert(NSPoint(x: ChecklistRowView.textInset, y: 0), to: self).x }
+    /// 清单文字在这个单元格里的 x（各行一样）。
+    var checklistTextX: CGFloat? {
+        guard let row = checklistStack.arrangedSubviews.first else { return nil }
+        return row.convert(NSPoint(x: ChecklistRowView.textInset, y: 0), to: self).x
+    }
 
     /// 按 cardTabOrder 把焦点移到下一个（或上一个）控件。
     @discardableResult
@@ -407,13 +444,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         return window?.makeFirstResponder(next) ?? false
     }
 
-    /// 卡片里实际参与 Tab 的控件，按顺序（隐藏的芯片跳过）。
+    /// 清单各行的输入框，按显示顺序（包括正在新建的那一项）。
+    var checklistFields: [PasteAwareTextField] {
+        checklistStack.arrangedSubviews.compactMap { ($0 as? ChecklistRowView)?.field as? PasteAwareTextField }
+    }
+
+    /// 卡片里实际参与 Tab 的控件，按顺序（隐藏的跳过）。
     var cardTabOrder: [NSView] {
         var order: [NSView] = [titleField, notesView]
-        if !checklistStack.isHidden { order += checklistRows.map(\.field) + [newChecklistField] }
-        if !whenChip.isHidden { order.append(whenChip) }
-        if !deadlineChip.isHidden { order.append(deadlineChip) }
-        if !reminderChip.isHidden { order.append(reminderChip) }
+        if !checklistStack.isHidden { order += checklistFields as [NSView] }
+        if !whenRow.isHidden { order.append(whenRow.button) }
+        if !deadlineRow.isHidden { order.append(deadlineRow.button) }
         if !repeatChip.isHidden { order.append(repeatChip) }
         // 右下角的图标（还没设置的属性）：按从左到右的顺序。
         order += [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].filter { !$0.isHidden }
@@ -436,27 +477,41 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         case .completed: ("checkmark.square.fill", L10n["status.completed"])
         case .canceled: ("xmark.square", L10n["status.canceled"])
         }
-        checkbox.image = symbol(symbolName, stateLabel)
+        // 某天里的未完成项：虚线框（list-someday.jpg）。
+        checkbox.image = row.isSomeday && row.status == .open ? CheckboxImage.dashed : symbol(symbolName, stateLabel)
         checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
         checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
         checkbox.setAccessibilityLabel(L10n.format("row.complete_checkbox", title))
 
-        star.isHidden = !row.showsTodayStar && !row.isEvening
-        if row.isEvening {
-            star.image = symbol("moon.fill", L10n["section.evening"])
-            star.contentTintColor = Theme.evening
-        } else {
-            star.image = symbol("star.fill", L10n["row.today"])
-            star.contentTintColor = Theme.today
-        }
+        // 标题前：⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、🔄（模板和副本）。
+        starIcon.isHidden = !row.showsTodayStar || row.isEvening
+        eveningIcon.isHidden = !row.isEvening
+        repeatIcon.isHidden = row.repeatStyle != .template && row.repeatStyle != .copy
+        leadingIcons.isHidden = starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
+        let titleAfterIcons = leadingIcons.isHidden ? checkbox.trailingAnchor : leadingIcons.trailingAnchor
+        titleLeading?.isActive = false
+        titleLeading = titleLabel.leadingAnchor.constraint(equalTo: titleAfterIcons, constant: leadingIcons.isHidden ? Self.titleGap : 4)
+        titleLeading?.isActive = true
+
+        // 标题后：📄、☰、标签胶囊。
         notesIcon.isHidden = row.notes.isEmpty
-        repeatIcon.isHidden = row.repeatStyle != .template
+        checklistIcon.isHidden = row.checklistText == nil
+        tagPills.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for tag in row.tagTitles { tagPills.addArrangedSubview(TagPillView(title: tag)) }
+        tagPills.isHidden = row.tagTitles.isEmpty
+        trailingIcons.isHidden = notesIcon.isHidden && checklistIcon.isHidden && tagPills.isHidden
+
+        // 聚合列表：标题下面一行灰字的项目 / 领域名，行变高（44pt）。
+        containerLabel.isHidden = row.containerTitle == nil
+        containerLabel.stringValue = row.containerTitle ?? ""
+        titleCenter.isActive = containerLabel.isHidden
+        titleTop.isActive = !containerLabel.isHidden
 
         if let deadline = row.deadline {
             deadlineFlag.isHidden = false
             deadlineLabel.isHidden = false
             deadlineLabel.stringValue = deadline.text
-            // 过期时整段红色（§5.1）
+            // 截止日红旗 + 相对日期；今天到期、过期时文字也是红色（§5.1）
             deadlineLabel.textColor = deadline.isDue ? Theme.deadlineText : Theme.fg2
         } else {
             deadlineFlag.isHidden = true
@@ -465,12 +520,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         reminderIcon.isHidden = row.reminderTime == nil
         reminderLabel.isHidden = row.reminderTime == nil
         reminderLabel.stringValue = row.reminderTime ?? ""
-        containerLabel.isHidden = row.containerTitle == nil
-        containerLabel.stringValue = row.containerTitle ?? ""
-        checklistLabel.isHidden = row.checklistText == nil
-        checklistLabel.stringValue = row.checklistText ?? ""
-        tagsLabel.isHidden = row.tagTitles.isEmpty
-        tagsLabel.stringValue = row.tagTitles.joined(separator: " · ")
 
         // 读屏：标题、状态、日期、所属项目一起读（§9 第 2 条）
         let repeatLabel: String? = switch row.repeatStyle {
@@ -489,16 +538,36 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         setAccessibilityExpanded(expanded)
 
         // 折叠行的元素在展开时让位给卡片
-        for view in [star, titleLabel, notesIcon, repeatIcon, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
         if expanded {
             let text = draft?.title ?? row.title
             if titleField.stringValue != text { titleField.stringValue = text }
             let notes = draft?.notes ?? row.notes
-            if notesView.string != notes { notesView.string = notes }
-            configureChips(task, today: today)
+            if notesView.string != notes {
+                notesView.string = notes
+                detectLinks()
+            }
+            configureDates(task, today: today)
             configureRepeatChip(row.repeatStyle)
         }
+    }
+
+    private var titleLeading: NSLayoutConstraint?
+
+    /// 备注里的网址和邮箱标成链接（强调色，点了打开）。只做链接，Markdown 是 V1.1。
+    func detectLinks() {
+        guard let storage = notesView.textStorage else { return }
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.beginEditing()
+        storage.removeAttribute(.link, range: whole)
+        storage.addAttributes([.foregroundColor: Theme.fg, .font: Theme.Font.meta], range: whole)
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        detector?.enumerateMatches(in: storage.string, range: whole) { match, _, _ in
+            guard let match, let url = match.url else { return }
+            storage.addAttribute(.link, value: url, range: match.range)
+        }
+        storage.endEditing()
     }
 
     private func configureRepeatChip(_ style: RepeatStyle?) {
@@ -518,81 +587,275 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         repeatChip.setAccessibilityLabel(repeatChip.isHidden ? nil : repeatChip.title)
     }
 
-    private func configureChips(_ task: TaskRow?, today: LocalDay) {
-        // 已设置的属性显示为芯片，点 × 移除（§5.2）
-        var whenText: String?
-        switch task?.when {
-        case .on(let day, let evening) where day <= today: whenText = evening ? "☾ \(L10n["section.evening"])" : "★ \(L10n["row.today"])"
-        case .on(let day, _): whenText = RowFormat.title(of: .day(day), today: today)
-        case .someday: whenText = L10n["command.when.someday"]
-        default: whenText = nil
-        }
-        whenChip.isHidden = whenText == nil
-        whenChip.title = whenText.map { "\($0) ×" } ?? ""
-        whenChip.setAccessibilityLabel(whenText.map { L10n.format("card.remove_when", $0) })
-        let deadline = task?.deadline.map { RowFormat.deadline($0, today: today).text }
-        deadlineChip.isHidden = deadline == nil
-        deadlineChip.title = deadline.map { "⚑ \($0) ×" } ?? ""
-        deadlineChip.setAccessibilityLabel(deadline.map { L10n.format("card.remove_deadline", $0) })
-        // 日期芯片旁的铃铛 + HH:MM（§5.8），× 只移除提醒、不动日期。
+    /// 卡片里有几行日期（When、截止日），控制器据此算卡片高度。
+    static func dateRows(for task: TaskRow?) -> Int {
+        guard let task else { return 0 }
+        let when = if case .on = task.when { true } else { task.when == .someday }
+        return (when ? 1 : 0) + (task.deadline == nil ? 0 : 1)
+    }
+
+    private func configureDates(_ task: TaskRow?, today: LocalDay) {
+        // 已设置的日期各占一行（list-inbox.jpg），点了打开编辑，× 移除（§5.2）；没设置的在右下角是图标。
         let reminder = task?.status == .open ? task?.reminderTime : nil
-        reminderChip.isHidden = reminder == nil
-        reminderChip.title = reminder.map { "\(L10n.format("reminder.chip", $0)) ×" } ?? ""
-        reminderChip.setAccessibilityLabel(reminder.map { L10n.format("card.remove_reminder", $0) })
-        addWhenButton.isHidden = !whenChip.isHidden
-        addDeadlineButton.isHidden = !deadlineChip.isHidden
+        switch task?.when {
+        case .on(let day, let evening):
+            let (symbolName, tint, text): (String, NSColor, String) =
+                if day <= today, evening { ("moon.fill", Theme.evening, L10n["section.evening"]) }
+                else if day <= today { ("star.fill", Theme.today, L10n["row.today"]) }
+                else { ("calendar", Theme.deadlineIcon, RowFormat.cardDate(day)) }
+            let spoken = reminder.map { "\(text)，\(L10n.format("row.reminder_spoken", $0))" } ?? text
+            whenRow.show(symbol: symbolName, tint: tint, text: text, reminder: reminder,
+                         spoken: L10n.format("card.open_when", spoken), removeLabel: L10n.format("card.remove_when", text))
+            whenRow.isHidden = false
+        case .someday:
+            let text = L10n["view.someday"]
+            whenRow.show(symbol: "archivebox.fill", tint: Theme.someday, text: text,
+                         spoken: L10n.format("card.open_when", text), removeLabel: L10n.format("card.remove_when", text))
+            whenRow.isHidden = false
+        default:
+            whenRow.isHidden = true
+        }
+        if let deadline = task?.deadline {
+            let date = RowFormat.cardDate(deadline)
+            let text = L10n.format("card.deadline", date)
+            let detail = RowFormat.daysLeft(until: deadline, today: today)
+            deadlineRow.show(symbol: "flag.fill", tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
+                             textColor: deadline <= today ? Theme.deadlineText : Theme.fg,
+                             spoken: "\(L10n.format("card.open_deadline", date))，\(detail)",
+                             removeLabel: L10n.format("card.remove_deadline", date))
+            deadlineRow.isHidden = false
+        } else {
+            deadlineRow.isHidden = true
+        }
+        addWhenButton.isHidden = !whenRow.isHidden
+        addDeadlineButton.isHidden = !deadlineRow.isHidden
         // 标签：没有标签时放图标；有标签时也放（Things 里标签编辑总在这里），点了打开标签编辑。
         addTagsButton.isHidden = false
     }
 
-    /// 卡片里的清单；nil 表示数据源不支持清单（不显示）。
-    /// 用户点了右下角的清单图标：没有清单项时也显示第一格。收起或换一张卡时清掉。
-    var checklistRequested = false
+    // MARK: 清单
 
-    func configureChecklist(_ items: [ChecklistItem]?) {
-        // 没有清单项、也没点过清单图标：不显示清单（Things 一样），右下角放清单图标。
-        let shows = items.map { !$0.isEmpty || checklistRequested } ?? false
-        checklistStack.isHidden = !shows
-        defer { checklistStack.arrangedSubviews.forEach { $0.isHidden = !shows } }
-        addChecklistButton.isHidden = items == nil || shows
-        guard let items else { return }
-        if checklistRows.map(\.id) != items.map(\.id) {
-            checklistStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    /// 卡片里的清单；nil 表示数据源不支持清单（不显示）。没有清单项、也没有正在新建的项时不显示（Things 一样），
+    /// 右下角放清单图标。
+    /// `pending`：控制器记着的、正在新建的那一项插在哪一项后面（.some(nil) 是最前面，nil 是没有在新建）。
+    func configureChecklist(_ items: [ChecklistItem]?, pending: String?? = nil) {
+        if let pending {
+            pendingChecklist = (pending, pendingChecklist?.field ?? makePendingField())
+        } else {
+            pendingChecklist = nil
+        }
+        guard let items else {
+            checklistStack.isHidden = true
+            addChecklistButton.isHidden = true
+            return
+        }
+        // 正在新建的项挂在一个已经不在了的项后面：放到最后。
+        if let p = pendingChecklist, let after = p.after, !items.contains(where: { $0.id == after }) {
+            pendingChecklist = (items.last?.id, p.field)
+        }
+        let ids = items.map(\.id)
+        if checklistRows.map(\.id) != ids {
+            let old = Dictionary(checklistRows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             checklistRows = items.map { item in
+                if let row = old[item.id] { return row }
                 let box = ChecklistCheckbox()
                 box.target = self
                 box.action = #selector(checklistToggled(_:))
                 box.identifier = NSUserInterfaceItemIdentifier(item.id)
                 let field = PasteAwareTextField()
                 styleChecklistField(field)
-                field.onCommit = { [weak self] text in
-                    guard let self, text != checklistTitles[item.id] else { return }
-                    checklistTitles[item.id] = text
-                    onChecklistRename?(item.id, text)
-                }
-                field.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
-                field.onTab = { [weak self, weak field] backwards in
-                    guard let self, let field else { return false }
-                    return focusNext(from: field, backwards: backwards)
-                }
-                addChecklistRow(ChecklistRowView(box: box, field: field))
+                wireChecklistField(field, id: item.id)
                 return (item.id, box, field)
             }
         }
-        // 新建清单项那一格始终在最后（空清单时也在）。
-        if checklistStack.arrangedSubviews.last !== newChecklistRow { addChecklistRow(newChecklistRow) }
-        newChecklistRow.drawsSeparator = false
         checklistTitles = Dictionary(items.map { ($0.id, $0.title) }, uniquingKeysWith: { $1 })
         for (row, item) in zip(checklistRows, items) {
             row.box.isOn = item.isDone
             row.box.setAccessibilityLabel(item.title)
             if row.field.currentEditor() == nil { row.field.attributedStringValue = checklistText(item) }
         }
+        layoutChecklist()
     }
 
-    private func addChecklistRow(_ row: ChecklistRowView) {
-        checklistStack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: checklistStack.widthAnchor).isActive = true
+    /// 按 checklistRows 和正在新建的项重排清单栈（复用已有的行视图，焦点不丢）。
+    private func layoutChecklist() {
+        var views: [ChecklistRowView] = checklistRows.map { row in
+            (row.field.superview as? ChecklistRowView) ?? ChecklistRowView(box: row.box, field: row.field)
+        }
+        for (view, row) in zip(views, checklistRows) {
+            view.handle?.onDrag = { [weak self, weak view] y in if let view { self?.dragChecklist(view, to: y) } }
+            view.handle?.onDrop = { [weak self] y in self?.dropChecklist(row.id, at: y) }
+        }
+        if let p = pendingChecklist {
+            let view = (p.field.superview as? ChecklistRowView) ?? ChecklistRowView(box: nil, field: p.field)
+            let at = p.after.flatMap { a in checklistRows.firstIndex { $0.id == a }.map { $0 + 1 } } ?? 0
+            views.insert(view, at: min(at, views.count))
+        }
+        if checklistStack.arrangedSubviews != views {
+            for view in checklistStack.arrangedSubviews where !views.contains(where: { $0 === view }) {
+                checklistStack.removeArrangedSubview(view)
+                view.removeFromSuperview()
+            }
+            for (i, view) in views.enumerated() {
+                if checklistStack.arrangedSubviews.firstIndex(of: view) != i {
+                    if view.superview != nil { checklistStack.removeArrangedSubview(view) }
+                    checklistStack.insertArrangedSubview(view, at: i)
+                    if view.constraints.allSatisfy({ $0.secondItem !== checklistStack }) {
+                        view.widthAnchor.constraint(equalTo: checklistStack.widthAnchor).isActive = true
+                    }
+                }
+            }
+        }
+        for (i, view) in views.enumerated() { view.drawsSeparator = i < views.count - 1 || pendingChecklist == nil || view.box != nil }
+        let shows = !views.isEmpty
+        checklistStack.isHidden = !shows
+        addChecklistButton.isHidden = shows
+    }
+
+    private func wireChecklistField(_ field: PasteAwareTextField, id: String) {
+        field.onCommit = { [weak self] text in
+            guard let self, text != checklistTitles[id] else { return }
+            checklistTitles[id] = text
+            onChecklistRename?(id, text)
+        }
+        field.onReturn = { [weak self] text in
+            guard let self else { return }
+            // 回车：先保存这一项，再在它后面新建一项并聚焦（Things）。空的一项回车：删掉它，回到备注。
+            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+                checklistTitles[id] = text
+                onChecklistDelete?(id)
+                let cell = live
+                cell.window?.makeFirstResponder(cell.notesView)
+                return
+            }
+            if text != checklistTitles[id] {
+                checklistTitles[id] = text
+                onChecklistRename?(id, text)
+            }
+            live.startNewChecklistItem(after: id)
+        }
+        field.onDeleteEmpty = { [weak self] in
+            guard let self else { return }
+            // 空的一项按 ⌫：删掉它，焦点到上一项的末尾（没有上一项就回备注）。
+            let previous = previousID(before: id)
+            checklistTitles[id] = ""
+            onChecklistDelete?(id)
+            let cell = live
+            cell.focusEnd(of: previous.flatMap { p in cell.checklistRows.first { $0.id == p }?.field })
+        }
+        field.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
+        field.onTab = { [weak self, weak field] backwards in
+            guard let self, let field else { return false }
+            return focusNext(from: field, backwards: backwards)
+        }
+    }
+
+    private func previousID(before id: String) -> String? {
+        guard let i = checklistRows.firstIndex(where: { $0.id == id }), i > 0 else { return nil }
+        return checklistRows[i - 1].id
+    }
+
+    func focusEnd(of field: NSTextField?) {
+        guard let field else {
+            window?.makeFirstResponder(notesView)
+            return
+        }
+        window?.makeFirstResponder(field)
+        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0) }
+    }
+
+    /// 在 `after` 后面（nil 是最后）放一个空的新清单项并聚焦。输入文字后回车或离开才入库。
+    func startNewChecklistItem(after: String?) {
+        let after = after ?? checklistRows.last?.id
+        let field = pendingChecklist?.field ?? makePendingField()
+        field.stringValue = ""
+        pendingChecklist = (after, field)
+        layoutChecklist()
+        onPendingChecklistChange?(.some(after))
+        window?.makeFirstResponder(field)
+    }
+
+    private func makePendingField() -> PasteAwareTextField {
+        let field = PasteAwareTextField()
+        styleChecklistField(field)
+        field.setAccessibilityPlaceholderValue(L10n["checklist.placeholder"])
+        field.setAccessibilityLabel(L10n["checklist.placeholder"])
+        field.onPaste = { [weak self] text in self?.onPaste?(text, .checklist) ?? false }
+        field.onTab = { [weak self, weak field] backwards in
+            guard let self, let field else { return false }
+            return focusNext(from: field, backwards: backwards)
+        }
+        field.onReturn = { [weak self] text in
+            guard let self else { return }
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                // 空的新项回车：不建，回到备注（Things：结束清单输入）。
+                endPendingChecklist()
+                window?.makeFirstResponder(notesView)
+                return
+            }
+            // 先清空：入库时表格重载可能让这一格失焦，失焦时不能再按原文字建一次。
+            let after = pendingChecklist?.after ?? nil
+            field.stringValue = ""
+            guard let id = onChecklistAdd?(text, after) else { return }
+            live.startNewChecklistItem(after: id)
+        }
+        field.onDeleteEmpty = { [weak self] in
+            guard let self else { return }
+            let previous = pendingChecklist?.after ?? nil
+            endPendingChecklist()
+            focusEnd(of: previous.flatMap { p in checklistRows.first { $0.id == p }?.field })
+        }
+        field.onCommit = { [weak self, weak field] text in
+            // 离开（点别处、Tab）：有文字就入库，没有就收起这一格。
+            guard let self, let field, pendingChecklist?.field === field else { return }
+            let after = pendingChecklist?.after ?? nil
+            endPendingChecklist()
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty { _ = onChecklistAdd?(text, after) }
+        }
+        return field
+    }
+
+    /// 收起正在新建的那一项（没有入库）。
+    func endPendingChecklist() {
+        guard pendingChecklist != nil else { return }
+        pendingChecklist = nil
+        layoutChecklist()
+        onPendingChecklistChange?(.none)
+    }
+
+    /// 清单栈里的位置 `y`（栈的坐标）对应插在第几项之前。
+    private func checklistIndex(at y: CGFloat) -> Int {
+        let rows = checklistRows.compactMap { $0.field.superview }
+        for (i, row) in rows.enumerated() {
+            let frame = row.frame
+            let above = checklistStack.isFlipped ? y < frame.midY : y > frame.midY
+            if above { return i }
+        }
+        return rows.count
+    }
+
+    private func dragChecklist(_ view: ChecklistRowView, to y: CGFloat) {
+        // 拖动中只给一点反馈：把手所在的行跟着变淡，松手时才发命令（一次撤销）。
+        view.alphaValue = 0.6
+    }
+
+    /// 拖动把手松开：把 `id` 放到 y 处（清单栈坐标）。
+    func dropChecklist(_ id: String, at y: CGFloat) {
+        checklistRows.compactMap { $0.field.superview }.forEach { $0.alphaValue = 1 }
+        moveChecklist(id, toIndex: checklistIndex(at: y))
+    }
+
+    /// 把 `id` 移到第 `index` 项之前（index 按移动前的顺序，可以等于项数），交给核心的 checklist.reorder。
+    func moveChecklist(_ id: String, toIndex index: Int) {
+        var ids = checklistRows.map(\.id)
+        guard let from = ids.firstIndex(of: id) else { return }
+        let to = index > from ? index - 1 : index
+        guard to != from else { return }
+        ids.remove(at: from)
+        ids.insert(id, at: to)
+        let after = to > 0 ? ids[to - 1] : nil
+        let before = to + 1 < ids.count ? ids[to + 1] : nil
+        onChecklistMove?(id, after, before)
     }
 
     /// 勾掉的项：`--text-completed` + 删除线（和任务一样，§5.1）。
@@ -615,9 +878,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if let id = sender.identifier?.rawValue { onChecklistToggle?(id) }
     }
 
-    /// ⇧⌘C：焦点到新建清单项。
+    /// ⇧⌘C 和清单图标：在最后新建一项并聚焦（已经在新建时直接聚焦那一项）。
     func focusNewChecklistItem() {
-        window?.makeFirstResponder(newChecklistField)
+        if let field = pendingChecklist?.field {
+            window?.makeFirstResponder(field)
+        } else {
+            startNewChecklistItem(after: nil)
+        }
     }
 
     @objc private func toggleStatus() {
@@ -628,15 +895,20 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     @objc private func removeWhen() { delegate?.card(rowID, didRemoveChip: .when) }
     @objc private func removeDeadline() { delegate?.card(rowID, didRemoveChip: .deadline) }
-    @objc private func removeReminder() { delegate?.card(rowID, didRemoveChip: .reminder) }
     @objc private func requestMove() { delegate?.cardDidRequestMove(rowID) }
+
+    /// 点日期行：When 打开 Jump Start，截止日打开截止日选择（和右下角的图标同一条命令），弹窗挂在这一行下面。
+    @objc private func dateRowPressed(_ sender: NSButton) {
+        guard let command = sender.identifier?.rawValue, let row = sender.superview else { return }
+        delegate?.card(rowID, didRequestCommand: command, from: row)
+    }
 
     @objc private func iconPressed(_ sender: NSButton) {
         guard let command = sender.identifier?.rawValue else { return }
         if command == "checklist.add" {
             delegate?.cardDidRequestChecklist(rowID)
         } else {
-            delegate?.card(rowID, didRequestCommand: command)
+            delegate?.card(rowID, didRequestCommand: command, from: sender)
         }
     }
     @objc private func openTemplate() { delegate?.cardDidRequestTemplate(rowID) }
@@ -673,6 +945,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     func textDidChange(_ notification: Notification) {
         delegate?.card(rowID, didChangeNotes: notesView.string)
+    }
+
+    /// 备注停止编辑（离开备注）时重新识别链接；打字时 isAutomaticLinkDetectionEnabled 已经在识别。
+    func textDidEndEditing(_ notification: Notification) {
+        detectLinks()
+    }
+
+    /// 点链接：用默认程序打开网址、发邮件（Things 一样）。
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
+        guard let url else { return false }
+        NSWorkspace.shared.open(url)
+        return true
     }
 
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -751,10 +1036,12 @@ final class NotesScrollView: NSScrollView {
     }
 }
 
-/// 清单项的输入框：回车或失焦提交；粘贴多行时交给 onPaste，转成多个清单项（§5.19）。
-/// Tab / ⇧Tab 交给 onTab（卡片按 cardTabOrder 走），返回 false 时照常。
+/// 清单项的输入框：失焦提交，回车交给 onReturn（没有时也是提交）；粘贴多行时交给 onPaste，转成多个清单项（§5.19）。
+/// 空的时候按 ⌫ 交给 onDeleteEmpty。Tab / ⇧Tab 交给 onTab（卡片按 cardTabOrder 走），返回 false 时照常。
 final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
     var onCommit: ((String) -> Void)?
+    var onReturn: ((String) -> Void)?
+    var onDeleteEmpty: (() -> Void)?
     var onPaste: ((String) -> Bool)?
     var onTab: ((_ backwards: Bool) -> Bool)?
 
@@ -774,7 +1061,11 @@ final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
         if textView.hasMarkedText() { return false }
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            onCommit?(stringValue)
+            if let onReturn { onReturn(stringValue) } else { onCommit?(stringValue) }
+            return true
+        case #selector(NSResponder.deleteBackward(_:)) where stringValue.isEmpty && textView.string.isEmpty:
+            guard let onDeleteEmpty else { return false }
+            onDeleteEmpty()
             return true
         case #selector(NSResponder.insertTab(_:)):
             return onTab?(false) ?? false

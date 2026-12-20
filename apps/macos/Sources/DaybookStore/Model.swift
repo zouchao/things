@@ -44,6 +44,11 @@ public struct LocalDay: Hashable, Comparable, Sendable, CustomStringConvertible 
         LocalDay(Self.calendar.date(byAdding: .day, value: days, to: date)!)
     }
 
+    /// 从这天到 `other` 有几天（`other` 在前时为负）。
+    public func days(until other: LocalDay) -> Int {
+        Self.calendar.dateComponents([.day], from: date, to: other.date).day ?? 0
+    }
+
     public func adding(months: Int) -> LocalDay {
         LocalDay(Self.calendar.date(byAdding: .month, value: months, to: date)!)
     }

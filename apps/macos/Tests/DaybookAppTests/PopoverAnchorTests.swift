@@ -176,9 +176,9 @@ final class PopoverAnchorTests: XCTestCase {
         main.window?.layoutIfNeeded()
         settleExpansion()  // 等展开动画走完：动画中途读到的按钮位置和弹窗记下的锚点不是同一时刻
         let card = try cell(ids[1], main, table)
-        XCTAssertFalse(card.whenChip.isHidden, "precondition: the card shows its date")
+        XCTAssertFalse(card.whenRow.isHidden, "precondition: the card shows its date row")
         main.handler.perform("when.jump_start")
-        assertRect(main.lastPopoverAnchorForTesting?.rect, card.whenChip.convert(card.whenChip.bounds, to: table), "the date chip")
+        assertRect(main.lastPopoverAnchorForTesting?.rect, card.whenRow.convert(card.whenRow.bounds, to: table), "the date row")
         // 没有日期的卡片：日历图标。
         main.list.expandCard(ids[0])
         main.window?.layoutIfNeeded()
@@ -187,6 +187,28 @@ final class PopoverAnchorTests: XCTestCase {
         main.handler.perform("when.jump_start")
         assertRect(main.lastPopoverAnchorForTesting?.rect, plain.addWhenButton.convert(plain.addWhenButton.bounds, to: table),
                    "the calendar icon")
+    }
+
+    /// E1：卡片里有日期时日期单独一行（list-inbox.jpg）。点 When 那一行打开 Jump Start，挂在那一行下面；
+    /// 点截止日那一行打开截止日选择，挂在截止日那一行下面。
+    func testClickingTheCardsDateRowsHangsTheirPickersBelowThoseRows() throws {
+        let (main, store, ids, table) = try open(in: .anytime)
+        try store.setWhen([ids[1]], .on(LocalDay(year: 2026, month: 12, day: 18), evening: false))
+        try store.setDeadline([ids[1]], LocalDay(year: 2026, month: 12, day: 24))
+        main.list.expandCard(ids[1])
+        main.window?.layoutIfNeeded()
+        settleExpansion()  // 等展开动画走完：动画中途读到的按钮位置和弹窗记下的锚点不是同一时刻
+        let card = try cell(ids[1], main, table)
+        card.whenRow.button.performClick(nil)
+        XCTAssertEqual(main.isPopoverOpenForTesting, .jumpStart)
+        assertRect(main.lastPopoverAnchorForTesting?.rect, card.whenRow.convert(card.whenRow.bounds, to: table), "the When row")
+        XCTAssertEqual(main.lastPopoverAnchorForTesting?.edge, .maxY)
+        card.deadlineRow.button.performClick(nil)
+        XCTAssertEqual(main.isPopoverOpenForTesting, .deadline)
+        assertRect(main.lastPopoverAnchorForTesting?.rect, card.deadlineRow.convert(card.deadlineRow.bounds, to: table), "the deadline row")
+        // 从键盘来的截止日命令也挂在截止日那一行。
+        main.handler.perform("deadline.set")
+        assertRect(main.lastPopoverAnchorForTesting?.rect, card.deadlineRow.convert(card.deadlineRow.bounds, to: table), "⇧⌘D")
     }
 
     func testAButtonSourceIsForgottenAfterItsCommand() throws {

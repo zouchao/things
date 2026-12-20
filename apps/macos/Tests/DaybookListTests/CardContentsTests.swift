@@ -58,6 +58,7 @@ final class CardContentsTests: XCTestCase {
 
         let after = try card(c, a)
         XCTAssertFalse(after.checklistStack.isHidden, "clicking it shows the first item field")
+        XCTAssertNotNil(after.pendingChecklist, "a new, still empty item")
         XCTAssertTrue(after.addChecklistButton.isHidden, "and the icon goes away")
         XCTAssertGreaterThan(c.tableForTesting.rect(ofRow: c.modelForTesting.rows.firstIndex { $0.id == a }!).height,
                              collapsedHeight, "the card grows to fit the field")
@@ -96,10 +97,10 @@ final class CardContentsTests: XCTestCase {
 
         c.expandCard(b)
         let set = try card(c, b)
-        XCTAssertTrue(set.addWhenButton.isHidden, "a date is set: its chip, no icon")
-        XCTAssertTrue(set.addDeadlineButton.isHidden, "a deadline is set: its chip, no icon")
-        XCTAssertFalse(set.whenChip.isHidden)
-        XCTAssertFalse(set.deadlineChip.isHidden)
+        XCTAssertTrue(set.addWhenButton.isHidden, "a date is set: its own row, no icon")
+        XCTAssertTrue(set.addDeadlineButton.isHidden, "a deadline is set: its own row, no icon")
+        XCTAssertFalse(set.whenRow.isHidden)
+        XCTAssertFalse(set.deadlineRow.isHidden)
     }
 
     func testTheCardIsTallEnoughForItsContents() throws {

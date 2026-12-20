@@ -73,7 +73,7 @@ final class CardLayoutTests: XCTestCase {
         cell.layoutSubtreeIfNeeded()
         let visible = table.rect(ofRow: row)
         for (name, view) in [("title", cell.titleField as NSView), ("notes", cell.notesView.enclosingScrollView!),
-                             ("checklist", cell.checklistStack), ("deadline", cell.deadlineChip)] {
+                             ("checklist", cell.checklistStack), ("deadline", cell.deadlineRow)] {
             let inTable = view.convert(view.bounds, to: table)
             XCTAssertTrue(visible.contains(inTable), "\(name) \(inTable) is inside the visible row \(visible)")
         }

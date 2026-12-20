@@ -1,6 +1,6 @@
-// 用户报告（对照 Things 的截图）：卡片里的清单没对齐 —— 复选框和文字在备注文字的左边，
-// 新建那一格的「清单项」又在另一个位置；复选框是系统的方形蓝框，Things 是圆的。
-// Things 的清单：蓝色描边的圆形复选框在左边的空白里，文字和备注文字左对齐，每项下面一条很淡的分隔线。
+// 用户报告（对照 Things 的截图）：卡片里的清单没对齐；复选框是系统的方形蓝框，Things 是圆的。
+// Things 的清单：蓝色描边的圆形复选框在备注文字下面（圆的左边和备注文字对齐，在卡片里缩进，不在任务复选框那一栏），
+// 文字跟在圆后面，每项下面一条很淡的分隔线（从文字起点画起）。没有常驻的「清单项」空行（E1）。
 // 位置按实际画出来的字形量（渲染成位图找第一列有墨的像素），不按控件的 frame 猜。
 
 import AppKit
@@ -54,47 +54,36 @@ final class ChecklistDesignTests: XCTestCase {
         return nil
     }
 
-    func testChecklistTextAndTheNewItemPlaceholderStartWhereTheNotesTextStarts() throws {
+    func testTheRoundCheckboxesSitUnderTheNotesTextAndTheItemTextFollowsThem() throws {
         let (_, _, cell) = try expandedCard()
         let notesX = try XCTUnwrap(inkX(cell.notesView, in: cell), "notes text drawn")
         XCTAssertEqual(cell.checklistRows.count, 3)
+        let checkboxColumn = cell.checkbox.convert(cell.checkbox.bounds, to: cell)
         for (i, row) in cell.checklistRows.enumerated() {
-            // 划掉的项：删除线从文字起点画起，比字形的墨早一点，按输入框的位置比（和没划掉的一样）。
-            if i == 1 {
-                XCTAssertEqual(row.field.convert(row.field.bounds, to: cell).minX,
-                               cell.checklistRows[0].field.convert(cell.checklistRows[0].field.bounds, to: cell).minX, accuracy: 0.5)
-                continue
-            }
-            let x = try XCTUnwrap(inkX(row.field, in: cell), "item \(i) drawn")
-            XCTAssertEqual(x, notesX, accuracy: 0.5, "item \(i) text starts at the notes text")
-        }
-        XCTAssertEqual(cell.newChecklistField.stringValue, "")
-        let placeholderX = try XCTUnwrap(inkX(cell.newChecklistField, in: cell), "placeholder drawn")
-        XCTAssertEqual(placeholderX, notesX, accuracy: 0.5, "the 清单项 placeholder starts at the notes text too")
-        // 备注文字和标题文字也对齐（标题输入框的 frame + 单元格内边距）。
-        let title = cell.titleField.convert(cell.titleField.bounds, to: cell)
-        XCTAssertEqual(title.minX + ChecklistRowView.fieldTextInset, cell.notesTextX, accuracy: 0.5, "notes under the title text")
-        // 和计算出的文字起点一致（备注的 textContainerInset + lineFragmentPadding）。
-        XCTAssertEqual(cell.checklistTextX, cell.notesTextX, accuracy: 0.5)
-    }
-
-    func testTheRoundCheckboxSitsInTheGutterLeftOfTheText() throws {
-        let (_, _, cell) = try expandedCard()
-        let textX = cell.notesTextX
-        for row in cell.checklistRows {
+            let circle = row.box.convert(row.box.circleRect, to: cell)
+            XCTAssertEqual(circle.minX, cell.notesTextX, accuracy: 0.5, "item \(i): the circle starts under the notes text")
+            XCTAssertGreaterThan(circle.minX, checkboxColumn.maxX, "item \(i): indented in the card, not in the task-checkbox gutter")
             let box = row.box.convert(row.box.bounds, to: cell)
-            XCTAssertLessThanOrEqual(box.maxX, textX, "the checkbox is left of the text")
             XCTAssertGreaterThanOrEqual(box.width, 24, "hit area at least 24×24 (WCAG 2.5.8)")
             XCTAssertGreaterThanOrEqual(box.height, 24)
             let field = row.field.convert(row.field.bounds, to: cell)
             XCTAssertEqual(box.midY, field.midY, accuracy: 1, "checkbox centred on its text line")
+            if i == 1 { continue }  // 划掉的项：删除线比字形的墨早一点
+            let x = try XCTUnwrap(inkX(row.field, in: cell), "item \(i) drawn")
+            XCTAssertGreaterThan(x, circle.maxX + 4, "item \(i): text right after the circle")
+            XCTAssertLessThan(x, circle.maxX + 12, "item \(i): and not far from it")
         }
-        // 新建那一格左边也有一个空心圆。
-        let ghost = cell.newChecklistRow.circleRect
-        let first = cell.checklistRows[0].box
-        let firstCircle = first.convert(first.circleRect, to: cell)
-        let ghostInCell = cell.newChecklistRow.convert(ghost, to: cell)
-        XCTAssertEqual(ghostInCell.midX, firstCircle.midX, accuracy: 0.5, "the new-item circle lines up with the item circles")
+        XCTAssertGreaterThan(try XCTUnwrap(cell.checklistTextX), notesX + 14, "the item text is further right than the notes text")
+        // 备注文字和标题文字也对齐（标题输入框的 frame + 单元格内边距）。
+        let title = cell.titleField.convert(cell.titleField.bounds, to: cell)
+        XCTAssertEqual(title.minX + ChecklistRowView.fieldTextInset, cell.notesTextX, accuracy: 0.5, "notes under the title text")
+    }
+
+    func testNoStandingEmptyItemRowOnceAChecklistExists() throws {
+        let (_, _, cell) = try expandedCard()
+        XCTAssertNil(cell.pendingChecklist, "no trailing empty 清单项 field")
+        XCTAssertEqual(cell.checklistStack.arrangedSubviews.count, 3, "just the three items")
+        XCTAssertEqual(cell.checklistFields.count, 3)
     }
 
     func testTheCheckboxIsACheckboxToAccessibilityWithTheItemTitle() throws {
@@ -214,7 +203,7 @@ final class ChecklistDesignTests: XCTestCase {
             XCTAssertTrue(view.drawsSeparator)
             let line = view.convert(view.separatorRect, to: cell)
             XCTAssertEqual(line.height * (cell.window?.backingScaleFactor ?? 1), 1, accuracy: 0.01, "1px")
-            XCTAssertEqual(line.minX, cell.notesTextX, accuracy: 0.5, "starts at the text")
+            XCTAssertEqual(line.minX, try XCTUnwrap(cell.checklistTextX), accuracy: 0.5, "starts at the item text")
             XCTAssertEqual(view.convert(view.bounds, to: cell).maxX, line.maxX, accuracy: 0.5, "runs to the trailing edge")
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let drawn = resolved(view.separatorColor, appearance)
@@ -224,7 +213,6 @@ final class ChecklistDesignTests: XCTestCase {
                 XCTAssertGreaterThan(drawn.alphaComponent, 0.2, "\(appearance): still visible")
             }
         }
-        XCTAssertFalse(cell.newChecklistRow.drawsSeparator, "no line under the new-item field")
         // 真的画出来了：底边一像素有颜色，线的左边（复选框那一栏）没有
         let first = try XCTUnwrap(cell.checklistRows[0].field.superview as? ChecklistRowView)
         let rep = render(first, .aqua)
@@ -242,36 +230,35 @@ final class ChecklistDesignTests: XCTestCase {
         for row in cell.checklistRows {
             XCTAssertEqual(row.field.superview!.frame.height, TaskListModel.checklistRowHeight, accuracy: 0.5)
         }
-        XCTAssertEqual(cell.newChecklistRow.frame.height, TaskListModel.checklistRowHeight, accuracy: 0.5)
-        XCTAssertEqual(cell.checklistStack.frame.height, 4 * TaskListModel.checklistRowHeight, accuracy: 0.5)
+        XCTAssertEqual(cell.checklistStack.frame.height, 3 * TaskListModel.checklistRowHeight, accuracy: 0.5,
+                       "one row per item, no extra new-item row")
         XCTAssertEqual(c.modelForTesting.expandedChecklistRows, 3)
     }
 
     // MARK: 行为
 
-    func testTabGoesTitleNotesEachItemTheNewItemFieldThenTheIcons() throws {
+    func testTabGoesTitleNotesEachItemThenTheIcons() throws {
         let (c, _, cell) = try expandedCard()
         let fields = cell.checklistRows.map { $0.field as NSView }
-        XCTAssertEqual(Array(cell.cardTabOrder.prefix(6)), [cell.titleField, cell.notesView] + fields + [cell.newChecklistField])
+        XCTAssertEqual(Array(cell.cardTabOrder.prefix(5)), [cell.titleField, cell.notesView] + fields)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 600), styleMask: [.titled],
                               backing: .buffered, defer: true)
         window.contentView = c.view
         XCTAssertTrue(cell.textView(cell.notesView, doCommandBy: #selector(NSResponder.insertTab(_:))))
-        let expected: [NSView] = fields + [cell.newChecklistField]
-        let after = cell.cardTabOrder[6]
-        for (i, field) in expected.enumerated() {
+        let after = cell.cardTabOrder[5]
+        for (i, field) in fields.enumerated() {
             let current = try XCTUnwrap(field as? PasteAwareTextField)
             XCTAssertNotNil(current.currentEditor(), "step \(i): editing \(current.stringValue)")
             let editor = try XCTUnwrap(current.currentEditor() as? NSTextView)
             XCTAssertTrue(current.control(current, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))))
         }
-        XCTAssertTrue(window.firstResponder === after, "after the new-item field: \(after)")
-        // ⇧Tab 从新建那一格回到最后一项
-        XCTAssertTrue(window.makeFirstResponder(cell.newChecklistField))
-        let editor = try XCTUnwrap(cell.newChecklistField.currentEditor() as? NSTextView)
-        XCTAssertTrue(cell.newChecklistField.control(cell.newChecklistField, textView: editor,
-                                                     doCommandBy: #selector(NSResponder.insertBacktab(_:))))
-        XCTAssertNotNil(cell.checklistRows[2].field.currentEditor())
+        XCTAssertTrue(window.firstResponder === after, "after the last item: \(after)")
+        // ⇧Tab 从最后一项回到上一项
+        XCTAssertTrue(window.makeFirstResponder(cell.checklistRows[2].field))
+        let editor = try XCTUnwrap(cell.checklistRows[2].field.currentEditor() as? NSTextView)
+        XCTAssertTrue(cell.checklistRows[2].field.control(cell.checklistRows[2].field, textView: editor,
+                                                          doCommandBy: #selector(NSResponder.insertBacktab(_:))))
+        XCTAssertNotNil(cell.checklistRows[1].field.currentEditor())
     }
 
     func testReturnRenamesBlurWithoutAChangeWritesNothingAndAnEmptyTitleDeletes() throws {

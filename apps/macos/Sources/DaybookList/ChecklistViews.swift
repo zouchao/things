@@ -1,5 +1,5 @@
-// 卡片里的清单项（ui-design §5.2，对照 Things 3）：左边一栏放圆形复选框，文字和备注文字左对齐，
-// 每项下面一条很淡的分隔线。颜色全部来自 Theme，在 draw 里按当时的外观解析（不存 cgColor）。
+// 卡片里的清单项（ui-design §5.2，对照 Things 3）：圆形复选框的左边和备注文字对齐，文字跟在圆后面，
+// 每项下面一条很淡的分隔线，悬停时右端有拖动把手。颜色全部来自 Theme，在 draw 里按当时的外观解析（不存 cgColor）。
 
 import AppKit
 
@@ -80,26 +80,34 @@ final class ChecklistCheckbox: NSButton {
     override func accessibilityValue() -> Any? { isOn ? 1 : 0 }
 }
 
-/// 一行清单：左边一栏（复选框或新建那一格的空心圆），右边输入框，底下一条淡线（从文字起点到右边）。
+/// 一行清单：左边一栏放圆形复选框（正在新建的那一项画空心圆），右边输入框，悬停时右端出现拖动把手 ☰，
+/// 底下一条淡线（从文字起点到右边）。圆的左边和备注文字对齐（Things 一样），文字紧跟在圆后面。
 final class ChecklistRowView: NSView {
     /// 复选框那一栏的宽度。
     static let gutter: CGFloat = 24
+    /// 圆离这一栏左边的距离：清单栈往左挪这么多，圆的左边就和备注文字对齐。
+    static let circleInset: CGFloat = (gutter - ChecklistCheckbox.diameter) / 2
     /// NSTextField 的文字离它自己 frame 左边的距离（单元格的内边距）。
     static let fieldTextInset: CGFloat = 2
     /// 文字离这一行左边的距离。
     static let textInset: CGFloat = gutter + fieldTextInset
     static let separatorAlpha: CGFloat = 0.7
+    static let handleWidth: CGFloat = 16
 
     let box: ChecklistCheckbox?
     let field: NSTextField
+    /// 拖动把手（只有已存在的项有）。
+    let handle: ChecklistDragHandle?
     var drawsSeparator = true { didSet { needsDisplay = true } }
+    private(set) var isHovering = false
 
     init(box: ChecklistCheckbox?, field: NSTextField) {
         self.box = box
         self.field = field
+        handle = box == nil ? nil : ChecklistDragHandle()
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
-        for view in [box, field].compactMap({ $0 }) as [NSView] {
+        for view in [box, field, handle].compactMap({ $0 }) as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -107,16 +115,23 @@ final class ChecklistRowView: NSView {
             heightAnchor.constraint(equalToConstant: TaskListModel.checklistRowHeight),
             // 输入框的对齐矩形比 frame 窄（左右各缩进 alignmentRectInsets）：让 frame 从这一栏右边开始。
             field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.gutter + field.alignmentRectInsets.left),
-            field.trailingAnchor.constraint(equalTo: trailingAnchor),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ]
-        if let box {
+        if let box, let handle {
+            handle.isHidden = true
             constraints += [
                 box.leadingAnchor.constraint(equalTo: leadingAnchor),
                 box.centerYAnchor.constraint(equalTo: centerYAnchor),
                 box.widthAnchor.constraint(equalToConstant: Self.gutter),
                 box.heightAnchor.constraint(equalToConstant: Self.gutter),
+                handle.trailingAnchor.constraint(equalTo: trailingAnchor),
+                handle.centerYAnchor.constraint(equalTo: centerYAnchor),
+                handle.widthAnchor.constraint(equalToConstant: Self.handleWidth),
+                handle.heightAnchor.constraint(equalToConstant: Self.gutter),
+                field.trailingAnchor.constraint(equalTo: handle.leadingAnchor, constant: -4),
             ]
+        } else {
+            constraints.append(field.trailingAnchor.constraint(equalTo: trailingAnchor))
         }
         NSLayoutConstraint.activate(constraints)
     }
@@ -124,10 +139,27 @@ final class ChecklistRowView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// 悬停：把手出现（Things 一样，平时不显示）。
+    func setHovering(_ hovering: Bool) {
+        isHovering = hovering
+        handle?.isHidden = !hovering
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        guard handle != nil else { return }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovering(true) }
+    override func mouseExited(with event: NSEvent) { setHovering(false) }
+
     /// 圆的位置（和复选框里的圆一样）。新建那一格在这里画空心圆。
     var circleRect: NSRect {
         let d = ChecklistCheckbox.diameter
-        return NSRect(x: (Self.gutter - d) / 2, y: (bounds.height - d) / 2, width: d, height: d)
+        return NSRect(x: Self.circleInset, y: (bounds.height - d) / 2, width: d, height: d)
     }
 
     /// 分隔线：1 像素高，贴着底边。
@@ -140,7 +172,7 @@ final class ChecklistRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if box == nil {
-            // 新建那一格：空心圆，比真的复选框淡。
+            // 正在新建的那一项：空心圆，比真的复选框淡。
             ChecklistCheckbox.drawCircle(in: circleRect, on: false, color: Theme.controlBorder.withAlphaComponent(0.45))
         }
         guard drawsSeparator else { return }

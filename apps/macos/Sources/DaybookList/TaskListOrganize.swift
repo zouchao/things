@@ -210,8 +210,8 @@ extension TaskListController {
     /// 无条件重读当前展开行的清单（数据变了时，refresh 调用）。
     func reloadCardChecklist() {
         let expanded = modelForTesting.expandedID
-        // 换了一张卡（或收起）：清单图标的「已点过」不带过去。
-        if expanded != checklistOwner { checklistRequested = false }
+        // 换了一张卡（或收起）：正在新建的清单项不带过去。
+        if expanded != checklistOwner { checklistPending = nil }
         checklistOwner = expanded
         // 备注框的高度也跟着展开的那一行（和它的草稿）走
         measureNotes()
@@ -225,9 +225,10 @@ extension TaskListController {
         setChecklistRows(checklistItems.count)
     }
 
-    /// 卡片里显示几行清单：没有清单项、也没点过清单图标时不显示（nil）；否则每项一行加新建那一格。
+    /// 卡片里显示几行清单：每项一行，正在新建的那一项也占一行；一行都没有时不显示（nil）。
     func checklistRowsToShow(_ count: Int) -> Int? {
-        count == 0 && !checklistRequested ? nil : count
+        let n = count + (checklistPending == nil ? 0 : 1)
+        return n == 0 ? nil : n
     }
 
     func configureChecklist(in cell: TaskCellView) {
@@ -236,9 +237,18 @@ extension TaskListController {
             return
         }
         syncCardChecklist()
-        cell.checklistRequested = checklistRequested
-        cell.configureChecklist(checklistItems)
+        cell.configureChecklist(checklistItems, pending: checklistPending)
+        cell.liveCell = { [weak self] in self?.expandedCell }
+        cell.onPendingChecklistChange = { [weak self] pending in
+            guard let self else { return }
+            checklistPending = pending
+            setChecklistRows(checklistItems.count)
+        }
         cell.onChecklistToggle = { [weak self] id in self?.perform { try self?.organizer?.toggleChecklist(id) } }
+        cell.onChecklistDelete = { [weak self] id in self?.perform { try self?.organizer?.deleteChecklist(id) } }
+        cell.onChecklistMove = { [weak self] id, after, before in
+            self?.perform { try self?.organizer?.moveChecklist(id, after: after, before: before) }
+        }
         cell.onChecklistRename = { [weak self] id, title in
             self?.perform {
                 if title.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -248,21 +258,29 @@ extension TaskListController {
                 }
             }
         }
-        cell.onChecklistAdd = { [weak self] title in self?.addChecklist([title]) }
+        cell.onChecklistAdd = { [weak self] title, after in self?.addChecklist([title], after: after) }
         cell.onPaste = { [weak self] text, target in self?.paste(text, into: target) ?? false }
     }
 
-    /// ⇧⌘C：在打开的任务里新建清单项（先放一个空行，输入后保存）。
+    /// ⇧⌘C 和清单图标：在打开的任务的清单最后新建一项（先放一个空行，输入后保存）。
     public func addChecklistToOpenCard() {
-        guard let id = modelForTesting.expandedID, let row = modelForTesting.rows.firstIndex(where: { $0.id == id }),
-              let cell = tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView else { return }
-        cell.focusNewChecklistItem()
+        expandedCell?.focusNewChecklistItem()
     }
 
-    private func addChecklist(_ titles: [String]) {
-        guard let organizer, let id = modelForTesting.expandedID, !TaskListModel.isPendingID(id) else { return }
+    /// 展开的那一行现在的单元格。
+    var expandedCell: TaskCellView? {
+        guard let id = modelForTesting.expandedID, let row = modelForTesting.rows.firstIndex(where: { $0.id == id }) else { return nil }
+        return tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView
+    }
+
+    /// 新建清单项；`after` 为 nil 放到最后。返回第一项的 ID。
+    @discardableResult
+    private func addChecklist(_ titles: [String], after: String? = nil) -> String? {
+        guard let organizer, let id = modelForTesting.expandedID, !TaskListModel.isPendingID(id) else { return nil }
         commitDraft()
-        perform { try organizer.addChecklist(to: id, titles: titles, after: nil) }
+        var created: String?
+        perform { created = try organizer.addChecklist(to: id, titles: titles, after: after) }
+        return created
     }
 
     /// 粘贴（ui-design §5.19）：清单里多行每行一项；备注里只有带列表符号的多行才转成清单项。
