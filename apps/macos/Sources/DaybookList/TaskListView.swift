@@ -481,14 +481,53 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     func cardDidRequestMove(_ id: TaskID) {
+        lastCommandSource = cell(of: id).map { ("todo.move", $0.moveButton) }
+        defer { lastCommandSource = nil }
         requestMove()
     }
 
     /// 卡片右下角的日期、标签、截止日图标：选中这一项，发和菜单同一条命令（窗口层处理）。
+    /// 命令执行期间记下按下的是哪个图标，弹窗据此挂在它下面（anchorRect(for:)）。
     func card(_ id: TaskID, didRequestCommand command: String) {
         guard model.expandedID == id else { return }
         commitDraft()
+        lastCommandSource = cell(of: id).flatMap { cell in cell.iconButton(command).map { (command, $0) } }
+        defer { lastCommandSource = nil }
         onRequestCommand?(command)
+    }
+
+    // MARK: 弹窗的位置（E2）
+
+    /// 正在执行的、由卡片图标发出的命令和那个图标。命令返回后清掉：之后从键盘来的同一命令挂在选中项上。
+    public private(set) var lastCommandSource: (command: String, view: NSView)?
+
+    /// 命令的弹窗该挂在哪里，像 Things 一样挂在发起它的地方，矩形在返回的视图（表格）坐标里：
+    /// 卡片图标发出的 → 那个图标；有打开的卡片 → 卡片里对应的日期芯片或图标；有选中项 → 第一个选中的行。
+    /// 先把那一行滚进可见区域。没有选中项时返回 nil（窗口挂在列表顶部）。
+    public func anchorRect(for command: String) -> (NSView, NSRect)? {
+        if let source = lastCommandSource, source.command == command, !source.view.isHiddenOrHasHiddenAncestor,
+           source.view.isDescendant(of: table) {
+            return visible(source.view)
+        }
+        guard let first = model.orderedSelection.first, let row = model.rows.firstIndex(where: { $0.id == first }) else { return nil }
+        table.scrollRowToVisible(row)
+        if model.expandedID == first, let cell = cell(of: first),
+           let view = cell.anchorView(for: command), !view.isHiddenOrHasHiddenAncestor {
+            return visible(view)
+        }
+        return (table, table.rect(ofRow: row))
+    }
+
+    private func cell(of id: TaskID) -> TaskCellView? {
+        guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return nil }
+        return table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView
+    }
+
+    private func visible(_ view: NSView) -> (NSView, NSRect) {
+        view.superview?.layoutSubtreeIfNeeded()
+        let rect = view.convert(view.bounds, to: table)
+        table.scrollToVisible(rect)
+        return (table, rect)
     }
 
     /// 清单图标：显示第一格并聚焦。
@@ -833,4 +872,26 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     var modelForTesting: TaskListModel { model }
     var tableForTesting: NSTableView { table }
+}
+
+/// 卡片里弹窗可以挂的地方（E2）。只读卡片已有的视图，不改卡片本身。
+extension TaskCellView {
+    /// 右下角按命令 ID 标识的图标（when.jump_start、tags.edit、deadline.set）。
+    func iconButton(_ command: String) -> NSButton? {
+        [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].first { $0.identifier?.rawValue == command }
+    }
+
+    /// 从键盘或菜单对打开的卡片发命令：日期类挂在日期芯片上（还没有日期时挂在日历图标上），其余挂在各自的图标上。
+    func anchorView(for command: String) -> NSView? {
+        let when: NSView = whenChip.isHidden ? addWhenButton : whenChip
+        switch command {
+        case "when.jump_start", "when.set": return when
+        case "deadline.set": return deadlineChip.isHidden ? addDeadlineButton : deadlineChip
+        case "reminder.set": return reminderChip.isHidden ? when : reminderChip
+        case "repeat.set", "repeat.edit": return repeatChip.isHidden ? when : repeatChip
+        case "tags.edit": return addTagsButton
+        case "todo.move": return moveButton
+        default: return nil
+        }
+    }
 }
