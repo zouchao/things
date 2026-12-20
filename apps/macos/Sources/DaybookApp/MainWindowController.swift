@@ -141,7 +141,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let listFocused = (responder as? NSView).map { $0.isDescendant(of: list.view) } ?? false
         return FocusContext(view: listKind, selectionCount: list.selection.count, listFocused: listFocused,
                             isTextEditing: InputMethodState.isTextEditing(responder),
-                            isComposing: InputMethodState.isComposing(responder), popover: popoverKind)
+                            isComposing: InputMethodState.isComposing(responder), popover: popoverKind,
+                            pasteboardHasItems: handler?.pasteboardHasCopiedItems ?? false)
     }
 
     var listKind: ListKind {

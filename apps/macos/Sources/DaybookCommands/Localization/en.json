@@ -322,6 +322,8 @@
   "settings.external_add": "Allow external add",
   "settings.external_add.note": "Lets daybook:// links and the daybook command add to-dos. Keep it off unless you use them: a web page could otherwise add to-dos.",
   "settings.hotkey": "Quick Entry shortcut:",
+  "settings.hotkey.autofill": "Quick Entry with Autofill:",
+  "settings.hotkey.autofill.note": "In a browser the page title becomes the title and the address goes into the notes; in other apps the selected text is used. The first time, macOS asks whether Daybook may control the browser.",
   "settings.hotkey.clear": "Clear",
   "settings.hotkey.conflict": "%@ is already used by the system or another app. The previous shortcut was kept.",
   "settings.hotkey.first_run": "Choose a shortcut to open Quick Entry from any app, or skip and set it later in Settings.",

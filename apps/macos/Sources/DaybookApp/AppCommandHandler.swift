@@ -134,6 +134,7 @@ public final class AppCommandHandler {
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
+        "edit.copy", "todo.move_copied_here", "quick_add.autofill",
     ]
 
     /// 执行一条命令。
@@ -257,7 +258,10 @@ public final class AppCommandHandler {
         case "app.settings": window?.showSettings()
         case "help.shortcuts": window?.showShortcutHelp()
         case "edit.paste": try paste()
+        case "edit.copy": try copy()
+        case "todo.move_copied_here": try moveCopiedHere()
         case "quick_add.show": showQuickAdd?()
+        case "quick_add.autofill": showAutofill?()
         default:
             break
         }
@@ -335,6 +339,61 @@ public final class AppCommandHandler {
         guard let text = pasteboard.string(forType: .string), let view = window?.currentView, view.allowsCreate else { return }
         let ids = try store.paste(text, in: view, after: selection.last)
         if !ids.isEmpty { list()?.selectIDs(Set(ids)) }
+    }
+
+    // MARK: ⌘C / ⌥⌘V（C5，T26 / T08）
+
+    /// ⌘C：选中项按列表顺序写成纯文本（一行一个标题，项目用它的标题），另加 `app.daybook.ids` 带上 ID。
+    /// 文本框里的 ⌘C 不到这里（分派器交给文本框）。用 ⌘V 粘贴这段文字是新建（C2），⌥⌘V 才是移动。
+    private func copy() throws {
+        let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+        guard !ids.isEmpty else { return }
+        let rows = try ids.map { ($0, try store.task($0).title) }
+        Self.writeCopied(rows, to: pasteboard)
+        list()?.announce(rows.count > 1 ? L10n.format("announce.copied_many", rows.count) : L10n["announce.copied"])
+    }
+
+    /// 写入剪贴板：一个纯文本项（全部标题）+ 每个任务一个 `app.daybook.ids` 项（与拖拽同一种类型）。
+    static func writeCopied(_ rows: [(TaskID, String)], to board: NSPasteboard) {
+        board.clearContents()
+        let text = NSPasteboardItem()
+        text.setString(rows.map(\.1).joined(separator: "\n"), forType: .string)
+        text.setString(rows.map(\.0).joined(separator: "\n"), forType: .daybookIDs)
+        board.writeObjects([text])
+    }
+
+    /// 剪贴板里 ⌘C 拷贝的任务 ID（按拷贝时的顺序）；没有为空。
+    static func copiedIDs(on board: NSPasteboard) -> [TaskID] {
+        (board.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+            .flatMap { $0.split(separator: "\n").map(String.init) }
+    }
+
+    /// ⌥⌘V：把拷贝的任务移到当前列表，和「移动…」同一条核心路径、一次撤销；选中跟着移过来的项。
+    /// 已经不存在（永久删除）的 ID 忽略。日志、垃圾箱、计划、过滤视图不接收（分派器同样置灰）。
+    private func moveCopiedHere() throws {
+        // 和分派器同一条规则：垃圾箱虽然是移动目标（拖进去就是删除），⌥⌘V 不往里放。
+        guard let view = window?.currentView, Self.takesCopiedItems(view), let destination = MoveDestination(view) else { return }
+        let ids = Self.copiedIDs(on: pasteboard).filter { (try? store.task($0)) != nil }
+        guard !ids.isEmpty else { return }
+        if let list = list() {
+            list.move(ids, to: destination)
+            list.selectIDs(Set(ids))
+        } else {
+            try store.move(ids, to: destination)
+        }
+    }
+
+    /// ⌥⌘V 能放进的列表：收件箱、今天、随时、某天、项目、领域。
+    static func takesCopiedItems(_ view: ViewID) -> Bool {
+        switch view {
+        case .inbox, .today, .anytime, .someday, .project, .area: true
+        case .upcoming, .logbook, .trash, .heading, .tag: false
+        }
+    }
+
+    /// 剪贴板里有没有 ⌘C 拷贝的 Daybook 任务（FocusContext 用它决定 ⌥⌘V 是否可用）。
+    public var pasteboardHasCopiedItems: Bool {
+        pasteboard.availableType(from: [.daybookIDs]) != nil
     }
 
     /// 关闭前询问剩余子项（requirements §2.3 末尾）：列表的 ⌘K、⌥⌘K 和复选框都走这里。

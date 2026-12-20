@@ -139,6 +139,42 @@ final class KeyDispatcherTests: XCTestCase {
         XCTAssertEqual(dispatcher.dispatch(char("a", [.command, .shift]), in: listWithOne), .perform("reminder.set", layer: .list))
     }
 
+    // MARK: - C5：拷贝（⌘C）与把拷贝的项移到这里（⌥⌘V）
+
+    func testCommandCCopiesTheListSelectionButStaysTextCopyInAField() {
+        XCTAssertEqual(dispatcher.dispatch(char("c", .command), in: listWithOne), .perform("edit.copy", layer: .list))
+        var none = listWithOne
+        none.selectionCount = 0
+        XCTAssertEqual(dispatcher.dispatch(char("c", .command), in: none), .disabled("edit.copy", reason: .noSelection))
+        var editing = listWithOne
+        editing.isTextEditing = true
+        XCTAssertEqual(dispatcher.dispatch(char("c", .command), in: editing), .text, "in a text field ⌘C is the normal text copy")
+    }
+
+    func testMoveCopiedHereNeedsDaybookItemsAndAListThatTakesThem() {
+        var context = listWithOne
+        context.pasteboardHasItems = true
+        XCTAssertEqual(dispatcher.dispatch(char("v", [.command, .option]), in: context), .perform("todo.move_copied_here", layer: .list))
+        XCTAssertEqual(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), nil)
+        context.selectionCount = 0
+        XCTAssertNil(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), "needs no selection: it moves the copied items")
+
+        context.pasteboardHasItems = false
+        XCTAssertEqual(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), .nothingCopied)
+        XCTAssertEqual(dispatcher.dispatch(char("v", [.command, .option]), in: context),
+                       .disabled("todo.move_copied_here", reason: .nothingCopied))
+
+        context.pasteboardHasItems = true
+        for view: ListKind in [.logbook, .trash, .upcoming, .filtered] {
+            context.view = view
+            XCTAssertEqual(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), .cannotTakeItems, "\(view)")
+        }
+        for view: ListKind in [.inbox, .today, .anytime, .someday, .project, .area] {
+            context.view = view
+            XCTAssertNil(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), "\(view)")
+        }
+    }
+
     // MARK: - 只消费一次
 
     func testEveryBoundChordResolvesToAtMostOneCommand() {

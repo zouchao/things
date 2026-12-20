@@ -90,7 +90,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "create",
       "id": "quick_add.autofill",
       "milestone": "m2",
@@ -134,7 +134,7 @@
     },
     {
       "batch": true,
-      "enabled": false,
+      "enabled": true,
       "group": "edit",
       "id": "edit.copy",
       "milestone": "m2",
@@ -431,7 +431,7 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
       "group": "move",
       "id": "todo.move_copied_here",
       "milestone": "m2",

@@ -89,6 +89,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Quick Entry with Autofill reads the current page title and address from your browser. / 快速添加并自动填充会读取浏览器当前网页的标题和网址。</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

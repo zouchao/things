@@ -40,15 +40,19 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var isComposing: Bool
     /// 最上层弹窗；没有为 nil。
     public var popover: PopoverKind?
+    /// 剪贴板里有 ⌘C 拷贝的 Daybook 任务（`app.daybook.ids`）：⌥⌘V 才可用。
+    public var pasteboardHasItems: Bool
 
     public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
-                isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil) {
+                isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil,
+                pasteboardHasItems: Bool = false) {
         self.view = view
         self.selectionCount = selectionCount
         self.listFocused = listFocused
         self.isTextEditing = isTextEditing
         self.isComposing = isComposing
         self.popover = popover
+        self.pasteboardHasItems = pasteboardHasItems
     }
 
     public var description: String {
@@ -61,6 +65,10 @@ public enum DisabledReason: String, Sendable {
     case noSelection = "no_selection"
     case notBatch = "not_batch"
     case notInThisView = "not_in_this_view"
+    /// ⌥⌘V：剪贴板里没有拷贝的 Daybook 任务。
+    case nothingCopied = "nothing_copied"
+    /// ⌥⌘V：日志、垃圾箱、计划（没有日期可给）和只读的过滤视图不能放入任务。
+    case cannotTakeItems = "cannot_take_items"
 
     public var resourceKey: String { "disabled.\(rawValue)" }
 }
@@ -134,6 +142,10 @@ public struct KeyDispatcher: Sendable {
     }
 
     private func reason(_ spec: CommandSpec, _ context: FocusContext) -> DisabledReason? {
+        if spec.id == "todo.move_copied_here" {
+            if !context.pasteboardHasItems { return .nothingCopied }
+            if Self.cannotTakeItems.contains(context.view) { return .cannotTakeItems }
+        }
         if let views = Self.onlyIn[spec.id], !views.contains(context.view) { return .notInThisView }
         if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
         if spec.requiresSelection {
@@ -156,6 +168,9 @@ public struct KeyDispatcher: Sendable {
         "todo.create_below": [.logbook, .trash],
         "todo.duplicate": [.trash],
     ]
+
+    /// 不能把任务移进来的列表（⌥⌘V）：计划要一个具体日期，移进来时没有可给的。
+    static let cannotTakeItems: Set<ListKind> = [.logbook, .trash, .upcoming, .filtered]
 
     /// 文本框里归文本编辑本身的 ⌘ 组合：撤销重做（UX12）、剪切拷贝粘贴、全选、按词/行移动光标。
     static let textEditingChords: Set<KeyChord> = {

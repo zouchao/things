@@ -322,6 +322,8 @@
   "settings.external_add": "允许外部添加",
   "settings.external_add.note": "允许 daybook:// 链接和 daybook 命令行新建待办。不用时请保持关闭，否则网页可能向你的列表里添加待办。",
   "settings.hotkey": "快速添加快捷键：",
+  "settings.hotkey.autofill": "快速添加并自动填充：",
+  "settings.hotkey.autofill.note": "在浏览器里按下时，网页标题作为标题、网址放进备注；在其他应用里取选中的文字。第一次读浏览器时系统会询问是否允许 Daybook 控制它。",
   "settings.hotkey.clear": "清除",
   "settings.hotkey.conflict": "%@ 已被系统或其他应用占用，保留原来的快捷键。",
   "settings.hotkey.first_run": "选一个快捷键，在任何应用里都能打开快速添加；也可以跳过，以后在设置里再设。",

@@ -33,6 +33,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let quickAdd: QuickAddCoordinator?
     let externalAddToggle = NSButton()
     private let hotKeyLabel = NSTextField(labelWithString: "")
+    /// C5：快速添加并自动填充的全局快捷键（默认 ⌃⌥Space，可改、可清除）。
+    let autofillHotKeyLabel = NSTextField(labelWithString: "")
+    /// 正在录制哪一个：快速添加或自动填充。
+    private var recordingAutofill = false
     private let hotKeyStatus = NSTextField(wrappingLabelWithString: "")
     private var recorder: Any?
     private var tabs: NSTabViewController?
@@ -151,19 +155,37 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let record = NSButton(title: localizer["settings.hotkey.record"], target: self, action: #selector(startRecording))
         let clear = NSButton(title: localizer["settings.hotkey.clear"], target: self, action: #selector(clearHotKey))
         let row = NSStackView(views: [NSTextField(labelWithString: localizer["settings.hotkey"]), hotKeyLabel, record, clear])
+        let recordAutofill = NSButton(title: localizer["settings.hotkey.record"], target: self, action: #selector(startRecordingAutofill))
+        let clearAutofill = NSButton(title: localizer["settings.hotkey.clear"], target: self, action: #selector(clearAutofillHotKey))
+        let autofillRow = NSStackView(views: [NSTextField(labelWithString: localizer["settings.hotkey.autofill"]), autofillHotKeyLabel,
+                                              recordAutofill, clearAutofill])
+        let autofillNote = NSTextField(wrappingLabelWithString: localizer["settings.hotkey.autofill.note"])
+        autofillNote.textColor = .secondaryLabelColor
         hotKeyStatus.textColor = .secondaryLabelColor
         hotKeyStatus.stringValue = localizer["settings.hotkey.note"]
         refreshHotKey()
-        return pane([row, hotKeyStatus])
+        return pane([row, autofillRow, hotKeyStatus, autofillNote])
     }
 
     private func refreshHotKey() {
         hotKeyLabel.stringValue = quickAdd?.binding.combo?.display ?? localizer["settings.hotkey.none"]
         hotKeyLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        autofillHotKeyLabel.stringValue = quickAdd?.autofillBinding.combo?.display ?? localizer["settings.hotkey.none"]
+        autofillHotKeyLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
     }
 
     /// 下一次按键就是新的快捷键；Esc 取消。录制期间本窗口的按键不往下传。
     @objc private func startRecording() {
+        recordingAutofill = false
+        beginRecording()
+    }
+
+    @objc private func startRecordingAutofill() {
+        recordingAutofill = true
+        beginRecording()
+    }
+
+    private func beginRecording() {
         hotKeyStatus.stringValue = localizer["settings.hotkey.recording"]
         recorder = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.recorded(event) }
@@ -178,7 +200,22 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             hotKeyStatus.stringValue = localizer["settings.hotkey.note"]
             return
         }
-        show(quickAdd.binding.record(HotKeyCombo(event: event)))
+        let combo = HotKeyCombo(event: event)
+        if recordingAutofill {
+            showAutofill(quickAdd.autofillBinding.record(combo))
+        } else {
+            show(quickAdd.binding.record(combo))
+        }
+    }
+
+    /// 自动填充键的录制结果；冲突说明和快速添加的一样。
+    func showAutofill(_ outcome: HotKeyBinding.Outcome) {
+        show(outcome)
+    }
+
+    @objc func clearAutofillHotKey() {
+        quickAdd?.autofillBinding.clear()
+        refreshHotKey()
     }
 
     func show(_ outcome: HotKeyBinding.Outcome) {
