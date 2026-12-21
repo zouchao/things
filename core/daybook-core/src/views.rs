@@ -523,7 +523,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             }
             groups
         }
-        ViewKey::System(View::Anytime | View::Someday) => grouped(conn, rows)?,
+        ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v)?,
         ViewKey::System(View::Trash) => {
             rows.sort_by(|a, b| {
                 b.trashed_at
@@ -650,7 +650,11 @@ fn group_order(conn: &Connection) -> Result<HashMap<ListKey, (GroupRank, String)
 
 /// 随时、某天按领域和项目分组（Things 的样子，F1）：先是不属于任何领域或项目的项（没有标题），
 /// 再按侧边栏顺序每个领域、每个项目一组；没有行的领域、项目不出现。组内按 `sort_order`。
-fn grouped(conn: &Connection, mut rows: Vec<Loaded>) -> Result<Vec<Section>, CoreError> {
+fn grouped(
+    conn: &Connection,
+    mut rows: Vec<Loaded>,
+    view: View,
+) -> Result<Vec<Section>, CoreError> {
     sort_rows(&mut rows);
     let order = group_order(conn)?;
     let mut loose = Vec::new();
@@ -661,6 +665,23 @@ fn grouped(conn: &Connection, mut rows: Vec<Loaded>) -> Result<Vec<Section>, Cor
             _ => loose.push(l.row),
         }
     }
+    // 项目不作为一行列在领域组（或最前面的组）里：它由自己的分组标题代表（Things 的 list-anytime.jpg）。
+    // 随时里没有可显示任务的项目不出现；某天里休眠的项目（自己是某天、没有自己的组）照旧是一行，
+    // 像 list-someday.jpg 的「Create Photo Book」。只影响这个分组视图，成员推导和计数不变。
+    let has_group: BTreeSet<String> = groups
+        .keys()
+        .filter_map(|k| match k {
+            ListKey::Project(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    let shown =
+        |r: &ItemRow| r.kind != "project" || (view == View::Someday && !has_group.contains(&r.id));
+    loose.retain(shown);
+    for rows in groups.values_mut() {
+        rows.retain(shown);
+    }
+    groups.retain(|_, rows| !rows.is_empty());
     let mut keys: Vec<ListKey> = groups.keys().cloned().collect();
     keys.sort_by(|a, b| {
         let (ra, rb) = (&order[a].0, &order[b].0);

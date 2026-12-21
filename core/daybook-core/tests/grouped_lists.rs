@@ -103,14 +103,15 @@ fn anytime_groups_by_area_and_project_in_sidebar_order() {
     assert_eq!(
         shape(&w.core, View::Anytime),
         vec![
-            // 不在领域里的项目行和散项在最前面；没有任务的项目（Side Quest）没有自己的组。
-            group("", &["Side Quest", "Get a haircut"]),
-            group("area:Family", &["Vacation in Rome", "Call the plumber"]),
+            // 项目不是一行，只由自己的分组标题代表（list-anytime.jpg 的 Family 组里只有它自己的任务）；
+            // 没有任务的项目（Side Quest）在随时里不出现。
+            group("", &["Get a haircut"]),
+            group("area:Family", &["Call the plumber"]),
             group(
                 "project:Vacation in Rome",
                 &["Visit the Colosseum", "Book flights"]
             ),
-            group("area:Work", &["Prepare Presentation", "Expenses"]),
+            group("area:Work", &["Expenses"]),
             group("project:Prepare Presentation", &["Outline"]),
         ]
     );
@@ -231,10 +232,7 @@ fn dropping_into_another_group_moves_the_item_there_in_one_undo_step() {
     );
     undo(&w.core);
     assert_eq!(row(&w.core, &w.haircut).project_id, None);
-    assert_eq!(
-        shape(&w.core, View::Anytime)[0].1,
-        vec!["Side Quest", "Get a haircut"]
-    );
+    assert_eq!(shape(&w.core, View::Anytime)[0].1, vec!["Get a haircut"]);
 }
 
 #[test]
@@ -253,7 +251,7 @@ fn dropping_into_the_loose_group_takes_the_item_out_of_its_area() {
     assert_eq!((r.area_id, r.project_id), (None, None));
     assert_eq!(
         shape(&w.core, View::Anytime)[0].1,
-        vec!["Side Quest", "Get a haircut", "Call the plumber"]
+        vec!["Get a haircut", "Call the plumber"]
     );
 }
 
@@ -320,14 +318,13 @@ fn creating_below_a_row_joins_that_rows_group() {
         shape(&w.core, View::Anytime)[2].1,
         vec!["Visit the Colosseum", "Pack sunscreen", "Book flights"]
     );
-    // 在领域里的项目行下面新建：进这个领域。
-    let rome_row = w.rome.clone();
+    // 在领域组的任务下面新建：进这个领域。
     let id = run(
         &w.core,
         Command::Create(NewTodo {
             title: "Renew passport".into(),
             target: CreateTarget::Anytime,
-            after: Some(rome_row),
+            after: Some(w.plumber.clone()),
             ..NewTodo::default()
         }),
     )
@@ -340,7 +337,7 @@ fn creating_below_a_row_joins_that_rows_group() {
     );
     assert_eq!(
         shape(&w.core, View::Anytime)[1].1,
-        vec!["Vacation in Rome", "Renew passport", "Call the plumber"]
+        vec!["Call the plumber", "Renew passport"]
     );
 }
 
@@ -353,5 +350,40 @@ fn rows_keep_their_container_title_for_aggregated_lists() {
     assert_eq!(
         today.sections[0].rows[0].container_title.as_deref(),
         Some("Vacation in Rome")
+    );
+}
+
+#[test]
+fn projects_are_group_headers_not_rows_but_stay_members() {
+    let w = world();
+    let anytime = w.core.view(&ViewKey::System(View::Anytime)).unwrap();
+    assert!(
+        anytime.rows().all(|r| r.kind != "project"),
+        "no project rows in grouped Anytime"
+    );
+    // 呈现以外不变：侧栏、成员推导里项目照旧属于随时（只看分组标题也能找到它）。
+    assert_eq!(views_of(&w.core, &w.rome), vec![View::Anytime]);
+    let counts = w.core.sidebar().unwrap().projects;
+    assert!(counts.iter().any(|p| p.id == w.rome && p.open == 2));
+}
+
+#[test]
+fn a_dormant_someday_project_is_a_row_in_its_area_like_things() {
+    // list-someday.jpg：Family 组里「Create Photo Book」是项目行（饼图 + 数量），它的任务跟着休眠。
+    let w = world();
+    set_when(&w.core, &[&w.rome], WhenInput::Someday);
+    assert_eq!(
+        shape(&w.core, View::Someday),
+        vec![group("", &[]), group("area:Family", &["Vacation in Rome"])]
+    );
+    // 某天里有自己任务分组的项目（项目本身随时、任务是某天）：只有分组标题。
+    let w = world();
+    set_when(&w.core, &[&w.flights], WhenInput::Someday);
+    assert_eq!(
+        shape(&w.core, View::Someday),
+        vec![
+            group("", &[]),
+            group("project:Vacation in Rome", &["Book flights"])
+        ]
     );
 }

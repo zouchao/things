@@ -71,10 +71,12 @@ final class GroupedListTests: XCTestCase {
     func testAnytimeShowsLooseItemsThenEachAreaAndProjectAndFoldsLongProjectGroups() throws {
         let w = try world()
         let c = controller(w.store, .anytime)
-        XCTAssertEqual(outline(c), ["理发", "#家庭", "罗马度假", "叫水管工",
+        // 项目不在领域组里列一行：它只由自己的分组标题代表（Things 的 list-anytime.jpg）。
+        XCTAssertEqual(outline(c), ["理发", "#家庭", "叫水管工",
                                     "#罗马度假", "参观斗兽场", "借旅行指南", "订机票", "…显示另外 1 项"])
         XCTAssertEqual(c.modelForTesting.rows[1].section, .container(.area, id: w.family, title: "家庭"))
-        XCTAssertEqual(c.modelForTesting.rows[4].section, .container(.project, id: w.rome, title: "罗马度假"))
+        XCTAssertEqual(c.modelForTesting.rows[3].section, .container(.project, id: w.rome, title: "罗马度假"))
+        XCTAssertFalse(c.modelForTesting.taskRows.contains { $0.id == w.rome }, "the project is not a row")
     }
 
     func testRowsInsideAGroupDropTheContainerLineButAggregatedListsKeepIt() throws {
@@ -202,8 +204,8 @@ final class GroupedListTests: XCTestCase {
         XCTAssertFalse(area.icon.isHidden)
         XCTAssertEqual(area.label.font?.fontDescriptor.symbolicTraits.contains(.bold), true)
         XCTAssertEqual(area.rule.fillColor, Theme.line)
-        XCTAssertEqual(area.accessibilityLabel(), "家庭，领域，2 项")
-        let project = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 4) as? SectionHeaderView)
+        XCTAssertEqual(area.accessibilityLabel(), "家庭，领域，1 项")
+        let project = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 3) as? SectionHeaderView)
         XCTAssertEqual(project.style, .container(.project, "罗马度假"))
         XCTAssertEqual(project.accessibilityLabel(), "罗马度假，项目，4 项")
     }

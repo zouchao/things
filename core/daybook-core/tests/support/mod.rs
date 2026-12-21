@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex};
 
 use daybook_core::{
-    ChangeSet, Command, Core, CreateTarget, ItemRow, ListTarget, ManualClock, NewTodo, View,
-    ViewKey, WhenInput,
+    ChangeSet, Command, ContainerKind, Core, CreateTarget, ItemRow, ListTarget, ManualClock,
+    NewTodo, SectionKind, View, ViewKey, WhenInput,
 };
 
 /// 默认本地日（ui-design.md §11：每例独立，默认 2026-12-18）。
@@ -129,16 +129,16 @@ pub fn undo(core: &Core) -> daybook_core::Outcome {
 }
 
 /// 任务出现在哪些系统视图：逐个真实查询，不看内部推导函数。
+/// 随时、某天里有自己分组的项目不再是一行，由它的分组标题代表（F1）：也算出现。
 pub fn views_of(core: &Core, id: &str) -> Vec<View> {
     View::ALL
         .into_iter()
         .filter(|v| {
-            core.view(&ViewKey::System(*v))
-                .unwrap()
-                .rows()
-                .filter(|r| r.id == id)
-                .count()
-                > 0
+            let result = core.view(&ViewKey::System(*v)).unwrap();
+            result.rows().any(|r| r.id == id)
+                || result.sections.iter().any(|s| {
+                    matches!(&s.kind, SectionKind::Container { kind: ContainerKind::Project, id: p, .. } if p == id)
+                })
         })
         .collect()
 }

@@ -26,7 +26,7 @@
     {
       "view": "anytime",
       "expect_sections": [
-        { "kind": "plain", "rows": [{ "id": "$p", "kind": "project" }] },
+        { "kind": "plain", "rows": [] },
         { "kind": "project", "container_id": "$p", "container_title": "旧项目", "rows": [{ "id": "$a", "container_title": "旧项目" }] }
       ]
     },
