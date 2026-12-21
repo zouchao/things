@@ -710,6 +710,45 @@ fn grouped(
     Ok(sections)
 }
 
+/// 按所属分组、保持输入顺序（「重复」列表，I4）：先是不属于领域和项目的行（普通组，可能为空），
+/// 再按侧边栏顺序每个领域、项目一组。
+pub(crate) fn group_by_container(
+    conn: &Connection,
+    rows: Vec<ItemRow>,
+) -> Result<Vec<Section>, CoreError> {
+    let order = group_order(conn)?;
+    let mut loose = Vec::new();
+    let mut groups: HashMap<ListKey, Vec<ItemRow>> = HashMap::new();
+    for row in rows {
+        match group_of(&row) {
+            Some(key) if order.contains_key(&key) => groups.entry(key).or_default().push(row),
+            _ => loose.push(row),
+        }
+    }
+    let mut keys: Vec<ListKey> = groups.keys().cloned().collect();
+    keys.sort_by(|a, b| {
+        let (ra, rb) = (&order[a].0, &order[b].0);
+        ra.0.cmp(&rb.0)
+            .then(ra.1.cmp(&rb.1))
+            .then(ra.2.total_cmp(&rb.2))
+            .then_with(|| a.cmp(b))
+    });
+    let mut sections = plain(loose);
+    for key in keys {
+        let rows = groups.remove(&key).unwrap_or_default();
+        let title = order[&key].1.clone();
+        let (kind, id) = match key {
+            ListKey::Area(id) => (ContainerKind::Area, id),
+            ListKey::Project(id) | ListKey::Heading(id) => (ContainerKind::Project, id),
+        };
+        sections.push(Section {
+            kind: SectionKind::Container { kind, id, title },
+            rows,
+        });
+    }
+    Ok(sections)
+}
+
 /// 项目里未归档、未删除的分组标题，按 `sort_order`。
 fn headings_of(conn: &Connection, project: &str) -> Result<Vec<(String, String)>, CoreError> {
     let mut stmt = conn.prepare_cached(

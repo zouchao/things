@@ -37,6 +37,17 @@
       "batch": false,
       "enabled": true,
       "group": "create",
+      "id": "repeat.new_todo",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": false,
+      "resource_key": "command.repeat.new_todo",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "create",
       "id": "project.create",
       "milestone": "m1",
       "requirement": "T07",

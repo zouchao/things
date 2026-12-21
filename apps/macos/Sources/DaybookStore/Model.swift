@@ -100,6 +100,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case heading(String)
     /// 全应用范围的标签过滤视图（快速查找的标签结果，ui-design.md §5.13），只读。
     case tag(String)
+    /// 「重复」列表（Quick Find 的 repeating，I4）：全部重复模板，按领域、项目分组，暂停的在最后。只读。
+    case repeating
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -117,6 +119,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .area(let id): "area:\(id)"
         case .heading(let id): "heading:\(id)"
         case .tag(let id): "tag:\(id)"
+        case .repeating: "repeating"
         }
     }
 
@@ -124,6 +127,10 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     public init?(key: String) {
         if let system = Self.system.first(where: { $0.description == key }) {
             self = system
+            return
+        }
+        if key == "repeating" {
+            self = .repeating
             return
         }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
@@ -140,14 +147,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag: false
+        case .upcoming, .logbook, .trash, .tag, .repeating: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag: false
+        case .logbook, .trash, .tag, .repeating: false
         default: true
         }
     }
@@ -208,6 +215,8 @@ public struct TaskRow: Hashable, Sendable {
     public var reminderTime: String? = nil
     /// 项目行的进度（H2：某天里的项目行画饼图、右边灰色的剩余数）；任务行为 nil。
     public var projectProgress: ProjectProgress? = nil
+    /// 模板的下一次出现日（I4）：只在「重复」列表里有值，行首的灰色日期「9月2日」「周四」。
+    public var nextAppear: LocalDay? = nil
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
@@ -265,6 +274,8 @@ public struct TaskSection: Hashable, Sendable {
         case heading(id: String, title: String)
         /// 随时、某天里的一个领域或项目（F1，Things 的分组）。拖进来 = 移到这个领域或项目。
         case container(ContainerKind, id: String, title: String)
+        /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
+        case paused
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -289,6 +300,7 @@ public struct TaskSection: Hashable, Sendable {
         case .heading(let id, _): "heading:\(id)"
         case .container(.area, let id, _): "area:\(id)"
         case .container(.project, let id, _): "project:\(id)"
+        case .paused: "paused"
         }
     }
 }
@@ -324,7 +336,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag: return nil
+        case .upcoming, .logbook, .heading, .tag, .repeating: return nil
         }
     }
 }

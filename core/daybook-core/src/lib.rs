@@ -666,6 +666,14 @@ impl Core {
         repeat::templates(self.store.conn(), self.today()?)
     }
 
+    /// 「重复」列表（Quick Find 的 repeating，I4）：模板按领域、项目分组，组内按下一次出现日，
+    /// 暂停和等待中的在最后的 `SectionKind::Paused` 组。行的 `repeat.next_appear` 是下一次出现日。
+    pub fn repeating_list(&self) -> Result<ViewResult, CoreError> {
+        Ok(ViewResult {
+            sections: repeat::repeating_list(self.store.conn(), self.today()?)?,
+        })
+    }
+
     /// RepeatPicker 的实时预览（T14）：固定日程接下来最多 4 次的出现日与截止日；
     /// 完成后模式一次：假设今天完成，下一份的日期。规则不合法返回 `invalid_argument`。
     pub fn repeat_preview(&self, spec: &RepeatSpec) -> Result<Vec<RepeatPreview>, CoreError> {

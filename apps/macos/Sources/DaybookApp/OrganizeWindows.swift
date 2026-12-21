@@ -498,6 +498,8 @@ final class ListTitleView: NSView {
     /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
     let more = NSButton()
     var onMore: ((NSView) -> Void)?
+    /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
+    let repeatIcon = NSImageView()
 
     static let height: CGFloat = 40
 
@@ -513,7 +515,11 @@ final class ListTitleView: NSView {
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [icon, pie, label, more] as [NSView] {
+        repeatIcon.image = NSImage(systemSymbolName: "arrow.clockwise.circle.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: ListIcon.titleSize - 4, weight: .regular))
+        repeatIcon.contentTintColor = Theme.repeatArrow
+        repeatIcon.isHidden = true
+        for view in [icon, pie, label, more, repeatIcon] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -532,6 +538,8 @@ final class ListTitleView: NSView {
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
+            repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
         noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
         withIconLeading = labelAfterIcon
@@ -553,7 +561,8 @@ final class ListTitleView: NSView {
         pie.fraction = progress ?? 0
         more.isHidden = !isProject
         more.setAccessibilityLabel(L10n["project.menu"])
-        let hasIcon = icon.icon != nil
+        repeatIcon.isHidden = view != .repeating
+        let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
         setAccessibilityElement(true)

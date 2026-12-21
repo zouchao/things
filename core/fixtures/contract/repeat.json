@@ -1,6 +1,6 @@
 {
   "name": "repeat",
-  "description": "C1 重复样例（requirements §2.4、UX17、UX18）。固定日程：每周一，12 月 14 日设置，离线到 28 日一次补齐 21、28 两份（积压不跳过），重复唤醒和重启不再生成，改期 21 日那份后也不重生；计划视图预测从 1 月 4 日起，跳过 1 月 11 日后不再预测；提前完成 1 月 4 日再撤销，预测回来，到日只生成一份。完成后模式：每 7 天，完成生成下一份，撤销同组回滚，隔两天再完成按完成日重算。",
+  "description": "C1 重复样例（requirements §2.4、UX17、UX18）。固定日程：每周一，12 月 14 日设置，离线到 28 日一次补齐 21、28 两份（积压不跳过），重复唤醒和重启不再生成，改期 21 日那份后也不重生；计划视图预测从 1 月 4 日起，跳过 1 月 11 日后不再预测；提前完成 1 月 4 日再撤销，预测回来，到日只生成一份。完成后模式：每 7 天，完成生成下一份，撤销同组回滚，隔两天再完成按完成日重算。I4：每月第三个周二加每月最后一个工作日（两条日期规则、BYSETPOS），改成每年 3 月 15 日加每年 2 月最后一个周五（BYMONTH）。",
   "clock": { "day": "2026-12-14", "time": "09:00" },
   "steps": [
     { "system_event": "launch", "expect_report": { "day_changed": true, "generated": [] } },
@@ -102,6 +102,26 @@
       "view": "upcoming",
       "expect_rows_where": { "repeat_template_id": "$w" },
       "expect_dates": ["2027-01-13"]
+    },
+    {
+      "do": { "command": "todo.create", "title": "月度结算", "target": "anytime" },
+      "save_created_as": "m"
+    },
+    {
+      "do": { "command": "repeat.set", "id": "$m", "mode": "schedule", "rrule": "FREQ=MONTHLY;BYDAY=3TU\nFREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1" }
+    },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_template_id": "$m" },
+      "expect_dates": ["2027-01-19", "2027-01-29", "2027-02-16", "2027-02-26", "2027-03-16", "2027-03-31"]
+    },
+    {
+      "do": { "command": "repeat.edit", "id": "$m", "mode": "schedule", "rrule": "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15\nFREQ=YEARLY;BYMONTH=2;BYDAY=-1FR" }
+    },
+    {
+      "view": "upcoming",
+      "expect_rows_where": { "repeat_template_id": "$m" },
+      "expect_dates": ["2027-02-26", "2027-03-15"]
     }
   ]
 }

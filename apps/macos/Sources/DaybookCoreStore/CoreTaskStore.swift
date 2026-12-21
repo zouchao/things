@@ -50,6 +50,11 @@ public final class CoreTaskStore: TaskStore {
 
     public func query(_ view: ViewID) throws -> ViewResult {
         if case .tag = view { return try page(view, filter: ListFilter()).result }
+        if view == .repeating {
+            let today = self.today
+            let sections = try Self.wrap { try core.repeatingList() }
+            return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
+        }
         let sections = try Self.wrap { try core.view(key: view.description) }
         let today = self.today
         return ViewResult(view: view, title: try title(of: view), sections: sections.map { Self.section($0, today: today) })
@@ -390,6 +395,8 @@ public final class CoreTaskStore: TaskStore {
         revision = max(revision, change.revision)
         var views = Set(change.views.compactMap(ViewID.init(key:)))
         views.formUnion(change.lists.compactMap(ViewID.init(key:)))
+        // 「重复」列表没有自己的视图键：重复命令和跨日（DayClock 生成副本）都会通知计划视图。
+        if views.contains(.upcoming) { views.insert(.repeating) }
         let storeChange = StoreChange(revision: change.revision, ids: Set(change.ids), views: views)
         for (_, listener) in listeners { listener(storeChange) }
     }
@@ -435,6 +442,7 @@ public final class CoreTaskStore: TaskStore {
         case "heading": .heading(id: s.headingId ?? "", title: s.headingTitle ?? "")
         case "area": .container(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "project": .container(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
+        case "paused": .paused
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })
@@ -459,6 +467,7 @@ public final class CoreTaskStore: TaskStore {
                           headingID: r.headingId)
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime
+        row.nextAppear = r.nextAppear.flatMap(LocalDay.init)
         if r.kind == "project" {
             row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
         }

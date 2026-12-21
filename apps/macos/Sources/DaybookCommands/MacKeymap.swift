@@ -144,6 +144,7 @@ public struct MacKeymap: Sendable {
         "todo.reorder": "drag and drop with neighbour IDs; ⌘↑/⌘↓ are todo.move_up/down",
         "when.set": "a date picked in Jump Start or a drop on an Upcoming day/month; no key of its own",
         "deadline.clear": "the clear button in the deadline picker; no key in §7",
+        "repeat.new_todo": "File menu only, like Things (File › New Repeating To-Do has no shortcut)",
         "repeat.edit": "⇧⌘R on a template or copy opens the same RepeatPicker; menu item; no key in §7",
         "repeat.pause": "template card and row menu (ui-design §5.7); no key in §7",
         "repeat.resume": "template card and row menu (ui-design §5.7); no key in §7",

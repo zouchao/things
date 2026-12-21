@@ -473,6 +473,17 @@ fn scopes_follow_the_dispatch_layers() {
     );
 }
 
+/// I4：文件 › 新建重复任务（Things 的 File › New Repeating To-Do）：新建一项并打开重复对话框，
+/// 不需要选中项，放在「新建」分组（文件菜单）。
+#[test]
+fn new_repeating_todo_is_a_create_command() {
+    let spec = commands::find("repeat.new_todo").expect("repeat.new_todo");
+    assert_eq!(spec.group.as_str(), "create");
+    assert_eq!(spec.scope, Scope::Window);
+    assert!(!spec.requires_selection && !spec.batch);
+    assert!(spec.is_enabled());
+}
+
 fn catalog_json() -> Value {
     let commands: Vec<Value> = commands::catalog()
         .iter()

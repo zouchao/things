@@ -86,6 +86,11 @@ final class CatalogConsistencyTests: XCTestCase {
                 XCTAssertTrue(found.isEmpty, "\(spec.id) is not enabled yet but is in the menu")
                 continue
             }
+            // 「修改重复规则」就是「重复…」（Things 只有一项），不单独放进菜单。
+            if CommandMenuBuilder.notInMenu.contains(spec.id) {
+                XCTAssertTrue(found.isEmpty, "\(spec.id) is folded into another menu item")
+                continue
+            }
             XCTAssertEqual(found.count, 1, "\(spec.id) should appear exactly once")
             guard let item = found.first else { continue }
             XCTAssertEqual(item.title, Localizer(languages: ["en"])[spec.resourceKey])

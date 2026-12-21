@@ -132,7 +132,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
-        list.onOpenTemplate = { [weak self] id in self?.handlerReveal(id) }
+        list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
+        list.onRevealCopy = { [weak self] id in self?.handlerReveal(id) }
+        // I2 的行菜单：每一项和菜单栏用同一套可用条件（I4：副本、重复项目里的任务的「重复…」置灰）。
+        list.isCommandEnabled = { [weak self] id in
+            guard let self else { return true }
+            return self.dispatcher.disabledReason(for: id, in: self.focusContext) == nil
+        }
         sidebar.onError = { [weak self] in self?.report($0) }
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
@@ -148,10 +154,27 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public var focusContext: FocusContext {
         let responder = window?.firstResponder
         let listFocused = (responder as? NSView).map { $0.isDescendant(of: list.view) } ?? false
-        return FocusContext(view: listKind, selectionCount: list.selection.count, listFocused: listFocused,
-                            isTextEditing: InputMethodState.isTextEditing(responder),
-                            isComposing: InputMethodState.isComposing(responder), popover: popoverKind,
-                            pasteboardHasItems: handler?.pasteboardHasCopiedItems ?? false)
+        var context = FocusContext(view: listKind, selectionCount: list.selection.count, listFocused: listFocused,
+                                   isTextEditing: InputMethodState.isTextEditing(responder),
+                                   isComposing: InputMethodState.isComposing(responder), popover: popoverKind,
+                                   pasteboardHasItems: handler?.pasteboardHasCopiedItems ?? false)
+        context.repeatUnavailable = repeatUnavailable(for: list.selection)
+        context.selectionIsAllTemplates = !list.selection.isEmpty
+            && list.selection.allSatisfy { (try? store.task($0))?.repeatBadge?.isTemplate == true }
+        context.isRepeatingList = currentView == .repeating
+        return context
+    }
+
+    /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
+    public func repeatUnavailable(for ids: [TaskID]) -> RepeatUnavailable? {
+        guard let id = ids.first else { return nil }
+        if CoreTaskStore.forecastKey(id) != nil { return .repeatCopy }
+        guard let row = try? store.task(id) else { return nil }
+        if row.repeatBadge?.isCopy == true { return .repeatCopy }
+        if case .project(let p) = row.container, (try? store.task(p))?.repeatBadge?.isTemplate == true {
+            return .insideRepeatingProject
+        }
+        return nil
     }
 
     var listKind: ListKind {
@@ -165,7 +188,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
-        case .tag: .filtered
+        case .tag, .repeating: .filtered
         }
     }
 
@@ -438,30 +461,43 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
-    /// ⇧⌘R：没有重复时设置，已有时修改；模板另可创建下一份、暂停/恢复（§5.7）。
-    public func pickRepeat(for id: TaskID) {
+    /// ⇧⌘R：没有重复时设置，已有时修改（Things 的 Repeat 对话框）。创建下一份、暂停、恢复、停止在模板卡片的
+    /// 规则菜单里（I4）。`onCancel`：新建重复任务时取消对话框，要把刚建的空任务撤掉。
+    public func pickRepeat(for id: TaskID) { pickRepeat(for: id, onCancel: nil) }
+
+    func pickRepeat(for id: TaskID, onCancel: (() -> Void)?) {
         let existing = try? store.repeatRule(id)
         let picker = RepeatPickerController(localizer: localizer, store: store, existing: existing) { [weak self] result in
             guard let self else { return }
             self.closePopover()
-            guard let result else { return }
+            guard let result else {
+                self.onRepeatSet = nil
+                onCancel?()
+                return
+            }
             do {
                 switch result {
                 case .set(let setting):
                     if existing == nil { try self.store.setRepeat(id, setting) } else { try self.store.editRepeat(id, setting) }
+                    let after = self.onRepeatSet
+                    self.onRepeatSet = nil
+                    after?()
                 case .remove:
                     if self.confirmStopRepeat() { try self.store.stopRepeat([id]) }
-                case .createNext: try self.store.createNextOccurrence(id)
-                case .pause: try self.store.pauseRepeat([id])
-                case .resume: try self.store.resumeRepeat([id])
                 }
             } catch { self.report(error) }
         }
-        present(picker, kind: .repeatPicker, size: NSSize(width: 340, height: 380))
+        lastRepeatPicker = picker
+        present(picker, kind: .repeatPicker, size: picker.preferredSize)
+        picker.onResize = { [weak self] size in self?.popover?.contentSize = size }
     }
+
+    /// 最近打开的 RepeatPicker（测试读它的控件）。
+    private(set) weak var lastRepeatPicker: RepeatPickerController?
 
     /// 停止前说明：模板转普通项，已生成的副本保留（§5.7）。
     public func confirmStopRepeat() -> Bool {
+        if let confirmStopOverride { return confirmStopOverride() }
         let alert = NSAlert()
         alert.messageText = localizer["repeat.stop_confirm"]
         alert.addButton(withTitle: localizer["command.repeat.stop"])
@@ -532,6 +568,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .upcoming: .project("\u{0}upcoming")
         case .logbook: .project("\u{0}logbook")
         case .heading(let id), .tag(let id): .project("\u{0}\(id)")
+        case .repeating: .project("\u{0}repeating")
         }
     }
 
@@ -611,6 +648,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     private var currentTitle: String {
         if ViewID.system.contains(currentView) { return localizer["view.\(currentView.description)"] }
+        if currentView == .repeating { return localizer["jump.repeating"] }
         return (try? store.query(currentView).title) ?? ""
     }
 
@@ -686,7 +724,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .tomorrow: show(.upcoming)
             case .allProjects: show(.anytime)
             case .loggedProjects: show(.logbook)
-            case .deadlines, .repeating: show(.upcoming) // 过滤视图随 C3
+            case .deadlines: show(.upcoming) // 过滤视图随 C3
+            case .repeating: show(.repeating)
             }
         case .tag(let id): show(.tag(id))
         case .continueSearch(let query): handler.continueSearch(query)
@@ -702,6 +741,44 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         default: row.isInToday ? .today : .anytime
         }
     }
+
+    /// 副本的「这是重复任务的一份副本」：模板在「重复」列表里（Things），在那里选中它。
+    private func revealTemplate(_ id: TaskID) {
+        show(.repeating)
+        list.selectIDs([id])
+    }
+
+    func jumpForTesting(_ destination: QuickFindDestination) { jump(destination) }
+
+    /// 文件 › 新建重复任务（Things 的 File › New Repeating To-Do）：在当前列表（不能新建时在随时）新建一项，
+    /// 选中它并打开重复对话框。取消对话框就把它撤掉；好了之后打开卡片、选中标题，好改名。
+    public func newRepeatingToDo() {
+        let view: ViewID = currentView.allowsCreate && currentView != .upcoming ? currentView : .anytime
+        do {
+            let id = try store.create(title: localizer["repeat.new_todo_title"], notes: "", in: view, after: nil)
+            if currentView != view { show(view) }
+            list.selectIDs([id])
+            pickRepeat(for: id, onCancel: { [weak self] in
+                guard let self else { return }
+                if self.store.history.undoCommandID == "todo.create" { try? self.store.undo() }
+            })
+            onRepeatSet = { [weak self] in
+                guard let self else { return }
+                if self.currentView != .repeating, (try? self.store.task(id))?.repeatBadge?.isTemplate == true {
+                    self.show(.repeating)
+                }
+                self.list.selectIDs([id])
+                self.list.expandCard(id)
+                self.list.selectTitleInOpenCard()
+            }
+        } catch { report(error) }
+    }
+
+    /// 新建重复任务好了之后做的事（只用一次）。
+    private var onRepeatSet: (() -> Void)?
+
+    /// 测试：停止重复的确认框直接给答案。
+    var confirmStopOverride: (() -> Bool)?
 
     /// 在所属列表里选中一个任务（快速查找、`daybook://show?id=`、外部新建之后）。
     public func reveal(_ id: TaskID) { handlerReveal(id) }

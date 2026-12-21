@@ -33,6 +33,7 @@ public enum RowFormat {
         case .closedOn(let day): monthDay(day)
         case .heading(_, let title): title
         case .container(_, _, let title): title
+        case .paused: L10n["section.paused"]
         }
     }
 
@@ -54,6 +55,13 @@ public enum RowFormat {
         }
         let rows = count == 0 ? L10n["section.empty"] : L10n.format("section.count", count)
         return L10n.format("section.spoken_pair", name, rows)
+    }
+
+    /// 「重复」列表的日期块（Things：「Thu」「Sep 2」）：一周内（明天起 6 天）写星期，今天写「今天」，其余月日。
+    public static func dateChip(_ day: LocalDay, today: LocalDay) -> String {
+        if day == today { return L10n["section.today"] }
+        if day > today, day <= today.adding(days: 6) { return weekday(day) }
+        return monthDay(day)
     }
 
     static func monthDay(_ day: LocalDay) -> String { L10n.format("date.month_day", day.month, day.day) }

@@ -35,14 +35,27 @@ impl Freq {
 
 const WEEKDAYS: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
+/// 一条日期规则（Things 的「＋」添加的一行）：同一频率下的 BY* 部分。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pattern {
+    /// `(序号, 星期几)`：序号 0 表示每周的这一天（WEEKLY，或配 BYSETPOS 的星期几集合），
+    /// ±1…±5 表示当月第 N 个（MONTHLY，YEARLY 配 BYMONTH）。
+    byday: Vec<(i64, i64)>,
+    bymonthday: Vec<i64>,
+    /// 只用于 YEARLY：哪几个月。
+    bymonth: Vec<i64>,
+    /// 只配星期几的集合：当月这些星期几里的第 N 个（-1 = 最后一个），例如最后一个工作日。
+    bysetpos: Option<i64>,
+}
+
 /// 解析后的规则（RFC 5545 子集）。`UNTIL` 含当日；`UNTIL` 与 `COUNT` 互斥。
+/// 规则文本可以有几行（`\n` 分隔），每行一条 RRULE：频率、间隔相同，日期取并集（Things 的
+/// 「每月第三个周二」加「每月 1 日」）。`UNTIL` / `COUNT` 作用于并集。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Rule {
     pub(crate) freq: Freq,
     pub(crate) interval: i64,
-    /// `(序号, 星期几)`：序号 0 表示每周的这一天（只用于 WEEKLY），±1…±5 表示每月第 N 个（MONTHLY）。
-    byday: Vec<(i64, i64)>,
-    bymonthday: Vec<i64>,
+    patterns: Vec<Pattern>,
     pub(crate) until: Option<Day>,
     pub(crate) count: Option<i64>,
 }
@@ -65,145 +78,250 @@ fn parse_until(s: &str) -> Option<Day> {
     ))
 }
 
-impl Rule {
-    pub(crate) fn parse(text: &str) -> Result<Rule, CoreError> {
-        let mut freq = None;
-        let mut interval = None;
-        let mut byday = None;
-        let mut bymonthday = None;
-        let mut until = None;
-        let mut count = None;
-        for part in text.split(';').filter(|p| !p.is_empty()) {
-            let (key, value) = part
-                .split_once('=')
-                .ok_or_else(|| invalid(format!("`{part}` is not KEY=VALUE")))?;
-            let dup = || invalid(format!("`{key}` appears twice in `{text}`"));
-            match key {
-                "FREQ" => {
-                    let f = match value {
-                        "DAILY" => Freq::Daily,
-                        "WEEKLY" => Freq::Weekly,
-                        "MONTHLY" => Freq::Monthly,
-                        "YEARLY" => Freq::Yearly,
-                        _ => return Err(invalid(format!("unsupported FREQ `{value}`"))),
-                    };
-                    if freq.replace(f).is_some() {
-                        return Err(dup());
-                    }
+/// 一行 RRULE 解析出来的东西。
+struct Line {
+    freq: Freq,
+    interval: i64,
+    pattern: Pattern,
+    until: Option<Day>,
+    count: Option<i64>,
+}
+
+fn int_list(value: &str, key: &str, ok: impl Fn(i64) -> bool) -> Result<Vec<i64>, CoreError> {
+    let mut out = Vec::new();
+    for item in value.split(',') {
+        let n = item
+            .parse::<i64>()
+            .ok()
+            .filter(|n| ok(*n))
+            .ok_or_else(|| invalid(format!("{key} `{item}`")))?;
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    Ok(out)
+}
+
+fn parse_line(text: &str) -> Result<Line, CoreError> {
+    let mut freq = None;
+    let mut interval = None;
+    let mut byday = None;
+    let mut bymonthday = None;
+    let mut bymonth = None;
+    let mut bysetpos = None;
+    let mut until = None;
+    let mut count = None;
+    for part in text.split(';').filter(|p| !p.is_empty()) {
+        let (key, value) = part
+            .split_once('=')
+            .ok_or_else(|| invalid(format!("`{part}` is not KEY=VALUE")))?;
+        let dup = || invalid(format!("`{key}` appears twice in `{text}`"));
+        match key {
+            "FREQ" => {
+                let f = match value {
+                    "DAILY" => Freq::Daily,
+                    "WEEKLY" => Freq::Weekly,
+                    "MONTHLY" => Freq::Monthly,
+                    "YEARLY" => Freq::Yearly,
+                    _ => return Err(invalid(format!("unsupported FREQ `{value}`"))),
+                };
+                if freq.replace(f).is_some() {
+                    return Err(dup());
                 }
-                "INTERVAL" => {
-                    let n: i64 = value
-                        .parse()
-                        .ok()
-                        .filter(|n| (1..=999).contains(n))
-                        .ok_or_else(|| invalid(format!("INTERVAL `{value}` is not 1–999")))?;
-                    if interval.replace(n).is_some() {
-                        return Err(dup());
-                    }
+            }
+            "INTERVAL" => {
+                let n: i64 = value
+                    .parse()
+                    .ok()
+                    .filter(|n| (1..=999).contains(n))
+                    .ok_or_else(|| invalid(format!("INTERVAL `{value}` is not 1–999")))?;
+                if interval.replace(n).is_some() {
+                    return Err(dup());
                 }
-                "BYDAY" => {
-                    let mut days = Vec::new();
-                    for item in value.split(',') {
-                        let split = item.len().saturating_sub(2);
-                        let (ord, wd) = item.split_at(split);
-                        let wd = WEEKDAYS
-                            .iter()
-                            .position(|w| *w == wd)
-                            .ok_or_else(|| invalid(format!("BYDAY `{item}`")))?
-                            as i64;
-                        let ord = if ord.is_empty() {
-                            0
-                        } else {
-                            ord.parse::<i64>()
-                                .ok()
-                                .filter(|n| *n != 0 && n.abs() <= 5)
-                                .ok_or_else(|| invalid(format!("BYDAY `{item}`")))?
-                        };
-                        if !days.contains(&(ord, wd)) {
-                            days.push((ord, wd));
-                        }
-                    }
-                    if byday.replace(days).is_some() {
-                        return Err(dup());
-                    }
-                }
-                "BYMONTHDAY" => {
-                    let mut days = Vec::new();
-                    for item in value.split(',') {
-                        let d = item
-                            .parse::<i64>()
+            }
+            "BYDAY" => {
+                let mut days = Vec::new();
+                for item in value.split(',') {
+                    let split = item.len().saturating_sub(2);
+                    let (ord, wd) = item.split_at(split);
+                    let wd = WEEKDAYS
+                        .iter()
+                        .position(|w| *w == wd)
+                        .ok_or_else(|| invalid(format!("BYDAY `{item}`")))?
+                        as i64;
+                    let ord = if ord.is_empty() {
+                        0
+                    } else {
+                        ord.parse::<i64>()
                             .ok()
-                            .filter(|d| *d != 0 && d.abs() <= 31)
-                            .ok_or_else(|| invalid(format!("BYMONTHDAY `{item}`")))?;
-                        if !days.contains(&d) {
-                            days.push(d);
-                        }
-                    }
-                    if bymonthday.replace(days).is_some() {
-                        return Err(dup());
+                            .filter(|n| *n != 0 && n.abs() <= 5)
+                            .ok_or_else(|| invalid(format!("BYDAY `{item}`")))?
+                    };
+                    if !days.contains(&(ord, wd)) {
+                        days.push((ord, wd));
                     }
                 }
-                "UNTIL" => {
-                    let d = parse_until(value)
-                        .ok_or_else(|| invalid(format!("UNTIL `{value}` is not a calendar day")))?;
-                    if until.replace(d).is_some() {
-                        return Err(dup());
-                    }
+                if byday.replace(days).is_some() {
+                    return Err(dup());
                 }
-                "COUNT" => {
-                    let n: i64 = value
-                        .parse()
-                        .ok()
-                        .filter(|n| *n >= 1)
-                        .ok_or_else(|| invalid(format!("COUNT `{value}` is not positive")))?;
-                    if count.replace(n).is_some() {
-                        return Err(dup());
-                    }
+            }
+            "BYMONTHDAY" => {
+                let days = int_list(value, key, |d| d != 0 && d.abs() <= 31)?;
+                if bymonthday.replace(days).is_some() {
+                    return Err(dup());
                 }
-                _ => return Err(invalid(format!("unsupported rule part `{key}`"))),
             }
+            "BYMONTH" => {
+                let months = int_list(value, key, |m| (1..=12).contains(&m))?;
+                if bymonth.replace(months).is_some() {
+                    return Err(dup());
+                }
+            }
+            "BYSETPOS" => {
+                let n: i64 = value
+                    .parse()
+                    .ok()
+                    .filter(|n: &i64| *n != 0 && n.abs() <= 5)
+                    .ok_or_else(|| invalid(format!("BYSETPOS `{value}` is not ±1–5")))?;
+                if bysetpos.replace(n).is_some() {
+                    return Err(dup());
+                }
+            }
+            "UNTIL" => {
+                let d = parse_until(value)
+                    .ok_or_else(|| invalid(format!("UNTIL `{value}` is not a calendar day")))?;
+                if until.replace(d).is_some() {
+                    return Err(dup());
+                }
+            }
+            "COUNT" => {
+                let n: i64 = value
+                    .parse()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| invalid(format!("COUNT `{value}` is not positive")))?;
+                if count.replace(n).is_some() {
+                    return Err(dup());
+                }
+            }
+            _ => return Err(invalid(format!("unsupported rule part `{key}`"))),
         }
-        let freq = freq.ok_or_else(|| invalid(format!("`{text}` has no FREQ")))?;
-        if until.is_some() && count.is_some() {
-            return Err(invalid("UNTIL and COUNT are mutually exclusive"));
+    }
+    let freq = freq.ok_or_else(|| invalid(format!("`{text}` has no FREQ")))?;
+    if until.is_some() && count.is_some() {
+        return Err(invalid("UNTIL and COUNT are mutually exclusive"));
+    }
+    let byday = byday.unwrap_or_default();
+    let bymonthday = bymonthday.unwrap_or_default();
+    let bymonth = bymonth.unwrap_or_default();
+    let plain_days = !byday.is_empty() && byday.iter().all(|(o, _)| *o == 0);
+    let ordinal_days = byday.iter().all(|(o, _)| *o != 0);
+    // BYSETPOS 在一个月里挑：每月，或者每年的一个月份（每年 3 月最后一个工作日）。
+    let one_month = freq == Freq::Monthly || (freq == Freq::Yearly && bymonth.len() == 1);
+    if bysetpos.is_some() && (!one_month || !plain_days || !bymonthday.is_empty()) {
+        return Err(invalid(
+            "BYSETPOS only picks from a set of weekdays within one month such as MO,TU,WE,TH,FR",
+        ));
+    }
+    if !bymonth.is_empty() && freq != Freq::Yearly {
+        return Err(invalid("BYMONTH only applies to FREQ=YEARLY"));
+    }
+    match freq {
+        Freq::Daily if !byday.is_empty() || !bymonthday.is_empty() => {
+            return Err(invalid("FREQ=DAILY takes no BYDAY or BYMONTHDAY"))
         }
-        let byday = byday.unwrap_or_default();
-        let bymonthday = bymonthday.unwrap_or_default();
-        match freq {
-            Freq::Daily | Freq::Yearly if !byday.is_empty() || !bymonthday.is_empty() => {
-                return Err(invalid(format!(
-                    "FREQ={} takes no BYDAY or BYMONTHDAY",
-                    freq.as_str()
-                )))
-            }
-            Freq::Weekly if !bymonthday.is_empty() || byday.iter().any(|(o, _)| *o != 0) => {
-                return Err(invalid("weekly BYDAY takes plain weekdays only"))
-            }
-            Freq::Monthly if !byday.is_empty() && !bymonthday.is_empty() => {
-                return Err(invalid("BYDAY and BYMONTHDAY cannot be combined"))
-            }
-            Freq::Monthly if byday.iter().any(|(o, _)| *o == 0) => {
-                return Err(invalid(
-                    "monthly BYDAY needs an ordinal such as 2TU or -1FR",
-                ))
-            }
-            _ => {}
+        Freq::Yearly if bymonth.is_empty() && (!byday.is_empty() || !bymonthday.is_empty()) => {
+            return Err(invalid("yearly BYDAY or BYMONTHDAY needs a BYMONTH"))
         }
-        Ok(Rule {
-            freq,
-            interval: interval.unwrap_or(1),
+        Freq::Weekly if !bymonthday.is_empty() || !plain_days && !byday.is_empty() => {
+            return Err(invalid("weekly BYDAY takes plain weekdays only"))
+        }
+        Freq::Monthly | Freq::Yearly if !byday.is_empty() && !bymonthday.is_empty() => {
+            return Err(invalid("BYDAY and BYMONTHDAY cannot be combined"))
+        }
+        Freq::Monthly | Freq::Yearly if !ordinal_days && bysetpos.is_none() => {
+            return Err(invalid(
+                "monthly BYDAY needs an ordinal such as 2TU or -1FR",
+            ))
+        }
+        _ => {}
+    }
+    Ok(Line {
+        freq,
+        interval: interval.unwrap_or(1),
+        pattern: Pattern {
             byday,
             bymonthday,
-            until,
-            count,
-        })
+            bymonth,
+            bysetpos,
+        },
+        until,
+        count,
+    })
+}
+
+/// 当月第 `ord` 个星期 `wd`（负数从月末数）；不存在时 None。
+fn nth_weekday(y: i64, m: i64, ord: i64, wd: i64) -> Option<Day> {
+    let dim = days_in_month(y, m);
+    let day = if ord > 0 {
+        let first = Day::from_ymd(y, m, 1)?;
+        1 + (wd - first.weekday()).rem_euclid(7) + 7 * (ord - 1)
+    } else {
+        let last = Day::from_ymd(y, m, dim)?;
+        dim - (last.weekday() - wd).rem_euclid(7) - 7 * (-ord - 1)
+    };
+    Day::from_ymd(y, m, day)
+}
+
+impl Pattern {
+    /// 这一行在某个月里的日期：第 N 个星期几不存在时跳过（§4.8），第 N 天不存在时落到月末。
+    /// `default_day` 是没有 BY* 时用的日子（锚点的日）。
+    fn days_in(&self, y: i64, m: i64, default_day: i64) -> Vec<Day> {
+        let dim = days_in_month(y, m);
+        if let Some(pos) = self.bysetpos {
+            let set: Vec<i64> = self.byday.iter().map(|(_, w)| *w).collect();
+            let all: Vec<Day> = (1..=dim)
+                .filter_map(|d| Day::from_ymd(y, m, d))
+                .filter(|d| set.contains(&d.weekday()))
+                .collect();
+            let at = if pos > 0 {
+                usize::try_from(pos - 1).ok()
+            } else {
+                all.len()
+                    .checked_sub(usize::try_from(-pos).unwrap_or(usize::MAX))
+            };
+            return at.and_then(|i| all.get(i).copied()).into_iter().collect();
+        }
+        if !self.byday.is_empty() {
+            return self
+                .byday
+                .iter()
+                .filter_map(|&(ord, wd)| nth_weekday(y, m, ord, wd))
+                .collect();
+        }
+        let days = if self.bymonthday.is_empty() {
+            vec![default_day]
+        } else {
+            self.bymonthday.clone()
+        };
+        // 第 N 天不存在时落到当月最后一天；规则不变，下个月照原样算。
+        days.into_iter()
+            .filter_map(|d| {
+                let day = if d > 0 {
+                    d.min(dim)
+                } else {
+                    (dim + 1 + d).max(1)
+                };
+                Day::from_ymd(y, m, day)
+            })
+            .collect()
     }
 
-    /// 规则本身（不含 `UNTIL` / `COUNT`，它们存在单独的列里，design.md §4.8）。
-    pub(crate) fn canonical(&self) -> String {
-        let mut s = format!("FREQ={}", self.freq.as_str());
-        if self.interval != 1 {
-            s.push_str(&format!(";INTERVAL={}", self.interval));
+    fn canonical(&self, head: &str) -> String {
+        let mut s = head.to_owned();
+        if !self.bymonth.is_empty() {
+            let items: Vec<String> = self.bymonth.iter().map(|m| m.to_string()).collect();
+            s.push_str(&format!(";BYMONTH={}", items.join(",")));
         }
         if !self.byday.is_empty() {
             let mut days = self.byday.clone();
@@ -225,77 +343,128 @@ impl Rule {
             let items: Vec<String> = self.bymonthday.iter().map(|d| d.to_string()).collect();
             s.push_str(&format!(";BYMONTHDAY={}", items.join(",")));
         }
+        if let Some(pos) = self.bysetpos {
+            s.push_str(&format!(";BYSETPOS={pos}"));
+        }
         s
     }
+}
 
-    /// 一个周期里的名义日期，升序；`k` 是第几个周期（0 = 锚点所在周期）。
+impl Rule {
+    pub(crate) fn parse(text: &str) -> Result<Rule, CoreError> {
+        let lines: Vec<&str> = text
+            .split('\n')
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if lines.is_empty() {
+            return Err(invalid(format!("`{text}` has no FREQ")));
+        }
+        let mut rule: Option<Rule> = None;
+        for text in lines {
+            let line = parse_line(text)?;
+            let Some(r) = rule.as_mut() else {
+                rule = Some(Rule {
+                    freq: line.freq,
+                    interval: line.interval,
+                    patterns: vec![line.pattern],
+                    until: line.until,
+                    count: line.count,
+                });
+                continue;
+            };
+            if line.freq != r.freq || line.interval != r.interval {
+                return Err(invalid("all day rules share one FREQ and INTERVAL"));
+            }
+            match (r.until, line.until) {
+                (Some(a), Some(b)) if a != b => {
+                    return Err(invalid("day rules have different UNTIL dates"))
+                }
+                (None, Some(b)) => r.until = Some(b),
+                _ => {}
+            }
+            match (r.count, line.count) {
+                (Some(a), Some(b)) if a != b => {
+                    return Err(invalid("day rules have different COUNT values"))
+                }
+                (None, Some(b)) => r.count = Some(b),
+                _ => {}
+            }
+            if r.until.is_some() && r.count.is_some() {
+                return Err(invalid("UNTIL and COUNT are mutually exclusive"));
+            }
+            if !r.patterns.contains(&line.pattern) {
+                r.patterns.push(line.pattern);
+            }
+        }
+        Ok(rule.expect("at least one line"))
+    }
+
+    /// 规则本身（不含 `UNTIL` / `COUNT`，它们存在单独的列里，design.md §4.8）。几条日期规则各占一行。
+    pub(crate) fn canonical(&self) -> String {
+        let mut head = format!("FREQ={}", self.freq.as_str());
+        if self.interval != 1 {
+            head.push_str(&format!(";INTERVAL={}", self.interval));
+        }
+        self.patterns
+            .iter()
+            .map(|p| p.canonical(&head))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// 一个周期里的名义日期（几条日期规则的并集），升序；`k` 是第几个周期（0 = 锚点所在周期）。
     fn period(&self, anchor: Day, k: i64) -> Vec<Day> {
         let step = k * self.interval;
         let (ay, am, ad) = anchor.ymd();
-        match self.freq {
+        let mut out: Vec<Day> = match self.freq {
             Freq::Daily => vec![anchor.add_days(step)],
             Freq::Weekly => {
                 // 以锚点所在周（周一开始）为第 0 周，只在周序号 % INTERVAL == 0 的周取 BYDAY。
                 let week0 = anchor.add_days(-anchor.weekday());
-                let mut days: Vec<i64> = if self.byday.is_empty() {
-                    vec![anchor.weekday()]
-                } else {
-                    self.byday.iter().map(|(_, w)| *w).collect()
-                };
-                days.sort();
-                days.into_iter()
+                self.patterns
+                    .iter()
+                    .flat_map(|p| {
+                        if p.byday.is_empty() {
+                            vec![anchor.weekday()]
+                        } else {
+                            p.byday.iter().map(|(_, w)| *w).collect()
+                        }
+                    })
                     .map(|w| week0.add_days(7 * step + w))
                     .collect()
             }
             Freq::Monthly => {
                 let months = am - 1 + step;
                 let (y, m) = (ay + months.div_euclid(12), months.rem_euclid(12) + 1);
-                let dim = days_in_month(y, m);
-                let mut out: Vec<Day> = if !self.byday.is_empty() {
-                    // 第 N 个星期几不存在时跳过该月（§4.8），不回落。
-                    self.byday
-                        .iter()
-                        .filter_map(|&(ord, wd)| {
-                            let day = if ord > 0 {
-                                let first = Day::from_ymd(y, m, 1)?;
-                                1 + (wd - first.weekday()).rem_euclid(7) + 7 * (ord - 1)
-                            } else {
-                                let last = Day::from_ymd(y, m, dim)?;
-                                dim - (last.weekday() - wd).rem_euclid(7) - 7 * (-ord - 1)
-                            };
-                            Day::from_ymd(y, m, day)
-                        })
-                        .collect()
-                } else {
-                    let days = if self.bymonthday.is_empty() {
-                        vec![ad]
-                    } else {
-                        self.bymonthday.clone()
-                    };
-                    // 第 N 天不存在时落到当月最后一天；规则不变，下个月照原样算。
-                    days.into_iter()
-                        .filter_map(|d| {
-                            let day = if d > 0 {
-                                d.min(dim)
-                            } else {
-                                (dim + 1 + d).max(1)
-                            };
-                            Day::from_ymd(y, m, day)
-                        })
-                        .collect()
-                };
-                out.sort();
-                out.dedup();
-                out
-            }
-            Freq::Yearly => {
-                // 2 月 29 日在非闰年落到 2 月 28 日。
-                let y = ay + step;
-                Day::from_ymd(y, am, ad.min(days_in_month(y, am)))
-                    .into_iter()
+                self.patterns
+                    .iter()
+                    .flat_map(|p| p.days_in(y, m, ad))
                     .collect()
             }
-        }
+            Freq::Yearly => {
+                let y = ay + step;
+                self.patterns
+                    .iter()
+                    .flat_map(|p| {
+                        if p.bymonth.is_empty() {
+                            // 2 月 29 日在非闰年落到 2 月 28 日。
+                            Day::from_ymd(y, am, ad.min(days_in_month(y, am)))
+                                .into_iter()
+                                .collect()
+                        } else {
+                            p.bymonth
+                                .iter()
+                                .flat_map(|m| p.days_in(y, *m, ad))
+                                .collect::<Vec<_>>()
+                        }
+                    })
+                    .collect()
+            }
+        };
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// 从锚点起的名义期次，升序，含锚点（如果它本身是期次）。受 `UNTIL` 和 `COUNT` 约束。
@@ -472,6 +641,9 @@ pub struct RepeatInfo {
     pub template_id: String,
     /// 期次键（名义重复日），副本和预测行才有；改期不改变它。
     pub occurrence_date: Option<String>,
+    /// 模板的下一次出现日（「重复」列表行首的灰色日期，I4）；只在 `Core::repeating_list` 里填，
+    /// 暂停、等待中（完成后模式）、没有下一次时为空。
+    pub next_appear: Option<String>,
 }
 
 /// 一条重复规则的当前值。
@@ -528,6 +700,7 @@ pub(crate) fn info(
             rule_id,
             template_id: id.to_owned(),
             occurrence_date: None,
+            next_appear: None,
         });
     }
     Some(RepeatInfo {
@@ -535,6 +708,7 @@ pub(crate) fn info(
         rule_id: rule_id?,
         template_id: template_id.unwrap_or_default(),
         occurrence_date: occurrence,
+        next_appear: None,
     })
 }
 
@@ -1536,6 +1710,7 @@ pub(crate) fn add_forecasts(
                 rule_id: row.id.clone(),
                 template_id: row.template_id.clone(),
                 occurrence_date: Some(key.to_string()),
+                next_appear: None,
             }),
             ..template
         };
@@ -1632,6 +1807,55 @@ pub(crate) fn templates(conn: &Connection, today: Day) -> Result<Vec<ItemRow>, C
         .collect();
     rows.sort_by(|a, b| a.title.cmp(&b.title).then_with(|| a.id.cmp(&b.id)));
     Ok(rows)
+}
+
+/// 「重复」列表（I4，Things 的 Repeating）：未回收的模板，分组像随时——先是不属于领域和项目的，
+/// 再按侧栏顺序每个领域、项目一组；组内按下一次出现日（最近的在前），没有下一次的排在组尾。
+/// 暂停的、等待中的（完成后模式等当前副本完成）在最后的「已暂停」组，按标题。
+pub(crate) fn repeating_list(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let mut active: Vec<(Option<Day>, ItemRow)> = Vec::new();
+    let mut paused: Vec<ItemRow> = Vec::new();
+    for mut row in templates(conn, today)? {
+        let Some(info) = row.repeat.as_mut() else {
+            continue;
+        };
+        let rule = load_rule(conn, &info.rule_id)?;
+        match (rule.state, rule.mode) {
+            (RepeatState::Active, RepeatMode::Schedule) => {
+                let next = next_unconsumed(conn, &rule)?.map(|k| rule.appear(k));
+                info.next_appear = next.map(|d| d.to_string());
+                active.push((next, row));
+            }
+            (RepeatState::Stopped, _) => {}
+            _ => paused.push(row),
+        }
+    }
+    active.sort_by(|(a, ra), (b, rb)| {
+        (a.is_none(), a)
+            .cmp(&(b.is_none(), b))
+            .then_with(|| ra.title.cmp(&rb.title))
+            .then_with(|| ra.id.cmp(&rb.id))
+    });
+    let mut sections =
+        views::group_by_container(conn, active.into_iter().map(|(_, r)| r).collect())?;
+    if !paused.is_empty() {
+        sections.push(Section {
+            kind: SectionKind::Paused,
+            rows: paused,
+        });
+    }
+    Ok(sections)
+}
+
+/// 游标起第一个尚未消费（没有副本、没被跳过）的名义期次。
+fn next_unconsumed(conn: &Connection, row: &RuleRow) -> Result<Option<Day>, CoreError> {
+    let rule = row.rule()?;
+    for key in keys(row, &rule).take(10_000) {
+        if !consumed(conn, &row.id, key)? {
+            return Ok(Some(key));
+        }
+    }
+    Ok(None)
 }
 
 /// RepeatPicker 的实时预览：固定日程是接下来最多 4 次（出现日与截止日）；
