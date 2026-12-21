@@ -198,6 +198,9 @@ private final class Replayer {
         for (i, (section, want)) in zip(sections, expected).enumerated() {
             XCTAssertEqual(section.kind, want["kind"] as? String, "\(at): section \(i) kind")
             XCTAssertEqual(section.date, want["date"] as? String, "\(at): section \(i) date")
+            // F1：领域、项目分组带 container_id / container_title。
+            if let id = want["container_id"] as? String { XCTAssertEqual(section.containerId, resolve(id), "\(at): section \(i) container_id") }
+            if let title = want["container_title"] as? String { XCTAssertEqual(section.containerTitle, title, "\(at): section \(i) container_title") }
             let rows = want["rows"] as! [[String: Any]]
             XCTAssertEqual(section.rows.count, rows.count, "\(at): section \(i) rows \(section.rows.map(\.id))")
             for (row, fields) in zip(section.rows, rows) {
@@ -289,6 +292,9 @@ private final class Replayer {
         case "reminder.clear": command = .clearReminder(ids: ids)
         case "repeat.materialise": command = .materialiseOccurrence(id: text("id"), date: text("date"))
         case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
+        case "when.someday": command = .setWhen(ids: ids, when: "someday", date: nil)
+        case "area.create": command = .createArea(title: text("title"))
+        case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))
         case "todo.delete": command = .delete(ids: ids)
         case "todo.restore": command = .restore(ids: ids, to: opt("to"))
         case "todo.log_completed": command = .logCompleted

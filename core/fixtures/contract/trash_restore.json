@@ -25,7 +25,10 @@
     },
     {
       "view": "anytime",
-      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$p", "kind": "project" }, { "id": "$a", "container_title": "旧项目" }] }]
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$p", "kind": "project" }] },
+        { "kind": "project", "container_id": "$p", "container_title": "旧项目", "rows": [{ "id": "$a", "container_title": "旧项目" }] }
+      ]
     },
     {
       "do": { "command": "todo.restore", "ids": ["$b"] },

@@ -32,9 +32,9 @@ use std::sync::{Arc, Mutex};
 use daybook_core::quick_entry::EntryInput;
 use daybook_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use daybook_core::{
-    ChangeSet, Command, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey, ListTarget,
-    LogMode, ManualClock, NewTodo, Outcome, Remaining, RepeatMode, RepeatSpec, Section,
-    SectionKind, Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
+    ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey,
+    ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, Remaining, RepeatMode,
+    RepeatSpec, Section, SectionKind, Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -287,6 +287,19 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             ids: ids(),
             when: WhenInput::Anytime,
         },
+        "when.someday" => Command::SetWhen {
+            ids: ids(),
+            when: WhenInput::Someday,
+        },
+        "area.create" => Command::CreateArea {
+            title: text("title"),
+        },
+        "todo.reorder" => Command::Reorder {
+            ids: ids(),
+            list: order_list(&text("list"))?,
+            after: opt_str(action, "after", aliases),
+            before: opt_str(action, "before", aliases),
+        },
         "todo.delete" => Command::Delete { ids: ids() },
         "todo.restore" => Command::Restore {
             ids: ids(),
@@ -382,6 +395,26 @@ fn create_target(s: &str) -> Result<CreateTarget, String> {
             Some(ListKey::Project(id)) => CreateTarget::Project(id),
             Some(ListKey::Heading(id)) => CreateTarget::Heading(id),
             None => return Err(format!("unknown create target `{s}`")),
+        },
+    })
+}
+
+/// 排序目标（与 FFI 的 `list` 字符串相同）；样例目前只用到随时、某天的分组（F1）。
+fn order_list(s: &str) -> Result<OrderList, String> {
+    let group = |g: &str| match g {
+        "none" => Ok(None),
+        g => list_key(g)
+            .map(Some)
+            .ok_or_else(|| format!("unknown group `{g}`")),
+    };
+    Ok(match s.split_once(':') {
+        Some(("anytime", g)) => OrderList::AnytimeGroup(group(g)?),
+        Some(("someday", g)) => OrderList::SomedayGroup(group(g)?),
+        _ => match s {
+            "anytime" => OrderList::Anytime,
+            "someday" => OrderList::Someday,
+            "inbox" => OrderList::Inbox,
+            _ => return Err(format!("unknown ordered list `{s}`")),
         },
     })
 }
@@ -544,6 +577,10 @@ fn section_kind(kind: &SectionKind) -> (&'static str, Option<&str>) {
         SectionKind::Month(d) => ("month", Some(d)),
         SectionKind::ClosedOn(d) => ("closed_on", Some(d)),
         SectionKind::Heading { .. } => ("heading", None),
+        SectionKind::Container { kind, .. } => match kind {
+            ContainerKind::Area => ("area", None),
+            ContainerKind::Project => ("project", None),
+        },
     }
 }
 
@@ -589,6 +626,17 @@ fn check_sections(expected: &Value, got: &[Section], aliases: &Aliases) -> Resul
                 "section {i} is {kind} {date:?}, expected {} {}",
                 want["kind"], want["date"]
             ));
+        }
+        // F1：领域、项目分组带 `container_id`（可用 `$别名`）和 `container_title`。
+        if let SectionKind::Container { id, title, .. } = &section.kind {
+            for (field, got) in [("container_id", id), ("container_title", title)] {
+                if let Some(w) = want.get(field) {
+                    let w = resolve_value(w, aliases);
+                    if w != got.as_str() {
+                        return Err(format!("section {i} {field} `{got}`, expected {w}"));
+                    }
+                }
+            }
         }
         let rows = want["rows"].as_array().unwrap();
         let got_ids: Vec<&str> = section.rows.iter().map(|r| r.id.as_str()).collect();

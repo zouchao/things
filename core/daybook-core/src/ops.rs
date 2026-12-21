@@ -624,6 +624,18 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
     if let (Some(after), CreateTarget::Project(_)) = (&new.after, &new.target) {
         heading = ctx.item(after)?.row.heading_id;
     }
+    // 随时、某天按领域和项目分组（F1）：在某一组的行下面新建就进那个领域或项目。
+    let mut group = None;
+    if let (Some(after), CreateTarget::Anytime | CreateTarget::Someday) = (&new.after, &new.target)
+    {
+        let row = ctx.item(after)?.row;
+        group = views::group_of(&row);
+        if row.kind == "project" {
+            area = row.area_id;
+        } else {
+            (area, project, heading) = (row.area_id, row.project_id, row.heading_id);
+        }
+    }
     let id = uuid::Uuid::now_v7().to_string();
     ctx.touch(&id)?;
     ctx.conn.execute(
@@ -649,8 +661,8 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
             (CreateTarget::Inbox, _) => Some(OrderList::Inbox),
             (CreateTarget::Today, _) => Some(OrderList::Today),
             (CreateTarget::Evening, _) => Some(OrderList::Evening),
-            (CreateTarget::Anytime, _) => Some(OrderList::Anytime),
-            (CreateTarget::Someday, _) => Some(OrderList::Someday),
+            (CreateTarget::Anytime, _) => Some(OrderList::AnytimeGroup(group)),
+            (CreateTarget::Someday, _) => Some(OrderList::SomedayGroup(group)),
             (CreateTarget::Area(a), _) => Some(OrderList::Area(a.clone())),
             (_, Some(h)) => Some(OrderList::Heading(h.clone())),
             (CreateTarget::Project(p), None) => Some(OrderList::Project(p.clone())),
@@ -922,6 +934,21 @@ fn place(
                             ("evening", Value::Integer(0)),
                         ],
                     )?;
+                }
+            }
+        }
+        OrderList::AnytimeGroup(group) | OrderList::SomedayGroup(group) => {
+            // 从别的组拖进来（F1）：先移到这个领域或项目，再在组内排序。同一个命令、同一个撤销组。
+            for id in ids {
+                let item = ctx.item(id)?;
+                if views::group_of(&item.row) != *group {
+                    let to = match group {
+                        None => ListTarget::NoList,
+                        Some(ListKey::Area(a)) => ListTarget::Area(a.clone()),
+                        Some(ListKey::Project(p)) => ListTarget::Project(p.clone()),
+                        Some(ListKey::Heading(h)) => ListTarget::Heading(h.clone()),
+                    };
+                    move_to(ctx, &item, &to)?;
                 }
             }
         }

@@ -9,8 +9,8 @@ use rusqlite::{params, Connection};
 
 use crate::date::Day;
 use crate::domain::{
-    AreaRow, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section, SectionKind, Sidebar,
-    ViewKey, ViewResult, When,
+    AreaRow, ContainerKind, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section,
+    SectionKind, Sidebar, ViewKey, ViewResult, When,
 };
 use crate::{CoreError, View};
 
@@ -523,6 +523,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             }
             groups
         }
+        ViewKey::System(View::Anytime | View::Someday) => grouped(conn, rows)?,
         ViewKey::System(View::Trash) => {
             rows.sort_by(|a, b| {
                 b.trashed_at
@@ -604,6 +605,86 @@ fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
             rows,
         }))
         .collect()
+}
+
+/// 随时、某天里一行归到哪一组（F1）：项目里的任务归项目，领域里的任务和项目行归领域，
+/// 其余（含不在领域里的项目行）在最前面不带标题的组。
+pub(crate) fn group_of(row: &ItemRow) -> Option<ListKey> {
+    match (&row.project_id, &row.area_id) {
+        (Some(p), _) => Some(ListKey::Project(p.clone())),
+        (None, Some(a)) => Some(ListKey::Area(a.clone())),
+        (None, None) => None,
+    }
+}
+
+/// 分组的排序键：(领域位置，0 = 不在领域里；领域自己 0、它的项目 1；项目的 sort_order)。
+type GroupRank = (usize, u8, f64);
+
+/// 分组的顺序与侧边栏一致：不在领域里的项目，然后每个领域、紧跟着它的项目（各自按 `sort_order`）。
+/// 返回 组 → (排序键, 标题)；已删除的领域、项目不在里面。
+fn group_order(conn: &Connection) -> Result<HashMap<ListKey, (GroupRank, String)>, CoreError> {
+    let mut out = HashMap::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, title FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
+    )?;
+    let areas: Vec<(String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (n, (id, title)) in areas.iter().enumerate() {
+        out.insert(ListKey::Area(id.clone()), ((n + 1, 0, 0.0), title.clone()));
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, title, area_id, sort_order FROM items WHERE kind = 'project' AND deleted_at IS NULL",
+    )?;
+    let projects: Vec<(String, String, Option<String>, f64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    for (id, title, area, sort) in projects {
+        let rank = area
+            .and_then(|a| areas.iter().position(|(x, _)| *x == a))
+            .map_or(0, |n| n + 1);
+        out.insert(ListKey::Project(id), ((rank, 1, sort), title));
+    }
+    Ok(out)
+}
+
+/// 随时、某天按领域和项目分组（Things 的样子，F1）：先是不属于任何领域或项目的项（没有标题），
+/// 再按侧边栏顺序每个领域、每个项目一组；没有行的领域、项目不出现。组内按 `sort_order`。
+fn grouped(conn: &Connection, mut rows: Vec<Loaded>) -> Result<Vec<Section>, CoreError> {
+    sort_rows(&mut rows);
+    let order = group_order(conn)?;
+    let mut loose = Vec::new();
+    let mut groups: HashMap<ListKey, Vec<ItemRow>> = HashMap::new();
+    for l in rows {
+        match group_of(&l.row) {
+            Some(key) if order.contains_key(&key) => groups.entry(key).or_default().push(l.row),
+            _ => loose.push(l.row),
+        }
+    }
+    let mut keys: Vec<ListKey> = groups.keys().cloned().collect();
+    keys.sort_by(|a, b| {
+        let (ra, rb) = (&order[a].0, &order[b].0);
+        ra.0.cmp(&rb.0)
+            .then(ra.1.cmp(&rb.1))
+            .then(ra.2.total_cmp(&rb.2))
+            .then_with(|| a.cmp(b))
+    });
+    // 和项目视图一样总有一个普通组（可能为空）：界面在它的末尾新建，绑定层也不必判空。
+    let mut sections = plain(loose);
+    for key in keys {
+        let rows = groups.remove(&key).unwrap_or_default();
+        let title = order[&key].1.clone();
+        let (kind, id) = match key {
+            ListKey::Area(id) => (ContainerKind::Area, id),
+            ListKey::Project(id) => (ContainerKind::Project, id),
+            ListKey::Heading(id) => (ContainerKind::Project, id),
+        };
+        sections.push(Section {
+            kind: SectionKind::Container { kind, id, title },
+            rows,
+        });
+    }
+    Ok(sections)
 }
 
 /// 项目里未归档、未删除的分组标题，按 `sort_order`。
@@ -733,6 +814,8 @@ pub(crate) fn ordered(
         OrderList::Area(a) => ViewKey::List(ListKey::Area(a.clone())),
         OrderList::Project(p) => ViewKey::List(ListKey::Project(p.clone())),
         OrderList::Heading(h) => ViewKey::List(ListKey::Heading(h.clone())),
+        OrderList::AnytimeGroup(_) => ViewKey::System(View::Anytime),
+        OrderList::SomedayGroup(_) => ViewKey::System(View::Someday),
     };
     if let ViewKey::List(l) = &key {
         ensure_list_exists(conn, l)?;
@@ -755,6 +838,12 @@ pub(crate) fn ordered(
             let mut rows: Vec<Loaded> = rows
                 .into_iter()
                 .filter(|l| !matches!(list, OrderList::Project(_)) || l.row.heading_id.is_none())
+                .filter(|l| match list {
+                    OrderList::AnytimeGroup(g) | OrderList::SomedayGroup(g) => {
+                        group_of(&l.row) == *g
+                    }
+                    _ => true,
+                })
                 .collect();
             sort_rows(&mut rows);
             rows.into_iter()

@@ -1,0 +1,59 @@
+{
+  "name": "grouped_lists",
+  "description": "F1：随时、某天像 Things 一样按领域和项目分组。先是不属于任何领域或项目的项（plain），再按侧边栏顺序每个领域（area）、每个项目（project）一组，分组带 container_id 和 container_title；没有行的项目不出现。组内用 `anytime:<组>` 排序；邻居在别的组是冲突；拖进别的组即移到那个项目，同一撤销组。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "家庭" }, "save_created_as": "fam" },
+    { "do": { "command": "project.create", "title": "罗马度假", "area": "$fam" }, "save_created_as": "rome" },
+    { "do": { "command": "project.create", "title": "空项目" }, "save_created_as": "empty" },
+    { "do": { "command": "todo.create", "title": "理发", "target": "anytime" }, "save_created_as": "hair" },
+    { "do": { "command": "todo.create", "title": "参观斗兽场", "target": "project:$rome" }, "save_created_as": "col" },
+    { "do": { "command": "todo.create", "title": "订机票", "target": "project:$rome" }, "save_created_as": "fly" },
+    { "do": { "command": "todo.create", "title": "叫水管工", "target": "area:$fam" }, "save_created_as": "plumb" },
+    {
+      "view": "anytime",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$empty", "kind": "project" }, { "id": "$hair" }] },
+        { "kind": "area", "container_id": "$fam", "container_title": "家庭", "rows": [{ "id": "$rome", "kind": "project" }, { "id": "$plumb", "container_title": "家庭" }] },
+        { "kind": "project", "container_id": "$rome", "container_title": "罗马度假", "rows": [{ "id": "$col" }, { "id": "$fly" }] }
+      ]
+    },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$fly"], "list": "anytime:project:$rome", "after": null, "before": "$col" }
+    },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$fly"], "list": "anytime:project:$rome", "after": "$hair", "before": null },
+      "expect_error": { "code": "conflict", "retryable": false }
+    },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$hair"], "list": "anytime:project:$rome", "after": "$fly", "before": "$col" },
+      "expect_change": { "ids": ["$hair"], "views": ["anytime"], "lists": ["project:$rome"] }
+    },
+    {
+      "view": "anytime",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$empty" }] },
+        { "kind": "area", "container_id": "$fam", "rows": [{ "id": "$rome" }, { "id": "$plumb" }] },
+        { "kind": "project", "container_id": "$rome", "rows": [{ "id": "$fly" }, { "id": "$hair", "project_id": "$rome" }, { "id": "$col" }] }
+      ]
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.reorder", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "anytime",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$empty" }, { "id": "$hair", "project_id": null }] },
+        { "kind": "area", "container_id": "$fam", "rows": [{ "id": "$rome" }, { "id": "$plumb" }] },
+        { "kind": "project", "container_id": "$rome", "rows": [{ "id": "$fly" }, { "id": "$col" }] }
+      ]
+    },
+    { "do": { "command": "when.someday", "ids": ["$plumb"] } },
+    {
+      "view": "someday",
+      "expect_sections": [
+        { "kind": "plain", "rows": [] },
+        { "kind": "area", "container_id": "$fam", "container_title": "家庭", "rows": [{ "id": "$plumb" }] }
+      ]
+    }
+  ]
+}
