@@ -642,6 +642,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         popover.behavior = .transient
         popover.contentViewController = controller
         popover.contentSize = size
+        // Jump Start、截止日在 Things 里是深色的（浅色外观下也是，I3）。
+        if kind == .jumpStart || kind == .deadline { popover.appearance = NSAppearance(named: .darkAqua) }
         popover.delegate = PopoverCloser.shared
         PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
             if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }

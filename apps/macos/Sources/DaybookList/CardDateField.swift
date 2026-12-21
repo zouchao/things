@@ -159,10 +159,14 @@ final class DateDropdownPanel: NSPanel {
     /// 内容变了（打字后变成建议行）或输入框挪了：按内容大小重新挂在输入框下面。
     func reposition(below anchor: NSView) {
         guard let picker, let parent = anchor.window else { return hide() }
-        picker.view.layoutSubtreeIfNeeded()
-        let size = picker.view.fittingSize
+        // 按内容的大小（打字后只有几行建议，比 Jump Start 矮），不按视图现在的 frame。
+        let size = picker.preferredContentSize
+        picker.view.setFrameSize(size)
         let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        setFrame(NSRect(x: rect.minX, y: rect.minY - 4 - size.height, width: size.width, height: size.height), display: true)
+        // 左边和输入框对齐；放不下时往左挪，不伸出窗口（Things 的下拉列表贴着窗口右边）。
+        let x = min(rect.minX, parent.frame.maxX - 8 - size.width)
+        setFrame(NSRect(x: max(x, parent.frame.minX + 8), y: rect.minY - 4 - size.height, width: size.width, height: size.height),
+                 display: true)
         if self.parent !== parent {
             self.parent?.removeChildWindow(self)
             parent.addChildWindow(self, ordered: .above)

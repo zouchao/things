@@ -110,6 +110,8 @@ final class CardDateFieldTests: XCTestCase {
         type("1 week after mar 10", field)
         XCTAssertEqual(dropdown?.suggestionTexts.first?.title, "周三 3月17日 2027")
         XCTAssertEqual(dropdown?.suggestionTexts.first?.detail, "89 天后")
+        let panel = try XCTUnwrap(main.list.datePanelForTesting)
+        XCTAssertLessThan(panel.frame.height, 80, "the dropdown shrinks to the one suggestion row (\(panel.frame))")
         field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         XCTAssertEqual(try store.task(ids[0]).when, .on(LocalDay(year: 2027, month: 3, day: 17), evening: false))
         let after = try cell(ids[0], main, table)

@@ -103,6 +103,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
+        // 打字时藏起来的选项不占高度：下拉列表缩到只有建议行那么高（Things）。
+        stack.detachesHiddenViews = true
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
@@ -111,7 +113,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            stack.widthAnchor.constraint(equalToConstant: Self.width),
+            // 建议行比 Jump Start 那一列宽时（「周三 3月17日 2027 20:00  89 天后」），整列跟着变宽。
+            stack.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.width),
         ])
         let rowWidth = Self.width - 12
         func row(_ selection: JumpStartModel.Selection, _ key: String, _ symbol: String?, _ tint: NSColor?, id: String,
@@ -133,7 +136,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         suggestionList.isHidden = true
         suggestionList.onPick = { [weak self] i in self?.pickSuggestion(i) }
         suggestionList.onHover = { [weak self] i in self?.highlightSuggestion(i) }
-        suggestionList.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
+        suggestionList.widthAnchor.constraint(greaterThanOrEqualToConstant: rowWidth).isActive = true
         // 截止日也有输入框（I3，Things：⇧⌘D 打「10w」）；嵌入模式的输入框在卡片里。
         if !embedded, mode == .when || hasSuggestions {
             input.placeholderString = localizer[mode == .when ? "jump_start.placeholder" : "date_field.deadline"]
@@ -262,9 +265,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         model.select(selection)
     }
 
+    /// 内容（那一列）的大小。按列本身算：根视图放进弹窗或下拉列表以后，它的 frame 会变成约束，按它算缩不回去。
     private func resize() {
         view.layoutSubtreeIfNeeded()
-        preferredContentSize = view.fittingSize
+        preferredContentSize = view.subviews.first?.fittingSize ?? view.fittingSize
     }
 
     // MARK: 选择
@@ -306,6 +310,15 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         let typing = suggestions != nil
         choices.isHidden = typing
         suggestionList.isHidden = !typing
+        // 藏起来的选项要真的拿出栈，下拉列表才缩到建议行那么高（只设 detachesHiddenViews 时 fittingSize 还按原来的高度）。
+        if let stack = choices.superview as? NSStackView ?? suggestionList.superview as? NSStackView {
+            if typing, stack.arrangedSubviews.contains(choices) {
+                stack.removeArrangedSubview(choices)
+                choices.removeFromSuperview()
+            } else if !typing, !stack.arrangedSubviews.contains(choices) {
+                stack.addArrangedSubview(choices)
+            }
+        }
         if hasSuggestions { previewLabel.isHidden = true }
         let rows: [SuggestionRowsView.Row] = suggestions.map { list in
             list.isEmpty ? [.init(title: localizer["date_field.none"], detail: "", icon: nil)]
@@ -595,7 +608,15 @@ final class SuggestionRowsView: NSView {
     private static let grey = NSColor(white: 0.62, alpha: 1)
 
     override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: CGFloat(rows.count) * Self.rowHeight) }
+    /// 宽度放得下最长的一行：图标、标题、间隔、右边的灰字。
+    override var intrinsicContentSize: NSSize {
+        let widest = rows.map { row -> CGFloat in
+            let title = ceil((row.title as NSString).size(withAttributes: [.font: Self.font]).width)
+            let detail = ceil((row.detail as NSString).size(withAttributes: [.font: Self.detailFont]).width)
+            return 7 + (row.icon == nil ? 0 : 21) + title + 24 + detail + 8
+        }.max() ?? 0
+        return NSSize(width: widest, height: CGFloat(rows.count) * Self.rowHeight)
+    }
 
     private func rowRect(_ i: Int) -> NSRect {
         NSRect(x: 0, y: CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
