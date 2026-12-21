@@ -99,6 +99,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 随时里点过「显示另外 N 项」的分组（`TaskSection.id`），本次会话有效。
     private(set) var expandedGroups: Set<String> = []
     private var draftTimer: Task<Void, Never>?
+    /// 组字期间到达、推迟了的重载（数据变更通知）：组字结束后补上。
+    private var reloadDeferred = false
 
     public private(set) var currentView: ViewID?
     /// ⇧⌘M 或卡片上的移动按钮：由外层打开移动弹窗。
@@ -216,6 +218,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     func refresh() {
         guard let store, let currentView else { return }
+        reloadDeferred = false
         do {
             let (result, tagTitles) = try loadPage(currentView, store: store)
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -236,6 +239,19 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let filtered = tagFilter != nil || { if case .tag = currentView { true } else { false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
+        // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。
+        // 推迟到组字结束：上屏后的停输保存、收起、切列表都会经 commitDraft 补上。
+        if isComposingInCard {
+            reloadDeferred = true
+            return
+        }
+        refresh()
+    }
+
+    /// 组字已经结束、之前推迟了重载：现在补上。
+    private func reloadIfDeferred() {
+        guard reloadDeferred, !isComposingInCard else { return }
+        reloadDeferred = false
         refresh()
     }
 
@@ -334,6 +350,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard let responder = view.window?.firstResponder as? NSView, let row = expandedRowIndex,
               let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
         return responder.isDescendant(of: cell)
+    }
+
+    /// 卡片里的标题或备注正在用输入法组字（有没上屏的组合文字）。
+    private var isComposingInCard: Bool {
+        isEditingInCard && ((view.window?.firstResponder as? NSTextView)?.hasMarkedText() ?? false)
     }
 
     /// 双击或回车展开；再次触发时收起（ui-design.md §5.2）。
@@ -586,6 +607,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func commitDraft() {
         draftTimer?.cancel()
         if let edit = model.saveDraft() { submit(edit) }
+        reloadIfDeferred()
     }
 
     private func submit(_ edit: TaskEdit) {
@@ -594,6 +616,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             if edit.isNew {
                 // 第一次有内容才入库（UX01：空白新建不存、不占撤销）。
                 let id = try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                // 正在编辑的单元格还带着占位 ID：组字期间重载推迟了、或变更通知晚到时它不会被重建，
+                // 之后的输入按占位 ID 交来会被当成别的行丢掉（上屏的字不进草稿）。先记下它，入库后换成真实 ID。
+                let editing = cell(of: edit.id)
                 // create 会同步发出变更通知，重查可能已把真实行带进表格，同一任务就有占位行和真实行两行。
                 // adopt 保留用户正在编辑的占位行、删掉重复的真实行。只告诉表格删了那一行：
                 // 不能 reloadData——它会重建正在编辑的单元格，打断输入、把已输入的文字整段选中。
@@ -601,6 +626,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                 if let removed = model.adopt(pending: edit.id, as: id) {
                     table.removeRows(at: IndexSet(integer: removed), withAnimation: [])
                 }
+                if editing?.rowID == edit.id { editing?.rowID = id }
             } else {
                 try store.edit(edit.id, title: edit.title, notes: edit.notes)
             }
