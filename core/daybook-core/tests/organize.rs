@@ -1476,3 +1476,55 @@ fn creating_a_tag_for_the_selection_applies_it_in_one_undo_step() {
     assert_eq!(err.code(), ErrorCode::NotFound);
     assert!(core.tags().unwrap().is_empty(), "nothing is left behind");
 }
+
+#[test]
+fn new_project_from_the_move_dialog_takes_the_selection_in_one_undo_step() {
+    let (core, _) = core();
+    let a = inbox_todo(&core, "a");
+    let b = anytime(&core, "b");
+    let out = run(
+        &core,
+        Command::CreateProjectWith {
+            title: "  Build a treehouse ".into(),
+            ids: vec![a.clone(), b.clone()],
+        },
+    );
+    let project = out.created_id().unwrap();
+    let p = row(&core, &project);
+    assert_eq!(p.kind, "project");
+    assert_eq!(p.title, "Build a treehouse");
+    assert_eq!(p.area_id, None, "Things puts the new project in no area");
+    assert_eq!(row(&core, &a).project_id.as_deref(), Some(project.as_str()));
+    assert_eq!(row(&core, &b).project_id.as_deref(), Some(project.as_str()));
+    assert_eq!(
+        row(&core, &a).when,
+        daybook_core::When::Anytime,
+        "leaves the inbox"
+    );
+    assert!(out.change().ids.contains(&a), "moved rows are reported");
+    assert!(!core
+        .view(&ViewKey::System(View::Inbox))
+        .unwrap()
+        .sections
+        .iter()
+        .any(|s| !s.rows.is_empty()));
+    assert_eq!(core.history().undo_label(), Some("project.create"));
+    run(&core, Command::Undo);
+    assert!(
+        core.sidebar().unwrap().projects.is_empty(),
+        "the project goes away with the same undo"
+    );
+    assert_eq!(row(&core, &a).project_id, None);
+    assert_eq!(row(&core, &a).when, daybook_core::When::Inbox);
+    let err = core
+        .execute(Command::CreateProjectWith {
+            title: "x".into(),
+            ids: vec![a.clone(), "missing".into()],
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::NotFound);
+    assert!(
+        core.sidebar().unwrap().projects.is_empty(),
+        "nothing is left behind"
+    );
+}

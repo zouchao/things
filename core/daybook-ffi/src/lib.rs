@@ -529,6 +529,11 @@ pub enum FfiCommand {
         title: String,
         ids: Vec<String>,
     },
+    /// 移动弹窗的「新建项目“…”」（I2）：新建不属于领域的项目并把 `ids` 移进去，一个撤销组。命令 ID `project.create`。
+    CreateProjectWith {
+        title: String,
+        ids: Vec<String>,
+    },
 }
 
 /// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
@@ -1715,6 +1720,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             Command::MaterialiseOccurrence { id, date }
         }
         FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
+        FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
     })
 }
 

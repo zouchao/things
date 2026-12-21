@@ -1,6 +1,6 @@
 {
   "name": "organize",
-  "description": "C3 组织样例（T15、T16、requirements §2.3 末尾）：清单新增多项与勾选，任务行带「1/3」；新建标签、批量加标签、撤销；在标签编辑器里新建并加到选中项（G2，`tag.create` 带 `ids`，一个撤销组）；关闭仍有未关闭子项的项目：只读查询合计数量，不带剩余处理时拒绝且不写入，选「全部标为取消」后子项取消、项目完成，同一撤销组。",
+  "description": "C3 组织样例（T15、T16、requirements §2.3 末尾）：清单新增多项与勾选，任务行带「1/3」；新建标签、批量加标签、撤销；在标签编辑器里新建并加到选中项（G2，`tag.create` 带 `ids`，一个撤销组）；在移动弹窗里新建项目并移入（I2，`project.create` 带 `ids`，一个撤销组，撤销后项目消失、任务回原处）；关闭仍有未关闭子项的项目：只读查询合计数量，不带剩余处理时拒绝且不写入，选「全部标为取消」后子项取消、项目完成，同一撤销组。",
   "clock": { "day": "2026-12-18", "time": "09:00" },
   "steps": [
     {
@@ -69,6 +69,25 @@
     },
     {
       "do": { "command": "tag.create", "title": "急", "ids": ["$t", "missing"] },
+      "expect_error": { "code": "not_found", "retryable": false }
+    },
+    {
+      "do": { "command": "project.create", "title": "出行准备", "ids": ["$t", "$u"] },
+      "save_created_as": "np",
+      "expect_change": { "ids": ["$t", "$u", "$np"], "views": ["anytime"], "lists": ["project:$np"] }
+    },
+    {
+      "view": "project:$np",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$t" }, { "id": "$u" }] }]
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "project.create", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "anytime",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$t" }, { "id": "$u" }] }]
+    },
+    {
+      "do": { "command": "project.create", "title": "出行准备", "ids": ["$t", "missing"] },
       "expect_error": { "code": "not_found", "retryable": false }
     },
     {

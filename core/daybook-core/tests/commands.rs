@@ -70,7 +70,8 @@ fn every_core_command() -> Vec<Command> {
             | Command::SetReminder { .. }
             | Command::ClearReminder { .. }
             | Command::MaterialiseOccurrence { .. }
-            | Command::CreateTagOn { .. } => {}
+            | Command::CreateTagOn { .. }
+            | Command::CreateProjectWith { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -246,6 +247,10 @@ fn every_core_command() -> Vec<Command> {
             date: String::new(),
         },
         Command::CreateTagOn {
+            title: String::new(),
+            ids: ids(),
+        },
+        Command::CreateProjectWith {
             title: String::new(),
             ids: ids(),
         },

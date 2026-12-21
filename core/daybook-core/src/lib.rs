@@ -308,6 +308,12 @@ pub enum Command {
         title: String,
         ids: Vec<String>,
     },
+    /// 移动弹窗里没有匹配时的「新建项目“…”」（I2，Things）：新建不属于领域的项目，把这些项移进去，
+    /// 一个命令、一个撤销组。命令 ID 同 `CreateProject`。任一 ID 不存在或不能移入项目时整组不写。
+    CreateProjectWith {
+        title: String,
+        ids: Vec<String>,
+    },
 }
 
 impl Command {
@@ -393,6 +399,7 @@ impl Command {
             Command::ClearReminder { .. } => "reminder.clear",
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
             Command::CreateTagOn { .. } => "tag.create",
+            Command::CreateProjectWith { .. } => "project.create",
         }
     }
 }
