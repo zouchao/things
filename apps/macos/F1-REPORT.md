@@ -10,7 +10,8 @@
 **核心**（`core/daybook-core/src/views.rs` 的 `grouped`）
 - 在 `SectionKind` 末尾加了 `Container { kind: Area | Project, id, title }`，新类型 `ContainerKind`。
 - 分组顺序：最前面是不属于任何领域或项目的项（普通组，没有标题，总是有这一组，可能为空）；然后是不在领域里的项目；再按侧边栏顺序列出每个领域，后面紧跟它的项目（领域按 `areas.sort_order`，项目按自己的 `sort_order`）。没有行的领域、项目不出现。
-- 归组规则：项目里的任务归项目，领域里的任务和项目行归领域，其余归普通组。组内按 `sort_order`，所以随时里某个项目组的顺序就是项目视图里的顺序。
+- 归组规则：项目里的任务归项目，领域里的任务归领域，其余归普通组。组内按 `sort_order`，所以随时里某个项目组的顺序就是项目视图里的顺序。
+- **项目不是一行**（审查后修正，`c3a909c`）：Things 的随时里，项目只由自己的分组标题代表，不在领域组里再列一行（list-anytime.jpg 的 Family 组里只有它自己的任务）。随时里没有可显示任务的项目不出现。某天里，自己就是某天的休眠项目没有自己的组，仍是它领域组里的一行，和 list-someday.jpg 的「Create Photo Book」一样。这只影响分组视图的呈现：成员推导、侧栏计数、变更通知都不变。测试工具 `views_of` 把项目自己的分组标题也算作「出现在这个视图里」。契约样例 `grouped_lists.json` 加了两步：随时没有项目行，某天里休眠的项目是一行。
 - 排序：新增 `OrderList::AnytimeGroup(Option<ListKey>)` / `SomedayGroup(..)`，FFI 字符串是 `anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。邻居只在这一组里找，邻居在别的组就返回 `conflict`。
 - **拖到别的组 = 移到那个领域或项目**：`Reorder` 发现被拖的项不在目标组里，会在同一个命令里先 `move_to` 那个领域、项目（普通组就是「无项目」），再排序。只占一个撤销步骤。某天里的项移过去后还是某天。
 - 在随时、某天里「在选中行下面新建」：新任务进那一行所在的领域或项目（选中的是领域里的项目行时，进这个领域）。
@@ -44,17 +45,21 @@
 - Mac `Tests/DaybookListTests/GroupedListTests.swift`（12 条）：分组行、组内不显示第二行、显示另外 N 项（展开且在会话内保持，短组和某天不折）、组内拖动排序、跨组拖动、日 / 月标题样式和读屏、空日子的拖放、领域 / 项目标题的图标和细灰线。同时撤掉「不显示第二行」、折叠、跨组映射，再把线改回强调色，12 条里有 9 条失败。
 - 改了三条旧测试，它们原来期望随时的行带项目名，这正是 F1 要改的：`RowFormatTests.testStarOnlyOutsideTodayAndProjectNameOnlyInAggregateViews`、`StoreListControllerTests.testAggregateRowShowsStarAndProjectName`（现在分两部分：随时只有星标，今天带项目名）、`ThingsRowTests.testAggregatedListsShowTheProjectAsAGreySecondLineAndTheRowGrows`（只测今天）。
 
-全部运行结果：
-- `cd core && cargo test --no-fail-fast`：357 条通过，0 失败；`cargo clippy --all-targets -- -D warnings` 和 `cargo fmt --check` 都通过。
-- `scripts/build-xcframework.sh && cd apps/macos && swift test`：连跑两次，8 个测试包都是绿的（522 条，0 失败）。**两次都是锁屏状态**（`CGSSessionScreenIsLocked=true`，显示器睡眠），所以每次跳过 11 条：5 条需要亮屏的测试（`CardLayoutTests` 3 条、`NewTaskUserPathTests` 1 条、`PopoverAnchorTests.testOnScreenThePopoverTouchesTheSelectedRow`）和 6 个截图探针（含新的 `GroupShotProbe`）。这些需要屏幕的测试这次没有真跑，建议亮屏时再跑一次。
+全部运行结果（最终提交，审查修正之后）：
+- `cd core && cargo test --no-fail-fast`：359 条通过，0 失败；`cargo clippy --all-targets -- -D warnings` 和 `cargo fmt --check` 都通过。
+- `scripts/build-xcframework.sh && cd apps/macos && swift test`：连跑两次，8 个测试包全绿（522 条，0 失败）。
+- **跳过了哪些、为什么**：两次运行时这台机器都是锁屏的。`CGSessionCopyCurrentDictionary` 报 `CGSSessionScreenIsLocked=true`，主显示器在睡眠（`CGDisplayIsAsleep`），HID 空闲约 42 分钟。所以每次跳过 11 条：
+  - 5 条需要亮屏的测试（锁屏时窗口动画不跑，测试按设计跳过）：`CardLayoutTests` 的 `testAnExpandedCardIsExactlyAsTallAsItsRow`、`testExpandCollapseAndExpandAgainKeepCellsTheSizeOfTheirRows`、`testTheCardsTitleNotesAndChecklistAreInsideTheVisibleRow`；`NewTaskUserPathTests.testNewTasksEndedBySidebarClickOrReturnKeepTheirCellsFullHeight`；`PopoverAnchorTests.testOnScreenThePopoverTouchesTheSelectedRow`。**这 5 条在本分支上一次都没有真跑过**，协调者会在亮屏时重跑，通过后才合并。
+  - 6 个截图探针（没设环境变量时总是跳过）：`AnchoredPopoverShotProbe`、`ChecklistShotProbe`、`GroupShotProbe`、`JumpStartScreenshot`、`TagBarShotProbe`、`ThingsRowShotProbe`。
+- 「项目不是一行」之后还改了几条旧测试，它们在随时里选项目行，或者期望随时里有项目行：`CoreTaskStoreAcceptanceTests.testCreateUsesTheListDefaults`，现在断言项目是分组标题；`CopyMoveAutofillTests.testCopyWritesTitlesInListOrderAndTheIDs`，改到某天里复制项目行；`OrganizeCommandTests` 里关闭项目和删除项目的 4 条，改到领域列表里选项目行。它们要测的东西（关闭前询问、删除计数、复制顺序）都没变。
 - `scripts/csharp-binding-smoke.sh`：30/30 通过（含 `grouped_lists.json`）。
 - `scripts/app-smoke.sh`：ok。
 
-截图：`DAYBOOK_GROUP_SHOTS=<目录> swift test --filter GroupShotProbe`（新文件 `Tests/DaybookAppTests/GroupShotProbe.swift`，平时跳过）。锁屏时 `screencapture` 截不到窗口，探针会改成离屏绘制窗口内容，所以这次的四张图没有窗口阴影和圆角。
+截图：`DAYBOOK_GROUP_SHOTS=<目录> swift test --filter GroupShotProbe`（新文件 `Tests/DaybookAppTests/GroupShotProbe.swift`，平时跳过）。锁屏时 `screencapture` 截不到窗口，探针会改成离屏绘制窗口内容。这次的四张图是在修正之后、锁屏状态下离屏重新生成的，没有窗口阴影和圆角。亮屏时重跑这个探针，会用 `screencapture` 截真实窗口。
 
 ## 4. 和 Things 还不一样的地方 / 留给后面
 
-1. **领域组里还列着项目行**。Things 的随时里，有自己分组的项目不会在领域组里再列一行。我试过把它们藏起来，但这会改变「项目在不在随时里」的含义：成员推导、侧栏计数和几条视图规则测试都把项目行算在随时里（`views.rs` 的决策表测试、`quick_entry` 的计数）。这超出了 F1 的范围，所以退回了，留给后面决定。
+1. ~~领域组里还列着项目行~~：已修正，见第 1 节。
 2. 某天里的项目行还没有 Things 那种「饼图 + 剩余数量小框」，现在仍是普通行。
 3. `TaskListView` 里原来有一个分支永远走不到：项目里的分组标题（`HeadingHeaderView`，带 ··· 和归档按钮）排在通用标题后面判断，所以项目视图里显示的一直是通用标题。这次保留了原来的判断顺序（通用标题先判断），没有改项目视图的行为。如果想让 ··· 菜单出现，需要另开任务，把 `.heading` 的判断移到前面并补测试。
 4. 按要求没有改 `ListHeaderBar`（F2 的标签栏）。

@@ -60,7 +60,9 @@ final class CopyMoveAutofillTests: XCTestCase {
         XCTAssertEqual(AppCommandHandler.copiedIDs(on: board), [a, c])
         XCTAssertEqual(store.history.undoCommandID == "edit.copy", false, "copying writes nothing to the library")
 
-        // 项目作为它的标题。
+        // 项目作为它的标题。随时里项目只是分组标题（F1）：到某天里，休眠的项目是一行。
+        try store.setWhen([p, b], .someday)
+        main.show(.someday)
         main.list.selectIDs([p, b])
         main.handler.perform("edit.copy")
         let lines = board.string(forType: .string)?.split(separator: "\n").map(String.init)
