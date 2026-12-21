@@ -49,7 +49,8 @@ final class MoveMenuModelTests: XCTestCase {
         m.moveHighlight(by: 1)
         m.moveHighlight(by: 1)
         XCTAssertEqual(m.highlighted?.target, .project("faroe"), "the separator is skipped")
-        while m.highlighted?.title != "显示另外 2 个项目" { m.moveHighlight(by: 1) }
+        for _ in 0..<m.rows.count where m.highlighted?.title != "显示另外 2 个项目" { m.moveHighlight(by: 1) }
+        XCTAssertEqual(m.highlighted?.title, "显示另外 2 个项目", "a long area ends with Show N later projects")
         XCTAssertNil(m.confirm(composing: false), "Show more expands, it does not move")
         XCTAssertTrue(m.titles.contains("Fix the roof"))
         XCTAssertTrue(m.titles.contains("Adopt a dog"))

@@ -53,14 +53,15 @@ final class MoveMenuShotProbe: XCTestCase {
                 let base = NSImage(size: view.bounds.size)
                 base.addRepresentation(rep)
                 var overlays: [(NSImage, NSRect)] = []
-                for w in NSApp.windows where w !== window && w.isVisible && w.className.contains("Popover") {
-                    guard let content = w.contentView?.superview ?? w.contentView,
-                          let sub = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
-                    content.cacheDisplay(in: content.bounds, to: sub)
-                    let image = NSImage(size: content.bounds.size)
+                // 只画菜单自己的视图：弹窗的外框是系统私有的视图，cacheDisplay 画出来是一圈彩色的边，屏幕上没有。
+                if let menu = main.moveMenuForTesting, let w = menu.view.window,
+                   let sub = menu.view.bitmapImageRepForCachingDisplay(in: menu.view.bounds) {
+                    menu.view.cacheDisplay(in: menu.view.bounds, to: sub)
+                    let image = NSImage(size: menu.view.bounds.size)
                     image.addRepresentation(sub)
-                    overlays.append((image, NSRect(x: w.frame.minX - window.frame.minX, y: w.frame.minY - window.frame.minY,
-                                                   width: w.frame.width, height: w.frame.height)))
+                    let onScreen = w.convertToScreen(menu.view.convert(menu.view.bounds, to: nil))
+                    overlays.append((image, NSRect(x: onScreen.minX - window.frame.minX, y: onScreen.minY - window.frame.minY,
+                                                   width: onScreen.width, height: onScreen.height)))
                 }
                 let out = NSImage(size: view.bounds.size, flipped: false) { rect in
                     base.draw(in: rect)

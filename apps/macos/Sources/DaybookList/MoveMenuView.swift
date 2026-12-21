@@ -173,8 +173,17 @@ final class MoveMenuListView: NSView {
         rows.reduce(2 * Self.inset) { $0 + height(of: $1) }
     }
 
+    /// 搜索出来的分组标题两行：名字，下面灰色的项目名（Things 的「Vacation in Rome / Planning」反过来，
+    /// 分组在上、项目在下，名字不被截断）。
+    static let twoLineHeight: CGFloat = 36
+
     private func height(of row: MoveMenuModel.Row) -> CGFloat {
-        row.kind == .separator ? Self.separatorHeight : Self.rowHeight
+        if row.kind == .separator { return Self.separatorHeight }
+        return row.context != nil && isHeading(row) ? Self.twoLineHeight : Self.rowHeight
+    }
+
+    private func isHeading(_ row: MoveMenuModel.Row) -> Bool {
+        if case .heading = row.target { true } else { false }
     }
 
     func rowRect(_ index: Int) -> NSRect {
@@ -201,13 +210,15 @@ final class MoveMenuListView: NSView {
                 draw(row.title, at: NSPoint(x: x + 22, y: r.midY), font: Self.smallFont, color: Self.dimText)
                 continue
             }
-            icon(for: row)?.draw(in: NSRect(x: x, y: r.midY - 7, width: 14, height: 14))
-            var textX = x + 22
-            if let context = row.context, case .heading = row.target {
-                textX = draw("\(context) › ", at: NSPoint(x: textX, y: r.midY), font: Self.font, color: Self.dimText)
+            let twoLines = r.height == Self.twoLineHeight
+            let titleY = twoLines ? r.minY + 12 : r.midY
+            icon(for: row)?.draw(in: NSRect(x: x, y: titleY - 7, width: 14, height: 14))
+            let maxX = r.maxX - (row.isCurrent ? 24 : 8)
+            draw(row.title, at: NSPoint(x: x + 22, y: titleY), font: Self.font, color: Self.text, maxX: maxX)
+            if twoLines, let context = row.context {
+                draw(context, at: NSPoint(x: x + 22, y: r.minY + 27), font: Self.smallFont,
+                     color: i == highlighted ? Self.text.withAlphaComponent(0.75) : Self.dimText, maxX: maxX)
             }
-            _ = draw(row.title, at: NSPoint(x: textX, y: r.midY), font: Self.font, color: Self.text,
-                     maxX: r.maxX - (row.isCurrent ? 24 : 8))
             if row.isCurrent, let check = Self.symbol("checkmark", color: i == highlighted ? Self.text : Theme.accent) {
                 check.draw(in: NSRect(x: r.maxX - 20, y: r.midY - 6, width: 12, height: 12))
             }
@@ -272,7 +283,8 @@ final class MovedOutView: NSTableCellView {
         label.font = .systemFont(ofSize: 12, weight: .semibold)
         label.textColor = Theme.fg2
         okButton.title = L10n["move.ok"]
-        okButton.bezelStyle = .inline
+        // Things：灰条右边一个白色的小圆角按钮「OK」。
+        okButton.bezelStyle = .rounded
         okButton.controlSize = .small
         okButton.font = .systemFont(ofSize: 11, weight: .semibold)
         okButton.target = self

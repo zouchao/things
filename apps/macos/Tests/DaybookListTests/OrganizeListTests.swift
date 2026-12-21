@@ -102,7 +102,8 @@ final class OrganizeListTests: XCTestCase {
         let a = try store.create(title: "a", notes: "", in: .heading(h), after: nil)
         try store.setStatus([a], .completed)
         let c = controller(store, .project(p))
-        XCTAssertEqual(c.headingActions(h).map(\.id), ["todo.create", "heading.rename", "heading.archive", "heading.convert"])
+        XCTAssertEqual(c.headingActions(h).map(\.id), ["todo.create", "heading.rename", "heading.move", "heading.archive",
+                                                     "heading.convert"])
         XCTAssertTrue(c.headingShowsArchiveButton(h), "all closed: archive button stays visible")
         try store.archiveHeading(h, remaining: nil)
         c.reloadPage()
