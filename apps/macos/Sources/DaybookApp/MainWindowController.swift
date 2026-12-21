@@ -131,6 +131,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onError = { [weak self] in self?.report($0) }
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.handlerReveal(id) }
+        // I3：卡片里的日期输入框下面挂嵌入的 Jump Start（深色），选完写进库。
+        list.makeInlineDatePicker = { [weak self] ids, mode, close in
+            guard let self else { return DatePickerController(localizer: .system, mode: .when, today: .today()) { _ in } }
+            let picker = mode == .when ? self.makeWhenPicker(for: ids, embedded: true, close: close)
+                : self.makeDeadlinePicker(for: ids, embedded: true, close: close)
+            _ = picker.view
+            return picker
+        }
         sidebar.onError = { [weak self] in self?.report($0) }
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
@@ -682,6 +690,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    var popoverControllerForTesting: NSViewController? { popover?.contentViewController }
     var tagEditorForTesting: TagEditorController? { popover?.contentViewController as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）

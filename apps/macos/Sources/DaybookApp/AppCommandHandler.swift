@@ -199,8 +199,11 @@ public final class AppCommandHandler {
             let heading = try store.createHeading(title, in: p)
             try store.move(ids, toHeading: heading)
         case "when.jump_start", "when.set":
+            // 打开的那张卡片：在卡片里原地编辑（I3，Things）；收起的行、多选：在选中的行下面弹出。
+            if list()?.editDateInOpenCard(.when) == true { break }
             if !selection.isEmpty { window?.pickWhen(for: selection) }
         case "deadline.set":
+            if list()?.editDateInOpenCard(.deadline) == true { break }
             if !selection.isEmpty { window?.pickDeadline(for: selection) }
         case "reminder.set":
             // 预测行没有任务：提醒随规则（RepeatPicker），这里只对真实的项。
