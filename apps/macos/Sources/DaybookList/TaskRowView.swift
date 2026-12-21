@@ -258,8 +258,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         notesView.isRichText = false
         notesView.font = Theme.Font.meta
-        // 备注是正文颜色（Things 一样，不比标题淡）。网址和邮箱识别成链接（强调色），点了打开。
-        notesView.textColor = Theme.fg
+        // 备注比标题淡一档（次要文字色），一眼分得出标题和备注；空备注的「备注」提示再淡一档。
+        // 网址和邮箱识别成链接（强调色），点了打开。
+        notesView.textColor = Theme.fg2
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
@@ -561,7 +562,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         let whole = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
         storage.removeAttribute(.link, range: whole)
-        storage.addAttributes([.foregroundColor: Theme.fg, .font: Theme.Font.meta], range: whole)
+        storage.addAttributes([.foregroundColor: Theme.fg2, .font: Theme.Font.meta], range: whole)
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         detector?.enumerateMatches(in: storage.string, range: whole) { match, _, _ in
             guard let match, let url = match.url else { return }

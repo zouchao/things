@@ -402,11 +402,11 @@ final class ThingsRowTests: XCTestCase {
 
     // MARK: 备注
 
-    func testNotesAreBodyColouredAndURLsAndEmailsBecomeAccentLinks() throws {
+    func testNotesAreOneStepLighterAndURLsAndEmailsBecomeAccentLinks() throws {
         let notes = "联系 info@kindergarten.com 或看 https://example.com/path 吧"
         let (c, _, a, _) = try openCard(items: [], notes: notes)
         let card = try cell(c, a)
-        XCTAssertEqual(card.notesView.textColor, Theme.fg, "notes in the body colour")
+        XCTAssertEqual(card.notesView.textColor, Theme.fg2, "notes one step lighter than the title")
         let storage = try XCTUnwrap(card.notesView.textStorage)
         let ns = storage.string as NSString
         let mail = ns.range(of: "info@kindergarten.com")
@@ -416,7 +416,7 @@ final class ThingsRowTests: XCTestCase {
         XCTAssertEqual((storage.attribute(.link, at: web.location, effectiveRange: nil) as? URL)?.absoluteString,
                        "https://example.com/path")
         XCTAssertNil(storage.attribute(.link, at: 0, effectiveRange: nil), "plain text is not a link")
-        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, Theme.fg)
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, Theme.fg2)
         XCTAssertEqual(card.notesView.linkTextAttributes?[.foregroundColor] as? NSColor, Theme.accent, "links in the accent colour")
         XCTAssertTrue(card.notesView.isAutomaticLinkDetectionEnabled, "typed URLs are detected too")
         XCTAssertEqual(storage.string, notes, "the text itself is unchanged")

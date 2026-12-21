@@ -8,7 +8,8 @@ public enum Theme {
     public static let sidebar = token("sidebar", light: 0xF4F5F7, dark: 0x26272B)
     public static let fg = token("fg", light: 0x1F2329, dark: 0xE6E7EA)
     public static let fg2 = token("fg-2", light: 0x585F6C, dark: 0xB5BAC5)
-    public static let textPlaceholder = token("text-placeholder", light: 0x585F6C, dark: 0xB5BAC5)
+    /// 占位文字（空备注的「备注」、空标题）：比次要文字（fg-2，备注正文用）再淡一级，三档分得开。
+    public static let textPlaceholder = token("text-placeholder", light: 0x9AA0AA, dark: 0x7A808C)
     public static let textCompleted = token("text-completed", light: 0x585F6C, dark: 0xB5BAC5)
     public static let line = token("line", light: 0xE7E8EC, dark: 0x34363B)
     public static let controlBorder = token("control-border", light: 0x737B88, dark: 0x9098A6)
