@@ -98,6 +98,35 @@ public struct TagEditorModel: Equatable, Sendable {
     }
 
     public private(set) var rows: [Row]
+    /// 顶部输入框（G2）：筛选已有标签；回车时名字不存在就新建。
+    public var query = ""
+
+    /// 回车做什么：输入框空着是应用勾选；只剩一个标签（或名字完全相同）是勾选它；否则用这个名字新建。
+    public enum ReturnAction: Equatable, Sendable {
+        case apply
+        case toggle(String)
+        case create(String)
+    }
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// 按输入框筛选后的标签（不区分大小写，包含即可）。
+    public var visibleRows: [Row] {
+        let q = trimmedQuery
+        guard !q.isEmpty else { return rows }
+        return rows.filter { $0.tag.title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    public var returnAction: ReturnAction {
+        let q = trimmedQuery
+        guard !q.isEmpty else { return .apply }
+        let visible = visibleRows
+        if let exact = visible.first(where: { $0.tag.title.compare(q, options: [.caseInsensitive]) == .orderedSame }) {
+            return .toggle(exact.tag.id)
+        }
+        if visible.count == 1 { return .toggle(visible[0].tag.id) }
+        return .create(q)
+    }
 
     public init(tags: [TagInfo], states: [TagState]) {
         rows = tags.map { tag in
@@ -120,16 +149,24 @@ public struct TagEditorModel: Equatable, Sendable {
 }
 
 @MainActor
-final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     private(set) var model: TagEditorModel
     private let localizer: Localizer
     private let table = NSTableView()
     private let onApply: (TagEditorModel) -> Void
+    /// 回车时名字不存在（G2）：新建这个标签并加到选中项上，已勾选的改动一起交出去。
+    private let onCreate: (String, TagEditorModel) -> Void
+    /// 顶部的搜索 / 新建框。
+    let field = NSSearchField()
+    /// 没有标签（或筛选后一个都不剩）时的说明。
+    let emptyLabel = NSTextField(wrappingLabelWithString: "")
 
-    init(model: TagEditorModel, localizer: Localizer, onApply: @escaping (TagEditorModel) -> Void) {
+    init(model: TagEditorModel, localizer: Localizer, onApply: @escaping (TagEditorModel) -> Void,
+         onCreate: @escaping (String, TagEditorModel) -> Void = { _, _ in }) {
         self.model = model
         self.localizer = localizer
         self.onApply = onApply
+        self.onCreate = onCreate
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -145,19 +182,65 @@ final class TagEditorController: NSViewController, NSTableViewDataSource, NSTabl
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        field.placeholderString = localizer["tags.search_or_create"]
+        field.delegate = self
+        field.sendsSearchStringImmediately = true
+        field.setAccessibilityLabel(localizer["tags.search_or_create"])
+        emptyLabel.stringValue = localizer["tags.editor_empty"]
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
         let apply = NSButton(title: localizer["tags.apply"], target: self, action: #selector(applyChanges))
-        apply.keyEquivalent = "\r"
-        let stack = NSStackView(views: [scroll, apply])
+        let stack = NSStackView(views: [field, emptyLabel, scroll, apply])
         stack.orientation = .vertical
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 260, height: 300)
+        refreshEmpty()
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        view.window?.makeFirstResponder(field)
+    }
+
+    private func refreshEmpty() {
+        emptyLabel.isHidden = !model.visibleRows.isEmpty
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        model.query = field.stringValue
+        table.reloadData()
+        refreshEmpty()
+    }
+
+    /// 输入框里的回车由这里处理（不交给按钮），↑↓ 也不离开输入框。
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        commitField()
+        return true
+    }
+
+    /// 回车：空着是应用；有同名或只剩一个是勾选它并清空输入框；否则新建并加到选中项上。
+    func commitField() {
+        model.query = field.stringValue
+        switch model.returnAction {
+        case .apply:
+            applyChanges()
+        case .toggle(let id):
+            model.toggle(id)
+            field.stringValue = ""
+            model.query = ""
+            table.reloadData()
+            refreshEmpty()
+        case .create(let name):
+            onCreate(name, model)
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { model.visibleRows.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let r = model.rows[row]
+        let r = model.visibleRows[row]
         let box = NSButton(checkboxWithTitle: (r.depth > 0 ? "    " : "") + r.tag.title, target: self, action: #selector(toggled(_:)))
         box.allowsMixedState = true
         box.state = switch r.mark { case .on: .on; case .mixed: .mixed; case .off: .off }
@@ -168,7 +251,7 @@ final class TagEditorController: NSViewController, NSTableViewDataSource, NSTabl
     }
 
     @objc private func toggled(_ sender: NSButton) {
-        model.toggle(model.rows[sender.tag].tag.id)
+        model.toggle(model.visibleRows[sender.tag].tag.id)
         table.reloadData(forRowIndexes: [sender.tag], columnIndexes: [0])
     }
 

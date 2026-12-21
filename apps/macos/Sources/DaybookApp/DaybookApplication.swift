@@ -178,6 +178,12 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         }
 
         L10n.current = localizer
+        // 新库带 Things 的五个默认标签（G2），只建一次；名字跟界面语言。
+        do {
+            try store.seedDefaultTags(localizer["tags.default_names"].split(separator: ",").map(String.init))
+        } catch {
+            Self.log("default tags not seeded: \(error)")
+        }
         let catalog = CommandCatalog.shared
         let keymap = MacKeymap.standard
         let dispatcher = KeyDispatcher(catalog: catalog, keymap: keymap)
