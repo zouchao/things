@@ -83,6 +83,7 @@ final class RepeatRowTests: XCTestCase {
         XCTAssertLessThan(frame(september.dateChip, in: september).maxX, frame(september.repeatIcon, in: september).minX)
         XCTAssertLessThan(frame(september.repeatIcon, in: september).maxX, frame(september.titleLabel, in: september).minX)
         XCTAssertFalse(visible(try cell(c, paused).dateChip), "paused: no next date")
+        XCTAssertFalse(visible(september.containerLabel), "grouped by area already, like Anytime")
         // 别的列表里没有日期块（模板也列在所属领域里）。
         XCTAssertFalse(visible(try cell(controller(store, .area(family)), later).dateChip))
 

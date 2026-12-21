@@ -89,7 +89,7 @@ public struct TaskListModel: Sendable {
             deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
             switch view {
             // 随时、某天按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
-            case .project, .area, .anytime, .someday: containerTitle = nil
+            case .project, .area, .anytime, .someday, .repeating: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
