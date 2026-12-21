@@ -29,6 +29,7 @@
   "card.remove_reminder": "移除提醒 %@",
   "card.remove_when": "移除计划日期 %@",
   "card.tags": "标签",
+  "card.tags_spoken": "标签：%@",
   "card.title": "标题",
   "checklist.placeholder": "清单项",
   "close.abort": "取消操作",
