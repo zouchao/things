@@ -164,12 +164,14 @@ final class LifecycleTests: XCTestCase {
 
         // 没有窗口时的数据变更照样对账：新设的提醒交给系统。
         let id = try store.create(title: "关窗后", notes: "", in: .today, after: nil)
-        try store.setReminder([id], time: "23:59")
+        // 列表仍然订阅着数据源：重新打开时内容是新的。
+        XCTAssertTrue(main.list.modelForApp.rows.contains { $0.id == id }, "the hidden list keeps following the store")
+        // 提醒排在明天：今天 23:59 在临近午夜跑测试时已经过去，系统不会再排（12-21 23:59 跑挂过一次）。
+        try store.setWhen([id], .on(LocalDay.today().adding(days: 1), evening: false))
+        try store.setReminder([id], time: "09:00")
         await settle { t.center.pending.contains { $0.identifier.hasSuffix("item:\(id)") } }
         XCTAssertTrue(t.center.pending.contains { $0.identifier.hasSuffix("item:\(id)") },
                       "reminders are reconciled with no window open")
-        // 列表仍然订阅着数据源：重新打开时内容是新的。
-        XCTAssertTrue(main.list.modelForApp.rows.contains { $0.id == id }, "the hidden list keeps following the store")
     }
 
     func testReopenShowsTheSameWindowAndActivates() throws {
