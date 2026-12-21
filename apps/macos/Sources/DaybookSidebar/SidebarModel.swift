@@ -40,9 +40,27 @@ public struct SidebarModel {
         public let progress: Double?
         public let isCollapsed: Bool
         public let symbol: String
+        /// 今天：截止日期是今天或已过期的数，红色小块（H2，Things）；其余为 nil。
+        public var dueCount: Int? = nil
     }
 
+    /// 表格里的一行：一项，或组与组之间的空行（H2，Things 的分组间距）。
+    public struct Row: Equatable, Sendable {
+        public enum Shape: Equatable, Sendable {
+            case item(ViewID)
+            case gap
+        }
+
+        public let item: Item?
+        public var shape: Shape { item.map { .item($0.view) } ?? .gap }
+
+        static let gap = Row(item: nil)
+    }
+
+    /// 可以选中的项，按显示顺序（没有空行）。
     public private(set) var items: [Item] = []
+    /// 显示用的行：分组之间插入空行。
+    public private(set) var rows: [Row] = []
     private var snapshot: SidebarSnapshot
     private let collapse: SidebarCollapseState
 
@@ -91,28 +109,41 @@ public struct SidebarModel {
         return true
     }
 
+    /// Things 的分组（sidebar-project-mac.png）：[收件箱] · [今天、计划、随时、某天] · [日志、垃圾箱] ·
+    /// 不属于领域的项目 · 每个领域和它的项目各一组。组之间空一行，组里紧挨着。
     private mutating func rebuild() {
-        var items = ViewID.system.map { view -> Item in
+        func system(_ view: ViewID) -> Item {
             let (title, symbol) = Self.systemTitles[view]!
             let count = view == .inbox || view == .today ? snapshot.counts[view] ?? 0 : nil
-            return Item(view: view, title: title, count: count, depth: 0, progress: nil, isCollapsed: false, symbol: symbol)
+            var item = Item(view: view, title: title, count: count, depth: 0, progress: nil, isCollapsed: false, symbol: symbol)
+            if view == .today { item.dueCount = snapshot.todayDue }
+            return item
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
-            let total = p.openCount + p.doneCount
-            return Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
-                        progress: total == 0 ? 0 : Double(p.doneCount) / Double(total), isCollapsed: false,
-                        symbol: "circle")
+            Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
+                 progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
+                 symbol: "circle")
         }
-        items += snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) }
+        var groups: [[Item]] = [
+            [system(.inbox)],
+            [system(.today), system(.upcoming), system(.anytime), system(.someday)],
+            [system(.logbook), system(.trash)],
+            snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) },
+        ]
         for area in snapshot.areas {
             let collapsed = collapse.isCollapsed(area.id)
-            items.append(Item(view: .area(area.id), title: area.title, count: nil, depth: 0, progress: nil,
-                              isCollapsed: collapsed, symbol: "square.grid.2x2"))
+            var group = [Item(view: .area(area.id), title: area.title, count: nil, depth: 0, progress: nil,
+                              isCollapsed: collapsed, symbol: "cube")]
             if !collapsed {
-                items += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
+                group += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
             }
+            groups.append(group)
         }
-        self.items = items
+        groups = groups.filter { !$0.isEmpty }
+        items = groups.flatMap { $0 }
+        rows = groups.enumerated().flatMap { i, group in
+            (i == 0 ? [] : [Row.gap]) + group.map { Row(item: $0) }
+        }
     }
 }
 

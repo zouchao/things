@@ -45,6 +45,31 @@ final class ThingsRowTests: XCTestCase {
 
     private func visible(_ view: NSView) -> Bool { !view.isHiddenOrHasHiddenAncestor && view.alphaValue > 0 }
 
+    // MARK: 某天里的项目行（H2，list-someday.jpg）
+
+    func testASomedayProjectRowShowsAGreyPieAndItsRemainingCount() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("建树屋")
+        let a = try store.create(title: "a", notes: "", in: .project(p), after: nil)
+        _ = try store.create(title: "b", notes: "", in: .project(p), after: a)
+        _ = try store.create(title: "c", notes: "", in: .project(p), after: a)
+        try store.setStatus([a], .completed)
+        try store.setWhen([p], .someday)
+        let plain = try store.create(title: "买墨盒", notes: "", in: .someday, after: nil)
+        let c = controller(store, .someday)
+        let row = try cell(c, p)
+        XCTAssertTrue(visible(row.projectPie), "the project row shows a pie instead of a checkbox")
+        XCTAssertFalse(visible(row.checkbox))
+        XCTAssertEqual(row.projectPie.fraction, 1.0 / 3, accuracy: 0.001)
+        XCTAssertTrue(visible(row.remainingLabel))
+        XCTAssertEqual(row.remainingLabel.stringValue, "2")
+        XCTAssertTrue(row.accessibilityLabel()?.contains("2 项未完成") == true, row.accessibilityLabel() ?? "")
+        let task = try cell(c, plain)
+        XCTAssertFalse(visible(task.projectPie))
+        XCTAssertFalse(visible(task.remainingLabel))
+        XCTAssertTrue(visible(task.checkbox))
+    }
+
     // MARK: 标题紧挨复选框
 
     func testTheTitleSitsAboutEightPointsAfterTheCheckboxWhenThereIsNoIcon() throws {

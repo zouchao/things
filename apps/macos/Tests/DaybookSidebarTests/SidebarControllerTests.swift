@@ -55,7 +55,7 @@ final class SidebarControllerTests: XCTestCase {
         var selected: [ViewID] = []
         sidebar.onSelect = { selected.append($0) }
         _ = sidebar.view
-        let row = try XCTUnwrap(sidebar.items.firstIndex { $0.view == .project(p) })
+        let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(p)) })
         sidebar.tableForTesting.selectRowIndexes([row], byExtendingSelection: false)
         XCTAssertEqual(selected, [.project(p)])
     }
@@ -67,7 +67,7 @@ final class SidebarControllerTests: XCTestCase {
         let sidebar = SidebarController(store: store, defaults: defaults())
         _ = sidebar.view
         let table = sidebar.tableForTesting
-        let row = try XCTUnwrap(sidebar.items.firstIndex { $0.view == .project(p) })
+        let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(p)) })
         let drag = FakeDrag(pasteboard([a]))
 
         XCTAssertEqual(sidebar.tableView(table, validateDrop: drag, proposedRow: row, proposedDropOperation: .on), .move)
@@ -83,8 +83,61 @@ final class SidebarControllerTests: XCTestCase {
         let sidebar = SidebarController(store: store, defaults: defaults())
         _ = sidebar.view
         let drag = FakeDrag(pasteboard(["x"]))
-        XCTAssertEqual(sidebar.tableView(sidebar.tableForTesting, validateDrop: drag, proposedRow: 2, proposedDropOperation: .on), [])
-        XCTAssertEqual(sidebar.tableView(sidebar.tableForTesting, validateDrop: drag, proposedRow: 5, proposedDropOperation: .on), [])
+        for view in [ViewID.upcoming, .logbook] {
+            let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(view) })
+            XCTAssertEqual(sidebar.tableView(sidebar.tableForTesting, validateDrop: drag, proposedRow: row, proposedDropOperation: .on), [])
+        }
+    }
+
+    /// H2：组间的空行不能选、不能放；行高按 Things（组内紧凑，空行更矮）。
+    func testGapRowsAreNotSelectableAndRowsAreCompact() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        let table = sidebar.tableForTesting
+        XCTAssertEqual(sidebar.rowsForTesting[1].shape, .gap)
+        XCTAssertFalse(sidebar.tableView(table, shouldSelectRow: 1))
+        XCTAssertTrue(sidebar.tableView(table, shouldSelectRow: 2))
+        XCTAssertEqual(sidebar.tableView(table, heightOfRow: 2), SidebarController.itemHeight)
+        XCTAssertLessThanOrEqual(SidebarController.itemHeight, 24)
+        XCTAssertLessThan(sidebar.tableView(table, heightOfRow: 1), SidebarController.itemHeight)
+        let drag = FakeDrag(pasteboard(["x"]))
+        XCTAssertEqual(sidebar.tableView(table, validateDrop: drag, proposedRow: 1, proposedDropOperation: .on), [])
+        sidebar.select(.today)
+        XCTAssertEqual(table.selectedRow, 2)
+    }
+
+    func testTodayShowsTheRedDuePillOnlyWhenSomethingIsDue() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.create(title: "a", notes: "", in: .today, after: nil)
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        func todayCell() throws -> SidebarCellView {
+            let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.today) })
+            return try XCTUnwrap(sidebar.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView)
+        }
+        XCTAssertTrue(try todayCell().duePill.isHidden)
+        try store.setDeadline([a], d)
+        let cell = try todayCell()
+        XCTAssertFalse(cell.duePill.isHidden)
+        XCTAssertEqual(cell.duePill.stringValue, "1")
+        XCTAssertEqual(cell.accessibilityLabel(), "今天，1 项，1 项今天到期")
+    }
+
+    func testBottomBarOffersNewProjectNewAreaAndSettings() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        var commands: [String] = []
+        sidebar.onCommand = { commands.append($0) }
+        _ = sidebar.view
+        let menu = sidebar.newListMenu
+        XCTAssertEqual(menu.items.map(\.title), ["新建项目", "新建领域"])
+        XCTAssertEqual(menu.items[0].keyEquivalent, "n")
+        XCTAssertEqual(menu.items[0].keyEquivalentModifierMask, [.command, .option])
+        for item in menu.items { menu.performActionForItem(at: menu.index(of: item)) }
+        sidebar.settingsButton.performClick(nil)
+        XCTAssertEqual(commands, ["project.create", "area.create", "app.settings"])
+        XCTAssertEqual(sidebar.newListButton.title, "新建列表")
     }
 
     func testLeftArrowCollapsesTheSelectedAreaAndItSticks() throws {

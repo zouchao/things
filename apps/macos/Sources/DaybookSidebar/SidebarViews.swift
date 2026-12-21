@@ -1,10 +1,12 @@
 // 侧边栏视图（UI02）和移动弹窗（UI19）。规则在 SidebarModel / QuickMoveModel，这里只做 AppKit 接线。
 
 import AppKit
+import DaybookCommands
 import DaybookList
 import DaybookStore
 
-/// 侧边栏：一个单列 NSTableView。选中即切换列表；任务拖到某一项即移动（T08）。
+/// 侧边栏：一个单列 NSTableView，底部固定一条「+ 新建列表 / 设置」栏（H2，Things）。
+/// 选中即切换列表；任务拖到某一项即移动（T08）。组与组之间是不能选的空行。
 @MainActor
 public final class SidebarController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: TaskStore
@@ -15,10 +17,23 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     public var onSelect: ((ViewID) -> Void)?
     public var onError: ((Error) -> Void)?
+    /// 底栏的按钮和菜单：project.create、area.create、app.settings（和菜单、快捷键同一条命令）。
+    public var onCommand: ((String) -> Void)?
     public private(set) var selectedView: ViewID = .inbox
 
-    public init(store: TaskStore, defaults: UserDefaults = .standard) {
+    /// Things：组内一行约 21pt；组之间的空行。
+    public static let itemHeight: CGFloat = 22
+    public static let gapHeight: CGFloat = 12
+    static let barHeight: CGFloat = 36
+
+    public let newListButton = NSButton()
+    public let settingsButton = NSButton()
+    public private(set) lazy var newListMenu: NSMenu = makeNewListMenu()
+    private let keymap: MacKeymap
+
+    public init(store: TaskStore, defaults: UserDefaults = .standard, keymap: MacKeymap = .standard) {
         self.store = store
+        self.keymap = keymap
         model = SidebarModel(snapshot: (try? store.sidebar()) ?? SidebarSnapshot(counts: [:], projects: [], areas: []),
                              collapse: SidebarCollapseState(defaults: defaults))
         super.init(nibName: nil, bundle: nil)
@@ -40,8 +55,10 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         let column = NSTableColumn(identifier: .init("item"))
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .sourceList
-        table.rowHeight = 28 // §4.3
+        table.style = .plain
+        table.selectionHighlightStyle = .regular // 选中行由 SidebarRowView 画圆角灰底（Things），不是系统蓝
+        table.intercellSpacing = .zero
+        table.rowHeight = Self.itemHeight
         table.backgroundColor = Theme.sidebar
         table.dataSource = self
         table.delegate = self
@@ -54,10 +71,89 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         scroll.backgroundColor = Theme.sidebar
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        view = scroll
+        scroll.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+
+        let root = ThemedBackgroundView(color: Theme.sidebar)
+        let bar = makeBottomBar()
+        for view in [scroll, bar] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
+        ])
+        view = root
         table.reloadData()
         applySelection()
     }
+
+    /// 底栏：分隔线 + 左边「+ 新建列表」（菜单：新建项目、新建领域）+ 右边设置图标。
+    private func makeBottomBar() -> NSView {
+        let bar = NSView()
+        let separator = NSBox()
+        separator.boxType = .separator
+        newListButton.title = L10n["sidebar.new_list"]
+        newListButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        newListButton.imagePosition = .imageLeading
+        newListButton.isBordered = false
+        newListButton.font = Theme.Font.sidebar
+        newListButton.contentTintColor = Theme.fg2
+        newListButton.target = self
+        newListButton.action = #selector(showNewListMenu)
+        settingsButton.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: L10n["command.app.settings"])
+        settingsButton.imagePosition = .imageOnly
+        settingsButton.isBordered = false
+        settingsButton.contentTintColor = Theme.fg2
+        settingsButton.toolTip = L10n["command.app.settings"]
+        settingsButton.target = self
+        settingsButton.action = #selector(openSettings)
+        for view in [separator, newListButton, settingsButton] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: bar.topAnchor),
+            separator.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            newListButton.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 14),
+            newListButton.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            settingsButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -14),
+            settingsButton.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
+        return bar
+    }
+
+    private func makeNewListMenu() -> NSMenu {
+        let menu = NSMenu()
+        for id in ["project.create", "area.create"] {
+            let item = NSMenuItem(title: L10n["command.\(id)"], action: #selector(runMenuCommand(_:)), keyEquivalent: "")
+            item.representedObject = id
+            item.target = self
+            if let chord = keymap.binding(for: id)?.chords.first {
+                item.keyEquivalent = chord.menuKeyEquivalent
+                item.keyEquivalentModifierMask = chord.menuModifierMask
+            }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func showNewListMenu() {
+        newListMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: newListButton.bounds.height + 4), in: newListButton)
+    }
+
+    @objc private func runMenuCommand(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { onCommand?(id) }
+    }
+
+    @objc private func openSettings() { onCommand?("app.settings") }
 
     private func reload() {
         guard let snapshot = try? store.sidebar() else { return }
@@ -73,8 +169,12 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         onSelect?(view)
     }
 
+    private func row(of view: ViewID) -> Int? {
+        model.rows.firstIndex { $0.shape == .item(view) }
+    }
+
     private func applySelection() {
-        guard isViewLoaded, let row = model.items.firstIndex(where: { $0.view == selectedView }) else { return }
+        guard isViewLoaded, let row = row(of: selectedView) else { return }
         if table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
     }
 
@@ -86,12 +186,26 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     // MARK: NSTableView
 
-    public func numberOfRows(in tableView: NSTableView) -> Int { model.items.count }
+    public func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
+
+    public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        model.rows[row].item == nil ? Self.gapHeight : Self.itemHeight
+    }
+
+    public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        model.rows.indices.contains(row) && model.rows[row].item != nil
+    }
+
+    public func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
+
+    public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        SidebarRowView()
+    }
 
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let item = model.rows[row].item else { return NSView() }
         let id = NSUserInterfaceItemIdentifier("SidebarItem")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SidebarCellView) ?? SidebarCellView(identifier: id)
-        let item = model.items[row]
         cell.configure(item, isDropTarget: dropRow == row)
         cell.onToggle = { [weak self] in
             if case .area(let a) = item.view { self?.toggle(area: a) }
@@ -101,16 +215,16 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     public func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
-        guard row >= 0, model.items[row].view != selectedView else { return }
-        selectedView = model.items[row].view
+        guard row >= 0, let item = model.rows[row].item, item.view != selectedView else { return }
+        selectedView = item.view
         onSelect?(selectedView)
     }
 
     /// ← / → 在领域上折叠 / 展开。
     func handleKey(_ event: NSEvent) -> Bool {
         let row = table.selectedRow
-        guard row >= 0, case .area(let area) = model.items[row].view else { return false }
-        let collapsed = model.items[row].isCollapsed
+        guard row >= 0, let item = model.rows[row].item, case .area(let area) = item.view else { return false }
+        let collapsed = item.isCollapsed
         switch event.keyCode {
         case 123 where !collapsed, 124 where collapsed:
             toggle(area: area)
@@ -126,8 +240,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         // 只能放在某一项"上"，不能插在两项之间
         var target = row
-        if op == .above { target = min(row, model.items.count - 1) }
-        guard target >= 0, model.items.indices.contains(target), model.destination(for: model.items[target].view) != nil else {
+        if op == .above { target = min(row, model.rows.count - 1) }
+        guard target >= 0, model.rows.indices.contains(target), let item = model.rows[target].item,
+              model.destination(for: item.view) != nil else {
             setDropRow(nil)
             return []
         }
@@ -140,9 +255,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
                           dropOperation: NSTableView.DropOperation) -> Bool {
         setDropRow(nil)
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
-        guard model.items.indices.contains(row) else { return false }
+        guard model.rows.indices.contains(row), let item = model.rows[row].item else { return false }
         do {
-            return try model.drop(ids, on: model.items[row].view, store: store)
+            return try model.drop(ids, on: item.view, store: store)
         } catch {
             onError?(error)
             return false
@@ -154,13 +269,14 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 拖放目标高亮（UI02）。
     private func setDropRow(_ row: Int?) {
         guard row != dropRow else { return }
-        let changed = IndexSet([row, dropRow].compactMap { $0 }.filter { model.items.indices.contains($0) })
+        let changed = IndexSet([row, dropRow].compactMap { $0 }.filter { model.rows.indices.contains($0) })
         dropRow = row
         table.reloadData(forRowIndexes: changed, columnIndexes: [0])
     }
 
     var tableForTesting: NSTableView { table }
     var dropRowForTesting: Int? { dropRow }
+    var rowsForTesting: [SidebarModel.Row] { model.rows }
 }
 
 final class SidebarTableView: NSTableView {
@@ -177,45 +293,82 @@ final class SidebarTableView: NSTableView {
     }
 }
 
+/// 选中行：左右各留一点边的圆角灰底（Things），不用系统的蓝色。
+final class SidebarRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard isSelected else { return }
+        var color = Theme.sidebarSelection
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = Theme.sidebarSelection.usingColorSpace(.sRGB) ?? color }
+        color.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
+    }
+
+    override var isEmphasized: Bool {
+        get { false }
+        set {}
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {}
+
+    override var isSelected: Bool {
+        didSet { needsDisplay = true }
+    }
+}
+
 final class SidebarCellView: NSTableCellView {
     private let icon = NSImageView()
+    let pie = ProgressPie()
     private let label = NSTextField(labelWithString: "")
+    let duePill = DuePillLabel()
     private let badge = NSTextField(labelWithString: "")
     private let disclosure = NSButton()
-    private var leading: NSLayoutConstraint!
+    private var hovering = false { didSet { updateDisclosure() } }
+    private var isArea = false
+    private var tracking: NSTrackingArea?
     var onToggle: (() -> Void)?
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
         wantsLayer = true
-        layer?.cornerRadius = 6
-        label.font = Theme.Font.body
+        layer?.cornerRadius = 5
+        label.font = Theme.Font.sidebar
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
-        badge.font = Theme.Font.meta
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        badge.font = Theme.Font.sidebar
         badge.textColor = Theme.fg2
         disclosure.isBordered = false
         disclosure.imagePosition = .imageOnly
         disclosure.target = self
         disclosure.action = #selector(toggle)
-        for view in [icon, label, badge, disclosure] as [NSView] {
+        disclosure.contentTintColor = Theme.fg2
+        icon.imageScaling = .scaleProportionallyDown
+        for view in [icon, pie, label, duePill, badge, disclosure] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        leading = icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8)
+        // Things：图标一列在 20pt 处，名字紧跟；领域下的项目不再额外缩进（图标列对齐）。
         NSLayoutConstraint.activate([
-            leading,
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
             icon.centerYAnchor.constraint(equalTo: centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            pie.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            pie.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pie.widthAnchor.constraint(equalToConstant: 14),
+            pie.heightAnchor.constraint(equalToConstant: 14),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badge.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 8),
-            badge.trailingAnchor.constraint(equalTo: disclosure.leadingAnchor, constant: -4),
+            duePill.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
+            duePill.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -6),
+            duePill.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badge.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
+            badge.trailingAnchor.constraint(equalTo: disclosure.leadingAnchor, constant: -2),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            disclosure.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            disclosure.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             disclosure.centerYAnchor.constraint(equalTo: centerYAnchor),
-            disclosure.widthAnchor.constraint(equalToConstant: 16),
+            disclosure.widthAnchor.constraint(equalToConstant: 12),
         ])
         textField = label
     }
@@ -225,21 +378,49 @@ final class SidebarCellView: NSTableCellView {
 
     @objc private func toggle() { onToggle?() }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    /// Things 没有展开箭头：领域的折叠箭头只在悬停时出现在右边；折叠着的领域一直显示，免得找不回来。
+    private func updateDisclosure() {
+        disclosure.isHidden = !isArea || !(hovering || disclosureCollapsed)
+    }
+
+    private var disclosureCollapsed = false
+
     func configure(_ item: SidebarModel.Item, isDropTarget: Bool) {
         label.stringValue = item.title
-        leading.constant = 8 + CGFloat(item.depth) * 16
+        isArea = if case .area = item.view { true } else { false }
+        let isProject = if case .project = item.view { true } else { false }
+        label.font = isArea ? Theme.Font.sidebarArea : Theme.Font.sidebar
+        icon.isHidden = isProject
+        pie.isHidden = !isProject
+        pie.fraction = item.progress ?? 0
         icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
         icon.contentTintColor = switch item.view {
+        case .inbox: Theme.accent
         case .today: Theme.today
+        case .upcoming: Theme.deadlineIcon
+        case .anytime: Theme.logbook
         case .someday: Theme.someday
         case .logbook: Theme.logbook
-        case .project: Theme.accent
         default: Theme.fg2
         }
+        let due = item.dueCount ?? 0
+        duePill.isHidden = due == 0
+        duePill.stringValue = String(due)
         badge.isHidden = (item.count ?? 0) == 0
         badge.stringValue = item.count.map(String.init) ?? ""
-        let isArea = if case .area = item.view { true } else { false }
-        disclosure.isHidden = !isArea
+        disclosureCollapsed = item.isCollapsed
+        updateDisclosure()
         disclosure.image = NSImage(systemSymbolName: item.isCollapsed ? "chevron.right" : "chevron.down",
                                    accessibilityDescription: item.isCollapsed ? L10n["sidebar.expand"] : L10n["sidebar.collapse"])
         // 拖放目标：强调色描边（UI02）
@@ -248,10 +429,51 @@ final class SidebarCellView: NSTableCellView {
 
         var spoken = item.title
         if let count = item.count, count > 0 { spoken += L10n.format("sidebar.count", count) }
+        if due > 0 { spoken += L10n.format("sidebar.due", due) }
         if let progress = item.progress { spoken += L10n.format("sidebar.progress", Int((progress * 100).rounded())) }
         if isArea { spoken += L10n[item.isCollapsed ? "sidebar.collapsed" : "sidebar.expanded"] }
         setAccessibilityLabel(spoken)
         if isArea { setAccessibilityExpanded(!item.isCollapsed) }
+    }
+}
+
+/// 今天旁边的红色小块：白字数字，圆角胶囊（Things）。
+final class DuePillLabel: NSTextField {
+    init() {
+        super.init(frame: .zero)
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        alignment = .center
+        font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        textColor = .white
+        wantsLayer = true
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return NSSize(width: max(size.width + 10, 18), height: 16)
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        var color = Theme.duePill.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = Theme.duePill.cgColor }
+        layer?.backgroundColor = color
+        layer?.cornerRadius = 8
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // 文字垂直居中
+        let text = attributedStringValue
+        let size = text.size()
+        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
 }
 
