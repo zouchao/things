@@ -118,6 +118,10 @@ public struct TaskListModel: Sendable {
 
         /// `more` 行折起来的行数。
         public var hiddenCount = 0
+        /// 项目分组标题那一行的分组 ID；别的行为 nil。
+        public var headingID: String? {
+            if kind == .header, case .heading(let id, _) = section { id } else { nil }
+        }
         /// 分组标题下面有几行任务（读屏说「没有任务」「3 项」）。
         public var sectionCount = 0
     }
@@ -158,6 +162,8 @@ public struct TaskListModel: Sendable {
     public private(set) var expandedID: String?
     public private(set) var draft: Draft?
     public private(set) var selectedIDs: Set<String> = []
+    /// 选中的项目分组标题（G2，Things 一样）：⌘N 在这个分组的最前面新建。和任务的选择互斥。
+    public private(set) var selectedHeading: String?
     public private(set) var view: ViewID?
     /// 还没入库的新任务行（核心不存空白任务，UX01）：有了标题或备注才建。
     public private(set) var pending: (id: String, after: TaskID?)?
@@ -234,6 +240,7 @@ public struct TaskListModel: Sendable {
     @discardableResult
     public mutating func select(_ ids: Set<String>) -> TaskEdit? {
         selectedIDs = ids.filter { id in rows.contains { $0.id == id && $0.kind == .task } }
+        selectedHeading = ids.count == 1 ? ids.first.flatMap { id in rows.first { $0.id == id }?.headingID } : nil
         guard let expandedID, selectedIDs != [expandedID] else { return nil }
         return collapse()
     }
@@ -274,15 +281,21 @@ public struct TaskListModel: Sendable {
     public mutating func dropDroppedRow() { droppedRow = nil }
 
     /// ⌘N / Space：在 `after` 下面（没有选中时在第一个分组末尾）放一行空白新任务并展开。
+    /// `heading` 是选中的分组标题（G2）：放在这个分组的最前面，入库时 `after` 是分组 ID（核心据此放进分组顶部）。
     /// 返回之前展开的行需要提交的修改。
     @discardableResult
-    public mutating func insertPending(after: TaskID?) -> TaskEdit? {
+    public mutating func insertPending(after: TaskID?, heading: String? = nil) -> TaskEdit? {
         let edit = collapse()
         pendingSeq += 1
         let id = "new:\(pendingSeq)"
         var row = Row(id: id, title: "")
         let index: Int
-        if let after, let i = rows.firstIndex(where: { $0.id == after }) {
+        var after = after
+        if let heading, let i = rows.firstIndex(where: { $0.headingID == heading }) {
+            row.section = rows[i].section
+            index = i + 1
+            after = heading
+        } else if let after, let i = rows.firstIndex(where: { $0.id == after }) {
             row.section = rows[i].section
             index = i + 1
         } else {
@@ -295,6 +308,7 @@ public struct TaskListModel: Sendable {
         expandedID = id
         draft = Draft(id: id, title: "", notes: "", savedTitle: "", savedNotes: "")
         selectedIDs = [id]
+        selectedHeading = nil
         return edit
     }
 
@@ -362,12 +376,14 @@ public struct TaskListModel: Sendable {
         rows = other.rows
         view = other.view
         if let (p, _, row) = pendingRow {
-            let at = p.after.flatMap { a in rows.firstIndex { $0.id == a }.map { $0 + 1 } }
+            // `after` 也可能是分组标题的 ID（在分组最前面新建，G2）。
+            let at = p.after.flatMap { a in rows.firstIndex { $0.id == a || $0.headingID == a }.map { $0 + 1 } }
                 ?? rows.lastIndex { $0.section == row.section }.map { $0 + 1 } ?? rows.count
             rows.insert(row, at: min(at, rows.count))
         }
         let ids = Set(taskRows.map(\.id))
         selectedIDs = selectedIDs.intersection(ids)
+        if let h = selectedHeading, !rows.contains(where: { $0.headingID == h }) { selectedHeading = nil }
         guard let expandedID else { return nil }
         if ids.contains(expandedID) {
             // 正在编辑的行显示草稿内容，不被查询结果覆盖

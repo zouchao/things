@@ -130,10 +130,11 @@ final class StoreListControllerTests: XCTestCase {
 
     func testDroppingIntoAnUpcomingDayReschedulesEverySelectedTask() throws {
         let f = try fixture(view: .upcoming)
-        let a = f.ids[0], b = f.ids[1]
+        let a = f.ids[0], b = f.ids[1], c = f.ids[2]
         try f.store.setWhen([a], .on(d.adding(days: 1), evening: false))
+        try f.store.setWhen([c], .on(d.adding(days: 2), evening: false))
         try f.store.setWhen([b], .on(d.adding(days: 3), evening: false))
-        // 明天 | A | 12月20日 | 12月21日 | B | …
+        // 明天 | A | 12月20日 | C | 12月21日 | B（只显示有任务的日子，G2）
         let rows = f.controller.modelForTesting.rows
         let aRow = try XCTUnwrap(rows.firstIndex { $0.id == a })
         let bRow = try XCTUnwrap(rows.firstIndex { $0.id == b })

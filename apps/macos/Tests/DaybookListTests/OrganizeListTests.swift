@@ -102,7 +102,7 @@ final class OrganizeListTests: XCTestCase {
         let a = try store.create(title: "a", notes: "", in: .heading(h), after: nil)
         try store.setStatus([a], .completed)
         let c = controller(store, .project(p))
-        XCTAssertEqual(c.headingActions(h).map(\.id), ["heading.rename", "heading.archive", "heading.convert"])
+        XCTAssertEqual(c.headingActions(h).map(\.id), ["todo.create", "heading.rename", "heading.archive", "heading.convert"])
         XCTAssertTrue(c.headingShowsArchiveButton(h), "all closed: archive button stays visible")
         try store.archiveHeading(h, remaining: nil)
         c.reloadPage()
@@ -179,5 +179,90 @@ final class OrganizeListTests: XCTestCase {
         c.selectIDs([other])
         XCTAssertNil(c.modelForTesting.expandedID)
         XCTAssertEqual(c.cardChecklist, [], "selecting another row collapses and clears")
+    }
+
+    // MARK: 分组标题下新建、拖进分组（G2）
+
+    private func headerRow(_ c: TaskListController, _ heading: String) throws -> Int {
+        try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.kind == .header && $0.id == "header:heading:\(heading)" })
+    }
+
+    private func headingRows(_ store: CoreTaskStore, _ p: String) throws -> [[String]] {
+        try store.query(.project(p)).sections.map { $0.rows.map(\.title) }
+    }
+
+    /// Things：选中分组标题按 ⌘N，新任务放在这个分组的最前面；分组还没有任务也一样。
+    func testNewToDoWithAHeadingSelectedGoesFirstInThatHeading() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("p")
+        let h1 = try store.createHeading("一", in: p)
+        let h2 = try store.createHeading("二", in: p)
+        _ = try store.create(title: "a", notes: "", in: .heading(h1), after: nil)
+        let c = controller(store, .project(p))
+
+        let empty = try headerRow(c, h2)
+        XCTAssertTrue(c.tableView(c.tableForTesting, shouldSelectRow: empty), "a heading row can be selected")
+        c.tableForTesting.selectRowIndexes([empty], byExtendingSelection: false)
+        XCTAssertEqual(c.selectedHeading, h2)
+        c.createTask()
+        let pending = try XCTUnwrap(c.modelForTesting.expandedID)
+        XCTAssertEqual(c.modelForTesting.rows.firstIndex { $0.id == pending }, empty + 1, "right under the heading")
+        XCTAssertEqual(c.modelForTesting.rows[empty + 1].section, c.modelForTesting.rows[empty].section)
+        c.updateDraftForApp(title: "擦窗")
+        c.collapseCard()
+        XCTAssertEqual(try headingRows(store, p), [[], ["a"], ["擦窗"]])
+
+        let top = try headerRow(c, h1)
+        c.tableForTesting.selectRowIndexes([top], byExtendingSelection: false)
+        c.createTask()
+        c.updateDraftForApp(title: "买胶带")
+        c.collapseCard()
+        XCTAssertEqual(try headingRows(store, p), [[], ["买胶带", "a"], ["擦窗"]], "first in the heading, above its to-dos")
+        XCTAssertEqual(titles(c), ["#一", "买胶带", "a", "#二", "擦窗"])
+        try store.undo()
+        XCTAssertEqual(try headingRows(store, p), [[], ["a"], ["擦窗"]], "one undo step")
+    }
+
+    /// 分组标题的 ··· 菜单第一项是「新建任务」（Things 一样）。
+    func testHeadingMenuNewToDoAddsAtTheTopOfTheHeading() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("p")
+        let h = try store.createHeading("打包", in: p)
+        _ = try store.create(title: "装箱", notes: "", in: .heading(h), after: nil)
+        let c = controller(store, .project(p))
+        let header = try headerRow(c, h)
+        let view = c.tableView(c.tableForTesting, viewFor: nil, row: header)
+        XCTAssertTrue(view is HeadingHeaderView, "project headings use the heading header with its ··· menu")
+        XCTAssertEqual(c.headingActions(h).first, HeadingAction(id: "todo.create", title: "新建任务"))
+        c.performHeadingAction("todo.create", on: h)
+        let pending = try XCTUnwrap(c.modelForTesting.expandedID)
+        XCTAssertEqual(c.modelForTesting.rows.firstIndex { $0.id == pending }, header + 1)
+        c.updateDraftForApp(title: "买胶带")
+        c.collapseCard()
+        XCTAssertEqual(try headingRows(store, p), [[], ["买胶带", "装箱"]])
+    }
+
+    /// 拖到还没有任务的分组标题上：任务进这个分组；拖回顶部离开分组。
+    func testDroppingOntoAnEmptyHeadingMovesTheToDoIntoIt() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("p")
+        let a = try store.create(title: "a", notes: "", in: .project(p), after: nil)
+        _ = try store.create(title: "b", notes: "", in: .project(p), after: a)
+        let h = try store.createHeading("空的", in: p)
+        let c = controller(store, .project(p))
+        let header = try headerRow(c, h)
+        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        pasteboard.clearContents()
+        let from = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == a })
+        pasteboard.writeObjects([try XCTUnwrap(c.tableView(c.tableForTesting, pasteboardWriterForRow: from))])
+        XCTAssertEqual(c.tableView(c.tableForTesting, validateDrop: FakeDrag(pasteboard), proposedRow: header,
+                                   proposedDropOperation: .on), .move)
+        XCTAssertTrue(c.tableView(c.tableForTesting, acceptDrop: FakeDrag(pasteboard), row: header + 1, dropOperation: .above))
+        XCTAssertEqual(try store.task(a).headingID, h)
+        XCTAssertEqual(try headingRows(store, p), [["b"], ["a"]])
+        XCTAssertEqual(titles(c), ["b", "#空的", "a"])
+        XCTAssertTrue(c.tableView(c.tableForTesting, acceptDrop: FakeDrag(pasteboard), row: 0, dropOperation: .above))
+        XCTAssertNil(try store.task(a).headingID, "dropped back among the loose to-dos: out of the heading")
+        XCTAssertEqual(try headingRows(store, p), [["a", "b"], []])
     }
 }

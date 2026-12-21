@@ -593,6 +593,18 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
     if title.is_empty() && new.notes.trim().is_empty() {
         return Ok(None);
     }
+    // 项目里选中分组标题再新建（G2）：界面传的是项目和分组 ID，等于在这个分组的最前面新建。
+    let as_heading;
+    let new = match (&new.target, &new.after) {
+        (CreateTarget::Project(p), Some(h)) if heading_of_project(ctx.conn, h, p)? => {
+            as_heading = NewTodo {
+                target: CreateTarget::Heading(h.clone()),
+                ..new.clone()
+            };
+            &as_heading
+        }
+        _ => new,
+    };
     let today = ctx.today();
     let (mut bucket, mut date, mut evening) = ("anytime", None, 0);
     let (mut area, mut project, mut heading) = (None, None, None);
@@ -746,6 +758,15 @@ pub(crate) fn close(
         crate::repeat::after_close(ctx, &item, status)?;
     }
     Ok(None)
+}
+
+/// `id` 是项目 `project` 里一个未删除的分组标题。
+fn heading_of_project(conn: &Connection, id: &str, project: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM headings WHERE id = ?1 AND project_id = ?2 AND deleted_at IS NULL)",
+        [id, project],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn heading_project(conn: &Connection, heading: &str) -> Result<String, CoreError> {
