@@ -74,7 +74,17 @@ final class TaskTableView: NSTableView {
 
 @MainActor
 public final class TaskListController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, TaskCardDelegate {
-    private var model: TaskListModel
+    private var model: TaskListModel {
+        didSet {
+            // 收起时丢掉了空白新任务的那一行：表格同步删掉，行数始终和模型一致（12-21 崩溃：表格多出一行，
+            // 点击时 shouldSelectRow 越界）。只在表格确实比模型多一行时删，整表重载的路径不受影响。
+            guard let dropped = model.droppedRow else { return }
+            model.dropDroppedRow()
+            if table.numberOfRows == model.rows.count + 1, dropped < table.numberOfRows {
+                table.removeRows(at: IndexSet(integer: dropped), withAnimation: [])
+            }
+        }
+    }
     private let onModelChange: (TaskListModel) -> Void
     private let onMove: (MoveResult) -> Void
     private let table = TaskTableView()

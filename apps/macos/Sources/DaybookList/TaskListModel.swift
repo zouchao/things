@@ -256,12 +256,22 @@ public struct TaskListModel: Sendable {
         expandedID = nil
         draft = nil
         if edit == nil, let pending {
-            rows.removeAll { $0.id == pending.id }
+            if let i = rows.firstIndex(where: { $0.id == pending.id }) {
+                rows.remove(at: i)
+                droppedRow = i
+            }
             selectedIDs.remove(pending.id)
             self.pending = nil
         }
         return edit
     }
+
+    /// 收起时丢掉的那一行空白新任务的下标（还没告诉表格）。控制器每次改完模型都要取走它并删掉表格里的那一行：
+    /// 否则表格还以为有这一行，下一次点击问「这一行能不能选」时越界（用户 12-21 的崩溃）。
+    public private(set) var droppedRow: Int?
+
+    /// 控制器已经让表格删掉了这一行。
+    public mutating func dropDroppedRow() { droppedRow = nil }
 
     /// ⌘N / Space：在 `after` 下面（没有选中时在第一个分组末尾）放一行空白新任务并展开。
     /// 返回之前展开的行需要提交的修改。
