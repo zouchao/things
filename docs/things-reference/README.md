@@ -45,3 +45,8 @@
 
 - 有日期时，卡片底部单独一行「📅 Tue, Nov 11 🔔 19:00」；有截止日时再一行「⚑ Deadline: Fri, Nov 14  17 days left」。右下角只剩还没设置的图标（标签、清单）。
 - 备注里的网址、邮箱自动识别成蓝色链接。
+
+## Tags on Mac (support article 2803581, videos tags-creatingtags-mac / tags-removingtags-mac)
+
+- `tags-create-mac-sheet.jpg`, `tags-create-mac-frames.jpg`: open a to-do, click the tag icon at the bottom right. The icon turns into an inline field ("Tags" placeholder) in place; a dark dropdown under it lists existing tags (Important, Errand, Home, …) and filters as you type. A name that does not exist shows a single blue row `New Tag "Phone"`; Return creates and applies it. Applied tags appear as green filled pills in a row above the date row, with the caret right after the last pill so you can type the next tag (same dropdown). Clicking outside closes; list rows show the tags as grey outlined pills.
+- `tags-remove-mac-frames.jpg`: in the open card, click a pill to select it (turns blue), press Delete to remove that tag. In a list, select a row and press ⌃⌫ to remove all its tags.
