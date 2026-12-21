@@ -1489,10 +1489,10 @@ fn pending(conn: &Connection, from: Day, to: Day) -> Result<Vec<(RuleRow, Day)>,
     Ok(out)
 }
 
-/// 计划视图的窗口终点：显示到的最后一个月份分组的月末。
+/// 预测期次的窗口终点：当前月份之后第 `FORECAST_MONTHS_AHEAD` 个月的月末。
 fn window_end(today: Day) -> Day {
     let mut m = today.first_of_month();
-    for _ in 0..=views::EMPTY_MONTHS_AHEAD {
+    for _ in 0..=views::FORECAST_MONTHS_AHEAD {
         m = m.next_month();
     }
     m.add_days(-1)

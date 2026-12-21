@@ -317,3 +317,22 @@ fn search_hits_carry_kind_project_and_highlights() {
         vec![FfiTextRange { start: 0, len: 5 }]
     );
 }
+
+#[test]
+fn default_tags_are_seeded_once() {
+    let core = core();
+    let names: Vec<String> = ["Home", "Office", "Errand", "Important", "Pending"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(core.seed_default_tags(names.clone()).unwrap().len(), 5);
+    assert_eq!(
+        core.tags()
+            .unwrap()
+            .into_iter()
+            .map(|t| t.title)
+            .collect::<Vec<_>>(),
+        names
+    );
+    assert!(core.seed_default_tags(names).unwrap().is_empty());
+    assert!(!core.history().can_undo);
+}

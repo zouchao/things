@@ -23,6 +23,7 @@
 //!   `remove` 是键列表，其余是数量或时刻；`beyond_capacity_at_least` 是下限。
 //!   `save_added_keys_as` 把新增的键依次存成别名。
 //!
+//! `tag.create` 带 `ids` 时是标签编辑器里的新建并加到这些项上（G2，`CreateTagOn`）。
 //! `todo.complete` / `todo.cancel` 带 `remaining` 键（`complete_all` / `cancel_all` / `null`）时
 //! 走带剩余子项处理的关闭命令（requirements.md §2.3 末尾）。
 
@@ -264,6 +265,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                 .collect(),
         },
         "checklist.toggle" => Command::ToggleChecklist { id: text("id") },
+        "tag.create" if action.get("ids").is_some() => Command::CreateTagOn {
+            title: text("title"),
+            ids: ids(),
+        },
         "tag.create" => Command::CreateTag {
             title: text("title"),
             parent: opt_str(action, "parent", aliases),
@@ -292,6 +297,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             when: WhenInput::Someday,
         },
         "area.create" => Command::CreateArea {
+            title: text("title"),
+        },
+        "heading.create" => Command::CreateHeading {
+            project: text("project"),
             title: text("title"),
         },
         "todo.reorder" => Command::Reorder {
@@ -414,7 +423,12 @@ fn order_list(s: &str) -> Result<OrderList, String> {
             "anytime" => OrderList::Anytime,
             "someday" => OrderList::Someday,
             "inbox" => OrderList::Inbox,
-            _ => return Err(format!("unknown ordered list `{s}`")),
+            _ => match list_key(s) {
+                Some(ListKey::Area(id)) => OrderList::Area(id),
+                Some(ListKey::Project(id)) => OrderList::Project(id),
+                Some(ListKey::Heading(id)) => OrderList::Heading(id),
+                None => return Err(format!("unknown ordered list `{s}`")),
+            },
         },
     })
 }

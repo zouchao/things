@@ -133,10 +133,10 @@ extension TaskListController {
         perform { try organizer.moveHeading(id, after: after, before: before) }
     }
 
-    /// ··· 菜单：重命名、归档分组及其任务、转换为项目（ui-design §5.16）。
+    /// ··· 菜单：在这个分组最前面新建任务（G2，Things 一样）、重命名、归档分组及其任务、转换为项目（ui-design §5.16）。
     public func headingActions(_ id: String) -> [HeadingAction] {
         guard organizer != nil else { return [] }
-        return ["heading.rename", "heading.archive", "heading.convert"].map {
+        return ["todo.create", "heading.rename", "heading.archive", "heading.convert"].map {
             HeadingAction(id: $0, title: L10n["command.\($0)"])
         }
     }
@@ -152,6 +152,9 @@ extension TaskListController {
     public func performHeadingAction(_ action: String, on id: String) {
         guard let organizer else { return }
         switch action {
+        case "todo.create":
+            selectHeading(id)
+            createTask()
         case "heading.rename":
             let current = headingInfo.first { $0.id == id }?.title ?? ""
             guard let title = onAskHeadingTitle?(current), !title.isEmpty else { return }
@@ -185,7 +188,7 @@ extension TaskListController {
         let identifier = NSUserInterfaceItemIdentifier("HeadingHeader")
         let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? HeadingHeaderView)
             ?? HeadingHeaderView(identifier: identifier)
-        cell.configure(title: item.title, isDropTarget: false, showsArchive: headingShowsArchiveButton(id),
+        cell.configure(title: item.title, isDropTarget: isDropTarget(item.section), showsArchive: headingShowsArchiveButton(id),
                        actions: headingActions(id))
         cell.onAction = { [weak self] action in self?.performHeadingAction(action, on: id) }
         cell.onNudge = { [weak self] direction in self?.nudgeHeading(id, by: direction) }

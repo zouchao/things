@@ -302,6 +302,12 @@ pub enum Command {
         id: String,
         date: String,
     },
+    /// 在标签编辑器里输入新名字回车（G2）：新建标签并加到这些项上，一个命令、一个撤销组。
+    /// 命令 ID 同 `CreateTag`。任一 ID 不存在时整组不写。
+    CreateTagOn {
+        title: String,
+        ids: Vec<String>,
+    },
 }
 
 impl Command {
@@ -386,6 +392,7 @@ impl Command {
             Command::SetReminder { .. } => "reminder.set",
             Command::ClearReminder { .. } => "reminder.clear",
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
+            Command::CreateTagOn { .. } => "tag.create",
         }
     }
 }
@@ -709,6 +716,12 @@ impl Core {
 
     pub fn external_add_allowed(&self) -> Result<bool, CoreError> {
         Ok(store::setting(self.store.conn(), "external_add")?.as_deref() == Some("on"))
+    }
+
+    /// 新库的默认标签，每个库只建一次；用户删掉以后不再出现（G2）。`titles` 是界面语言的名字。
+    /// 不进撤销栈、不发变更通知（应用在打开库后、显示界面前调用）。返回新建的标签 ID。
+    pub fn seed_default_tags(&self, titles: &[String]) -> Result<Vec<String>, CoreError> {
+        self.store.seed_default_tags(titles)
     }
 
     /// 按核心时钟的今天解析一段输入：快速添加和 Jump Start 边输入边预览。

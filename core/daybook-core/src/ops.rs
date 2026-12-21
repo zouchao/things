@@ -163,7 +163,8 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::StopRepeat { ids } => ids.clone(),
         Command::Close { ids, .. }
         | Command::SetTags { ids, .. }
-        | Command::ToggleTag { ids, .. } => ids.clone(),
+        | Command::ToggleTag { ids, .. }
+        | Command::CreateTagOn { ids, .. } => ids.clone(),
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -549,6 +550,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::DeleteTag { .. }
         | Command::SetTags { .. }
         | Command::ToggleTag { .. }
+        | Command::CreateTagOn { .. }
         | Command::ReorderHeading { .. }
         | Command::RenameHeading { .. }
         | Command::ArchiveHeading { .. }
@@ -593,6 +595,18 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
     if title.is_empty() && new.notes.trim().is_empty() {
         return Ok(None);
     }
+    // 项目里选中分组标题再新建（G2）：界面传的是项目和分组 ID，等于在这个分组的最前面新建。
+    let as_heading;
+    let new = match (&new.target, &new.after) {
+        (CreateTarget::Project(p), Some(h)) if heading_of_project(ctx.conn, h, p)? => {
+            as_heading = NewTodo {
+                target: CreateTarget::Heading(h.clone()),
+                ..new.clone()
+            };
+            &as_heading
+        }
+        _ => new,
+    };
     let today = ctx.today();
     let (mut bucket, mut date, mut evening) = ("anytime", None, 0);
     let (mut area, mut project, mut heading) = (None, None, None);
@@ -669,8 +683,24 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
             // 计划按日期排，没有手动顺序。
             _ => None,
         };
+        // 选中的是分组标题本身（G2，Things 的 ⌘N）：`after` 是分组 ID，新任务放在这个分组的最前面。
+        let at_heading_top = matches!(&new.target, CreateTarget::Heading(h) if h == after);
         if let Some(list) = list {
-            place(ctx, &list, std::slice::from_ref(&id), Some(after), None)?;
+            if at_heading_top {
+                let first = views::ordered(ctx.conn, &list, ctx.today)?
+                    .into_iter()
+                    .map(|(x, _)| x)
+                    .find(|x| *x != id);
+                place(
+                    ctx,
+                    &list,
+                    std::slice::from_ref(&id),
+                    None,
+                    first.as_deref(),
+                )?;
+            } else {
+                place(ctx, &list, std::slice::from_ref(&id), Some(after), None)?;
+            }
         }
     }
     Ok(Some(id))
@@ -730,6 +760,15 @@ pub(crate) fn close(
         crate::repeat::after_close(ctx, &item, status)?;
     }
     Ok(None)
+}
+
+/// `id` 是项目 `project` 里一个未删除的分组标题。
+fn heading_of_project(conn: &Connection, id: &str, project: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM headings WHERE id = ?1 AND project_id = ?2 AND deleted_at IS NULL)",
+        [id, project],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn heading_project(conn: &Connection, heading: &str) -> Result<String, CoreError> {
@@ -949,6 +988,28 @@ fn place(
                         Some(ListKey::Heading(h)) => ListTarget::Heading(h.clone()),
                     };
                     move_to(ctx, &item, &to)?;
+                }
+            }
+        }
+        OrderList::Heading(h) => {
+            // 项目里拖进另一个分组（G2，分组还没有任务时也一样）：先移进这个分组，再在组内排序。
+            // 只接受同一个项目里的行，别的项目的任务走 `Move`。
+            let p = heading_project(ctx.conn, h)?;
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.row.project_id.as_deref() == Some(&p)
+                    && item.row.heading_id.as_deref() != Some(h)
+                {
+                    move_to(ctx, &item, &ListTarget::Heading(h.clone()))?;
+                }
+            }
+        }
+        OrderList::Project(p) => {
+            // 从分组拖到项目顶部不带分组的那一组：离开分组。
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.row.project_id.as_deref() == Some(p) && item.row.heading_id.is_some() {
+                    move_to(ctx, &item, &ListTarget::Project(p.clone()))?;
                 }
             }
         }

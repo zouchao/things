@@ -436,12 +436,22 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public func editTags(for ids: [TaskID]) {
         guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return }
         closePopover()
-        let editor = TagEditorController(model: TagEditorModel(tags: tags, states: states), localizer: localizer) { [weak self] model in
-            self?.closePopover()
+        let apply: (TagEditorModel) -> Void = { [weak self] model in
             let (add, remove) = model.changes
             guard !add.isEmpty || !remove.isEmpty else { return }
             do { try self?.store.editTags(ids, add: add, remove: remove) } catch { self?.report(error) }
         }
+        let editor = TagEditorController(model: TagEditorModel(tags: tags, states: states), localizer: localizer,
+                                         onApply: { [weak self] model in
+                                             self?.closePopover()
+                                             apply(model)
+                                         },
+                                         onCreate: { [weak self] name, model in
+            // 新名字回车（G2）：先交已勾选的改动，再新建并加到选中项上（新建本身是一个撤销组）。
+            self?.closePopover()
+            apply(model)
+            do { try self?.store.createTag(name, on: ids) } catch { self?.report(error) }
+        })
         present(editor, kind: .tags, size: NSSize(width: 260, height: 300))
     }
 
@@ -652,6 +662,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    var tagEditorForTesting: TagEditorController? { popover?.contentViewController as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）
 

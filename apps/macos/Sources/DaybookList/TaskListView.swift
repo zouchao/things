@@ -276,7 +276,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
 
     public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        model.rows[row].kind == .task
+        // 项目分组标题也能选中（G2，Things 一样）：选中后 ⌘N 在这个分组的最前面新建。
+        model.rows[row].kind == .task || model.rows[row].headingID != nil
     }
 
     /// 点了「显示另外 N 项」：这个分组在本次会话里一直展开（切走再回来也是）。
@@ -294,6 +295,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let item = model.rows[row]
+        // 项目里的分组标题带 ··· 菜单（新建任务、重命名、归档、转为项目）：先于通用标题判断（G2）。
+        if item.kind == .header, case .heading(let headingID, _) = item.section {
+            return headingHeaderView(item, id: headingID, tableView: tableView)
+        }
         if item.kind == .header {
             let id = NSUserInterfaceItemIdentifier("SectionHeader")
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
@@ -302,9 +307,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section)
             return cell
-        }
-        if item.kind == .header, case .heading(let headingID, _) = item.section {
-            return headingHeaderView(item, id: headingID, tableView: tableView)
         }
         if item.kind == .more {
             let id = NSUserInterfaceItemIdentifier("ShowMore")
@@ -461,7 +463,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func applySelection() {
         applyingSelection = true
         defer { applyingSelection = false }
-        let indexes = IndexSet(model.rows.indices.filter { model.selectedIDs.contains(model.rows[$0].id) })
+        let indexes = IndexSet(model.rows.indices.filter { i in
+            model.selectedIDs.contains(model.rows[i].id) || (model.selectedHeading.map { model.rows[i].headingID == $0 } ?? false)
+        })
         table.selectRowIndexes(indexes, byExtendingSelection: false)
     }
 
@@ -676,6 +680,15 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 选中的任务，按列表顺序（批量命令用）。
     public var selection: [TaskID] { model.orderedSelection }
 
+    /// 选中的项目分组标题（G2）；选中的是任务或什么都没选时为 nil。
+    public var selectedHeading: String? { model.selectedHeading }
+
+    /// 选中一个分组标题（读屏、测试和 ··· 菜单的「新建任务」用）。
+    public func selectHeading(_ id: String) {
+        guard let row = model.rows.first(where: { $0.headingID == id }) else { return }
+        selectIDs([row.id])
+    }
+
     /// 选中这些行（"在所属列表中显示"、快速查找跳到任务）。
     public func selectIDs(_ ids: Set<TaskID>) {
         if let edit = model.select(ids) { submit(edit) }
@@ -810,7 +823,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard store != nil, let currentView, currentView.allowsCreate else { return }
         commitDraft()
         let after = model.orderedSelection.last.flatMap { TaskListModel.isPendingID($0) ? nil : $0 }
-        if let edit = model.insertPending(after: after) { submit(edit) }
+        if let edit = model.insertPending(after: after, heading: model.selectedHeading) { submit(edit) }
         syncCardChecklist()
         // 新行还不在数据源里：整表重载，再把焦点放进卡片标题。
         table.reloadData()
@@ -871,6 +884,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                           endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         highlightDropSection(nil)
     }
+
+    /// 拖动时这个分组是不是放置目标（标题变成强调色）。
+    func isDropTarget(_ section: TaskSection.Kind) -> Bool { dropSection == section }
 
     private func highlightDropSection(_ section: TaskSection.Kind?) {
         let hasHeader = section.map { s in model.rows.contains { $0.kind == .header && $0.section == s } } ?? false

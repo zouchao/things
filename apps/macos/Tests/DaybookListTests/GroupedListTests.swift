@@ -151,48 +151,62 @@ final class GroupedListTests: XCTestCase {
 
     func testUpcomingDayHeadersShowTheDayNumberAndAGreyRelativeName() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
+        for (title, day) in [("A", d.adding(days: 1)), ("B", d.adding(days: 2)), ("C", LocalDay(year: 2027, month: 2, day: 3))] {
+            let id = try store.create(title: title, notes: "", in: .anytime, after: nil)
+            try store.setWhen([id], .on(day, evening: false))
+        }
         let c = controller(store, .upcoming)
         let rows = c.modelForTesting.rows
-        XCTAssertEqual(rows.count, 7 + 2, "seven empty days and two empty months stay as drop targets")
+        XCTAssertEqual(rows.map(\.kind), [.header, .task, .header, .task, .header, .task],
+                       "only days and months with tasks have a header (G2)")
         let tomorrow = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 0) as? SectionHeaderView)
         XCTAssertEqual(tomorrow.style, .day(number: "19", detail: "明天"))
-        let sunday = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 1) as? SectionHeaderView)
+        let sunday = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 2) as? SectionHeaderView)
         XCTAssertEqual(sunday.style, .day(number: "20", detail: "周日"))
-        XCTAssertEqual(sunday.accessibilityLabel(), "12月20日，周日，没有任务")
-        XCTAssertEqual(tomorrow.accessibilityLabel(), "明天，12月19日，没有任务")
-        let month = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 8) as? SectionHeaderView)
+        XCTAssertEqual(sunday.accessibilityLabel(), "12月20日，周日，1 项")
+        XCTAssertEqual(tomorrow.accessibilityLabel(), "明天，12月19日，1 项")
+        let month = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: 4) as? SectionHeaderView)
         XCTAssertEqual(month.style, .month("2027年2月"))
         XCTAssertTrue(month.number.isHidden, "months have no big number")
-        // 细灰线，不是强调色的粗线；空的日子只有一行标题的高度。
+        // 细灰线，不是强调色的粗线；第一组的标题上面不留空。
         XCTAssertEqual(sunday.rule.fillColor, Theme.line)
-        XCTAssertEqual(c.modelForTesting.height(ofRowAt: 1), TaskListModel.dayHeaderHeight)
+        XCTAssertEqual(c.modelForTesting.height(ofRowAt: 0), TaskListModel.dayHeaderHeight)
         XCTAssertLessThan(TaskListModel.dayHeaderHeight, TaskListModel.headerHeight)
+    }
+
+    func testUpcomingWithoutTasksHasNoGroups() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let c = controller(store, .upcoming)
+        XCTAssertEqual(c.modelForTesting.rows.count, 0, "no empty days or months as drop targets any more (G2)")
     }
 
     func testDayHeaderCountsItsTasksForVoiceOver() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         try store.setWhen([a], .on(d.adding(days: 2), evening: false))
+        let b = try store.create(title: "B", notes: "", in: .anytime, after: nil)
+        try store.setWhen([b], .on(d.adding(days: 4), evening: false))
         let c = controller(store, .upcoming)
         let header = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == "header:day:\(d.adding(days: 2))" })
         let view = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: header) as? SectionHeaderView)
         XCTAssertEqual(view.accessibilityLabel(), "12月20日，周日，1 项")
-        // 有任务的那一天后面，下一天的标题上面留一段空；空的日子之间不留。
+        // 有任务的那一天后面，下一天的标题上面留一段空。
+        XCTAssertEqual(c.modelForTesting.rows[header + 2].id, "header:day:\(d.adding(days: 4))", "the empty day between is not shown")
         XCTAssertEqual(c.modelForTesting.height(ofRowAt: header + 2), TaskListModel.dayHeaderHeight + TaskListModel.dayHeaderGap)
-        XCTAssertEqual(c.modelForTesting.height(ofRowAt: header + 3), TaskListModel.dayHeaderHeight)
     }
 
-    func testDroppingOntoAnEmptyDaySetsThatDate() throws {
+    func testDroppingOntoAnotherDayGroupSetsThatDate() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         try store.setWhen([a], .on(d.adding(days: 1), evening: false))
+        let b = try store.create(title: "B", notes: "", in: .anytime, after: nil)
+        try store.setWhen([b], .on(d.adding(days: 4), evening: false))
         let c = controller(store, .upcoming)
-        let empty = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == "header:day:\(d.adding(days: 4))" })
-        XCTAssertEqual(c.modelForTesting.rows[empty + 1].kind, .header, "the day is empty")
+        let day4 = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == "header:day:\(d.adding(days: 4))" })
         let op = c.tableView(c.tableForTesting, validateDrop: FakeDrag(NSPasteboard(name: .init("daybook.test.\(UUID())"))),
-                             proposedRow: empty, proposedDropOperation: .on)
+                             proposedRow: day4, proposedDropOperation: .on)
         XCTAssertEqual(op, .move)
-        XCTAssertTrue(drag(c, ids: [a], to: empty + 1))
+        XCTAssertTrue(drag(c, ids: [a], to: day4 + 1))
         XCTAssertEqual(try store.task(a).when, .on(d.adding(days: 4), evening: false))
     }
 

@@ -185,6 +185,22 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             }
             Ok(None)
         }
+        Command::CreateTagOn { title, ids } => {
+            for id in ids {
+                ctx.item(id)?;
+            }
+            let created = apply(
+                ctx,
+                &Command::CreateTag {
+                    title: title.clone(),
+                    parent: None,
+                },
+            )?;
+            if let Some(tag) = &created {
+                set_tags(ctx, ids, std::slice::from_ref(tag), &[])?;
+            }
+            Ok(created)
+        }
         Command::SetTags { ids, add, remove } => {
             set_tags(ctx, ids, add, remove)?;
             Ok(None)

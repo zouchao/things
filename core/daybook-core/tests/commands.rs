@@ -69,7 +69,8 @@ fn every_core_command() -> Vec<Command> {
             | Command::Redo
             | Command::SetReminder { .. }
             | Command::ClearReminder { .. }
-            | Command::MaterialiseOccurrence { .. } => {}
+            | Command::MaterialiseOccurrence { .. }
+            | Command::CreateTagOn { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -243,6 +244,10 @@ fn every_core_command() -> Vec<Command> {
         Command::MaterialiseOccurrence {
             id: String::new(),
             date: String::new(),
+        },
+        Command::CreateTagOn {
+            title: String::new(),
+            ids: ids(),
         },
     ];
     for when in [

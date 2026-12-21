@@ -1264,3 +1264,215 @@ fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
     );
     assert!(core.query(View::Inbox).unwrap().is_empty());
 }
+
+// MARK: 分组标题里新建、拖进分组（G2）
+
+fn heading_titles(core: &daybook_core::Core, project: &str) -> Vec<(SectionKind, Vec<String>)> {
+    core.view(&ViewKey::List(ListKey::Project(project.into())))
+        .unwrap()
+        .sections
+        .into_iter()
+        .map(|s| (s.kind, s.rows.into_iter().map(|r| r.title).collect()))
+        .collect()
+}
+
+#[test]
+fn dragging_a_loose_project_todo_into_a_heading_moves_it_there_in_one_undo_step() {
+    let (core, _) = core();
+    let p = project(&core, "搬家");
+    let h = heading(&core, &p, "打包");
+    let empty = heading(&core, &p, "清洁");
+    let loose = new_in(&core, "零散", CreateTarget::Project(p.clone()));
+    let boxed = new_in(&core, "装箱", CreateTarget::Heading(h.clone()));
+    run(
+        &core,
+        Command::Reorder {
+            ids: vec![loose.clone()],
+            list: daybook_core::OrderList::Heading(h.clone()),
+            after: None,
+            before: Some(boxed.clone()),
+        },
+    );
+    assert_eq!(row(&core, &loose).heading_id.as_deref(), Some(h.as_str()));
+    // 分组还没有任务：拖到它的标题下面就进这个分组。
+    run(
+        &core,
+        Command::Reorder {
+            ids: vec![boxed.clone()],
+            list: daybook_core::OrderList::Heading(empty.clone()),
+            after: None,
+            before: None,
+        },
+    );
+    let shape = heading_titles(&core, &p);
+    assert_eq!(shape[1].1, vec!["零散".to_string()]);
+    assert_eq!(shape[2].1, vec!["装箱".to_string()]);
+    run(&core, Command::Undo);
+    assert_eq!(row(&core, &boxed).heading_id.as_deref(), Some(h.as_str()));
+    // 拖回项目顶部不带分组的那一组：离开分组。
+    run(
+        &core,
+        Command::Reorder {
+            ids: vec![loose.clone()],
+            list: daybook_core::OrderList::Project(p.clone()),
+            after: None,
+            before: None,
+        },
+    );
+    assert_eq!(row(&core, &loose).heading_id, None);
+    assert_eq!(row(&core, &loose).project_id.as_deref(), Some(p.as_str()));
+}
+
+#[test]
+fn creating_below_a_heading_row_puts_the_todo_first_in_that_heading() {
+    let (core, _) = core();
+    let p = project(&core, "搬家");
+    let h = heading(&core, &p, "打包");
+    let empty = heading(&core, &p, "清洁");
+    new_in(&core, "装箱", CreateTarget::Heading(h.clone()));
+    let top = run(
+        &core,
+        Command::Create(daybook_core::NewTodo {
+            title: "买胶带".into(),
+            target: CreateTarget::Heading(h.clone()),
+            after: Some(h.clone()),
+            ..Default::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    assert_eq!(row(&core, &top).heading_id.as_deref(), Some(h.as_str()));
+    let first = run(
+        &core,
+        Command::Create(daybook_core::NewTodo {
+            title: "擦窗".into(),
+            target: CreateTarget::Heading(empty.clone()),
+            after: Some(empty.clone()),
+            ..Default::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let shape = heading_titles(&core, &p);
+    assert_eq!(shape[1].1, vec!["买胶带".to_string(), "装箱".to_string()]);
+    assert_eq!(
+        shape[2].1,
+        vec!["擦窗".to_string()],
+        "an empty heading gets its first to-do"
+    );
+    assert_eq!(
+        row(&core, &first).heading_id.as_deref(),
+        Some(empty.as_str())
+    );
+    run(&core, Command::Undo);
+    assert!(
+        heading_titles(&core, &p)[2].1.is_empty(),
+        "each create is one undo step"
+    );
+    run(&core, Command::Undo);
+    assert_eq!(heading_titles(&core, &p)[1].1, vec!["装箱".to_string()]);
+}
+
+// MARK: 默认标签（G2）
+
+#[test]
+fn default_tags_are_seeded_once_and_never_come_back_after_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.sqlite");
+    let names = ["家", "办公室", "跑腿", "重要", "待定"].map(String::from);
+    let clock = daybook_core::ManualClock::new(D);
+    let core = daybook_core::Core::open(&path, clock.clone()).unwrap();
+    let seeded = core.seed_default_tags(&names).unwrap();
+    assert_eq!(seeded.len(), 5);
+    let titles = |core: &daybook_core::Core| -> Vec<String> {
+        core.tags().unwrap().into_iter().map(|t| t.title).collect()
+    };
+    assert_eq!(titles(&core), names.to_vec(), "in the given order");
+    assert!(!core.history().can_undo(), "seeding is not a user edit");
+    assert!(
+        core.seed_default_tags(&names).unwrap().is_empty(),
+        "only once"
+    );
+    run(
+        &core,
+        Command::DeleteTag {
+            id: seeded[0].clone(),
+        },
+    );
+    drop(core);
+
+    let core = daybook_core::Core::open(&path, clock).unwrap();
+    assert!(
+        core.seed_default_tags(&names).unwrap().is_empty(),
+        "not recreated after reopening"
+    );
+    assert_eq!(
+        titles(&core),
+        names[1..].to_vec(),
+        "the deleted default stays deleted"
+    );
+}
+
+#[test]
+fn default_tags_are_not_seeded_into_a_library_that_already_has_tags() {
+    let (core, _) = core();
+    run(
+        &core,
+        Command::CreateTag {
+            title: "工作".into(),
+            parent: None,
+        },
+    );
+    assert!(core
+        .seed_default_tags(&["家".to_string()])
+        .unwrap()
+        .is_empty());
+    assert_eq!(core.tags().unwrap().len(), 1);
+}
+
+#[test]
+fn default_tags_are_offered_once_per_library_even_if_that_created_nothing() {
+    let (core, _) = core();
+    assert!(core.seed_default_tags(&[]).unwrap().is_empty());
+    assert!(
+        core.seed_default_tags(&["家".to_string()])
+            .unwrap()
+            .is_empty(),
+        "the one chance is used up"
+    );
+    assert!(core.tags().unwrap().is_empty());
+}
+
+#[test]
+fn creating_a_tag_for_the_selection_applies_it_in_one_undo_step() {
+    let (core, _) = core();
+    let a = anytime(&core, "a");
+    let b = anytime(&core, "b");
+    let out = run(
+        &core,
+        Command::CreateTagOn {
+            title: "  出行 ".into(),
+            ids: vec![a.clone(), b.clone()],
+        },
+    );
+    let tag = out.created_id().unwrap();
+    assert_eq!(core.tags().unwrap()[0].title, "出行");
+    assert_eq!(row(&core, &a).tag_ids, vec![tag.clone()]);
+    assert_eq!(row(&core, &b).tag_ids, vec![tag.clone()]);
+    assert!(out.change().ids.contains(&a), "tagged rows are reported");
+    assert_eq!(core.history().undo_label(), Some("tag.create"));
+    run(&core, Command::Undo);
+    assert!(
+        core.tags().unwrap().is_empty(),
+        "the tag goes away with the same undo"
+    );
+    assert!(row(&core, &a).tag_ids.is_empty());
+    let err = core
+        .execute(Command::CreateTagOn {
+            title: "x".into(),
+            ids: vec!["missing".into()],
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::NotFound);
+    assert!(core.tags().unwrap().is_empty(), "nothing is left behind");
+}

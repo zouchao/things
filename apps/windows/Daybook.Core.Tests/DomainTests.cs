@@ -20,8 +20,11 @@ public class DomainTests
         Assert.Equal((a, "dated", "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
         Assert.True(row.InToday);
         Assert.Equal(b, today[1].Rows.Single().Id);
+        // 计划视图只有有任务的日子（G2）：先是空的，明天新建一项后只有明天这一组。
+        Assert.Empty(core.View("upcoming"));
+        Create(core, "c", "upcoming");
         var upcoming = core.View("upcoming");
-        Assert.Equal(("day", "2026-12-19"), (upcoming[0].Kind, upcoming[0].Date));
+        Assert.Equal([("day", "2026-12-19")], upcoming.Select(s => (s.Kind, s.Date)));
     }
 
     [Fact]

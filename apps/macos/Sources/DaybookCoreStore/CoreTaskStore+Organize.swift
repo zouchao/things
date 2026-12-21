@@ -51,6 +51,21 @@ public extension CoreTaskStore {
         return id
     }
 
+    /// 新库的默认标签（G2）：每个库只建一次，用户删掉后不再出现。`names` 用界面语言。返回新建的个数。
+    @discardableResult
+    func seedDefaultTags(_ names: [String]) throws -> Int {
+        try Self.wrap { try core.seedDefaultTags(titles: names) }.count
+    }
+
+    /// 新建标签并加到这些项上，一个撤销组（G2，标签编辑器里输入新名字回车）。返回标签 ID。
+    @discardableResult
+    func createTag(_ title: String, on ids: [TaskID]) throws -> String {
+        guard let id = try execute(.createTagOn(title: title, ids: ids)).createdId else {
+            throw StoreError.invalid("tag was not created")
+        }
+        return id
+    }
+
     func renameTag(_ id: String, to title: String) throws { try execute(.renameTag(id: id, title: title)) }
     func setTagParent(_ id: String, parent: String?) throws { try execute(.setTagParent(id: id, parent: parent)) }
     func setTagShortcut(_ id: String, _ shortcut: String?) throws { try execute(.setTagShortcut(id: id, shortcut: shortcut)) }
