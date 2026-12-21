@@ -300,6 +300,8 @@ pub struct Sidebar {
     pub counts: Vec<(View, usize)>,
     pub areas: Vec<AreaRow>,
     pub projects: Vec<ProjectRow>,
+    /// 今天里截止日期是今天或已过期的未完成任务数（H2：Things 今天旁边的红色数字）。
+    pub today_due: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]

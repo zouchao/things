@@ -269,6 +269,8 @@ pub struct FfiSidebar {
     pub areas: Vec<FfiArea>,
     /// 侧边栏顺序：先是不属于领域的项目，再按领域顺序。
     pub projects: Vec<FfiProject>,
+    /// 今天里截止日期是今天或已过期的未完成任务数（H2，只追加）。
+    pub today_due: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -1085,6 +1087,7 @@ impl DaybookCore {
                 .collect(),
             areas: sidebar.areas.into_iter().map(Into::into).collect(),
             projects: sidebar.projects.into_iter().map(Into::into).collect(),
+            today_due: sidebar.today_due as u64,
         })
     }
 

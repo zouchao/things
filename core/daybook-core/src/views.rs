@@ -740,12 +740,16 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
     let all = load_all(conn, today)?;
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
+    let mut today_due = 0;
     for l in all
         .iter()
         .filter(|l| !l.project && l.row.status == ItemStatus::Open)
     {
         for v in l.system_views(today) {
             counts[view_rank(v)].1 += 1;
+            if v == View::Today && l.deadline.is_some_and(|d| d <= today) {
+                today_due += 1;
+            }
         }
     }
     let areas: Vec<AreaRow> = conn
@@ -802,6 +806,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         counts,
         areas,
         projects: projects.into_iter().map(|p| p.2).collect(),
+        today_due,
     })
 }
 
