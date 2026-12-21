@@ -8,6 +8,7 @@
 import AppKit
 import DaybookCommands
 import DaybookCoreStore
+import DaybookList
 import DaybookPlatform
 import DaybookStore
 
@@ -104,9 +105,69 @@ public final class QuickAddCoordinator {
         return QuickAddPreview(spans: p.spans, rejected: p.rejected, summary: parts.joined(separator: " · "))
     }
 
+    /// 快速添加里选的目标（I2）：收件箱、领域、项目或分组标题。存一次后留着（Things 一样，面板下次还在那里）。
+    public private(set) var destination: MoveTarget = .inbox
+
+    var destinationList: String? {
+        switch destination {
+        case .area(let id), .project(let id), .heading(let id, _): id
+        case .inbox, .noProject, .newProject: nil
+        }
+    }
+
+    /// 目标按钮：打开和主窗口同一个移动菜单（只有收件箱、领域、项目、分组），挂在按钮下面。
+    func chooseDestination(from button: NSButton) {
+        guard let snapshot = try? store.sidebar() else { return }
+        let headings = snapshot.projects.flatMap { p in
+            ((try? store.headings(in: p.id)) ?? []).filter { !$0.isArchived }
+                .map { MoveMenuModel.Heading(id: $0.id, projectID: p.id, title: $0.title) }
+        }
+        let popover = NSPopover()
+        let menu = MoveMenuController(model: MoveMenuModel(snapshot: snapshot, headings: headings, subject: .quickEntry,
+                                                           current: destination),
+                                      onPick: { [weak self, weak popover] target in
+                                          popover?.close()
+                                          self?.setDestination(target, snapshot: snapshot, headings: headings)
+                                      }, onCancel: { [weak popover] in popover?.close() })
+        _ = menu.view
+        popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.contentViewController = menu
+        popover.contentSize = menu.preferredContentSize
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        destinationMenu = popover
+    }
+
+    private(set) var destinationMenu: NSPopover?
+
+    private var destinationExists: Bool {
+        guard let snapshot = try? store.sidebar() else { return false }
+        switch destination {
+        case .area(let id): return snapshot.areas.contains { $0.id == id }
+        case .project(let id): return snapshot.projects.contains { $0.id == id }
+        case .heading(let id, let project):
+            return ((try? store.headings(in: project)) ?? []).contains { $0.id == id && !$0.isArchived }
+        case .inbox, .noProject, .newProject: return true
+        }
+    }
+
+    func setDestination(_ target: MoveTarget, snapshot: SidebarSnapshot? = nil, headings: [MoveMenuModel.Heading] = []) {
+        destination = target
+        let snapshot = snapshot ?? (try? store.sidebar())
+        let title: String = switch target {
+        case .area(let id): snapshot?.areas.first { $0.id == id }?.title ?? ""
+        case .project(let id): snapshot?.projects.first { $0.id == id }?.title ?? ""
+        case .heading(let id, _): headings.first { $0.id == id }?.title ?? ""
+        case .inbox, .noProject, .newProject: localizer["view.inbox"]
+        }
+        panel.setDestination(title: title, spoken: "\(localizer["move.quick_entry_button"]): \(title)")
+    }
+
     func create(_ draft: QuickAddDraft) throws {
+        // 选过的项目、领域后来删了：回到收件箱，不让这一条存不进去。
+        if destinationList != nil, !destinationExists { setDestination(.inbox) }
         do {
-            try store.quickEntry(title: draft.title, notes: draft.notes, ignored: draft.ignored)
+            try store.quickEntry(title: draft.title, notes: draft.notes, ignored: draft.ignored, list: destinationList)
         } catch let error as StoreError {
             let key = "error.\(error.code)"
             throw Message(text: localizer[key] == key ? error.message : localizer[key])
@@ -127,12 +188,15 @@ public final class QuickAddCoordinator {
         let invalid = l["quick_add.preview.invalid"], failed = l["quick_add.save_failed"]
         texts.invalid = { String(format: invalid, $0) }
         texts.saveFailed = { String(format: failed, $0) }
-        return QuickAddPanelController(
+        let panel = QuickAddPanelController(
             create: { [weak self] in try self?.create($0) },
             preview: { [weak self] in self?.preview($0, $1) },
             texts: texts,
             onLatency: { DaybookApplication.log(String(format: "quick add focus %.1fms painted %.1fms",
                                                        $0.focus * 1000, $0.painted * 1000)) })
+        panel.onChooseDestination = { [weak self] in self?.chooseDestination(from: $0) }
+        panel.setDestination(title: l["view.inbox"], spoken: "\(l["move.quick_entry_button"]): \(l["view.inbox"])")
+        return panel
     }
 
     /// 首次启动：询问是否录制全局快捷键（ui-design §7「首次启用时录制」、规则 3「首次录制可跳过」）。

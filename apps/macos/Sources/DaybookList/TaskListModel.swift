@@ -44,7 +44,8 @@ public struct TaskEdit: Equatable, Sendable {
 public struct TaskListModel: Sendable {
     public struct Row: Equatable, Sendable {
         /// `more`：随时里折起来的长分组末尾的「显示另外 N 项」（Things 的 Show 18 more），点它展开。
-        public enum Kind: Equatable, Sendable { case task, header, more }
+        /// `notice`：移出当前列表的项原来的位置上一条「1 项已移出收件箱 [好]」（I2，Things）。
+        public enum Kind: Equatable, Sendable { case task, header, more, notice }
 
         public let id: String
         public var title: String
@@ -222,7 +223,25 @@ public struct TaskListModel: Sendable {
     public static let dayHeaderGap: CGFloat = 16
     public static let containerHeaderHeight: CGFloat = 46
 
+    /// 「已移出」那一条的高度（Things 的灰底条比一行任务矮一点，上下留白）。
+    public static let noticeHeight: CGFloat = 34
+
+    /// 在第 `index` 行之前放一条「已移出」（I2）。已经有一条时换掉它；下标超出时放到末尾。
+    public mutating func insertNotice(_ title: String, at index: Int) {
+        rows.removeAll { $0.kind == .notice }
+        var row = Row(id: "notice:moved", title: title)
+        row.kind = .notice
+        let at = min(max(index, 0), rows.count)
+        row.section = at < rows.count ? rows[at].section : rows.last?.section ?? .plain
+        rows.insert(row, at: at)
+    }
+
+    public mutating func removeNotice() { rows.removeAll { $0.kind == .notice } }
+
+    public var notice: Row? { rows.first { $0.kind == .notice } }
+
     public func height(ofRowAt index: Int) -> CGFloat {
+        if rows[index].kind == .notice { return Self.noticeHeight }
         if rows[index].kind == .more { return Self.rowHeight }
         if rows[index].kind == .header {
             switch rows[index].section {

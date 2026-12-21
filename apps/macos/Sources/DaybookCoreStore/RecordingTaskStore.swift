@@ -108,3 +108,8 @@ extension RecordingTaskStore: TagEditing {
     @discardableResult
     public func createTag(_ title: String, on ids: [TaskID]) throws -> String { try base.createTag(title, on: ids) }
 }
+
+extension RecordingTaskStore: TargetMoving {
+    @discardableResult
+    public func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String? { try base.move(ids, toTarget: target) }
+}
