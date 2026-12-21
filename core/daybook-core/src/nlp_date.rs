@@ -9,9 +9,12 @@
 //! 那段就按纯文本留在标题里。不存在的日期（2 月 30 日）和时刻（25 点）不进位、不吞原文，
 //! 放进 `rejected` 供界面提示（UX10）。
 
+mod candidates;
 mod common;
 mod en;
 mod zh;
+
+pub use candidates::{candidates, CandidateLabel, CandidateMode, DateCandidate, OffsetUnit};
 
 use crate::date::Day;
 use crate::CoreError;
@@ -66,6 +69,7 @@ pub(crate) enum Token {
 }
 
 /// 相对今天的日期写法，由框架换算成日历日。
+#[derive(Clone, Copy)]
 pub(crate) enum DayRef {
     Offset(i64),
     /// 1 = 周一 … 7 = 周日。`next_week`：下一个自然周里的那一天；否则是今天之后最近的那一天。
@@ -88,6 +92,8 @@ pub(crate) struct Lexicon {
     pub(crate) matchers: &'static [Matcher],
     /// 整段解析时表示"随时"的写法。
     pub(crate) anytime: &'static [&'static str],
+    /// When / 截止日输入框的候选（I3）：在 `pos` 处切出的记号，可以有几种读法（前缀「t」）。
+    pub(crate) tokens: &'static [candidates::Tokenizer],
 }
 
 /// 注册表：按顺序尝试，同一位置取最长的匹配。
