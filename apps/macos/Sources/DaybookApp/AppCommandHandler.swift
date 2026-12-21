@@ -41,6 +41,8 @@ public protocol AppWindowActions: AnyObject {
     func pickRepeat(for id: TaskID)
     /// 停止重复前说明模板将转为普通项（§5.7）；返回 true 表示确认。
     func confirmStopRepeat() -> Bool
+    /// 文件 › 新建重复任务（I4）：新建一项并打开重复对话框。
+    func newRepeatingToDo()
 
     // MARK: C3
 
@@ -64,6 +66,7 @@ public extension AppWindowActions {
     func pickRepeat(for id: TaskID) {}
     func pickReminder(for ids: [TaskID]) {}
     func confirmStopRepeat() -> Bool { true }
+    func newRepeatingToDo() {}
     func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
     func confirmEmptyTrash(items: Int, headings: Int) -> Bool { false }
     func toggleSidebar() {}
@@ -123,7 +126,7 @@ public final class AppCommandHandler {
     /// 重复（C1）：⇧⌘R 和卡片、行菜单里的模板操作。
     static let repeating: Set<String> = [
         "repeat.set", "repeat.edit", "repeat.pause", "repeat.resume", "repeat.stop",
-        "repeat.create_next", "repeat.skip", "repeat.complete_occurrence",
+        "repeat.create_next", "repeat.skip", "repeat.complete_occurrence", "repeat.new_todo",
     ]
 
     static let direct: Set<String> = [
@@ -300,6 +303,10 @@ public final class AppCommandHandler {
     /// 重复命令。暂停、恢复、停止可以批量；其余只作用于第一项（§2.4：不批量改规则）。
     /// 选中的预测行（`模板ID@期次`）按它的模板和期次处理。
     private func repeating(_ id: String, _ ids: [TaskID]) throws {
+        if id == "repeat.new_todo" {
+            window?.newRepeatingToDo()
+            return
+        }
         guard let first = ids.first else { return }
         let rows = try ids.map(row)
         let targets = rows.map { $0.repeatBadge?.templateID ?? $0.id }

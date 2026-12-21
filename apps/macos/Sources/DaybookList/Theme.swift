@@ -47,6 +47,11 @@ public enum Theme {
     public static let listGlyph = token("list-glyph", light: 0xFFFFFF, dark: 0xF4F5F7)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
+    /// 重复模板标题前的循环箭头（I4，Things 的蓝色 circle-arrow，repeating-list-mac.jpg）。
+    public static let repeatArrow = token("repeat-arrow", light: 0x3A6FD8, dark: 0x7FA6F2)
+    /// 「重复」列表行首的日期块（Things 的灰底「Sep 2」「Thu」）。
+    public static let dateChip = token("date-chip", light: 0xE9EBEE, dark: 0x383A40)
+    public static let onDateChip = token("on-date-chip", light: 0x6B717C, dark: 0xB5BAC5)
 
     /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
     public enum Font {

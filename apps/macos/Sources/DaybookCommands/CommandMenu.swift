@@ -24,6 +24,9 @@ public struct CommandMenuBuilder {
     /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
     static let appMenuCommands = ["app.settings"]
 
+    /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）。
+    public static let notInMenu: Set<String> = ["repeat.edit"]
+
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
 
     public let catalog: CommandCatalog
@@ -57,7 +60,7 @@ public struct CommandMenuBuilder {
                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         main.addItem(top(app))
 
-        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands)
+        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands).union(Self.notInMenu)
         for spec in Self.menus {
             let menu = NSMenu(title: localizer[spec.titleKey])
             for group in spec.groups {

@@ -5,6 +5,8 @@ import DaybookCore
 import DaybookStore
 import Foundation
 
+extension CoreTaskStore: RepeatReading {}
+
 extension CoreTaskStore: ReminderEditing {
     public func setReminder(_ ids: [TaskID], time: String) throws {
         _ = try Self.wrap { try core.execute(command: .setReminder(ids: ids, time: time), expected: []) }

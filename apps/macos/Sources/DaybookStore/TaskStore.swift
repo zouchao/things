@@ -94,6 +94,14 @@ public protocol ReminderEditing: AnyObject {
     func clearReminder(_ ids: [TaskID]) throws
 }
 
+/// 模板卡片的规则行（I4）：规则、已生成的副本。真实核心（CoreTaskStore）实现它。
+@MainActor
+public protocol RepeatReading: AnyObject {
+    func repeatRule(_ id: TaskID) throws -> RepeatRuleInfo
+    /// 一条规则已生成的副本（含已关闭的），按期次。
+    func repeatCopies(of id: TaskID) throws -> [TaskRow]
+}
+
 /// 卡片里的标签输入框（H3，Things）：加一个已有的标签、新建并加上（一个撤销组）、去掉一个。真实核心实现它。
 @MainActor
 public protocol TagEditing: AnyObject {

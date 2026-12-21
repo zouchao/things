@@ -495,6 +495,11 @@ final class ListTitleView: NSView {
     let icon = ListIconView(size: ListIcon.titleSize)
     let pie = ProgressPie()
     let label = NSTextField(labelWithString: "")
+    /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
+    let repeatIcon = NSImageView()
+    /// 项目标题旁边的 ···（Things 的 More）：重复…（I4）。
+    let moreButton = NSButton()
+    var onMore: (() -> Void)?
 
     static let height: CGFloat = 40
 
@@ -504,10 +509,27 @@ final class ListTitleView: NSView {
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [icon, pie, label] as [NSView] {
+        repeatIcon.image = NSImage(systemSymbolName: "arrow.clockwise.circle.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: ListIcon.titleSize - 4, weight: .regular))
+        repeatIcon.contentTintColor = Theme.repeatArrow
+        repeatIcon.isHidden = true
+        moreButton.bezelStyle = .inline
+        moreButton.isBordered = false
+        moreButton.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
+        moreButton.contentTintColor = Theme.fg2
+        moreButton.target = self
+        moreButton.action = #selector(more)
+        moreButton.isHidden = true
+        for view in [icon, pie, label, repeatIcon, moreButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        NSLayoutConstraint.activate([
+            repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            moreButton.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
+            moreButton.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+        ])
         let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
@@ -519,7 +541,7 @@ final class ListTitleView: NSView {
             pie.widthAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             pie.heightAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             labelAfterIcon,
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
         noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
@@ -532,15 +554,21 @@ final class ListTitleView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    @objc private func more() { onMore?() }
+
     /// progress 只对项目有意义（饼图的份额）。
-    func update(view: ViewID, title: String, progress: Double?) {
+    func update(view: ViewID, title: String, progress: Double?, moreTitle: String = "") {
         label.stringValue = title
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject
         pie.fraction = progress ?? 0
-        let hasIcon = icon.icon != nil
+        repeatIcon.isHidden = view != .repeating
+        moreButton.isHidden = !isProject
+        moreButton.toolTip = moreTitle
+        moreButton.setAccessibilityLabel(moreTitle)
+        let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
         setAccessibilityElement(true)

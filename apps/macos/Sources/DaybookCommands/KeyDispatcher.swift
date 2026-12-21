@@ -42,6 +42,12 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var popover: PopoverKind?
     /// 剪贴板里有 ⌘C 拷贝的 Daybook 任务（`app.daybook.ids`）：⌥⌘V 才可用。
     public var pasteboardHasItems: Bool
+    /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
+    public var repeatUnavailable: RepeatUnavailable?
+    /// 选中的全是重复模板：「修改规则」只对一个模板可用。
+    public var selectionIsAllTemplates = false
+    /// 当前是「重复」列表（只列模板，不能在里面新建）。
+    public var isRepeatingList = false
 
     public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
                 isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil,
@@ -60,6 +66,14 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     }
 }
 
+/// 为什么不能给选中项设重复（Things 的 Q&A：「Why can't I make a to-do repeat?」）。
+public enum RepeatUnavailable: String, Sendable {
+    /// 副本（或计划里的预测行）：模板已经在重复了。
+    case repeatCopy = "repeat_copy"
+    /// 重复项目里的任务不能单独重复。
+    case insideRepeatingProject = "inside_repeating_project"
+}
+
 /// 命令禁用的原因：菜单、工具提示据此说明为什么不能用（ui-design.md §7 规则 1）。
 public enum DisabledReason: String, Sendable {
     case noSelection = "no_selection"
@@ -69,6 +83,12 @@ public enum DisabledReason: String, Sendable {
     case nothingCopied = "nothing_copied"
     /// ⌥⌘V：日志、垃圾箱、计划（没有日期可给）和只读的过滤视图不能放入任务。
     case cannotTakeItems = "cannot_take_items"
+    /// 重复：副本不能再设重复。
+    case repeatCopy = "repeat_copy"
+    /// 重复：重复项目里的任务不能单独重复。
+    case insideRepeatingProject = "inside_repeating_project"
+    /// 修改规则：选中的不是一个重复模板。
+    case notATemplate = "not_a_template"
 
     public var resourceKey: String { "disabled.\(rawValue)" }
 }
@@ -147,13 +167,24 @@ public struct KeyDispatcher: Sendable {
             if Self.cannotTakeItems.contains(context.view) { return .cannotTakeItems }
         }
         if let views = Self.onlyIn[spec.id], !views.contains(context.view) { return .notInThisView }
+        if context.isRepeatingList, Self.notInRepeatingList.contains(spec.id) { return .notInThisView }
         if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
         if spec.requiresSelection {
             if context.selectionCount == 0 { return .noSelection }
             if !spec.batch, context.selectionCount > 1 { return .notBatch }
         }
+        switch spec.id {
+        case "repeat.set":
+            if let why = context.repeatUnavailable { return why == .repeatCopy ? .repeatCopy : .insideRepeatingProject }
+        case "repeat.edit":
+            if !context.selectionIsAllTemplates { return .notATemplate }
+        default: break
+        }
         return nil
     }
+
+    /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
+    static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]
 
     /// 只在某些列表里可用的命令。
     static let onlyIn: [String: Set<ListKind>] = [

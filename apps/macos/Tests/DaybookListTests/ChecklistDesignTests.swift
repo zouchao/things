@@ -293,7 +293,8 @@ final class ChecklistDesignTests: XCTestCase {
         XCTAssertEqual(after.checklistRows[0].box.accessibilityValue() as? Int, 1)
     }
 
-    func testTickingATemplatesChecklistShowsTheCoresError() throws {
+    /// I4 起照 Things：模板里的清单复选框置灰（只能在副本里勾），点了什么都不发生；核心照旧拒绝。
+    func testATemplatesChecklistCannotBeTicked() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("P")
         let t = try store.create(title: "例会", notes: "", in: .project(p), after: nil)
@@ -306,8 +307,10 @@ final class ChecklistDesignTests: XCTestCase {
         let row = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == t }, "the template shows in its project")
         c.expandCard(t)
         let cell = try XCTUnwrap(c.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertFalse(cell.checklistRows[0].box.isEnabled)
         cell.checklistRows[0].box.performClick(nil)
-        XCTAssertEqual(errors.count, 1, "the core refuses and the UI shows it")
+        XCTAssertEqual(errors.count, 0, "disabled: nothing is sent")
         XCTAssertEqual(try store.checklist(of: t).map(\.isDone), [false])
+        XCTAssertThrowsError(try store.toggleChecklist(try store.checklist(of: t)[0].id), "the core still refuses")
     }
 }

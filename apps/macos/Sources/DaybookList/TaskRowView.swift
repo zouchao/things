@@ -106,6 +106,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let starIcon = NSImageView()
     let eveningIcon = NSImageView()
     let repeatIcon = NSImageView()
+    /// 「重复」列表行首的灰色日期块（I4，Things 的「Sep 2」「Thu」），在蓝箭头前面。
+    let dateChip = DateChipLabel()
     let titleLabel = NSTextField(labelWithString: "")
     /// 标题后面：📄 备注、☰ 清单，再后面是标签胶囊。
     let trailingIcons = NSStackView()
@@ -114,8 +116,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let tagPills = NSStackView()
     /// 聚合列表里标题下面的项目 / 领域名（灰字）。
     let containerLabel = NSTextField(labelWithString: "")
-    /// 卡片里标明「模板」或「仅此副本」，副本可跳到模板（§5.7）。
+    /// 副本卡片里的「这是重复任务的一份副本」，点了跳到模板（Things）。
     let repeatChip = NSButton()
+    /// 模板卡片里的规则行（「⟳ 每月第三个周二」），点了弹出规则菜单（I4，Things）。
+    let ruleButton = NSButton()
+    /// 规则行的文字和规则菜单由控制器给（单元格不读库）。
+    var ruleText: (() -> String?)?
+    var ruleMenuProvider: (() -> NSMenu?)?
     /// 最右边：铃铛 + HH:MM（§5.8）、红旗 + 截止日。
     private let meta = NSStackView()
     let deadlineLabel = NSTextField(labelWithString: "")
@@ -221,10 +228,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         icon(starIcon, "star.fill", L10n["row.today"], Theme.today)
         icon(eveningIcon, "moon.fill", L10n["section.evening"], Theme.evening)
-        icon(repeatIcon, "arrow.triangle.2.circlepath", L10n["repeat.badge.template"], Theme.fg2)
+        // Things：模板标题前是蓝色的圆形循环箭头。
+        icon(repeatIcon, "arrow.clockwise.circle.fill", L10n["repeat.badge.template"], Theme.repeatArrow, size: 14)
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
         icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
-        for (stack, views) in [(leadingIcons, [starIcon, eveningIcon, repeatIcon]), (trailingIcons, [notesIcon, checklistIcon, tagPills])] {
+        for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [notesIcon, checklistIcon, tagPills])] {
             stack.orientation = .horizontal
             stack.spacing = 4
             stack.detachesHiddenViews = true
@@ -308,11 +316,16 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         notesScroll.hasVerticalScroller = true
         notesScroll.autohidesScrollers = true
 
-        for chip in [moveButton, repeatChip] {
+        for chip in [moveButton, repeatChip, ruleButton] {
             chip.bezelStyle = .inline
             chip.font = Theme.Font.meta
             chip.target = self
         }
+        ruleButton.image = symbol("arrow.clockwise.circle.fill", L10n["repeat.badge.template"])
+        ruleButton.imagePosition = .imageLeading
+        ruleButton.contentTintColor = Theme.repeatArrow
+        ruleButton.action = #selector(showRuleMenu)
+        ruleButton.toolTip = L10n["repeat.rule_menu_tip"]
         for row in [whenRow, deadlineRow] {
             row.button.target = self
             row.button.action = #selector(dateRowPressed(_:))
@@ -380,7 +393,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checklistStack.spacing = 0
         checklistStack.setAccessibilityLabel(L10n["card.checklist"])
         notesView.onPaste = { [weak self] text in self?.onPaste?(text, .notes) ?? false }
-        for view in [titleField, notesScroll, checklistStack, lowerStack, moveButton, repeatChip, iconBar] as [NSView] {
+        for view in [titleField, notesScroll, checklistStack, lowerStack, moveButton, repeatChip, ruleButton, iconBar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -448,6 +461,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             iconBar.heightAnchor.constraint(equalToConstant: TaskListModel.dateRowHeight),
             repeatChip.trailingAnchor.constraint(equalTo: iconBar.leadingAnchor, constant: -8),
             repeatChip.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
+            ruleButton.trailingAnchor.constraint(equalTo: iconBar.leadingAnchor, constant: -8),
+            ruleButton.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
         ])
         textField = titleLabel
 
@@ -456,7 +471,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         cardTagRow.nextKeyView = whenRow.button
         whenRow.button.nextKeyView = deadlineRow.button
         deadlineRow.button.nextKeyView = repeatChip
-        repeatChip.nextKeyView = moveButton
+        repeatChip.nextKeyView = ruleButton
+        ruleButton.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
     }
 
@@ -519,13 +535,18 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if !whenRow.isHidden { order.append(whenRow.button) }
         if !deadlineRow.isHidden { order.append(deadlineRow.button) }
         if !repeatChip.isHidden { order.append(repeatChip) }
+        if !ruleButton.isHidden { order.append(ruleButton) }
         // 右下角的图标（还没设置的属性）：按从左到右的顺序。
         order += [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].filter { !$0.isHidden }
         order.append(moveButton)
         return order
     }
 
+    /// 这一行是重复模板：清单不能勾（Things：只能在副本里勾）。
+    private(set) var isTemplateRow = false
+
     func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
+        isTemplateRow = row.repeatStyle == .template
         rowID = row.id
         let done = row.status != .open
         let title = row.title.isEmpty ? L10n["row.untitled"] : row.title
@@ -553,11 +574,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         remainingLabel.isHidden = (progress?.open ?? 0) == 0
         remainingLabel.stringValue = progress.map { String($0.open) } ?? ""
 
-        // 标题前：⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、🔄（模板和副本）。
+        // 标题前：「重复」列表的日期块、⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、
+        // 蓝色循环箭头（只有模板，Things；副本是普通的一行）。
+        dateChip.isHidden = row.dateChip == nil
+        dateChip.stringValue = row.dateChip ?? ""
         starIcon.isHidden = !row.showsTodayStar || row.isEvening
         eveningIcon.isHidden = !row.isEvening
-        repeatIcon.isHidden = row.repeatStyle != .template && row.repeatStyle != .copy
-        leadingIcons.isHidden = starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
+        repeatIcon.isHidden = row.repeatStyle != .template
+        leadingIcons.isHidden = dateChip.isHidden && starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
         let titleAfterIcons = leadingIcons.isHidden ? checkbox.trailingAnchor : leadingIcons.trailingAnchor
         titleLeading?.isActive = false
         titleLeading = titleLabel.leadingAnchor.constraint(equalTo: titleAfterIcons, constant: leadingIcons.isHidden ? Self.titleGap : 4)
@@ -598,7 +622,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         case .forecast: L10n["repeat.badge.forecast"]
         case nil: nil
         }
-        let parts = [title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+        let parts = [row.dateChip, title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
                      row.reminderTime.map { L10n.format("row.reminder_spoken", $0) },
                      row.projectProgress.flatMap { $0.open > 0 ? String(L10n.format("row.project_remaining", $0.open).dropFirst()) : nil },
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle,
@@ -643,20 +667,21 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     private func configureRepeatChip(_ style: RepeatStyle?) {
-        switch style {
-        case .template:
-            repeatChip.isHidden = false
-            repeatChip.title = "⟳ \(L10n["repeat.badge.template"])"
-            repeatChip.isEnabled = false
-        case .copy, .forecast:
-            // 副本、预测行：标明「仅此副本」，点芯片跳到模板。
-            repeatChip.isHidden = false
-            repeatChip.title = "\(L10n["repeat.badge.copy"]) · \(L10n["repeat.open_template"])"
-            repeatChip.isEnabled = true
-        case nil:
-            repeatChip.isHidden = true
-        }
+        // 模板：规则行，点了弹出规则菜单；副本、预测行：「这是重复任务的一份副本」，点了跳到模板（Things）。
+        ruleButton.isHidden = style != .template
+        if style == .template { ruleButton.title = ruleText?() ?? L10n["repeat.badge.template"] }
+        ruleButton.setAccessibilityLabel(ruleButton.isHidden ? nil : L10n.format("repeat.rule_spoken", ruleButton.title))
+        repeatChip.isHidden = style != .copy && style != .forecast
+        repeatChip.title = L10n["repeat.copy_line"]
+        repeatChip.toolTip = L10n["repeat.open_template"]
         repeatChip.setAccessibilityLabel(repeatChip.isHidden ? nil : repeatChip.title)
+    }
+
+    /// 规则行的菜单（修改规则…、创建下一份、显示上一份、暂停 / 恢复、停止）。
+    func ruleMenu() -> NSMenu { ruleMenuProvider?() ?? NSMenu() }
+
+    @objc private func showRuleMenu() {
+        ruleMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: ruleButton.bounds.maxY + 4), in: ruleButton)
     }
 
     /// 卡片里有几行日期（When、截止日），控制器据此算卡片高度。
@@ -872,6 +897,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checklistTitles = Dictionary(items.map { ($0.id, $0.title) }, uniquingKeysWith: { $1 })
         for (row, item) in zip(checklistRows, items) {
             row.box.isOn = item.isDone
+            // 模板里的清单项不能勾（核心也拒绝），标题照常能改。
+            row.box.isEnabled = !isTemplateRow
+            row.box.toolTip = isTemplateRow ? L10n["repeat.template_checklist"] : nil
             row.box.setAccessibilityLabel(item.title)
             if row.field.currentEditor() == nil { row.field.attributedStringValue = checklistText(item) }
         }
@@ -1318,6 +1346,8 @@ final class SectionHeaderView: NSTableCellView {
         case month(String)
         case container(TaskSection.ContainerKind, String)
         case plain(String)
+        /// 「重复」列表最后的灰色「已暂停」（I4）。
+        case paused(String)
     }
 
     let number = NSTextField(labelWithString: "")
@@ -1384,6 +1414,7 @@ final class SectionHeaderView: NSTableCellView {
             return .day(number: number, detail: detail)
         case .month: return .month(title)
         case .container(let kind, _, let name): return .container(kind, name)
+        case .paused: return .paused(title)
         default: return .plain(title)
         }
     }
@@ -1426,9 +1457,17 @@ final class SectionHeaderView: NSTableCellView {
             label.font = Theme.Font.heading
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBelowLabel + [labelAtLeading])
+        case .paused(let title):
+            number.stringValue = ""
+            label.stringValue = title
+            label.font = Theme.Font.heading
+            label.textColor = Theme.fg2
+            NSLayoutConstraint.activate(ruleBelowLabel + [labelAtLeading])
         }
         setAccessibilityLabel(spoken)
     }
+
+    var titleColorForTesting: NSColor? { label.textColor }
 }
 
 /// 随时里折起来的长分组末尾：灰色「显示另外 N 项」，点一下展开（Things 的 Show 18 more）。

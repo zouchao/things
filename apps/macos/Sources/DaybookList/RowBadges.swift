@@ -298,3 +298,43 @@ final class ChecklistDragHandle: NSImageView {
         return space.convert(event.locationInWindow, from: nil).y
     }
 }
+
+/// 「重复」列表行首的日期块（I4，repeating-list-mac.jpg）：灰色圆角底、灰字，「Sep 2」「Thu」。
+final class DateChipLabel: NSTextField {
+    init() {
+        super.init(frame: .zero)
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        textColor = Theme.onDateChip
+        alignment = .center
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return NSSize(width: size.width + 10, height: 17)
+    }
+
+    override func updateLayer() {
+        super.updateLayer()
+        layer?.backgroundColor = Theme.dateChip.cgColor
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}

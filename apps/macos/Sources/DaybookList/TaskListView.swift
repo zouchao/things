@@ -114,6 +114,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistPending: String??
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
     public var onOpenTemplate: ((TaskID) -> Void)?
+    /// 模板规则菜单的「显示上一份」：在所属列表里选中这份副本（I4）。
+    public var onRevealCopy: ((TaskID) -> Void)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
@@ -342,6 +344,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             self.cardDidRequestClose(cell.rowID)
         }
         let expanded = item.id == model.expandedID
+        if expanded { configureRuleMenu(in: cell, id: item.id) }
         cell.configure(item, task: tasks[item.id], expanded: expanded, draft: expanded ? model.draft : nil,
                        today: store?.today ?? LocalDay.today())
         if expanded { configureChecklist(in: cell) }
@@ -401,6 +404,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         applySelection()
         focusCard(row: row)
         onModelChange(model)
+    }
+
+    /// 打开的卡片：选中整个标题（新建重复任务之后好直接改名）。
+    public func selectTitleInOpenCard() {
+        guard let id = model.expandedID, let cell = cellView(id) else { return }
+        view.window?.makeFirstResponder(cell.titleField)
+        cell.titleField.currentEditor()?.selectAll(nil)
     }
 
     public func collapseCard() {
@@ -561,6 +571,49 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             case .reminder: try (store as? ReminderEditing)?.clearReminder([id])
             }
         }
+    }
+
+    /// 模板卡片的规则行（I4，Things）：文字是规则的描述，菜单是修改规则…、创建下一份、显示上一份、暂停 / 恢复、停止。
+    /// 菜单项发和菜单栏同一条命令（作用于选中的这张卡片）。
+    private func configureRuleMenu(in cell: TaskCellView, id: TaskID) {
+        guard let reader = store as? RepeatReading, tasks[id]?.repeatBadge?.isTemplate == true else {
+            cell.ruleText = nil
+            cell.ruleMenuProvider = nil
+            return
+        }
+        let today = store?.today ?? LocalDay.today()
+        cell.ruleText = {
+            guard let rule = try? reader.repeatRule(id) else { return nil }
+            let text = RepeatPickerModel(today: today, setting: rule.setting, until: rule.until, count: rule.remaining).summary
+            return rule.state == .paused ? L10n.format("repeat.rule_paused", text) : text
+        }
+        cell.ruleMenuProvider = { [weak self] in self?.ruleMenu(for: id, reader: reader) }
+    }
+
+    func ruleMenu(for id: TaskID, reader: RepeatReading) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let rule = try? reader.repeatRule(id)
+        let previous = (try? reader.repeatCopies(of: id))?.last
+        func add(_ key: String, enabled: Bool = true, _ action: @escaping () -> Void) {
+            let item = ClosureMenuItem(title: L10n[key], action: action)
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        let command: (String) -> () -> Void = { id in { [weak self] in self?.onRequestCommand?(id) } }
+        add("repeat.menu.edit", command("repeat.edit"))
+        add("repeat.menu.create_next", enabled: rule?.state != .stopped, command("repeat.create_next"))
+        add("repeat.menu.show_previous", enabled: previous != nil) { [weak self] in
+            if let previous { self?.onRevealCopy?(previous.id) }
+        }
+        menu.addItem(.separator())
+        if rule?.state == .paused {
+            add("repeat.menu.resume", command("repeat.resume"))
+        } else {
+            add("repeat.menu.pause", command("repeat.pause"))
+        }
+        add("repeat.menu.stop", command("repeat.stop"))
+        return menu
     }
 
     func cardDidRequestTemplate(_ id: TaskID) {
@@ -1068,6 +1121,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     var modelForTesting: TaskListModel { model }
     var tableForTesting: NSTableView { table }
+    /// 应用层测试：现在的行 ID、打开的卡片、某一行的单元格。
+    public var rowIDsForTesting: [String] { model.rows.map(\.id) }
+    public var expandedIDForTesting: TaskID? { model.expandedID }
+    func cellView(_ id: TaskID) -> TaskCellView? {
+        guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return nil }
+        return table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView
+    }
+    public func cellForTesting(_ id: TaskID) -> CardRepeatProbe? { cellView(id).map(CardRepeatProbe.init) }
 }
 
 /// 卡片里弹窗可以挂的地方（E2）。只读卡片已有的视图，不改卡片本身。
@@ -1090,4 +1151,29 @@ extension TaskCellView {
         default: return nil
         }
     }
+}
+
+/// 带闭包的菜单项（规则菜单），省掉每项一个 @objc 方法。
+final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, action handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func fire() { handler() }
+}
+
+/// 应用层测试看卡片里和重复有关的控件（TaskCellView 不公开）。
+@MainActor
+public struct CardRepeatProbe {
+    let cell: TaskCellView
+    public var ruleButton: NSButton { cell.ruleButton }
+    public var repeatChip: NSButton { cell.repeatChip }
+    public func ruleMenu() -> NSMenu { cell.ruleMenu() }
 }

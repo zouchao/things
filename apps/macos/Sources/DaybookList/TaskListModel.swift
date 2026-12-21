@@ -70,6 +70,8 @@ public struct TaskListModel: Sendable {
         public var reminderTime: String?
         /// 项目行（某天里的休眠项目等）：饼图和右边灰色的剩余数（H2，list-someday.jpg）。
         public var projectProgress: ProjectProgress?
+        /// 「重复」列表行首的灰色日期块（I4，Things）：下一次出现在一周内写星期（「周四」），否则「9月2日」。
+        public var dateChip: String?
 
         public init(id: String, title: String) {
             self.id = id
@@ -95,6 +97,7 @@ public struct TaskListModel: Sendable {
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
             isSomeday = row.when == .someday
             projectProgress = row.isProject ? row.projectProgress : nil
+            if view == .repeating, let next = row.nextAppear { dateChip = RowFormat.dateChip(next, today: today) }
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {
