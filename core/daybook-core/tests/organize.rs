@@ -1442,3 +1442,37 @@ fn default_tags_are_offered_once_per_library_even_if_that_created_nothing() {
     );
     assert!(core.tags().unwrap().is_empty());
 }
+
+#[test]
+fn creating_a_tag_for_the_selection_applies_it_in_one_undo_step() {
+    let (core, _) = core();
+    let a = anytime(&core, "a");
+    let b = anytime(&core, "b");
+    let out = run(
+        &core,
+        Command::CreateTagOn {
+            title: "  出行 ".into(),
+            ids: vec![a.clone(), b.clone()],
+        },
+    );
+    let tag = out.created_id().unwrap();
+    assert_eq!(core.tags().unwrap()[0].title, "出行");
+    assert_eq!(row(&core, &a).tag_ids, vec![tag.clone()]);
+    assert_eq!(row(&core, &b).tag_ids, vec![tag.clone()]);
+    assert!(out.change().ids.contains(&a), "tagged rows are reported");
+    assert_eq!(core.history().undo_label(), Some("tag.create"));
+    run(&core, Command::Undo);
+    assert!(
+        core.tags().unwrap().is_empty(),
+        "the tag goes away with the same undo"
+    );
+    assert!(row(&core, &a).tag_ids.is_empty());
+    let err = core
+        .execute(Command::CreateTagOn {
+            title: "x".into(),
+            ids: vec!["missing".into()],
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::NotFound);
+    assert!(core.tags().unwrap().is_empty(), "nothing is left behind");
+}

@@ -163,7 +163,8 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::StopRepeat { ids } => ids.clone(),
         Command::Close { ids, .. }
         | Command::SetTags { ids, .. }
-        | Command::ToggleTag { ids, .. } => ids.clone(),
+        | Command::ToggleTag { ids, .. }
+        | Command::CreateTagOn { ids, .. } => ids.clone(),
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -549,6 +550,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::DeleteTag { .. }
         | Command::SetTags { .. }
         | Command::ToggleTag { .. }
+        | Command::CreateTagOn { .. }
         | Command::ReorderHeading { .. }
         | Command::RenameHeading { .. }
         | Command::ArchiveHeading { .. }

@@ -260,6 +260,7 @@ public class ContractFixtureTests
                         a.GetProperty("titles").EnumerateArray().Select(t => t.GetString()!).ToArray());
                     break;
                 case "checklist.toggle": command = new FfiCommand.ToggleChecklist(Text("id")); break;
+                case "tag.create" when a.TryGetProperty("ids", out _): command = new FfiCommand.CreateTagOn(Text("title"), Ids()); break;
                 case "tag.create": command = new FfiCommand.CreateTag(Text("title"), Opt("parent")); break;
                 case "tags.edit": command = new FfiCommand.SetTags(Ids(), Resolve(a.GetProperty("add")), Resolve(a.GetProperty("remove"))); break;
                 case "todo.cancel": command = new FfiCommand.Cancel(Ids()); break;

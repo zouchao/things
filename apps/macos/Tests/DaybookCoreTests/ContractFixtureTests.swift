@@ -285,6 +285,7 @@ private final class Replayer {
         case "todo.cancel": command = .cancel(ids: ids)
         case "checklist.add": command = .addChecklist(item: text("item"), after: opt("after"), titles: a["titles"] as! [String])
         case "checklist.toggle": command = .toggleChecklist(id: text("id"))
+        case "tag.create" where a["ids"] != nil: command = .createTagOn(title: text("title"), ids: ids)
         case "tag.create": command = .createTag(title: text("title"), parent: opt("parent"))
         case "tags.edit": command = .setTags(ids: ids, add: strings(a["add"]), remove: strings(a["remove"]))
         case "todo.reopen": command = .reopen(ids: ids)

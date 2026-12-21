@@ -302,6 +302,12 @@ pub enum Command {
         id: String,
         date: String,
     },
+    /// 在标签编辑器里输入新名字回车（G2）：新建标签并加到这些项上，一个命令、一个撤销组。
+    /// 命令 ID 同 `CreateTag`。任一 ID 不存在时整组不写。
+    CreateTagOn {
+        title: String,
+        ids: Vec<String>,
+    },
 }
 
 impl Command {
@@ -386,6 +392,7 @@ impl Command {
             Command::SetReminder { .. } => "reminder.set",
             Command::ClearReminder { .. } => "reminder.clear",
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
+            Command::CreateTagOn { .. } => "tag.create",
         }
     }
 }

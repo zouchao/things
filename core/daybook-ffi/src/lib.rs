@@ -517,6 +517,11 @@ pub enum FfiCommand {
         id: String,
         date: String,
     },
+    /// 标签编辑器里输入新名字回车（G2）：新建标签并加到 `ids` 上，一个撤销组。命令 ID `tag.create`。
+    CreateTagOn {
+        title: String,
+        ids: Vec<String>,
+    },
 }
 
 /// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
@@ -1701,6 +1706,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::MaterialiseOccurrence { id, date } => {
             Command::MaterialiseOccurrence { id, date }
         }
+        FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
     })
 }
 
