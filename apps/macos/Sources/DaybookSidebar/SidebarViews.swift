@@ -316,7 +316,7 @@ final class SidebarRowView: NSTableRowView {
 }
 
 final class SidebarCellView: NSTableCellView {
-    private let icon = NSImageView()
+    let icon = ListIconView(size: ListIcon.sidebarSize)
     let pie = ProgressPie()
     private let label = NSTextField(labelWithString: "")
     let duePill = DuePillLabel()
@@ -343,7 +343,6 @@ final class SidebarCellView: NSTableCellView {
         disclosure.target = self
         disclosure.action = #selector(toggle)
         disclosure.contentTintColor = Theme.fg2
-        icon.imageScaling = .scaleProportionallyDown
         for view in [icon, pie, label, duePill, badge, disclosure] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -404,16 +403,7 @@ final class SidebarCellView: NSTableCellView {
         icon.isHidden = isProject
         pie.isHidden = !isProject
         pie.fraction = item.progress ?? 0
-        icon.image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
-        icon.contentTintColor = switch item.view {
-        case .inbox: Theme.accent
-        case .today: Theme.today
-        case .upcoming: Theme.deadlineIcon
-        case .anytime: Theme.logbook
-        case .someday: Theme.someday
-        case .logbook: Theme.logbook
-        default: Theme.fg2
-        }
+        icon.icon = item.icon
         let due = item.dueCount ?? 0
         duePill.isHidden = due == 0
         duePill.stringValue = String(due)
@@ -622,15 +612,26 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
         label.font = Theme.Font.body
         label.textColor = Theme.fg
         let cell = NSTableCellView()
-        label.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(label)
+        // 和侧边栏同一个彩色图标（I1）
+        let icon = ListIconView(size: ListIcon.sidebarSize)
+        icon.icon = ListIcon(target.destination)
+        for view in [icon, label] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8 + CGFloat(target.depth) * 16),
+            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8 + CGFloat(target.depth) * 16),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: ListIcon.sidebarSize),
+            icon.heightAnchor.constraint(equalToConstant: ListIcon.sidebarSize),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         cell.textField = label
         return cell
     }
+
+    var listForTesting: NSTableView { list }
 
     public func tableViewSelectionDidChange(_ notification: Notification) {
         if list.selectedRow >= 0, list.selectedRow != model.highlightedIndex { model.highlight(list.selectedRow) }

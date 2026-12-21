@@ -39,7 +39,8 @@ public struct SidebarModel {
         /// 项目进度（已完成 / 总数，不含已取消），用于进度环。
         public let progress: Double?
         public let isCollapsed: Bool
-        public let symbol: String
+        /// 彩色列表图标（I1）；项目行画进度饼图，不用它。
+        public let icon: ListIcon
         /// 今天：截止日期是今天或已过期的数，红色小块（H2，Things）；其余为 nil。
         public var dueCount: Int? = nil
     }
@@ -80,15 +81,9 @@ public struct SidebarModel {
         rebuild()
     }
 
-    public static var systemTitles: [ViewID: (String, String)] { [
-        .inbox: (L10n["view.inbox"], "tray"),
-        .today: (L10n["view.today"], "star.fill"),
-        .upcoming: (L10n["view.upcoming"], "calendar"),
-        .anytime: (L10n["view.anytime"], "square.stack"),
-        .someday: (L10n["view.someday"], "archivebox"),
-        .logbook: (L10n["view.logbook"], "checkmark.circle"),
-        .trash: (L10n["view.trash"], "trash"),
-    ] }
+    public static var systemTitles: [ViewID: String] {
+        Dictionary(uniqueKeysWithValues: ViewID.system.map { ($0, L10n["view.\($0.description)"]) })
+    }
 
     /// ⌘1…⌘7（ui-design.md §7）。
     public static func view(forShortcut key: String) -> ViewID? {
@@ -113,16 +108,16 @@ public struct SidebarModel {
     /// 不属于领域的项目 · 每个领域和它的项目各一组。组之间空一行，组里紧挨着。
     private mutating func rebuild() {
         func system(_ view: ViewID) -> Item {
-            let (title, symbol) = Self.systemTitles[view]!
             let count = view == .inbox || view == .today ? snapshot.counts[view] ?? 0 : nil
-            var item = Item(view: view, title: title, count: count, depth: 0, progress: nil, isCollapsed: false, symbol: symbol)
+            var item = Item(view: view, title: Self.systemTitles[view]!, count: count, depth: 0, progress: nil,
+                            isCollapsed: false, icon: ListIcon(view)!)
             if view == .today { item.dueCount = snapshot.todayDue }
             return item
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
             Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
                  progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
-                 symbol: "circle")
+                 icon: .project)
         }
         var groups: [[Item]] = [
             [system(.inbox)],
@@ -133,7 +128,7 @@ public struct SidebarModel {
         for area in snapshot.areas {
             let collapsed = collapse.isCollapsed(area.id)
             var group = [Item(view: .area(area.id), title: area.title, count: nil, depth: 0, progress: nil,
-                              isCollapsed: collapsed, symbol: "cube")]
+                              isCollapsed: collapsed, icon: .area)]
             if !collapsed {
                 group += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
             }
