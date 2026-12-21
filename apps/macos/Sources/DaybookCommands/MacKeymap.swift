@@ -163,6 +163,8 @@ public struct MacKeymap: Sendable {
         "heading.archive": "the heading's ··· menu or its Archive button (§5.16); no key in §7",
         "heading.restore": "the Archived Headings section at the project's bottom (§5.16); no key in §7",
         "heading.convert": "the heading's ··· menu (ui-design.md §5.16); no key in §7",
+        "heading.move": "the heading's ··· menu opens the Move menu with projects only (I2, Things); no key of its own",
+        "todo.remove_from_project": "the row's context menu (I2, Things: Remove From Project); no key of its own",
         "trash.empty": "the Empty Trash button in the Trash, after confirming; no key in §7",
         "tag.create": "the Tags window (⌃⌘T); no key in §7",
         "tag.rename": "the Tags window (⌃⌘T); no key in §7",

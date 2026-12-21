@@ -495,16 +495,22 @@ final class ListTitleView: NSView {
     let icon = ListIconView(size: ListIcon.titleSize)
     let pie = ProgressPie()
     let label = NSTextField(labelWithString: "")
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
+    let more = NSButton()
+    var onMore: ((NSView) -> Void)?
     /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
     let repeatIcon = NSImageView()
-    /// 项目标题旁边的 ···（Things 的 More）：重复…（I4）。
-    let moreButton = NSButton()
-    var onMore: (() -> Void)?
 
     static let height: CGFloat = 40
 
     init() {
         super.init(frame: .zero)
+        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
+        more.isBordered = false
+        more.contentTintColor = Theme.fg2
+        more.target = self
+        more.action = #selector(showMore)
+        more.isHidden = true
         label.font = Theme.Font.title
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
@@ -513,23 +519,10 @@ final class ListTitleView: NSView {
             .withSymbolConfiguration(.init(pointSize: ListIcon.titleSize - 4, weight: .regular))
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
-        moreButton.bezelStyle = .inline
-        moreButton.isBordered = false
-        moreButton.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
-        moreButton.contentTintColor = Theme.fg2
-        moreButton.target = self
-        moreButton.action = #selector(more)
-        moreButton.isHidden = true
-        for view in [icon, pie, label, repeatIcon, moreButton] as [NSView] {
+        for view in [icon, pie, label, more, repeatIcon] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        NSLayoutConstraint.activate([
-            repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
-            repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
-            moreButton.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 8),
-            moreButton.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-        ])
         let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
@@ -543,6 +536,10 @@ final class ListTitleView: NSView {
             labelAfterIcon,
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+            more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
+            repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
         noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
         withIconLeading = labelAfterIcon
@@ -554,20 +551,17 @@ final class ListTitleView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    @objc private func more() { onMore?() }
-
     /// progress 只对项目有意义（饼图的份额）。
-    func update(view: ViewID, title: String, progress: Double?, moreTitle: String = "") {
+    func update(view: ViewID, title: String, progress: Double?) {
         label.stringValue = title
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject
         pie.fraction = progress ?? 0
+        more.isHidden = !isProject
+        more.setAccessibilityLabel(L10n["project.menu"])
         repeatIcon.isHidden = view != .repeating
-        moreButton.isHidden = !isProject
-        moreButton.toolTip = moreTitle
-        moreButton.setAccessibilityLabel(moreTitle)
         let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
@@ -575,6 +569,8 @@ final class ListTitleView: NSView {
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(title)
     }
+
+    @objc private func showMore() { onMore?(more) }
 }
 
 /// 列表标题下方的一行：Slim Mode 的 ▾、标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
@@ -640,6 +636,19 @@ final class ListHeaderBar: NSView {
         if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
         isHidden = buttons.isEmpty && !hasTags
     }
+}
+
+/// 带闭包的菜单项。
+final class ClosureMenuItem: NSMenuItem {
+    private var handler: (() -> Void)?
+
+    convenience init(title: String, handler: @escaping () -> Void) {
+        self.init(title: title, action: #selector(fire), keyEquivalent: "")
+        self.handler = handler
+        target = self
+    }
+
+    @objc private func fire() { handler?() }
 }
 
 /// 带闭包的按钮，省掉每个按钮一个 @objc 方法。

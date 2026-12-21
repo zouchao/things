@@ -200,19 +200,19 @@ final class RepeatThingsTests: XCTestCase {
         let main = window(store)
         let p = try store.createProject("月度复盘")
         main.show(.project(p))
-        let more = main.titleView.moreButton
+        // I2 的项目菜单（标题后面的 ···）里有「重复…」。
+        let more = main.titleView.more
         XCTAssertFalse(more.isHidden, "projects have a ··· next to the title")
-        let menu = try XCTUnwrap(main.projectMenu())
-        let item = try XCTUnwrap(menu.items.first { $0.identifier?.rawValue == "repeat.set" })
-        XCTAssertEqual(item.title, "重复…")
+        let menu = try XCTUnwrap(main.projectMenu(from: more))
+        let item = try XCTUnwrap(menu.items.first { $0.title == "重复…" })
         XCTAssertTrue(item.isEnabled)
-        main.performProjectMenuItem(item)
+        menu.performActionForItem(at: menu.index(of: item))
         XCTAssertEqual(main.isPopoverOpenForTesting, .repeatPicker)
         try XCTUnwrap(main.lastRepeatPicker).okButton.performClick(nil)
         XCTAssertEqual(try store.task(p).repeatBadge?.isTemplate, true)
 
         main.show(.anytime)
-        XCTAssertTrue(main.titleView.moreButton.isHidden, "no ··· on system lists")
+        XCTAssertTrue(main.titleView.more.isHidden, "no ··· on system lists")
     }
 
     /// Things：副本不能再设重复（已经有模板了）；重复项目里的任务不能单独重复。菜单项置灰。
@@ -224,6 +224,11 @@ final class RepeatThingsTests: XCTestCase {
         main.show(.upcoming)
         main.list.selectIDs([copy])
         XCTAssertFalse(enabled(main, "repeat.set"), "a copy cannot repeat")
+        // I2 的行菜单：「重复…」同样置灰。
+        let row = try XCTUnwrap(main.list.rowIDsForTesting.firstIndex(of: copy))
+        let rowMenu = try XCTUnwrap(main.list.contextMenuForTesting(row: row))
+        let repeatItem = try XCTUnwrap(rowMenu.items.first { $0.representedObject as? String == "repeat.set" })
+        XCTAssertFalse(repeatItem.isEnabled, "the row menu follows the same rule")
         let forecast = try XCTUnwrap(try store.query(.upcoming).rows.first { $0.repeatBadge?.isForecast == true })
         main.list.selectIDs([forecast.id])
         XCTAssertFalse(enabled(main, "repeat.set"))
@@ -239,6 +244,9 @@ final class RepeatThingsTests: XCTestCase {
         let plain = try store.create(title: "普通", notes: "", in: .anytime, after: nil)
         main.list.selectIDs([plain])
         XCTAssertTrue(enabled(main, "repeat.set"))
+        let plainRow = try XCTUnwrap(main.list.rowIDsForTesting.firstIndex(of: plain))
+        XCTAssertEqual(try XCTUnwrap(main.list.contextMenuForTesting(row: plainRow)).items
+            .first { $0.representedObject as? String == "repeat.set" }?.isEnabled, true)
         XCTAssertEqual(main.list.selection, [plain])
         XCTAssertEqual(main.dispatcher.disabledReason(for: "repeat.edit", in: main.focusContext), .notATemplate,
                        "Edit Rule… needs a repeating template")

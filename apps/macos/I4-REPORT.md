@@ -172,3 +172,33 @@ $ scripts/app-smoke.sh              → 见第 7 节
 - 换一个库可以和第一个同时运行。
 
 用的是临时目录和临时数据，没有碰 `~/Applications/Daybook.app`，也没有碰用户数据；跑完后没有残留的进程。
+
+## 8. 合入 I2（main `1264169`）
+
+I2 合进 main 以后，我把 main 合到了本分支。冲突有三处：
+- 中英文文案各一处：两边新加的键都保留了；
+- `OrganizeWindows.swift` 的 `ListTitleView`：两边都给项目标题加了 ···。
+
+处理方法：
+
+| 地方 | 现在用的 | 去掉了 / 改了什么 |
+|---|---|---|
+| 项目标题的 ··· 和菜单 | I2 的 ··· 按钮和 `projectMenu(from:)`。它的菜单里已经有「重复…」，调用的就是 `pickRepeat` | 去掉了我自己加的 ··· 按钮、`projectMenu()` 和 `performProjectMenuItem`；文案 `project.more` 已经没有地方用了 |
+| 「重复」列表的蓝色箭头 | 加在 I2 的标题视图上 | — |
+| 行菜单（I2 的 `RowContextMenu`） | 原来就有「重复…」（`repeat.set`），我没有加新的项。新加了一个钩子 `TaskListController.isCommandEnabled`：窗口拿命令目录和当前焦点算出能不能用，和菜单栏是同一套条件。行菜单的每一项都按它决定能不能点，所以副本、重复项目里的任务的「重复…」会置灰 | 这样一来，别的项在菜单栏里不能用时，在行菜单里也会置灰（以前一律能点） |
+| 带闭包的菜单项 | I2 的 `ClosureMenuItem`（DaybookApp 模块） | 我在 DaybookList 里也有一个同名的类，改名为 `RuleMenuItem`，避免重名 |
+
+测试：
+- `RepeatThingsTests` 改成用 I2 的项目菜单；
+- 新增断言：副本行的右键菜单里「重复…」不能点，普通行的能点；
+- 变异检查：去掉 `isCommandEnabled` 后，这条测试变红。
+
+合并后重新跑了一遍：
+
+| 检查 | 结果 |
+|---|---|
+| `cargo test --no-fail-fast` | 通过 380，失败 0（加上了 I2 的测试） |
+| clippy、fmt | 无问题 |
+| `swift test`（跑了两次） | 8 个测试包都通过：通过 632，跳过 12。跳过的都是截图探针，其中包括 I2 的 `MoveMenuShotProbe` 和我的 `RepeatShotProbe`。这次屏幕亮着，所以原来那 7 个需要屏幕的测试也真的跑了，都通过 |
+| C# 冒烟 | 33/33 通过 |
+| `app-smoke.sh` | 通过 |

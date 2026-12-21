@@ -518,6 +518,28 @@
       "scope": "list"
     },
     {
+      "batch": false,
+      "enabled": true,
+      "group": "move",
+      "id": "heading.move",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.heading.move",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "move",
+      "id": "todo.remove_from_project",
+      "milestone": "m2",
+      "requirement": "T26b",
+      "requires_selection": true,
+      "resource_key": "command.todo.remove_from_project",
+      "scope": "list"
+    },
+    {
       "batch": true,
       "enabled": true,
       "group": "dates",

@@ -275,6 +275,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::ConvertHeading { id } => convert_heading(ctx, id).map(Some),
+        Command::MoveHeading { id, project } => move_heading(ctx, id, project),
         Command::Close {
             ids,
             status,
@@ -929,6 +930,54 @@ pub(crate) fn headings(conn: &Connection, project: &str) -> Result<Vec<HeadingRo
 
 /// 分组标题转换为项目（design.md §4.9）：同一事务里新建项目（保留所属领域）、
 /// 把任务移过去并清空 `heading_id`（任务的 `sort_order` 不变，顺序保持），再删除原分组。
+/// 分组移到另一个项目（放在末尾）：新项目里建一个同名分组，任务移过去，原分组删掉。
+/// 撤销倒序执行：任务先回到原分组，新分组再删掉。
+fn move_heading(ctx: &mut Ctx<'_>, id: &str, project: &str) -> Result<Option<String>, CoreError> {
+    let h = live_heading(ctx.conn, id)?;
+    let target = ctx.item(project)?;
+    if !target.project() || target.row.trashed {
+        return Err(CoreError::NotFound {
+            id: project.to_owned(),
+        });
+    }
+    if h.project_id == project {
+        return Ok(Some(id.to_owned()));
+    }
+    let (title, archived): (String, Option<i64>) = ctx.conn.query_row(
+        "SELECT title, archived_at FROM headings WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let moved = uuid::Uuid::now_v7().to_string();
+    ctx.group.touch(ctx.conn, "headings", &moved)?;
+    ctx.conn.execute(
+        "INSERT INTO headings (id, project_id, title, sort_order, archived_at, updated_at)
+         VALUES (?1, ?2, ?3,
+                 (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4, ?5)",
+        params![moved, project, title, archived, ctx.now],
+    )?;
+    let tasks: Vec<String> = ctx
+        .conn
+        .prepare("SELECT id FROM items WHERE heading_id = ?1 AND deleted_at IS NULL ORDER BY sort_order, id")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for task in &tasks {
+        ctx.set(
+            task,
+            &[("project_id", text(project)), ("heading_id", text(&moved))],
+        )?;
+    }
+    set_row(
+        ctx,
+        "headings",
+        id,
+        &[("deleted_at", Value::Integer(ctx.now))],
+    )?;
+    heading_lists(ctx, id, &h.project_id);
+    heading_lists(ctx, &moved, project);
+    Ok(Some(moved))
+}
+
 fn convert_heading(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
     let h = live_heading(ctx.conn, id)?;
     let (title, area): (String, Option<String>) = ctx.conn.query_row(

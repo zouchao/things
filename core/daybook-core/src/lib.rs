@@ -308,6 +308,18 @@ pub enum Command {
         title: String,
         ids: Vec<String>,
     },
+    /// 移动弹窗里没有匹配时的「新建项目“…”」（I2，Things）：新建不属于领域的项目，把这些项移进去，
+    /// 一个命令、一个撤销组。命令 ID 同 `CreateProject`。任一 ID 不存在或不能移入项目时整组不写。
+    CreateProjectWith {
+        title: String,
+        ids: Vec<String>,
+    },
+    /// 分组标题 ··· 菜单的「移动」（I2，Things）：分组连同它的任务移到另一个项目的末尾，一个撤销组。
+    /// 返回分组在新项目里的 ID（分组和项目是复合外键，换项目即换一行）。移回自己的项目什么都不改。
+    MoveHeading {
+        id: String,
+        project: String,
+    },
 }
 
 impl Command {
@@ -393,6 +405,8 @@ impl Command {
             Command::ClearReminder { .. } => "reminder.clear",
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
             Command::CreateTagOn { .. } => "tag.create",
+            Command::CreateProjectWith { .. } => "project.create",
+            Command::MoveHeading { .. } => "heading.move",
         }
     }
 }

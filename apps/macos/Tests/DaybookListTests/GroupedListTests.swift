@@ -53,6 +53,7 @@ final class GroupedListTests: XCTestCase {
             switch $0.kind {
             case .header: "#\($0.title)"
             case .more: "…\($0.title)"
+            case .notice: "!\($0.title)"
             case .task: $0.title
             }
         }

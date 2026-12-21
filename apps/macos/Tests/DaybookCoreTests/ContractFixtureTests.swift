@@ -282,6 +282,7 @@ private final class Replayer {
                 return FfiOutcome(createdId: id, unchanged: false, change: FfiChange(revision: 0, ids: [id], views: [], lists: []))
             }
             command = .create(title: text("title"), notes: text("notes"), target: target, after: opt("after"))
+        case "project.create" where a["ids"] != nil: command = .createProjectWith(title: text("title"), ids: ids)
         case "project.create": command = .createProject(title: text("title"), notes: text("notes"), area: opt("area"))
         case "todo.complete" where a.keys.contains("remaining"), "todo.cancel" where a.keys.contains("remaining"):
             // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
@@ -301,6 +302,7 @@ private final class Replayer {
         case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
         case "when.someday": command = .setWhen(ids: ids, when: "someday", date: nil)
         case "area.create": command = .createArea(title: text("title"))
+        case "heading.move": command = .moveHeading(id: text("id"), project: text("project"))
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
         case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))
         case "todo.delete": command = .delete(ids: ids)

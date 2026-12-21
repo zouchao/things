@@ -70,6 +70,12 @@ final class TaskTableView: NSTableView {
     override func cancelOperation(_ sender: Any?) {
         owner?.collapseCard()
     }
+
+    /// 右键、⌃-点按一行（I2）：先选中它（点在已选中的多行里就保留多选），再弹出 Things 的行菜单。
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        return owner?.contextMenu(forRow: row)
+    }
 }
 
 @MainActor
@@ -116,6 +122,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onOpenTemplate: ((TaskID) -> Void)?
     /// 模板规则菜单的「显示上一份」：在所属列表里选中这份副本（I4）。
     public var onRevealCopy: ((TaskID) -> Void)?
+    /// 行菜单项能不能用（窗口按命令目录和焦点上下文算，和菜单栏一致）；没设时都能用。
+    public var isCommandEnabled: ((String) -> Bool)?
     /// 最近一次给读屏的播报，测试用来确认移动后播报了新位置。
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
@@ -125,6 +133,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
     /// 列表头部变化（标签筛选条、以后的项、已归档的分组）：窗口据此重画头部。
     public var onHeaderChange: ((ListHeader) -> Void)?
+    /// 分组 ··· 菜单的「移动」（I2）：窗口打开只列项目的移动菜单，挂在给出的 ··· 按钮下面。
+    public var onMoveHeading: ((String, NSView?) -> Void)?
     /// 重命名分组标题：给出当前名字，返回新名字；nil 取消。
     public var onAskHeadingTitle: ((String) -> String?)?
     /// 归档还有未关闭任务的分组：给出数量，外层 nil 取消（与关闭项目同一套询问）。
@@ -144,6 +154,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private var reloadingCard = false
     /// 标签输入框下面的下拉列表，整个列表共用一个。
     private lazy var tagPanel = TagSuggestionPanel()
+    /// 「1 项已移出收件箱 [好]」（I2）：文字和它在行里的位置（移走的第一行原来的下标）。重载后照样放回去；
+    /// 点「好」、过几秒、下一个操作、换列表时去掉。
+    private var movedOut: (title: String, index: Int)?
+    private var movedOutTimer: Task<Void, Never>?
+    /// 「已移出」自己消失前停留多久（Things 的视频里大约 4 秒）。
+    public var movedOutDuration: Duration = .seconds(4)
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -215,6 +231,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 切换到另一个列表。切换前先提交卡片里的修改，提交到原任务（UX02）。
     public func show(_ view: ViewID) {
         commitDraft()
+        dismissMovedOut(reload: false)
         model.collapse()
         model.select([])
         syncCardChecklist()
@@ -238,6 +255,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let caret = editingTags ? nil : editingCaret()
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups)
             if let edit = model.replace(with: next) { submit(edit) }
+            if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
             defer { reloadingCard = false }
             reloadCardChecklist()
@@ -324,6 +342,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today),
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section)
+            return cell
+        }
+        if item.kind == .notice {
+            let id = NSUserInterfaceItemIdentifier("MovedOut")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? MovedOutView) ?? MovedOutView(identifier: id)
+            cell.configure(title: item.title)
+            cell.onOK = { [weak self] in self?.dismissMovedOut() }
             return cell
         }
         if item.kind == .more {
@@ -596,7 +621,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let rule = try? reader.repeatRule(id)
         let previous = (try? reader.repeatCopies(of: id))?.last
         func add(_ key: String, enabled: Bool = true, _ action: @escaping () -> Void) {
-            let item = ClosureMenuItem(title: L10n[key], action: action)
+            let item = RuleMenuItem(title: L10n[key], action: action)
             item.isEnabled = enabled
             menu.addItem(item)
         }
@@ -816,6 +841,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 按命令 ID 执行。返回 false 表示这个列表不处理该命令。
     @discardableResult
     public func perform(commandID: String) -> Bool {
+        dismissMovedOut()
         switch commandID {
         case "todo.create", "todo.create_below": createTask()
         case "todo.open": toggleExpanded()
@@ -1006,6 +1032,95 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         onRequestMove?(ids)
     }
 
+    /// 移动菜单（I2）选了一个目标：一个命令、一个撤销组。移出了当前列表的项原来的位置上出现「已移出」。
+    /// 返回新建的项目 ID（「新建项目“…”」）。
+    @discardableResult
+    public func move(_ ids: [TaskID], toTarget target: MoveTarget) -> String? {
+        guard let store = store as? TargetMoving, !ids.isEmpty else { return nil }
+        commitDraft()
+        dismissMovedOut(reload: false)
+        let index = model.rows.firstIndex { ids.contains($0.id) }
+        var created: String?
+        run { created = try store.move(ids, toTarget: target) }
+        view.window?.makeFirstResponder(table)
+        let gone = ids.filter { id in !model.rows.contains { $0.id == id } }
+        if let index, !gone.isEmpty, let currentView {
+            showMovedOut(count: gone.count, from: currentView, at: index)
+        }
+        announce(ids.count > 1 ? L10n.format("announce.moved_many", ids.count) : L10n["announce.moved"])
+        return created
+    }
+
+    private func showMovedOut(count: Int, from view: ViewID, at index: Int) {
+        let name = view == .inbox ? L10n["move.moved_out_inbox"] : title(of: view)
+        let title = count == 1 ? L10n.format("move.moved_out_one", name) : L10n.format("move.moved_out_many", count, name)
+        movedOut = (title, index)
+        model.insertNotice(title, at: index)
+        reloadPreservingScroll()
+        announce(title)
+        movedOutTimer?.cancel()
+        let delay = movedOutDuration
+        movedOutTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.dismissMovedOut()
+        }
+    }
+
+    /// 「好」、过了几秒、下一个操作、换列表：去掉「已移出」。
+    public func dismissMovedOut(reload: Bool = true) {
+        movedOutTimer?.cancel()
+        movedOutTimer = nil
+        guard movedOut != nil else { return }
+        movedOut = nil
+        model.removeNotice()
+        if reload { reloadPreservingScroll() }
+    }
+
+    /// 行的右键菜单：每一项发一条命令（onRequestCommand），和菜单栏、快捷键是同一条路。
+    func contextMenu(forRow row: Int) -> NSMenu? {
+        guard row >= 0, row < model.rows.count, model.rows[row].kind == .task,
+              !TaskListModel.isPendingID(model.rows[row].id) else { return nil }
+        let id = model.rows[row].id
+        if !model.selectedIDs.contains(id) { selectIDs([id]) }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for item in contextMenuItems() { menu.addItem(menuItem(item)) }
+        return menu
+    }
+
+    /// 选中项的行菜单项（测试也用它）。
+    public func contextMenuItems() -> [RowContextMenu.Item] {
+        let rows = model.orderedSelection.compactMap { tasks[$0] }
+        let inProject = rows.contains { $0.container != .none }
+        let closed = !rows.isEmpty && rows.allSatisfy { $0.status != .open }
+        return RowContextMenu.items(inProject: inProject, closed: closed)
+    }
+
+    private func menuItem(_ item: RowContextMenu.Item) -> NSMenuItem {
+        if item.isSeparator { return .separator() }
+        let menuItem = NSMenuItem(title: item.title, action: #selector(runContextCommand(_:)), keyEquivalent: "")
+        menuItem.target = self
+        menuItem.representedObject = item.command
+        if let command = item.command { menuItem.isEnabled = isCommandEnabled?(command) ?? true }
+        if !item.submenu.isEmpty {
+            let sub = NSMenu(title: item.title)
+            for child in item.submenu { sub.addItem(self.menuItem(child)) }
+            menuItem.submenu = sub
+            menuItem.action = nil
+        }
+        return menuItem
+    }
+
+    @objc private func runContextCommand(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        // 弹窗挂在被点的那一行下面（E2：有选中项时挂在第一个选中的行上）。
+        onRequestCommand?(command)
+    }
+
+    /// 「已移出」那一条的文字；没有时为 nil。
+    public var movedOutTitle: String? { model.notice?.title }
+
     /// 移动弹窗确认后调用：移到另一个列表，焦点回到列表。
     public func move(_ ids: [TaskID], to destination: MoveDestination) {
         guard let store else { return }
@@ -1123,6 +1238,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var tableForTesting: NSTableView { table }
     /// 应用层测试：现在的行 ID、打开的卡片、某一行的单元格。
     public var rowIDsForTesting: [String] { model.rows.map(\.id) }
+    public func contextMenuForTesting(row: Int) -> NSMenu? { contextMenu(forRow: row) }
     public var expandedIDForTesting: TaskID? { model.expandedID }
     func cellView(_ id: TaskID) -> TaskCellView? {
         guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return nil }
@@ -1154,7 +1270,7 @@ extension TaskCellView {
 }
 
 /// 带闭包的菜单项（规则菜单），省掉每项一个 @objc 方法。
-final class ClosureMenuItem: NSMenuItem {
+final class RuleMenuItem: NSMenuItem {
     private let handler: () -> Void
 
     init(title: String, action handler: @escaping () -> Void) {
