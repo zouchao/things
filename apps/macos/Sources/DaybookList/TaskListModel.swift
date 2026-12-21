@@ -68,6 +68,8 @@ public struct TaskListModel: Sendable {
         public var tagTitles: [String] = []
         /// 铃铛 + HH:MM（ui-design §5.8）；只有开放的项显示，关闭的不再提醒。
         public var reminderTime: String?
+        /// 项目行（某天里的休眠项目等）：饼图和右边灰色的剩余数（H2，list-someday.jpg）。
+        public var projectProgress: ProjectProgress?
 
         public init(id: String, title: String) {
             self.id = id
@@ -92,6 +94,7 @@ public struct TaskListModel: Sendable {
             reminderTime = row.status == .open ? row.reminderTime : nil
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
             isSomeday = row.when == .someday
+            projectProgress = row.isProject ? row.projectProgress : nil
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {

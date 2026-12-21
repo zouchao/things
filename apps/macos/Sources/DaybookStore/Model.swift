@@ -161,6 +161,22 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
+/// 项目的进度：未完成 / 已完成的任务，不含已取消的（侧边栏和项目行同一个口径）。
+public struct ProjectProgress: Hashable, Sendable {
+    public var open: Int
+    public var done: Int
+
+    public init(open: Int, done: Int) {
+        self.open = open
+        self.done = done
+    }
+
+    /// 饼图填满的比例；没有任务时是 0。
+    public var fraction: Double {
+        open + done == 0 ? 0 : Double(done) / Double(open + done)
+    }
+}
+
 /// 一行任务。核心算好视图成员和分组，界面只负责显示。
 public struct TaskRow: Hashable, Sendable {
     public let id: TaskID
@@ -190,6 +206,8 @@ public struct TaskRow: Hashable, Sendable {
     public var headingID: String?
     /// 提醒时刻 `HH:MM`（T17）；挂在 When 日期上，没有日期就没有提醒。
     public var reminderTime: String? = nil
+    /// 项目行的进度（H2：某天里的项目行画饼图、右边灰色的剩余数）；任务行为 nil。
+    public var projectProgress: ProjectProgress? = nil
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
@@ -343,11 +361,14 @@ public struct SidebarSnapshot: Hashable, Sendable {
     /// 按侧边栏顺序：先是不属于领域的项目，再按领域顺序。
     public var projects: [ProjectSummary]
     public var areas: [AreaSummary]
+    /// 今天里截止日期是今天或已过期的未完成任务数：今天旁边的红色数字（H2，Things）。
+    public var todayDue: Int
 
-    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary]) {
+    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0) {
         self.counts = counts
         self.projects = projects
         self.areas = areas
+        self.todayDue = todayDue
     }
 }
 

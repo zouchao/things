@@ -587,3 +587,24 @@ fn error_codes_list_every_stable_code() {
         assert!(codes.contains(&code.to_string()), "{code}");
     }
 }
+
+/// H2：侧边栏快照追加的 today_due（今天里截止日期是今天或已过期的未完成任务数）。
+#[test]
+fn sidebar_reports_todays_due_count() {
+    let core = core();
+    assert_eq!(core.sidebar().unwrap().today_due, 0);
+    let a = create(&core, "a", "today");
+    let _b = create(&core, "b", "today");
+    core.execute(
+        FfiCommand::SetDeadline {
+            ids: vec![a],
+            deadline: "2026-12-18".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    let sidebar = core.sidebar().unwrap();
+    assert_eq!(sidebar.today_due, 1);
+    let today = sidebar.counts.iter().find(|c| c.view == "today").unwrap();
+    assert_eq!(today.count, 2);
+}

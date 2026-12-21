@@ -15,6 +15,7 @@
 //! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 //!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
+//! - `sidebar`（H2）：侧边栏快照，部分比较；键是系统视图名（未完成数）或 `today_due`。
 //! - `open_children`：关闭这些项会留下的未关闭子项合计（只读），`expect` 为数量。
 //! - `plan_reminders`（C4）：`now`（本地墙钟）、`capacity`、可选 `accept`（系统接受的新增上限，
 //!   0 表示权限被拒）。时区固定 UTC。重放器维护一个模拟的系统待触发集合作为 `pending`，
@@ -96,6 +97,23 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 let want = resolve_value(want, &aliases);
                 if got[field] != want {
                     return Err(at(format!("item {field} {}, expected {want}", got[field])));
+                }
+            }
+        } else if let Some(want) = step.get("sidebar") {
+            let sidebar = core.sidebar().map_err(|e| at(e.to_string()))?;
+            for (field, w) in want.as_object().unwrap() {
+                let got = if field == "today_due" {
+                    sidebar.today_due
+                } else {
+                    let view = view_of(field).map_err(at)?;
+                    sidebar
+                        .counts
+                        .iter()
+                        .find(|(v, _)| *v == view)
+                        .map_or(0, |c| c.1)
+                };
+                if Some(got as u64) != w.as_u64() {
+                    return Err(at(format!("sidebar {field} {got}, expected {w}")));
                 }
             }
         } else if let Some(want) = step.get("expect_history") {

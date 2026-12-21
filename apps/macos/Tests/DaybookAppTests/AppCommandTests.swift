@@ -51,6 +51,15 @@ final class AppCommandTests: XCTestCase {
         XCTAssertEqual(main.list.currentView, .anytime)
     }
 
+    /// H2：侧边栏底栏的设置图标打开设置窗口（和 ⌘, 同一条命令）。
+    func testTheSidebarSettingsButtonOpensSettings() throws {
+        let main = window(try CoreTaskStore.inMemory(today: d))
+        var opened = 0
+        main.onSettings = { opened += 1 }
+        main.sidebar.settingsButton.performClick(nil)
+        XCTAssertEqual(opened, 1)
+    }
+
     func testRevealShowsTheTaskInItsProject() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let main = window(store)

@@ -89,6 +89,55 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertFalse(try model.drop(inbox, on: .upcoming, store: store))
     }
 
+    /// H2：Things 的分组：[收件箱] · [今天…某天] · [日志、垃圾箱] · 不属于领域的项目 · 每个领域一组，组间空一行。
+    func testRowsAreGroupedLikeThingsWithGapsBetweenGroups() throws {
+        let (store, work, p1, p2, loose) = try store()
+        let home = try store.createArea("家庭")
+        let trip = try store.createProject("罗马度假", area: home)
+        let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        XCTAssertEqual(model.rows.map(\.shape), [
+            .item(.inbox), .gap,
+            .item(.today), .item(.upcoming), .item(.anytime), .item(.someday), .gap,
+            .item(.logbook), .item(.trash), .gap,
+            .item(.project(loose)), .gap,
+            .item(.area(work)), .item(.project(p1)), .item(.project(p2)), .gap,
+            .item(.area(home)), .item(.project(trip)),
+        ])
+        XCTAssertEqual(model.items.map(\.view).count, 13, "items stay the selectable rows, without gaps")
+    }
+
+    func testNoTrailingOrDoubleGapsWithoutProjectsOrAreas() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        XCTAssertEqual(model.rows.map(\.shape).suffix(3), [.item(.trash), .gap, .item(.area(work))])
+        XCTAssertNotEqual(model.rows.last?.shape, .gap)
+    }
+
+    /// Things 今天旁边：红色小块是今天到期或已过期的数，后面是灰色的总数。
+    func testTodayCarriesTheDueCountOnlyTodayDoes() throws {
+        let (store, _, _, _, _) = try store()
+        let due = try store.create(title: "交税", notes: "", in: .today, after: nil)
+        try store.setDeadline([due], d)
+        let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        let today = try XCTUnwrap(model.items.first { $0.view == .today })
+        XCTAssertEqual(today.count, 2)
+        XCTAssertEqual(today.dueCount, 1)
+        XCTAssertNil(model.items.first { $0.view == .inbox }?.dueCount, "inbox keeps only its grey count")
+    }
+
+    func testProjectProgressIsTheDoneShareForThePie() throws {
+        let (store, _, p1, _, _) = try store()
+        let a = try store.create(title: "x", notes: "", in: .project(p1), after: nil)
+        _ = try store.create(title: "y", notes: "", in: .project(p1), after: nil)
+        _ = try store.create(title: "z", notes: "", in: .project(p1), after: nil)
+        try store.setStatus([a], .completed)
+        let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        XCTAssertEqual(model.items.first { $0.view == .project(p1) }?.progress, 0.25)
+        XCTAssertEqual(ProgressPie.fraction(open: 3, done: 1), 0.25)
+        XCTAssertEqual(ProgressPie.fraction(open: 0, done: 0), 0)
+    }
+
     func testCommandNumberShortcutsGoToTheSevenViews() {
         XCTAssertEqual(SidebarModel.view(forShortcut: "1"), .inbox)
         XCTAssertEqual(SidebarModel.view(forShortcut: "7"), .trash)
