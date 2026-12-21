@@ -123,6 +123,12 @@ public final class CoreTaskStore: TaskStore {
             try execute(.setWhen(ids: ids, when: "on", date: start.description))
         case (.today, .evening):
             try execute(.reorder(ids: ids, list: "evening", after: after, before: before))
+        case (.anytime, .plain), (.someday, .plain):
+            // 随时、某天按领域和项目分组（F1）：每组单独排序，从别的组拖进来就移到那个领域或项目。
+            try execute(.reorder(ids: ids, list: "\(view):none", after: after, before: before))
+        case (.anytime, .container(let kind, let id, _)), (.someday, .container(let kind, let id, _)):
+            let group = kind == .area ? "area:\(id)" : "project:\(id)"
+            try execute(.reorder(ids: ids, list: "\(view):\(group)", after: after, before: before))
         case (.project, .heading(let id, _)):
             try execute(.reorder(ids: ids, list: "heading:\(id)", after: after, before: before))
         case (_, .plain) where view.allowsManualOrder:
@@ -426,6 +432,8 @@ public final class CoreTaskStore: TaskStore {
         case "month": day.map { .month($0) } ?? .plain
         case "closed_on": day.map { .closedOn($0) } ?? .plain
         case "heading": .heading(id: s.headingId ?? "", title: s.headingTitle ?? "")
+        case "area": .container(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
+        case "project": .container(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })

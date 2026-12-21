@@ -32,7 +32,28 @@ public enum RowFormat {
         case .closedOn(let day) where day == today: L10n["section.today"]
         case .closedOn(let day): monthDay(day)
         case .heading(_, let title): title
+        case .container(_, _, let title): title
         }
+    }
+
+    /// 计划里某一天的标题（Things 的「19 Tomorrow」「20 Thursday」）：大号日子数字和后面的灰字。
+    /// 明天写「明天」，其余写星期。
+    public static func dayHeader(_ day: LocalDay, today: LocalDay) -> (number: String, detail: String) {
+        ("\(day.day)", day == today.adding(days: 1) ? L10n["section.tomorrow"] : weekday(day))
+    }
+
+    /// 分组标题给读屏的说法：「12月20日，周日，没有任务」「明天，12月19日，2 项」「罗马度假，项目，3 项」。
+    public static func spokenHeader(of section: TaskSection.Kind, today: LocalDay, count: Int) -> String {
+        let name: String = switch section {
+        case .day(let day) where day == today.adding(days: 1):
+            L10n.format("section.spoken_pair", L10n["section.tomorrow"], monthDay(day))
+        case .day(let day): L10n.format("section.spoken_pair", monthDay(day), weekday(day))
+        case .container(.area, _, let title): L10n.format("section.spoken_pair", title, L10n["section.area"])
+        case .container(.project, _, let title): L10n.format("section.spoken_pair", title, L10n["section.project"])
+        default: title(of: section, today: today)
+        }
+        let rows = count == 0 ? L10n["section.empty"] : L10n.format("section.count", count)
+        return L10n.format("section.spoken_pair", name, rows)
     }
 
     static func monthDay(_ day: LocalDay) -> String { L10n.format("date.month_day", day.month, day.day) }

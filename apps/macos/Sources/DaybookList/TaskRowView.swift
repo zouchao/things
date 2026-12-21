@@ -1087,29 +1087,68 @@ final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
     }
 }
 
-/// 分组标题：Heading 字号，下方 1px 强调色线（§4.2）。
+/// 分组标题（F1，照 Things 的 list-upcoming.jpg / list-anytime.jpg）：
+/// - 计划的某天：大号日子数字 + 灰色的「明天」/ 星期，右边一条细灰线；空的日子也只有这一行（仍是拖放目标）。
+/// - 计划的某月：同样的样式，没有大数字（「2027年1月」）。
+/// - 随时、某天的领域 / 项目：图标（立方体 / 进度饼）+ 粗体名字，下面一条细灰线。
+/// - 其余（今晚、日志的日期）：Heading 字号 + 下面一条细灰线。
+/// 拖动经过时文字变成强调色。
 final class SectionHeaderView: NSTableCellView {
-    private let label = NSTextField(labelWithString: "")
-    private let rule = NSBox()
+    enum Style: Equatable {
+        case day(number: String, detail: String)
+        case month(String)
+        case container(TaskSection.ContainerKind, String)
+        case plain(String)
+    }
+
+    let number = NSTextField(labelWithString: "")
+    let label = NSTextField(labelWithString: "")
+    let icon = NSImageView()
+    let rule = NSBox()
+    private(set) var style: Style = .plain("")
+    private var ruleBesideLabel: [NSLayoutConstraint] = []
+    private var ruleBelowLabel: [NSLayoutConstraint] = []
+    private var labelAfterNumber: NSLayoutConstraint!
+    private var labelAfterIcon: NSLayoutConstraint!
+    private var labelAtLeading: NSLayoutConstraint!
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        label.font = Theme.Font.heading
-        label.textColor = Theme.fg
+        number.font = NSFont.systemFont(ofSize: 24, weight: .bold)
+        number.textColor = Theme.fg
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        icon.imageScaling = .scaleProportionallyUpOrDown
         rule.boxType = .custom
         rule.borderWidth = 0
-        rule.fillColor = Theme.accent
-        for view in [label, rule] {
+        rule.fillColor = Theme.line
+        for view in [number, label, icon, rule] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            label.bottomAnchor.constraint(equalTo: rule.topAnchor, constant: -4),
+        labelAfterNumber = label.leadingAnchor.constraint(equalTo: number.trailingAnchor, constant: 6)
+        labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
+        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        // 日、月：线在文字右边，和数字的中线对齐（Things 的线从「Tomorrow」后面接出去）。
+        ruleBesideLabel = [
+            rule.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
+            rule.topAnchor.constraint(equalTo: number.topAnchor, constant: 4),
+        ]
+        // 领域、项目、其他：线在文字下面，从左边到右边。
+        ruleBelowLabel = [
             rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+        ]
+        NSLayoutConstraint.activate([
+            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            number.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            label.firstBaselineAnchor.constraint(equalTo: number.firstBaselineAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.heightAnchor.constraint(equalToConstant: 1),
         ])
         textField = label
@@ -1119,9 +1158,88 @@ final class SectionHeaderView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func configure(title: String, isDropTarget: Bool) {
-        label.stringValue = title
-        label.textColor = isDropTarget ? Theme.accent : Theme.fg
-        setAccessibilityLabel(L10n.format("section.spoken", title))
+    static func style(for section: TaskSection.Kind, title: String, today: LocalDay) -> Style {
+        switch section {
+        case .day(let day):
+            let (number, detail) = RowFormat.dayHeader(day, today: today)
+            return .day(number: number, detail: detail)
+        case .month: return .month(title)
+        case .container(let kind, _, let name): return .container(kind, name)
+        default: return .plain(title)
+        }
     }
+
+    func configure(_ style: Style, spoken: String, isDropTarget: Bool) {
+        self.style = style
+        NSLayoutConstraint.deactivate(ruleBesideLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
+        number.isHidden = true
+        icon.isHidden = true
+        let tint = isDropTarget ? Theme.accent : Theme.fg
+        switch style {
+        case .day(let n, let detail):
+            number.isHidden = false
+            number.stringValue = n
+            number.textColor = tint
+            label.stringValue = detail
+            label.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            label.textColor = isDropTarget ? Theme.accent : Theme.fg2
+            NSLayoutConstraint.activate(ruleBesideLabel + [labelAfterNumber])
+        case .month(let title):
+            // 没有大数字：数字留空（隐藏但仍给文字定基线），线照日的位置排。
+            number.stringValue = ""
+            label.stringValue = title
+            label.font = NSFont.systemFont(ofSize: 18, weight: .bold)
+            label.textColor = tint
+            NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
+        case .container(let kind, let title):
+            icon.isHidden = false
+            icon.image = NSImage(systemSymbolName: kind == .area ? "shippingbox" : "circle.lefthalf.filled",
+                                 accessibilityDescription: nil)
+            icon.contentTintColor = kind == .area ? Theme.logbook : Theme.accent
+            number.stringValue = ""
+            label.stringValue = title
+            label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
+            label.textColor = tint
+            NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
+        case .plain(let title):
+            number.stringValue = ""
+            label.stringValue = title
+            label.font = Theme.Font.heading
+            label.textColor = tint
+            NSLayoutConstraint.activate(ruleBelowLabel + [labelAtLeading])
+        }
+        setAccessibilityLabel(spoken)
+    }
+}
+
+/// 随时里折起来的长分组末尾：灰色「显示另外 N 项」，点一下展开（Things 的 Show 18 more）。
+final class ShowMoreView: NSTableCellView {
+    let button = NSButton()
+    var onPress: (() -> Void)?
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        button.isBordered = false
+        button.target = self
+        button.action = #selector(press)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func configure(title: String, spoken: String) {
+        button.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: Theme.Font.body, .foregroundColor: Theme.fg2,
+        ])
+        button.setAccessibilityLabel(spoken)
+    }
+
+    @objc private func press() { onPress?() }
 }

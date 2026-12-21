@@ -86,6 +86,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private var applyingSelection = false
     /// 拖动时要高亮的目标分组（计划视图拖拽改期、拖入今晚）。
     private var dropSection: TaskSection.Kind?
+    /// 随时里点过「显示另外 N 项」的分组（`TaskSection.id`），本次会话有效。
+    private(set) var expandedGroups: Set<String> = []
     private var draftTimer: Task<Void, Never>?
 
     public private(set) var currentView: ViewID?
@@ -209,7 +211,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去
             let caret = editingCaret()
-            let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles)
+            let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups)
             if let edit = model.replace(with: next) { submit(edit) }
             reloadCardChecklist()
             reloadPreservingScroll()
@@ -251,6 +253,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.rows[row].kind == .task
     }
 
+    /// 点了「显示另外 N 项」：这个分组在本次会话里一直展开（切走再回来也是）。
+    public func showMore(_ section: TaskSection.Kind) {
+        expandedGroups.insert(TaskSection(kind: section, rows: []).id)
+        refresh()
+    }
+
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
@@ -263,11 +271,22 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if item.kind == .header {
             let id = NSUserInterfaceItemIdentifier("SectionHeader")
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
-            cell.configure(title: item.title, isDropTarget: dropSection == item.section)
+            let today = store?.today ?? LocalDay.today()
+            cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today),
+                           spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
+                           isDropTarget: dropSection == item.section)
             return cell
         }
         if item.kind == .header, case .heading(let headingID, _) = item.section {
             return headingHeaderView(item, id: headingID, tableView: tableView)
+        }
+        if item.kind == .more {
+            let id = NSUserInterfaceItemIdentifier("ShowMore")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? ShowMoreView) ?? ShowMoreView(identifier: id)
+            let group = model.rows.first { $0.kind == .header && $0.section == item.section }?.title ?? ""
+            cell.configure(title: item.title, spoken: L10n.format("list.show_more_spoken", group, item.hiddenCount))
+            cell.onPress = { [weak self] in self?.showMore(item.section) }
+            return cell
         }
         let id = NSUserInterfaceItemIdentifier("TaskRow")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)

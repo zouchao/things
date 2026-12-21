@@ -245,7 +245,12 @@ public struct TaskSection: Hashable, Sendable {
         case closedOn(LocalDay)
         /// 项目里的一个分组标题。
         case heading(id: String, title: String)
+        /// 随时、某天里的一个领域或项目（F1，Things 的分组）。拖进来 = 移到这个领域或项目。
+        case container(ContainerKind, id: String, title: String)
     }
+
+    /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
+    public enum ContainerKind: Hashable, Sendable { case area, project }
 
     public let kind: Kind
     public var rows: [TaskRow]
@@ -264,6 +269,8 @@ public struct TaskSection: Hashable, Sendable {
         case .month(let d): "month:\(d)"
         case .closedOn(let d): "closed:\(d)"
         case .heading(let id, _): "heading:\(id)"
+        case .container(.area, let id, _): "area:\(id)"
+        case .container(.project, let id, _): "project:\(id)"
         }
     }
 }
