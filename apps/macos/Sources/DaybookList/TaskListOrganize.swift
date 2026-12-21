@@ -93,6 +93,7 @@ extension TaskListController {
     }
 
     func headingPasteboardWriter(row: Int) -> NSPasteboardWriting? {
+        guard row < modelForTesting.rows.count else { return nil }
         let r = modelForTesting.rows[row]
         guard organizer != nil, r.kind == .header, case .heading(let id, _) = r.section else { return nil }
         let item = NSPasteboardItem()

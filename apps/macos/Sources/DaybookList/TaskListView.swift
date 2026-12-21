@@ -62,6 +62,10 @@ public struct StoreTaskListView: NSViewControllerRepresentable {
 /// 路由器不认领的键（↑↓ 移动选中、Esc）照常走 AppKit 的响应链：Esc 是标准的 cancelOperation，收起卡片。
 final class TaskTableView: NSTableView {
     weak var owner: TaskListController?
+    /// 测试用：模拟一次点击落在第几行（NSTableView 的 clickedRow 只读）。
+    var clickedRowForTesting: Int?
+
+    override var clickedRow: Int { clickedRowForTesting ?? super.clickedRow }
 
     override func cancelOperation(_ sender: Any?) {
         owner?.collapseCard()
@@ -306,7 +310,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 双击或回车展开；再次触发时收起（ui-design.md §5.2）。
     @objc func toggleExpanded() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-        guard row >= 0, model.rows[row].kind == .task else { return }
+        // 双击的第一下可能已经把这一行移出了列表（勾选完成、删除、移动），第二下的双击动作还带着原来的行号：
+        // 用户遇到的崩溃（Index out of range）就是这里。行号必须在当前模型的范围内。
+        guard row >= 0, row < model.rows.count, model.rows[row].kind == .task else { return }
         let id = model.rows[row].id
         if model.expandedID == id {
             collapseCard()
@@ -782,7 +788,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         if let writer = headingPasteboardWriter(row: row) { return writer }
-        guard model.rows[row].kind == .task else { return nil }
+        guard row < model.rows.count, model.rows[row].kind == .task else { return nil }
         let item = NSPasteboardItem()
         item.setString(model.rows[row].id, forType: .daybookIDs)
         return item
