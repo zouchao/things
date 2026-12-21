@@ -80,6 +80,14 @@ public protocol ListOrganizing: AnyObject {
     func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]?
 }
 
+/// 移动菜单的目标（I2）：无项目、分组标题、新建项目也在这里，各是一个命令、一个撤销组。
+@MainActor
+public protocol TargetMoving: AnyObject {
+    /// 返回新建的项目 ID（`.newProject`）；别的目标返回 nil。
+    @discardableResult
+    func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String?
+}
+
 /// 已提交命令的 revision：列表据此判断一次询问之后到底有没有写入。
 @MainActor
 public protocol RevisionReporting: AnyObject {

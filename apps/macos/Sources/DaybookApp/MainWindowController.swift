@@ -126,6 +126,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader() }
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
+        list.onMoveHeading = { [weak self] id, button in self?.showMoveHeading(id, from: button) }
+        titleView.onMore = { [weak self] button in self?.showProjectMenu(from: button) }
         // 卡片右下角的日期、标签、截止日图标：和菜单、快捷键同一条命令。
         list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
@@ -236,14 +238,110 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         toolbar.isHidden.toggle()
     }
 
+    /// ⇧⌘M、→ 工具栏按钮、卡片的移动按钮、行的右键菜单（I2，Things 的移动菜单）：深色菜单挂在选中的行
+    /// （或发起它的按钮）下面，当前所在的地方打勾。选了就移，移出当前列表时原位置出现「已移出」。
     public func showMove(_ ids: [TaskID]) {
-        guard let snapshot = try? store.sidebar() else { return }
+        let ids = ids.filter { CoreTaskStore.forecastKey($0) == nil }
+        guard !ids.isEmpty, let model = moveMenuModel(subject: .todos, current: commonTarget(of: ids)) else { return }
         closePopover()
-        let move = QuickMoveController(snapshot: snapshot, ids: ids, onConfirm: { [weak self] ids, destination in
-            self?.closePopover()
-            self?.list.move(ids, to: destination)
+        let menu = MoveMenuController(model: model, onPick: { [weak self] target in
+            guard let self else { return }
+            self.closePopover()
+            // 新建项目后留在原来的列表（Things 一样）：新项目出现在侧边栏，原位置是「已移出」。
+            self.list.move(ids, toTarget: target)
         }, onCancel: { [weak self] in self?.closePopover() })
-        present(move, kind: .move, size: NSSize(width: 260, height: 300))
+        presentMoveMenu(menu, kind: .move)
+    }
+
+    /// 选中的项都在同一个地方时打勾；不在同一个地方不打勾（Things 一样）。
+    private func commonTarget(of ids: [TaskID]) -> MoveTarget? {
+        let targets = Set(ids.compactMap { (try? store.task($0)).map(MoveTarget.current(of:)) })
+        return targets.count == 1 ? targets.first : nil
+    }
+
+    /// 移动菜单的行：侧边栏的领域和项目，搜索时还有每个项目里没归档的分组标题。
+    func moveMenuModel(subject: MoveSubject, current: MoveTarget?) -> MoveMenuModel? {
+        guard let snapshot = try? store.sidebar() else { return nil }
+        let headings = subject == .project ? [] : snapshot.projects.flatMap { p in
+            ((try? store.headings(in: p.id)) ?? []).filter { !$0.isArchived }
+                .map { MoveMenuModel.Heading(id: $0.id, projectID: p.id, title: $0.title) }
+        }
+        return MoveMenuModel(snapshot: snapshot, headings: headings, subject: subject, current: current)
+    }
+
+    private func presentMoveMenu(_ menu: MoveMenuController, kind: PopoverKind, anchor: PopoverAnchor? = nil) {
+        _ = menu.view
+        present(menu, kind: kind, size: menu.preferredContentSize, anchor: anchor)
+        // 深色菜单自己画圆角底：弹窗本身不要箭头和浅色外框（Things 的菜单没有箭头）。
+        popover?.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    var moveMenuForTesting: MoveMenuController? { popover?.contentViewController as? MoveMenuController }
+
+    /// 分组 ··· 菜单的「移动」（I2）：只列项目，当前项目打勾；选了就把分组连同任务移过去。
+    func showMoveHeading(_ id: String, from button: NSView?) {
+        guard case .project(let project) = currentView,
+              let model = moveMenuModel(subject: .heading, current: .project(project)) else { return }
+        closePopover()
+        let menu = MoveMenuController(model: model, onPick: { [weak self] target in
+            guard let self else { return }
+            self.closePopover()
+            guard case .project(let to) = target, to != project else { return }
+            do { try self.store.moveHeading(id, toProject: to) } catch { self.report(error) }
+        }, onCancel: { [weak self] in self?.closePopover() })
+        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds, edge: .minY) })
+    }
+
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、删除项目。
+    /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
+    func showProjectMenu(from button: NSView) {
+        guard let menu = projectMenu(from: button) else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+
+    /// 项目菜单的内容（测试直接读它：popUp 是模态的菜单跟踪，会卡住测试）。
+    func projectMenu(from button: NSView) -> NSMenu? {
+        guard case .project(let id) = currentView else { return nil }
+        let menu = NSMenu()
+        let entries: [(String, () -> Void)] = [
+            (localizer["menu.project.complete"], { [weak self] in self?.handler.confirmClose([id], .completed) }),
+            (localizer["menu.row.when"], { [weak self] in self?.pickWhen(for: [id]) }),
+            (localizer["menu.row.tags"], { [weak self] in self?.editTags(for: [id]) }),
+            (localizer["menu.row.deadline"], { [weak self] in self?.pickDeadline(for: [id]) }),
+            (localizer["project.menu.move"], { [weak self] in self?.showMoveProject(id, from: button) }),
+            (localizer["menu.row.repeat"], { [weak self] in self?.pickRepeat(for: id) }),
+            (localizer["menu.project.delete"], { [weak self] in self?.deleteProject(id) }),
+        ]
+        for (i, (title, action)) in entries.enumerated() {
+            if i == 4 || i == 6 { menu.addItem(.separator()) }
+            menu.addItem(ClosureMenuItem(title: title, handler: action))
+        }
+        return menu
+    }
+
+    /// 项目的「移动」：无领域和各个领域（Things 一样），当前领域打勾。
+    func showMoveProject(_ id: String, from button: NSView?) {
+        let area = (try? store.task(id)).flatMap { row -> MoveTarget? in
+            if case .area(let a) = row.container { .area(a) } else { .noProject }
+        }
+        guard let model = moveMenuModel(subject: .project, current: area) else { return }
+        closePopover()
+        let menu = MoveMenuController(model: model, onPick: { [weak self] target in
+            guard let self else { return }
+            self.closePopover()
+            do { try self.store.move([id], toTarget: target) } catch { self.report(error) }
+            self.refreshHeader()
+        }, onCancel: { [weak self] in self?.closePopover() })
+        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds, edge: .minY) })
+    }
+
+    private func deleteProject(_ id: String) {
+        do {
+            let preview = try store.deletePreview([id])
+            guard confirmDelete(items: preview.items, headings: preview.headings) else { return }
+            try store.delete([id])
+            show(.anytime)
+        } catch { report(error) }
     }
 
     public func pickWhen(for ids: [TaskID]) {
@@ -621,7 +719,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     // MARK: 弹窗
 
-    private func present(_ controller: NSViewController, kind: PopoverKind, size: NSSize) {
+    private func present(_ controller: NSViewController, kind: PopoverKind, size: NSSize, anchor fixed: PopoverAnchor? = nil) {
         closePopover()
         let popover = NSPopover()
         popover.behavior = .transient
@@ -631,7 +729,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
             if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
         }
-        let anchor = popoverAnchor(for: kind)
+        let anchor = fixed ?? popoverAnchor(for: kind)
         popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
         lastPopoverAnchor = anchor
         self.popover = popover

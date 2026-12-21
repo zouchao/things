@@ -134,10 +134,11 @@ extension TaskListController {
         perform { try organizer.moveHeading(id, after: after, before: before) }
     }
 
-    /// ··· 菜单：在这个分组最前面新建任务（G2，Things 一样）、重命名、归档分组及其任务、转换为项目（ui-design §5.16）。
+    /// ··· 菜单：在这个分组最前面新建任务（G2，Things 一样）、重命名、移动到别的项目（I2）、归档分组及其任务、
+    /// 转换为项目（ui-design §5.16）。
     public func headingActions(_ id: String) -> [HeadingAction] {
         guard organizer != nil else { return [] }
-        return ["todo.create", "heading.rename", "heading.archive", "heading.convert"].map {
+        return ["todo.create", "heading.rename", "heading.move", "heading.archive", "heading.convert"].map {
             HeadingAction(id: $0, title: L10n["command.\($0)"])
         }
     }
@@ -170,9 +171,19 @@ extension TaskListController {
             perform { try organizer.archiveHeading(id, remaining: remaining) }
         case "heading.convert":
             perform { _ = try organizer.convertHeading(id) }
+        case "heading.move":
+            // 移动菜单只列项目（I2）：由窗口打开，挂在这个分组的 ··· 按钮下面。
+            let anchor = headingMoreButton(id)
+            onMoveHeading?(id, anchor)
         default:
             break
         }
+    }
+
+    /// 分组标题那一行的 ··· 按钮（移动菜单挂在它下面）。
+    func headingMoreButton(_ id: String) -> NSView? {
+        guard let row = headingRows().first(where: { $0.id == id })?.row else { return nil }
+        return (tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: false) as? HeadingHeaderView)?.more
     }
 
     /// 快速查找跳到分组标题：滚到它所在的位置。
@@ -311,7 +322,7 @@ extension TaskListController {
 final class HeadingHeaderView: NSTableCellView {
     private let label = NSTextField(labelWithString: "")
     private let rule = NSBox()
-    private let more = NSButton()
+    let more = NSButton()
     private let archive = NSButton()
     private var actions: [HeadingAction] = []
     var onAction: ((String) -> Void)?
