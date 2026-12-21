@@ -1,0 +1,322 @@
+// 卡片里的标签输入（H3，照 Things 3 的 Mac 版，docs/things-reference/tags-create-mac-*.jpg、tags-remove-mac-frames.jpg）：
+// - 标签输入框（TagInputBox）：没有标签时在右下角图标的位置，灰底、前面一个标签图标、占位「标签」；
+//   有标签时放在标签行（CardTagRow）里最后一个胶囊后面，只有光标；
+// - 下拉列表（TagSuggestionPanel）：输入框下面一个深色的菜单样式小窗，列出还没打上的标签，按输入过滤；
+//   没有同名的标签时只有一行「新建标签“电话”」；
+// - 规则（TagSuggestions）是纯 Swift，不依赖 AppKit 的状态。
+// 颜色来自 Theme；下拉列表和 Things 一样，浅色、深色外观下都是深色。
+
+import AppKit
+import DaybookStore
+
+/// 下拉列表里的行和高亮。
+struct TagSuggestions: Equatable {
+    enum Item: Equatable {
+        case tag(id: String, title: String)
+        /// 「新建标签“…”」：输入的名字（去掉首尾空白）。
+        case create(String)
+
+        var title: String {
+            switch self {
+            case .tag(_, let title): title
+            case .create(let name): L10n.format("card.tag_new", name)
+            }
+        }
+    }
+
+    private(set) var items: [Item] = []
+    /// 高亮的一行；还没输入时没有（Things：点开时列表里没有蓝色的一行）。
+    private(set) var highlighted: Int?
+
+    /// 还没打上的标签，按输入过滤：不分大小写，前缀匹配的在前，其余包含输入的在后，各自保持标签窗口的顺序。
+    /// 没有匹配、库里也没有同名的标签时，只有一行「新建标签」。
+    static func items(all: [TagInfo], applied: Set<String>, query: String) -> [Item] {
+        let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let available = all.filter { !applied.contains($0.id) }
+        guard !name.isEmpty else { return available.map { .tag(id: $0.id, title: $0.title) } }
+        let q = name.lowercased()
+        let prefix = available.filter { $0.title.lowercased().hasPrefix(q) }
+        let contains = available.filter { !$0.title.lowercased().hasPrefix(q) && $0.title.lowercased().contains(q) }
+        let matches = (prefix + contains).map { Item.tag(id: $0.id, title: $0.title) }
+        if matches.isEmpty, !all.contains(where: { $0.title.lowercased() == q }) { return [.create(name)] }
+        return matches
+    }
+
+    mutating func update(all: [TagInfo], applied: Set<String>, query: String) {
+        items = Self.items(all: all, applied: applied, query: query)
+        let typed = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        highlighted = typed && !items.isEmpty ? 0 : nil
+    }
+
+    /// ↑ / ↓：没有高亮时 ↓ 从第一行开始；到头停住。
+    mutating func move(_ delta: Int) {
+        guard !items.isEmpty else { return }
+        guard let current = highlighted else {
+            highlighted = delta > 0 ? 0 : nil
+            return
+        }
+        highlighted = min(max(current + delta, 0), items.count - 1)
+    }
+
+    var highlightedItem: Item? { highlighted.map { items[$0] } }
+}
+
+/// 卡片里的标签胶囊（Things：实心浅绿底、深绿字）；选中时蓝底白字（tags-remove-mac-frames.jpg）。
+/// 列表行上的标签仍是灰色描边的 TagPillView（E1）。
+final class CardTagPill: NSView {
+    static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let hPadding: CGFloat = 7
+
+    let title: String
+    var isSelected = false { didSet { needsDisplay = true } }
+
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    static func width(of title: String) -> CGFloat {
+        ceil((title as NSString).size(withAttributes: [.font: font]).width) + 2 * hPadding
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        (isSelected ? Theme.pickerSelection : Theme.cardTagPill).setFill()
+        path.fill()
+        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: isSelected ? Theme.onAccent : Theme.onCardTagPill]
+        let size = (title as NSString).size(withAttributes: attrs)
+        (title as NSString).draw(at: NSPoint(x: Self.hPadding, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+/// 标签输入框本身：回调交给卡片。输入法组字期间的文字和按键都不算（G1 标题的规则）。
+final class TagTokenField: NSTextField, NSTextFieldDelegate {
+    var onChange: ((String) -> Void)?
+    var onMove: ((Int) -> Void)?
+    var onReturn: (() -> Void)?
+    var onCancel: (() -> Void)?
+    /// ⌫ / ⌦：返回 true 表示卡片处理了（去掉选中的胶囊、选中最后一个），不再删字。
+    var onDelete: (() -> Bool)?
+    var onEnd: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        delegate = self
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        font = NSFont.systemFont(ofSize: 13)
+        textColor = Theme.fg
+        cell?.isScrollable = true
+        cell?.wraps = false
+        placeholderString = L10n["card.tags"]
+        setAccessibilityLabel(L10n["card.tags"])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() ?? false }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if isComposing { return }
+        onChange?(stringValue)
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        onEnd?()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // 组字期间的回车、Esc、方向键属于输入法。
+        if textView.hasMarkedText() { return false }
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)):
+            onMove?(1)
+            return true
+        case #selector(NSResponder.moveUp(_:)):
+            onMove?(-1)
+            return true
+        case #selector(NSResponder.insertNewline(_:)):
+            onReturn?()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            onCancel?()
+            return true
+        case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteForward(_:)):
+            return onDelete?() ?? false
+        default:
+            return false
+        }
+    }
+}
+
+/// 输入框的外框：在右下角图标栏里时灰底圆角、前面一个标签图标（Things 第一帧）；在标签行里时只有光标。
+final class TagInputBox: NSView {
+    let field = TagTokenField()
+    private let icon = NSImageView()
+    /// 图标栏里的宽度。
+    static let dockedWidth: CGFloat = 140
+    private lazy var dockedSize = [
+        widthAnchor.constraint(equalToConstant: Self.dockedWidth),
+        heightAnchor.constraint(equalToConstant: TaskListModel.dateRowHeight + 2),
+    ]
+
+    /// 在图标栏里（灰底 + 图标）还是在标签行里（只有光标）。
+    private(set) var isDocked = true
+
+    init() {
+        super.init(frame: .zero)
+        icon.image = NSImage(systemSymbolName: "tag", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        icon.contentTintColor = Theme.fg2
+        addSubview(icon)
+        addSubview(field)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// 放进图标栏（自动布局，固定大小）或交给标签行按 frame 摆放。
+    func dock(_ docked: Bool) {
+        isDocked = docked
+        translatesAutoresizingMaskIntoConstraints = !docked
+        if docked { NSLayoutConstraint.activate(dockedSize) } else { NSLayoutConstraint.deactivate(dockedSize) }
+        icon.isHidden = !docked
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        let lead: CGFloat = isDocked ? 22 : 0
+        icon.frame = NSRect(x: 5, y: (bounds.height - 14) / 2, width: 14, height: 14)
+        let h = ceil(field.intrinsicContentSize.height)
+        field.frame = NSRect(x: lead, y: (bounds.height - h) / 2, width: max(bounds.width - lead - 4, 10), height: h)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isDocked else { return }
+        Theme.line.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+/// 输入框下面的深色下拉列表（Things 的菜单样式）。不抢焦点：键盘留在输入框里，↑↓ 回车由卡片转过来。
+final class TagSuggestionPanel: NSPanel {
+    private let list = SuggestionListView()
+    var items: [TagSuggestions.Item] { list.items }
+    var highlighted: Int? { list.highlighted }
+    var titles: [String] { items.map(\.title) }
+    /// 鼠标点了第几行。
+    var onPick: ((Int) -> Void)? {
+        get { list.onPick }
+        set { list.onPick = newValue }
+    }
+
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 180, height: 40), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: true)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .popUpMenu
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        becomesKeyOnlyIfNeeded = true
+        contentView = list
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    /// 挂在 `anchor` 下面；没有行时收起。
+    func show(_ suggestions: TagSuggestions, below anchor: NSView) {
+        list.items = suggestions.items
+        list.highlighted = suggestions.highlighted
+        guard !suggestions.items.isEmpty, let parent = anchor.window else {
+            hide()
+            return
+        }
+        let size = list.fittingSize(minWidth: max(anchor.bounds.width, 160))
+        let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        setFrame(NSRect(x: rect.minX, y: rect.minY - 4 - size.height, width: size.width, height: size.height), display: true)
+        if self.parent !== parent {
+            self.parent?.removeChildWindow(self)
+            parent.addChildWindow(self, ordered: .above)
+        }
+        orderFront(nil)
+        list.needsDisplay = true
+    }
+
+    func hide() {
+        parent?.removeChildWindow(self)
+        orderOut(nil)
+    }
+}
+
+/// 下拉列表的内容：深色圆角底，每行一个标签图标和名字；高亮的一行蓝底。
+final class SuggestionListView: NSView {
+    var items: [TagSuggestions.Item] = [] { didSet { needsDisplay = true } }
+    var highlighted: Int? { didSet { needsDisplay = true } }
+    var onPick: ((Int) -> Void)?
+
+    static let rowHeight: CGFloat = 24
+    static let inset: CGFloat = 5
+    private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    /// Things 的下拉列表在浅色外观下也是深色。
+    private static let background = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
+    private static let text = NSColor(white: 0.96, alpha: 1)
+
+    override var isFlipped: Bool { true }
+
+    func fittingSize(minWidth: CGFloat) -> NSSize {
+        let widest = items.map { ceil(($0.title as NSString).size(withAttributes: [.font: Self.font]).width) }.max() ?? 0
+        return NSSize(width: max(minWidth, widest + 46), height: CGFloat(items.count) * Self.rowHeight + 2 * Self.inset)
+    }
+
+    private func rowRect(_ i: Int) -> NSRect {
+        NSRect(x: Self.inset, y: Self.inset + CGFloat(i) * Self.rowHeight, width: bounds.width - 2 * Self.inset, height: Self.rowHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Self.background.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let tag = NSImage(systemSymbolName: "tag", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [Self.text])))
+        for (i, item) in items.enumerated() {
+            let r = rowRect(i)
+            if i == highlighted {
+                Theme.pickerSelection.setFill()
+                NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            }
+            tag?.draw(in: NSRect(x: r.minX + 7, y: r.midY - 7, width: 14, height: 14))
+            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Self.text]
+            let size = (item.title as NSString).size(withAttributes: attrs)
+            (item.title as NSString).draw(at: NSPoint(x: r.minX + 28, y: r.midY - size.height / 2), withAttributes: attrs)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let i = items.indices.first(where: { rowRect($0).contains(p) }) else { return }
+        highlighted = i
+        onPick?(i)
+    }
+}

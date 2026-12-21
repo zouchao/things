@@ -81,6 +81,14 @@ protocol TaskCardDelegate: AnyObject {
     func card(_ id: TaskID, didRequestCommand command: String, from source: NSView)
     /// 右下角的清单图标：新建第一项并把焦点放进去。
     func cardDidRequestChecklist(_ id: TaskID)
+    /// H3：右下角的标签图标、标签行、胶囊：在卡片里编辑标签（`selecting` 是点的那个胶囊）。数据源不能改标签时退回 tags.edit。
+    func card(_ id: TaskID, didRequestTagEditingSelecting index: Int?, from source: NSView)
+    /// 标签输入框结束编辑：Esc（`focusList`，焦点回列表，卡片不收起）或点了别处。
+    func cardDidEndTagEditing(_ id: TaskID, focusList: Bool)
+    func card(_ id: TaskID, didApplyTag tag: String)
+    /// 新建标签并加上（一个撤销组）。
+    func card(_ id: TaskID, didCreateTag title: String)
+    func card(_ id: TaskID, didRemoveTag tag: String)
 }
 
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
@@ -152,8 +160,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let whenRow = CardDateRow(command: "when.jump_start")
     let deadlineRow = CardDateRow(command: "deadline.set")
     private let dateStack = NSStackView()
-    /// 已打的标签（H1）：日期行上面一行胶囊，点了打开标签编辑。没有标签时不显示，右下角放标签图标。
+    /// 已打的标签（H1）：日期行上面一行胶囊，点了在卡片里编辑标签。没有标签时不显示，右下角放标签图标。
     let cardTagRow = CardTagRow()
+    /// 标签输入框（H3）：编辑标签时出现。还没有标签时在右下角图标的位置，有标签时跟在最后一个胶囊后面。
+    let tagInput = TagInputBox()
+    /// 正在卡片里编辑标签。
+    private(set) var isEditingTags = false
+    /// 库里的全部标签（按标签窗口的顺序），下拉列表从这里挑；控制器在配置前给。
+    var tagChoices: [TagInfo] = []
+    /// 已打的标签，和胶囊一一对应。
+    private(set) var appliedTags: [(id: String, title: String)] = []
+    private(set) var tagSuggestions = TagSuggestions()
+    /// 下拉列表（控制器的，一个列表一个）。
+    weak var tagPanel: TagSuggestionPanel?
     /// 标签行 + 日期行，自上而下；底部和右下角的图标在同一行上。
     private let lowerStack = NSStackView()
     let moveButton = NSButton()
@@ -309,7 +328,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         dateStack.addArrangedSubview(deadlineRow)
         cardTagRow.target = self
         cardTagRow.action = #selector(tagRowPressed)
+        cardTagRow.onPillClick = { [weak self] i in
+            guard let self else { return }
+            delegate?.card(rowID, didRequestTagEditingSelecting: i, from: cardTagRow)
+        }
         cardTagRow.isHidden = true
+        tagInput.isHidden = true
+        wireTagField()
         lowerStack.orientation = .vertical
         lowerStack.alignment = .leading
         lowerStack.spacing = TaskListModel.dateRowSpacing
@@ -341,6 +366,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         iconBar.orientation = .horizontal
         iconBar.spacing = 10
+        iconBar.detachesHiddenViews = true
+        dockTagInput()
 
         for view in [checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -408,6 +435,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             // 没有日期时日期栈只占底部一行的高度；标签行在它上面，可以伸到右边（上面没有图标）。
             lowerStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor, constant: notesTextOffset - 1),
             lowerStack.trailingAnchor.constraint(lessThanOrEqualTo: titleField.trailingAnchor),
+            // 标签行占满到右边（胶囊放不下时换行，按这个宽度算，见 tagRowWidth）。
+            cardTagRow.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
             lowerStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
             dateStack.trailingAnchor.constraint(lessThanOrEqualTo: iconBar.leadingAnchor, constant: -12),
             dateStack.heightAnchor.constraint(greaterThanOrEqualToConstant: TaskListModel.dateRowHeight),
@@ -592,7 +621,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             }
             configureDates(task, today: today)
             configureRepeatChip(row.repeatStyle)
-            configureTags(row.tagTitles)
+            configureTags(row.tagTitles, ids: task?.tagIDs)
         }
     }
 
@@ -674,11 +703,135 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         addDeadlineButton.isHidden = !deadlineRow.isHidden
     }
 
-    /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了打开标签编辑，右下角不再放标签图标；没有标签时放图标。
-    private func configureTags(_ titles: [String]) {
-        cardTagRow.show(titles)
+    /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了在卡片里编辑标签，右下角不再放标签图标；没有标签时放图标。
+    /// `ids` 是任务上的标签 ID（按库里的顺序）；和 tagChoices 一起得出胶囊对应的标签。
+    private func configureTags(_ titles: [String], ids: [String]?) {
+        let names = Dictionary(tagChoices.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        appliedTags = (ids ?? []).compactMap { id in names[id].map { (id, $0) } }
+        let shown = appliedTags.isEmpty ? titles : appliedTags.map(\.title)
+        cardTagRow.show(shown)
+        layoutTagEditing(titles: shown)
+    }
+
+    /// 标签行、输入框、右下角图标按「有没有标签」「是不是在编辑」摆好（H3）。
+    private func layoutTagEditing(titles: [String]) {
+        let inRow = isEditingTags && !titles.isEmpty
+        if inRow {
+            if tagInput.superview !== cardTagRow {
+                iconBar.removeArrangedSubview(tagInput)
+                tagInput.removeFromSuperview()
+                tagInput.dock(false)
+                cardTagRow.setCaret(tagInput)
+            }
+        } else {
+            cardTagRow.setCaret(nil)
+            dockTagInput()
+        }
+        tagInput.isHidden = !isEditingTags
         cardTagRow.isHidden = titles.isEmpty
-        addTagsButton.isHidden = !titles.isEmpty
+        addTagsButton.isHidden = !titles.isEmpty || isEditingTags
+        if !isEditingTags { cardTagRow.selectedIndex = nil }
+    }
+
+    /// 输入框放回右下角图标栏，标签图标后面（还没有标签时的位置）。
+    private func dockTagInput() {
+        guard tagInput.superview !== iconBar else { return }
+        tagInput.removeFromSuperview()
+        tagInput.dock(true)
+        let at = (iconBar.arrangedSubviews.firstIndex(of: addTagsButton) ?? 0) + 1
+        iconBar.insertArrangedSubview(tagInput, at: at)
+    }
+
+    /// 开始 / 结束在卡片里编辑标签（控制器调，它记着状态，重载后还原）。只摆视图，不动焦点。
+    func setTagEditing(_ editing: Bool) {
+        isEditingTags = editing
+        if !editing { tagInput.field.stringValue = "" }
+        layoutTagEditing(titles: cardTagRow.titles)
+        if editing { updateTagSuggestions() } else { tagPanel?.hide() }
+    }
+
+    /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
+    static func tagRowWidth(cellWidth: CGFloat) -> CGFloat {
+        cellWidth - 2 * cardInset - textLeading - textTrailing + 1
+    }
+
+    /// 卡片里的标签行排成几行：编辑时（且已有标签）输入框跟在最后一个胶囊后面，也占位置。
+    static func tagLines(titles: [String], editing: Bool, cellWidth: CGFloat) -> Int {
+        guard !titles.isEmpty else { return 0 }
+        return CardTagRow.lines(titles: titles, caret: editing, width: tagRowWidth(cellWidth: cellWidth))
+    }
+
+    /// 按输入框里（已上屏）的文字重新挑下拉列表的行，摆在输入框下面。
+    func updateTagSuggestions() {
+        let field = tagInput.field
+        if (field.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        let query = field.currentEditor()?.string ?? field.stringValue
+        tagSuggestions.update(all: tagChoices, applied: Set(appliedTags.map(\.id)), query: query)
+        showTagPanel()
+    }
+
+    private func showTagPanel() {
+        guard isEditingTags, let tagPanel else {
+            tagPanel?.hide()
+            return
+        }
+        window?.layoutIfNeeded()
+        tagPanel.onPick = { [weak self] i in self?.pickTag(i) }
+        tagPanel.show(tagSuggestions, below: tagInput)
+    }
+
+    private func pickTag(_ index: Int) {
+        guard index < tagSuggestions.items.count else { return }
+        let item = tagSuggestions.items[index]
+        // 先清空：加上之后数据变化会重载这张卡片，输入框里不能还留着刚才的字。
+        tagInput.field.stringValue = ""
+        tagInput.field.currentEditor()?.string = ""
+        switch item {
+        case .tag(let id, _): delegate?.card(rowID, didApplyTag: id)
+        case .create(let name): delegate?.card(rowID, didCreateTag: name)
+        }
+    }
+
+    private func wireTagField() {
+        let field = tagInput.field
+        field.onChange = { [weak self] _ in
+            self?.cardTagRow.selectedIndex = nil
+            self?.updateTagSuggestions()
+        }
+        field.onMove = { [weak self] delta in
+            self?.tagSuggestions.move(delta)
+            self?.showTagPanel()
+        }
+        field.onReturn = { [weak self] in
+            guard let self else { return }
+            if let i = tagSuggestions.highlighted {
+                pickTag(i)
+            } else if field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                // 空框里回车：结束编辑（和 Esc 一样，卡片不收起）。
+                delegate?.cardDidEndTagEditing(rowID, focusList: true)
+            }
+        }
+        field.onCancel = { [weak self] in
+            guard let self else { return }
+            delegate?.cardDidEndTagEditing(rowID, focusList: true)
+        }
+        field.onDelete = { [weak self] in
+            guard let self else { return false }
+            if let selected = cardTagRow.selectedIndex {
+                cardTagRow.selectedIndex = nil
+                if selected < appliedTags.count { delegate?.card(rowID, didRemoveTag: appliedTags[selected].id) }
+                return true
+            }
+            // 空框里 ⌫：先选中最后一个胶囊，再按一次才去掉（Things）。
+            let text = field.currentEditor()?.string ?? field.stringValue
+            guard text.isEmpty, !appliedTags.isEmpty else { return false }
+            cardTagRow.selectedIndex = appliedTags.count - 1
+            return true
+        }
+        field.onEnd = { [weak self] in
+            guard let self, isEditingTags else { return }
+            delegate?.cardDidEndTagEditing(rowID, focusList: false)
+        }
     }
 
     // MARK: 清单
@@ -951,15 +1104,18 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         delegate?.card(rowID, didRequestCommand: command, from: row)
     }
 
-    /// 点标签行（哪个胶囊都一样）：打开标签编辑，弹窗挂在这一行下面。
+    /// 点标签行的空白处（或 Tab 到这一行按空格）：在卡片里编辑标签，光标在最后一个胶囊后面。
     @objc private func tagRowPressed() {
-        delegate?.card(rowID, didRequestCommand: "tags.edit", from: cardTagRow)
+        delegate?.card(rowID, didRequestTagEditingSelecting: nil, from: cardTagRow)
     }
 
     @objc private func iconPressed(_ sender: NSButton) {
         guard let command = sender.identifier?.rawValue else { return }
         if command == "checklist.add" {
             delegate?.cardDidRequestChecklist(rowID)
+        } else if command == "tags.edit" {
+            // 标签图标原地变成输入框（H3，Things），不弹窗。
+            delegate?.card(rowID, didRequestTagEditingSelecting: nil, from: sender)
         } else {
             delegate?.card(rowID, didRequestCommand: command, from: sender)
         }

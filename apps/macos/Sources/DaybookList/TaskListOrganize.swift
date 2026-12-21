@@ -68,6 +68,7 @@ extension TaskListController {
             headingInfo = []
         }
         header = next
+        allTags = all
         onHeaderChange?(next)
         return (page.result, Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }))
     }

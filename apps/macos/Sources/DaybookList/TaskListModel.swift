@@ -159,10 +159,11 @@ public struct TaskListModel: Sendable {
     public static let dateRowSpacing: CGFloat = 6
     /// 展开的卡片里设置了几个日期（When、截止日：0…2）。
     public var expandedDateRows = 0
-    /// 卡片里的标签行（H1）：有标签时一行胶囊，在日期行上面，卡片高一行。
+    /// 卡片里的标签行（H1、H3）：有标签时一行胶囊，在日期行上面，卡片高一行；胶囊放不下时换行，每多一行卡片高一行。
     public static let tagRowHeight: CGFloat = 18
-    /// 展开的卡片有没有标签行。
-    public var expandedTagRow = false
+    public static let tagLineSpacing: CGFloat = 4
+    /// 展开的卡片里标签行排成几行（0 是没有标签行）。编辑标签时输入框跟在最后一个胶囊后面，也算在里面。
+    public var expandedTagLines = 0
 
     public private(set) var rows: [Row]
     /// 同一时间只有一行展开（ui-design.md §5.2）。
@@ -238,7 +239,8 @@ public struct TaskListModel: Sendable {
         // 清单每项一行（T15），没有常驻的新建一格；没有清单能力的数据源不加。
         let notes = expandedNotesHeight.map { $0 - Self.notesLineHeight } ?? 0
         let dates = CGFloat(max(0, expandedDateRows - 1)) * (Self.dateRowHeight + Self.dateRowSpacing)
-        let tags = expandedTagRow ? Self.tagRowHeight + Self.dateRowSpacing : 0
+        let tags = expandedTagLines == 0 ? 0
+            : CGFloat(expandedTagLines) * Self.tagRowHeight + CGFloat(expandedTagLines - 1) * Self.tagLineSpacing + Self.dateRowSpacing
         return Self.expandedHeight + notes + dates + tags + (expandedChecklistRows.map { CGFloat($0) * Self.checklistRowHeight } ?? 0)
     }
 

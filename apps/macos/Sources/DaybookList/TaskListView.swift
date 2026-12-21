@@ -134,6 +134,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistItems: [ChecklistItem] = []
     /// `checklistItems` 是哪一行的清单；与 `model.expandedID` 不同就必须重读。
     var checklistOwner: TaskID?
+    /// 库里的全部标签（按标签窗口的顺序），卡片里的标签输入框从这里挑（H3）。每次重查时更新。
+    var allTags: [TagInfo] = []
+    /// 正在卡片里编辑标签的那一行（H3）：重载后输入框、焦点、下拉列表按它还原；收起、换卡片时清掉。
+    private(set) var tagEditingID: TaskID?
+    /// 重查、重载期间输入框会暂时失去焦点：这不是「点了别处」，不结束编辑。
+    private var reloadingCard = false
+    /// 标签输入框下面的下拉列表，整个列表共用一个。
+    private lazy var tagPanel = TagSuggestionPanel()
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -222,13 +230,21 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         do {
             let (result, tagTitles) = try loadPage(currentView, store: store)
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去
-            let caret = editingCaret()
+            // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去。
+            // 正在编辑标签时（H3）还回标签输入框，光标在末尾，下拉列表跟着新的标签走。
+            let editingTags = tagEditingID != nil && tagEditingID == model.expandedID && isEditingInCard
+            let caret = editingTags ? nil : editingCaret()
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups)
             if let edit = model.replace(with: next) { submit(edit) }
+            reloadingCard = true
+            defer { reloadingCard = false }
             reloadCardChecklist()
             reloadPreservingScroll()
-            if let caret, let row = expandedRowIndex { focusCard(row: row, restoring: caret) }
+            if editingTags, model.expandedID == tagEditingID {
+                focusTagField()
+            } else if let caret, let row = expandedRowIndex {
+                focusCard(row: row, restoring: caret)
+            }
         } catch {
             onError?(error)
         }
@@ -319,6 +335,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let id = NSUserInterfaceItemIdentifier("TaskRow")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)
         cell.delegate = self
+        cell.tagChoices = allTags
+        cell.tagPanel = tagPanel
         cell.notesView.onCommandReturn = { [weak self, weak cell] in
             guard let self, let cell else { return }
             self.cardDidRequestClose(cell.rowID)
@@ -327,6 +345,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         cell.configure(item, task: tasks[item.id], expanded: expanded, draft: expanded ? model.draft : nil,
                        today: store?.today ?? LocalDay.today())
         if expanded { configureChecklist(in: cell) }
+        cell.setTagEditing(expanded && tagEditingID == item.id)
         return cell
     }
 
@@ -511,6 +530,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableViewColumnDidResize(_ notification: Notification) {
         noteNotesHeightChanged()
+        updateCardHeight()
+    }
+
+    /// 卡片里的行数（清单、日期、标签）可能变了：重算高度。
+    func updateCardHeight() {
+        setChecklistRows(checklistItems.count)
     }
 
     func cardDidRequestClose(_ id: TaskID) {
@@ -589,6 +614,88 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.scrollToVisible(rect)
         return (table, rect)
     }
+
+    // MARK: 卡片里的标签（H3）
+
+    /// 图标、标签行、胶囊：在卡片里编辑标签。数据源不能改标签时（旧替身）照旧发 tags.edit。
+    func card(_ id: TaskID, didRequestTagEditingSelecting index: Int?, from source: NSView) {
+        guard model.expandedID == id else { return }
+        guard store is TagEditing, !TaskListModel.isPendingID(id) else {
+            card(id, didRequestCommand: "tags.edit", from: source)
+            return
+        }
+        beginTagEditing(selecting: index)
+    }
+
+    /// ⇧⌘T：选中的正是打开的那张卡片时在卡片里编辑标签，返回 true；否则（多选、没有打开的卡片）返回 false，
+    /// 由窗口打开批量的标签编辑。
+    @discardableResult
+    public func editTagsInOpenCard() -> Bool {
+        guard let id = model.expandedID, model.orderedSelection == [id], store is TagEditing,
+              !TaskListModel.isPendingID(id) else { return false }
+        beginTagEditing(selecting: nil)
+        return true
+    }
+
+    private func beginTagEditing(selecting index: Int?) {
+        commitDraft()
+        tagEditingID = model.expandedID
+        updateCardHeight()
+        focusTagField()
+        expandedCell?.cardTagRow.selectedIndex = index
+    }
+
+    /// 标签输入框重新拿到焦点，光标在末尾，下拉列表更新。
+    private func focusTagField() {
+        guard let cell = expandedCell else { return }
+        cell.setTagEditing(true)
+        cell.layoutSubtreeIfNeeded()
+        let field = cell.tagInput.field
+        if field.currentEditor() == nil || view.window?.firstResponder !== field.currentEditor() {
+            view.window?.makeFirstResponder(field)
+        }
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+        }
+        cell.updateTagSuggestions()
+    }
+
+    func cardDidEndTagEditing(_ id: TaskID, focusList: Bool) {
+        guard !reloadingCard, tagEditingID == id else { return }
+        endTagEditing()
+        // Esc：焦点回到列表，卡片还开着（再按一次 Esc 收起）。点了别处：焦点已经在那里了。
+        if focusList { view.window?.makeFirstResponder(table) }
+    }
+
+    private func endTagEditing() {
+        guard tagEditingID != nil else { return }
+        tagEditingID = nil
+        tagPanel.hide()
+        expandedCell?.setTagEditing(false)
+        updateCardHeight()
+    }
+
+    func card(_ id: TaskID, didApplyTag tag: String) {
+        editTags { try $0.editTags([id], add: [tag], remove: []) }
+    }
+
+    func card(_ id: TaskID, didCreateTag title: String) {
+        editTags { try $0.createTag(title, on: [id]) }
+    }
+
+    func card(_ id: TaskID, didRemoveTag tag: String) {
+        editTags { try $0.editTags([id], add: [], remove: [tag]) }
+    }
+
+    /// 写库会同步重查、重载这张卡片（refresh 还原输入框和焦点）；失败时也回到输入框。
+    private func editTags(_ command: (TagEditing) throws -> Void) {
+        guard let editor = store as? TagEditing else { return }
+        commitDraft()
+        run { try command(editor) }
+        if tagEditingID != nil, tagEditingID == model.expandedID { focusTagField() }
+    }
+
+    var tagPanelForTesting: TagSuggestionPanel { tagPanel }
 
     /// 清单图标：新建第一项并聚焦。
     func cardDidRequestChecklist(_ id: TaskID) {
@@ -938,12 +1045,19 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 没有清单项、也没点过清单图标：不留清单的高度（清单不显示）。
         let n = count.flatMap { checklistRowsToShow($0) }
         let dates = model.expandedID.map { TaskCellView.dateRows(for: tasks[$0]) } ?? 0
-        // 标签行（H1）：展开的那一行有标签时卡片高一行；标签改了（标签编辑）跟着变。
-        let tags = model.expandedID.map { id in model.rows.first { $0.id == id }?.tagTitles.isEmpty == false } ?? false
-        guard model.expandedChecklistRows != n || model.expandedDateRows != dates || model.expandedTagRow != tags else { return }
+        // 换了卡片或收起：标签编辑跟着结束（H3）。
+        if tagEditingID != nil, tagEditingID != model.expandedID {
+            tagEditingID = nil
+            tagPanel.hide()
+        }
+        // 标签行（H1、H3）：展开的那一行有标签时卡片高一行，胶囊换行时每行高一行；编辑时输入框跟在胶囊后面也占位置。
+        let titles = model.expandedID.flatMap { id in model.rows.first { $0.id == id }?.tagTitles } ?? []
+        let width = table.tableColumns.first.map(\.width).flatMap { $0 > 0 ? $0 : nil } ?? table.bounds.width
+        let tags = TaskCellView.tagLines(titles: titles, editing: tagEditingID != nil, cellWidth: width)
+        guard model.expandedChecklistRows != n || model.expandedDateRows != dates || model.expandedTagLines != tags else { return }
         model.expandedChecklistRows = n
         model.expandedDateRows = dates
-        model.expandedTagRow = tags
+        model.expandedTagLines = tags
         if let row = expandedRowIndex { table.noteHeightOfRows(withIndexesChanged: [row]) }
     }
 

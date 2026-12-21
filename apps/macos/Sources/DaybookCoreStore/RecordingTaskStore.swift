@@ -102,3 +102,9 @@ extension RecordingTaskStore: ListOrganizing {
         CoreTaskStore.checklistLines(fromPaste: text, into: target)
     }
 }
+
+extension RecordingTaskStore: TagEditing {
+    public func editTags(_ ids: [TaskID], add: [String], remove: [String]) throws { try base.editTags(ids, add: add, remove: remove) }
+    @discardableResult
+    public func createTag(_ title: String, on ids: [TaskID]) throws -> String { try base.createTag(title, on: ids) }
+}

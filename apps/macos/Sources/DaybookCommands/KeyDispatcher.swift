@@ -179,6 +179,8 @@ public struct KeyDispatcher: Sendable {
             KeyChord(.character("x"), .command), KeyChord(.character("c"), .command),
             KeyChord(.character("v"), .command), KeyChord(.character("a"), .command),
             KeyChord(.delete, .command), KeyChord(.delete, .option),
+            // ⌃⌫ 在列表里去掉全部标签（tags.clear）；在文本框里仍是删字。
+            KeyChord(.delete, .control),
         ]
         for arrow: Key in [.up, .down, .left, .right] {
             for mods: Modifiers in [.command, [.command, .shift], .option, [.option, .shift], .control] {
