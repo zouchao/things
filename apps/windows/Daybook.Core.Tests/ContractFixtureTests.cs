@@ -103,6 +103,12 @@ public class ContractFixtureTests
                     CheckPlan(plan, step, at);
                     HandToSystem(plan, input.TryGetProperty("accept", out var accept) ? accept.GetInt32() : int.MaxValue);
                 }
+                else if (step.TryGetProperty("date_candidates", out var candidateInput))
+                {
+                    var candidates = core.ParseDateCandidates(Str(candidateInput, "text"), Str(candidateInput, "mode"),
+                        candidateInput.TryGetProperty("day_first", out var dayFirst) && dayFirst.GetBoolean());
+                    CheckCandidates(candidates, step, at);
+                }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
                     core.SetLogMode(mode.GetString()!);
                 else if (step.TryGetProperty("set_today", out var day))
@@ -374,6 +380,30 @@ public class ContractFixtureTests
             JsonValueKind.False => "false",
             _ => value.ToString(),
         };
+
+        /// I3：候选的字段，和 Rust 重放器的 candidate_json 一致。
+        private static string? CandidateField(FfiDateCandidate c, string field) => field switch
+        {
+            "when" => c.When, "day" => c.Day, "time" => c.Time, "label" => c.LabelKind, "text" => c.Text,
+            "time_ignored" => B(c.TimeIgnored),
+            _ => throw new Xunit.Sdk.XunitException($"unknown candidate field {field}"),
+        };
+
+        /// `expect` 逐个比较（个数相同），`expect_first` 只比较第一个列出的字段。
+        private void CheckCandidates(FfiDateCandidate[] got, JsonElement step, string at)
+        {
+            bool Matches(JsonElement want, FfiDateCandidate c) =>
+                want.EnumerateObject().All(f => CandidateField(c, f.Name) == Expected(f.Value));
+            string Show() => string.Join("; ", got.Select(c => $"{c.When} {c.Day} {c.Time} {c.LabelKind}"));
+            if (step.TryGetProperty("expect", out var want))
+            {
+                var items = want.EnumerateArray().ToArray();
+                Assert.True(items.Length == got.Length && items.Zip(got).All(p => Matches(p.First, p.Second)),
+                    $"{at}: candidates [{Show()}], expected {want}");
+            }
+            if (step.TryGetProperty("expect_first", out var first))
+                Assert.True(got.Length > 0 && Matches(first, got[0]), $"{at}: first candidate [{Show()}], expected {first}");
+        }
 
         /// 行字段的名字与 FfiItemRow / 样例一致。
         private static string? Field(FfiItemRow r, string field) => field switch

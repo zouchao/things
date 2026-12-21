@@ -733,6 +733,16 @@ impl Core {
         nlp_date::parse_ignoring(text, &self.clock.today(), ignored)
     }
 
+    /// When / 截止日输入框的候选（I3），按核心时钟的今天。`day_first`：区域设置里日在月前。
+    pub fn parse_date_candidates(
+        &self,
+        text: &str,
+        mode: nlp_date::CandidateMode,
+        day_first: bool,
+    ) -> Result<Vec<nlp_date::DateCandidate>, CoreError> {
+        nlp_date::candidates(text, &self.clock.today(), mode, day_first)
+    }
+
     /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。
     pub fn sidebar(&self) -> Result<Sidebar, CoreError> {
         views::sidebar(self.store.conn(), self.today()?)

@@ -310,7 +310,8 @@ fn candidate_tokens(text: &str, pos: usize) -> Vec<(usize, Tok)> {
         }
     }
     for (i, full) in MONTHS.iter().enumerate() {
-        if matches(full) {
+        // 月份至少两个字母：「17d」是 17 天，不是 12 月 17 日。
+        if matches(full) && word.len() >= 2 {
             push(Tok::Month(i as i64 + 1));
         }
     }

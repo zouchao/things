@@ -143,6 +143,8 @@ fn prefixes_already_suggest() {
         ]
     );
     assert_eq!(first("tomo"), "2026-12-19");
+    // 单位的缩写不当月份的前缀：「17d」只有 17 天后。
+    assert_eq!(days(&when("17d")), ["2027-01-04"]);
     assert_eq!(first("some"), "someday");
     assert_eq!(first("in 10 w"), "2027-02-26");
     assert_eq!(first("明"), "2026-12-19");

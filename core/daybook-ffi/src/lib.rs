@@ -25,7 +25,9 @@ use daybook_core::{
 };
 use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
-use daybook_core::nlp_date::{DateParse, ParsedWhen, Span};
+use daybook_core::nlp_date::{
+    CandidateLabel, CandidateMode, DateCandidate, DateParse, OffsetUnit, ParsedWhen, Span,
+};
 use daybook_core::quick_entry::{EntryInput, UrlOutcome};
 use daybook_core::reminder::{
     PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules, TzTransition,
@@ -1743,6 +1745,63 @@ pub struct FfiDateParse {
     pub rejected: Vec<FfiSpan>,
 }
 
+/// When / 截止日输入框的一个候选（I3，只追加）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDateCandidate {
+    /// `on`（带 `day`）/ `evening` / `someday` / `anytime`。
+    pub when: String,
+    pub day: Option<String>,
+    /// `HH:MM`：When 模式下的提醒。
+    pub time: Option<String>,
+    /// 建议行左边怎么写：`today` / `tomorrow` / `evening` / `someday` / `anytime` / `date` / `offset`。
+    pub label_kind: String,
+    /// `offset` 的数量和单位（`day` / `week` / `month` / `year`）。
+    pub offset_count: Option<i64>,
+    pub offset_unit: Option<String>,
+    /// 交给 `when.jump_start` 的规范写法：应用这个候选仍是一条命令、一次撤销。
+    pub text: String,
+    /// 截止日模式里输入带了时间、被丢掉了。
+    pub time_ignored: bool,
+}
+
+impl From<DateCandidate> for FfiDateCandidate {
+    fn from(c: DateCandidate) -> Self {
+        let (when, day) = match c.when {
+            ParsedWhen::On(d) => ("on", Some(d)),
+            ParsedWhen::Evening => ("evening", None),
+            ParsedWhen::Someday => ("someday", None),
+            ParsedWhen::Anytime => ("anytime", None),
+        };
+        let (label_kind, offset) = match c.label {
+            CandidateLabel::Today => ("today", None),
+            CandidateLabel::Tomorrow => ("tomorrow", None),
+            CandidateLabel::Evening => ("evening", None),
+            CandidateLabel::Someday => ("someday", None),
+            CandidateLabel::Anytime => ("anytime", None),
+            CandidateLabel::Date => ("date", None),
+            CandidateLabel::Offset { count, unit } => ("offset", Some((count, unit))),
+        };
+        FfiDateCandidate {
+            when: when.into(),
+            day,
+            time: c.time,
+            label_kind: label_kind.into(),
+            offset_count: offset.map(|(n, _)| n),
+            offset_unit: offset.map(|(_, u)| {
+                match u {
+                    OffsetUnit::Day => "day",
+                    OffsetUnit::Week => "week",
+                    OffsetUnit::Month => "month",
+                    OffsetUnit::Year => "year",
+                }
+                .into()
+            }),
+            text: c.text,
+            time_ignored: c.time_ignored,
+        }
+    }
+}
+
 /// 经 socket 处理完一个请求（C5）：界面层据此激活应用、显示主窗口并定位。会在 socket 线程上调用。
 #[uniffi::export(with_foreign)]
 pub trait IpcObserver: Send + Sync {
@@ -1841,6 +1900,33 @@ impl DaybookCore {
             .expect("core lock")
             .parse_date(&text, &ignored)?;
         Ok(date_parse(&text, p))
+    }
+
+    /// When / 截止日输入框的候选（I3，只追加），只读。`mode`：`when` / `deadline`；
+    /// `day_first`：区域设置里日在月前（「10-3」是 3 月 10 日）。
+    pub fn parse_date_candidates(
+        &self,
+        text: String,
+        mode: String,
+        day_first: bool,
+    ) -> Result<Vec<FfiDateCandidate>, FfiError> {
+        let mode = match mode.as_str() {
+            "when" => CandidateMode::When,
+            "deadline" => CandidateMode::Deadline,
+            other => {
+                return Err(FfiError::Failed {
+                    code: "invalid_argument".into(),
+                    message: format!("unknown candidate mode `{other}`"),
+                    retryable: false,
+                })
+            }
+        };
+        let list = self
+            .core
+            .lock()
+            .expect("core lock")
+            .parse_date_candidates(&text, mode, day_first)?;
+        Ok(list.into_iter().map(Into::into).collect())
     }
 
     /// 外部入口 `daybook://add?…` / `daybook://show?…`。新建需要先打开「允许外部添加」，

@@ -16,6 +16,9 @@
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 //!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
 //! - `sidebar`（H2）：侧边栏快照，部分比较；键是系统视图名（未完成数）或 `today_due`。
+//! - `date_candidates`（I3）：When / 截止日输入框的候选，`text`、`mode`（`when` / `deadline`）、`day_first`。
+//!   `expect` 逐个比较 `when` / `day` / `time` / `label`（个数也要相同）；`expect_first` 只比较第一个列出的字段
+//!   （另可比较 `text`、`time_ignored`）。
 //! - `open_children`：关闭这些项会留下的未关闭子项合计（只读），`expect` 为数量。
 //! - `plan_reminders`（C4）：`now`（本地墙钟）、`capacity`、可选 `accept`（系统接受的新增上限，
 //!   0 表示权限被拒）。时区固定 UTC。重放器维护一个模拟的系统待触发集合作为 `pending`，
@@ -31,6 +34,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use daybook_core::nlp_date::{CandidateLabel, CandidateMode, DateCandidate, ParsedWhen};
 use daybook_core::quick_entry::EntryInput;
 use daybook_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use daybook_core::{
@@ -137,6 +141,19 @@ fn replay(fixture: &Value) -> Result<(), String> {
                     step["expect"]
                 )));
             }
+        } else if let Some(input) = step.get("date_candidates") {
+            let mode = match str_of(&input["mode"]) {
+                "deadline" => CandidateMode::Deadline,
+                _ => CandidateMode::When,
+            };
+            let list = core
+                .parse_date_candidates(
+                    str_of(&input["text"]),
+                    mode,
+                    input["day_first"].as_bool().unwrap_or(false),
+                )
+                .map_err(|e| at(e.to_string()))?;
+            check_candidates(step, &list).map_err(at)?;
         } else if let Some(input) = step.get("plan_reminders") {
             let plan = core
                 .plan_reminders(
@@ -844,6 +861,53 @@ fn check_plan(step: &Value, plan: &ReminderPlan, aliases: &mut Aliases) -> Resul
     if let Some(names) = step.get("save_added_keys_as") {
         for (name, e) in names.as_array().unwrap().iter().zip(&plan.add) {
             aliases.insert(str_of(name).to_owned(), e.key.clone());
+        }
+    }
+    Ok(())
+}
+
+/// 候选的字段，和绑定（FfiDateCandidate）的字符串一致。
+fn candidate_json(c: &DateCandidate) -> Value {
+    let (when, day) = match &c.when {
+        ParsedWhen::On(d) => ("on", Some(d.clone())),
+        ParsedWhen::Evening => ("evening", None),
+        ParsedWhen::Someday => ("someday", None),
+        ParsedWhen::Anytime => ("anytime", None),
+    };
+    let label = match c.label {
+        CandidateLabel::Today => "today",
+        CandidateLabel::Tomorrow => "tomorrow",
+        CandidateLabel::Evening => "evening",
+        CandidateLabel::Someday => "someday",
+        CandidateLabel::Anytime => "anytime",
+        CandidateLabel::Date => "date",
+        CandidateLabel::Offset { .. } => "offset",
+    };
+    serde_json::json!({
+        "when": when, "day": day, "time": c.time, "label": label,
+        "text": c.text, "time_ignored": c.time_ignored,
+    })
+}
+
+fn check_candidates(step: &Value, list: &[DateCandidate]) -> Result<(), String> {
+    let got: Vec<Value> = list.iter().map(candidate_json).collect();
+    let partial = |want: &Value, got: &Value| {
+        want.as_object()
+            .unwrap()
+            .iter()
+            .all(|(k, v)| got.get(k) == Some(v))
+    };
+    if let Some(want) = step.get("expect").and_then(Value::as_array) {
+        if want.len() != got.len() || !want.iter().zip(&got).all(|(w, g)| partial(w, g)) {
+            return Err(format!("candidates {got:?}, expected {want:?}"));
+        }
+    }
+    if let Some(want) = step.get("expect_first") {
+        if !got.first().is_some_and(|g| partial(want, g)) {
+            return Err(format!(
+                "first candidate {:?}, expected {want}",
+                got.first()
+            ));
         }
     }
     Ok(())
