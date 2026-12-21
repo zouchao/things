@@ -253,7 +253,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
-    func makeWhenPicker(for ids: [TaskID]) -> DatePickerController {
+    /// 打字后换成建议行（I3）。`embedded`：放进卡片日期输入框的下拉列表（`close` 结束卡片里的编辑）。
+    func makeWhenPicker(for ids: [TaskID], embedded: Bool = false, close: (() -> Void)? = nil) -> DatePickerController {
         let hasDate = ids.contains { id in
             switch (try? store.task(id))?.when {
             case .on?, .someday?: true
@@ -261,9 +262,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             }
         }
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
-                                    preview: { [store] in try? store.parseDate($0) }) { [weak self] choice in
+                                    preview: { [store] in try? store.parseDate($0) },
+                                    suggest: { [store] in store.dateCandidates($0, deadline: false) },
+                                    embedded: embedded) { [weak self] choice in
             guard let self else { return }
-            self.closePopover()
+            if let close { close() } else { self.closePopover() }
             guard let choice else { return }
             self.apply(choice, toWhenOf: ids)
         }
@@ -275,6 +278,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             switch choice {
             case .when(let when): try store.setWhen(ids, when)
             case .text(let text): try store.jumpStart(ids, text: text)
+            // 建议行：规范文字交给核心的 Jump Start（带时间时同时设提醒），一次撤销。
+            case .suggestion(let c): try store.jumpStart(ids, text: c.text)
             case .reminder: pickReminder(for: ids); return
             case .deadline: return
             }
@@ -326,12 +331,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         present(picker, kind: .deadline, size: picker.preferredContentSize)
     }
 
-    /// 截止日弹窗：月历 + 已有截止日期时的「清除」。
-    func makeDeadlinePicker(for ids: [TaskID]) -> DatePickerController {
+    /// 截止日弹窗：输入框（I3）、月历 + 已有截止日期时的「清除」。打字后是建议行，不带时间。
+    func makeDeadlinePicker(for ids: [TaskID], embedded: Bool = false, close: (() -> Void)? = nil) -> DatePickerController {
         let hasDate = ids.contains { (try? store.task($0))?.deadline != nil }
-        return DatePickerController(localizer: localizer, mode: .deadline, today: store.today, hasDate: hasDate) { [weak self] choice in
+        return DatePickerController(localizer: localizer, mode: .deadline, today: store.today, hasDate: hasDate,
+                                    suggest: { [store] in store.dateCandidates($0, deadline: true) },
+                                    embedded: embedded) { [weak self] choice in
             guard let self else { return }
-            self.closePopover()
+            if let close { close() } else { self.closePopover() }
             guard case .deadline(let day)? = choice else { return }
             do {
                 try self.store.setDeadline(ids, day)

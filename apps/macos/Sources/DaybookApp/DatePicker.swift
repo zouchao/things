@@ -1,10 +1,14 @@
 // Jump Start（⌘S、卡片的日历图标）与截止日弹窗（⇧⌘D），D2 照 Things 3 重做：紧凑的一列。
 // When 模式：自然语言输入框（边输入边显示核心的识别结果，回车交给核心的 JumpStart 命令）、
 // ⭐ 今天、🌙 今晚、自绘月历（星期一开头，今天画成 ★，今天以前空着，`>` 翻月）、🗄 某天、＋ 添加提醒、
-// 已有日期时的「清除」（回到随时）。截止日模式只有月历和「清除」。
+// 已有日期时的「清除」（回到随时）。截止日模式是输入框、月历和「清除」。
+// I3（Things）：一输入，选项就换成建议行（核心的 parse_date_candidates）：左边识别出的结果、右边灰字，
+// ↑↓ 选，回车把那一行的规范文字交给 Jump Start（截止日直接写日子，不带时间）。清空输入框后选项回来。
+// 嵌入模式（`embedded`）没有自己的输入框：卡片里的日期输入框（DateInputBox）把文字和按键转进来，
+// 整列画成 Things 的深色下拉列表，浅色外观下也是深色。
 // 月历排法与键盘选择在 DaybookList 的 JumpStartModel，这里只做界面。
-// 键盘：打开时焦点在输入框；↑↓ 在各行和月历之间走，月历里 ←→↑↓ 按天 / 周；回车确认（输入框有字时确认文字）；
-// Esc 关闭不写；输入法组字时回车和 Esc 归输入法。
+// 键盘：打开时焦点在输入框；↑↓ 在各行和月历之间走（有建议行时在建议行里走），月历里 ←→↑↓ 按天 / 周；
+// 回车确认；Esc 关闭不写；输入法组字时的拼音不算输入，回车和 Esc 归输入法。
 
 import AppKit
 import DaybookCommands
@@ -13,7 +17,7 @@ import DaybookList
 import DaybookStore
 
 @MainActor
-final class DatePickerController: NSViewController, NSTextFieldDelegate {
+final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineDatePicker {
     enum Mode { case when, deadline }
     enum Choice: Equatable {
         case when(When)
@@ -22,6 +26,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
         case text(String)
         /// Jump Start 的「添加提醒」（ui-design §5.3）：关掉日期弹窗，打开 ReminderPicker。
         case reminder
+        /// 建议行（I3）：When 模式交给 Jump Start 的规范文字；截止日模式是 `.deadline(day)`。
+        case suggestion(DateCandidate)
     }
 
     private static let width: CGFloat = 236
@@ -31,12 +37,22 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     private let mode: Mode
     private let today: LocalDay
     private let preview: (String) -> DatePreview?
+    private let suggest: (String) -> [DateCandidate]
+    private let embedded: Bool
     private let done: (Choice?) -> Void
     let input = NSTextField()
     private let previewLabel = NSTextField(labelWithString: "")
     private var recognized: DatePreview?
     private let calendar = NSStackView()
     private var buttons: [JumpStartModel.Selection: PickerButton] = [:]
+    /// Jump Start 的各行（今天 … 清除）；打字时藏起来，换成建议行。
+    private let choices = NSStackView()
+    private let suggestionList = SuggestionRowsView()
+    /// 输入的文字（已上屏）：嵌入模式由卡片的输入框给。
+    private(set) var text = ""
+    /// 打字后的建议行；没有字时为 nil（显示 Jump Start 的各行）。
+    private(set) var suggestions: [DateCandidate]?
+    private(set) var highlightedSuggestion: Int?
     /// 键盘选中的行或日子；改它就重画高亮，翻月时重排月历。
     var model: JumpStartModel {
         didSet {
@@ -46,12 +62,19 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     }
 
     /// `hasDate`：选中项已有计划日期（截止日模式：已有截止日期），多一行「清除」。
+    /// `suggest`：输入的文字 → 建议行（核心的 parse_date_candidates）；没给时只有 D2 的预览。
+    /// `embedded`：放进卡片日期输入框的下拉列表，没有自己的输入框，深色。
     init(localizer: Localizer, mode: Mode, today: LocalDay, hasDate: Bool = false,
-         preview: @escaping (String) -> DatePreview? = { _ in nil }, done: @escaping (Choice?) -> Void) {
+         preview: @escaping (String) -> DatePreview? = { _ in nil },
+         suggest: ((String) -> [DateCandidate])? = nil, embedded: Bool = false,
+         done: @escaping (Choice?) -> Void) {
         self.localizer = localizer
         self.mode = mode
         self.today = today
         self.preview = preview
+        self.suggest = suggest ?? { _ in [] }
+        self.hasSuggestions = suggest != nil
+        self.embedded = embedded
         self.done = done
         model = JumpStartModel(mode: mode == .when ? .when : .deadline, today: today, hasDate: hasDate)
         super.init(nibName: nil, bundle: nil)
@@ -60,6 +83,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    private let hasSuggestions: Bool
+
     var previewText: String { previewLabel.stringValue }
 
     private var locale: Locale { Locale(identifier: localizer.chain.first ?? "en") }
@@ -67,6 +92,13 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     override func loadView() {
         let root = KeyCatcher()
         root.onCommand = { [weak self] in self?.handle($0) ?? false }
+        if embedded {
+            // Things 的下拉列表在浅色外观下也是深色（和 H3 的标签下拉列表同一个样子）。
+            root.appearance = NSAppearance(named: .darkAqua)
+            root.wantsLayer = true
+            root.layer?.backgroundColor = SuggestionRowsView.background.cgColor
+            root.layer?.cornerRadius = 9
+        }
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -94,8 +126,17 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
             return b
         }
 
-        if mode == .when {
-            input.placeholderString = localizer["jump_start.placeholder"]
+        choices.orientation = .vertical
+        choices.alignment = .leading
+        choices.spacing = 2
+        choices.detachesHiddenViews = true
+        suggestionList.isHidden = true
+        suggestionList.onPick = { [weak self] i in self?.pickSuggestion(i) }
+        suggestionList.onHover = { [weak self] i in self?.highlightSuggestion(i) }
+        suggestionList.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
+        // 截止日也有输入框（I3，Things：⇧⌘D 打「10w」）；嵌入模式的输入框在卡片里。
+        if !embedded, mode == .when || hasSuggestions {
+            input.placeholderString = localizer[mode == .when ? "jump_start.placeholder" : "date_field.deadline"]
             input.delegate = self
             input.focusRingType = .none
             input.setAccessibilityLabel(localizer["command.when.jump_start"])
@@ -108,22 +149,26 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
             stack.addArrangedSubview(previewLabel)
             stack.setCustomSpacing(6, after: input)
             stack.setCustomSpacing(6, after: previewLabel)
-            stack.addArrangedSubview(row(.today, "jump_start.today", "star.fill", Theme.today, id: "jumpstart.today"))
-            stack.addArrangedSubview(row(.evening, "jump_start.evening", "moon.fill", Theme.evening, id: "jumpstart.evening"))
+        }
+        stack.addArrangedSubview(suggestionList)
+        stack.addArrangedSubview(choices)
+        if mode == .when {
+            choices.addArrangedSubview(row(.today, "jump_start.today", "star.fill", Theme.today, id: "jumpstart.today"))
+            choices.addArrangedSubview(row(.evening, "jump_start.evening", "moon.fill", Theme.evening, id: "jumpstart.evening"))
         }
         calendar.orientation = .vertical
         calendar.alignment = .centerX
         calendar.spacing = 0
         calendar.setAccessibilityLabel(localizer[mode == .when ? "command.when.jump_start" : "command.deadline.set"])
         calendar.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
-        stack.addArrangedSubview(calendar)
+        choices.addArrangedSubview(calendar)
         if mode == .when {
-            stack.addArrangedSubview(row(.someday, "jump_start.someday", "archivebox.fill", Theme.someday, id: "jumpstart.someday"))
-            stack.addArrangedSubview(row(.addReminder, "jump_start.add_reminder", "plus", Theme.fg2, id: "jumpstart.reminder",
-                                         grey: true))
+            choices.addArrangedSubview(row(.someday, "jump_start.someday", "archivebox.fill", Theme.someday, id: "jumpstart.someday"))
+            choices.addArrangedSubview(row(.addReminder, "jump_start.add_reminder", "plus", Theme.fg2, id: "jumpstart.reminder",
+                                           grey: true))
         }
         if model.items.contains(.clear) {
-            stack.addArrangedSubview(row(.clear, "jump_start.clear", nil, nil, id: "jumpstart.clear"))
+            choices.addArrangedSubview(row(.clear, "jump_start.clear", nil, nil, id: "jumpstart.clear"))
         }
         view = root
         buildCalendar()
@@ -135,9 +180,9 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
         focusInitialResponder()
     }
 
-    /// When 模式焦点在输入框；截止日模式没有输入框，由根视图接按键。
+    /// 有输入框时焦点在输入框；没有时（旧的截止日、嵌入模式）由根视图接按键。
     func focusInitialResponder() {
-        view.window?.makeFirstResponder(mode == .when ? input : view)
+        view.window?.makeFirstResponder(input.superview != nil ? input : view)
     }
 
     // MARK: 月历
@@ -237,11 +282,95 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
         }
     }
 
+    // MARK: 建议行（I3）
+
+    var isShowingSuggestions: Bool { suggestions != nil }
+
+    /// 卡片的输入框（嵌入模式）或自己的输入框里的文字变了（已上屏的）。
+    func setText(_ text: String) {
+        self.text = text
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard hasSuggestions, !trimmed.isEmpty else {
+            suggestions = nil
+            highlightedSuggestion = nil
+            showSuggestions()
+            return
+        }
+        let list = suggest(trimmed)
+        suggestions = list
+        highlightedSuggestion = list.isEmpty ? nil : 0
+        showSuggestions()
+    }
+
+    private func showSuggestions() {
+        let typing = suggestions != nil
+        choices.isHidden = typing
+        suggestionList.isHidden = !typing
+        if hasSuggestions { previewLabel.isHidden = true }
+        let rows: [SuggestionRowsView.Row] = suggestions.map { list in
+            list.isEmpty ? [.init(title: localizer["date_field.none"], detail: "", icon: nil)]
+                : list.map { c in
+                    let t = DateSuggestionText(c, today: today)
+                    return .init(title: t.title, detail: t.detail, icon: Self.icon(c, mode: mode))
+                }
+        } ?? []
+        suggestionList.rows = rows
+        suggestionList.highlighted = highlightedSuggestion
+        resize()
+    }
+
+    /// 建议行前面的图标：日期是日历（Things 红色的日历），今天 ⭐、今晚 🌙、某天 🗄；截止日是旗子。
+    private static func icon(_ c: DateCandidate, mode: Mode) -> (String, NSColor) {
+        if mode == .deadline { return ("flag.fill", Theme.deadlineIcon) }
+        switch c.label {
+        case .today: return ("star.fill", Theme.today)
+        case .evening: return ("moon.fill", Theme.evening)
+        case .someday: return ("archivebox.fill", Theme.someday)
+        case .anytime: return ("tray.full", Theme.fg2)
+        default: return ("calendar", Theme.deadlineIcon)
+        }
+    }
+
+    private func moveSuggestion(_ delta: Int) {
+        guard let list = suggestions, !list.isEmpty else { return }
+        let next = min(max((highlightedSuggestion ?? -1) + delta, 0), list.count - 1)
+        highlightSuggestion(next)
+    }
+
+    private func highlightSuggestion(_ i: Int) {
+        guard let list = suggestions, list.indices.contains(i) else { return }
+        highlightedSuggestion = i
+        suggestionList.highlighted = i
+    }
+
+    private func pickSuggestion(_ i: Int) {
+        guard let list = suggestions, list.indices.contains(i) else { return }
+        let c = list[i]
+        switch mode {
+        case .when: done(.suggestion(c))
+        case .deadline: done(.deadline(c.day(today: today)))
+        }
+    }
+
+    /// 嵌入模式：卡片的输入框转来的编辑命令（↑↓、回车、Esc）。处理了返回 true。
+    func perform(_ selector: Selector) -> Bool { handle(selector) }
+
     @objc func pickReminder() { confirm(.addReminder) }
 
     /// 输入框和根视图收到的编辑命令（↑↓←→、回车、Esc）。处理了返回 true。
     private func handle(_ selector: Selector) -> Bool {
-        let hasText = !input.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        if suggestions != nil {
+            switch selector {
+            case #selector(NSResponder.moveDown(_:)): moveSuggestion(1)
+            case #selector(NSResponder.moveUp(_:)): moveSuggestion(-1)
+            case #selector(NSResponder.insertNewline(_:)):
+                if let i = highlightedSuggestion { pickSuggestion(i) } else { NSSound.beep() }
+            case #selector(NSResponder.cancelOperation(_:)): done(nil)
+            default: return false
+            }
+            return true
+        }
+        let hasText = !text.trimmingCharacters(in: .whitespaces).isEmpty
         switch selector {
         case #selector(NSResponder.moveDown(_:)): model.moveDown()
         case #selector(NSResponder.moveUp(_:)): model.moveUp()
@@ -259,7 +388,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate {
     // MARK: 输入框
 
     func controlTextDidChange(_ obj: Notification) {
-        refresh()
+        // 输入法组字期间的拼音不是输入（G1）。
+        if (input.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        text = input.stringValue
+        if hasSuggestions { setText(text) } else { refresh() }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -424,11 +556,103 @@ private final class InsetButtonCell: NSButtonCell {
 extension DatePickerController {
     func typeForTesting(_ text: String) {
         input.stringValue = text
-        refresh()
+        self.text = text
+        if hasSuggestions { setText(text) } else { refresh() }
     }
+
+    var suggestionTexts: [(title: String, detail: String)] { suggestionList.rows.map { ($0.title, $0.detail) } }
+    var isChoicesHidden: Bool { choices.isHidden }
+    var hasClearRow: Bool { buttons[.clear] != nil && !choices.isHidden }
 
     func isHighlighted(_ id: String) -> Bool {
         buttons.values.first { $0.accessibilityIdentifier() == id }?.isCurrent ?? false
     }
 }
 #endif
+
+/// 建议行（I3，Things 的深色下拉列表）：图标、识别出的结果，右边灰字；高亮的一行蓝底（和 H3 标签下拉列表同一个样子）。
+@MainActor
+final class SuggestionRowsView: NSView {
+    struct Row: Equatable {
+        let title: String
+        let detail: String
+        /// SF Symbol 名和颜色；nil 是「没有识别出日期」那一行。
+        let icon: (String, NSColor)?
+
+        static func == (a: Row, b: Row) -> Bool { a.title == b.title && a.detail == b.detail && a.icon?.0 == b.icon?.0 }
+    }
+
+    var rows: [Row] = [] { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    var highlighted: Int? { didSet { needsDisplay = true } }
+    var onPick: ((Int) -> Void)?
+    var onHover: ((Int) -> Void)?
+
+    static let rowHeight: CGFloat = 24
+    static let background = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
+    private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    private static let detailFont = NSFont.systemFont(ofSize: 12, weight: .regular)
+    private static let text = NSColor(white: 0.96, alpha: 1)
+    private static let grey = NSColor(white: 0.62, alpha: 1)
+
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: CGFloat(rows.count) * Self.rowHeight) }
+
+    private func rowRect(_ i: Int) -> NSRect {
+        NSRect(x: 0, y: CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for (i, row) in rows.enumerated() {
+            let r = rowRect(i)
+            let current = i == highlighted
+            if current {
+                Theme.pickerSelection.setFill()
+                NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            }
+            var x = r.minX + 7
+            if let (symbol, tint) = row.icon {
+                let color = current && tint == Theme.fg2 ? Self.text : tint
+                let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [color])))
+                image?.draw(in: NSRect(x: x, y: r.midY - 7, width: 14, height: 14))
+                x += 21
+            }
+            let detailAttrs: [NSAttributedString.Key: Any] = [.font: Self.detailFont,
+                                                              .foregroundColor: current ? Self.text.withAlphaComponent(0.8) : Self.grey]
+            let detail = row.detail as NSString
+            let detailWidth = ceil(detail.size(withAttributes: detailAttrs).width)
+            detail.draw(at: NSPoint(x: r.maxX - 8 - detailWidth, y: r.midY - detail.size(withAttributes: detailAttrs).height / 2),
+                        withAttributes: detailAttrs)
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: row.icon == nil ? Self.grey : Self.text,
+                                                        .paragraphStyle: style]
+            let h = (row.title as NSString).size(withAttributes: attrs).height
+            (row.title as NSString).draw(in: NSRect(x: x, y: r.midY - h / 2, width: max(r.maxX - 16 - detailWidth - x, 20), height: h),
+                                         withAttributes: attrs)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func index(_ event: NSEvent) -> Int? {
+        let p = convert(event.locationInWindow, from: nil)
+        return rows.indices.first { rowRect($0).contains(p) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let i = index(event), rows[i].icon != nil else { return }
+        highlighted = i
+        onPick?(i)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if let i = index(event), rows[i].icon != nil { onHover?(i) }
+    }
+}
