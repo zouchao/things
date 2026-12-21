@@ -138,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let goItem = NSMenuItem()
         let goMenu = NSMenu(title: "前往")
         for (i, view) in ViewID.system.enumerated() {
-            let item = NSMenuItem(title: SidebarModel.systemTitles[view]!.0, action: #selector(go(_:)), keyEquivalent: "\(i + 1)")
+            let item = NSMenuItem(title: SidebarModel.systemTitles[view]!, action: #selector(go(_:)), keyEquivalent: "\(i + 1)")
             item.target = self
             item.tag = i
             goMenu.addItem(item)

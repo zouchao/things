@@ -34,6 +34,17 @@ public enum Theme {
     /// 卡片里的标签胶囊（H3，Things）：实心浅绿底、深绿字。列表行上的标签仍是灰色描边。
     public static let cardTagPill = token("card-tag-pill", light: 0xCDE8D3, dark: 0x2D4A36)
     public static let onCardTagPill = token("on-card-tag-pill", light: 0x2E6B3E, dark: 0xA6DDB3)
+    /// 列表图标（I1，Things 的彩色图标，sidebar-icons-colored.jpg）：每个列表一个主色，深色下略亮。
+    public static let listInbox = token("list-inbox", light: 0x1C8CF2, dark: 0x3D9FF5)
+    public static let listToday = token("list-today", light: 0xF8C81E, dark: 0xF9CF3A)
+    public static let listUpcoming = token("list-upcoming", light: 0xEA3E64, dark: 0xF05A7C)
+    public static let listAnytime = token("list-anytime", light: 0x38A08F, dark: 0x4DB8A6)
+    public static let listSomeday = token("list-someday", light: 0xCDB679, dark: 0xD6C28C)
+    public static let listLogbook = token("list-logbook", light: 0x45B654, dark: 0x5CC76A)
+    public static let listTrash = token("list-trash", light: 0x8E939C, dark: 0x9EA3AC)
+    public static let listArea = token("list-area", light: 0x46AE8A, dark: 0x62C3A0)
+    /// 彩色图标里的白色部分（托盘、日历格底、日志的勾）。
+    public static let listGlyph = token("list-glyph", light: 0xFFFFFF, dark: 0xF4F5F7)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
 

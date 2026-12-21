@@ -5,6 +5,7 @@
 import AppKit
 import DaybookCommands
 import DaybookCoreStore
+import DaybookList
 import DaybookPlatform
 import DaybookStore
 
@@ -33,6 +34,7 @@ public final class StatusMenuController: NSObject {
         menu.addItem(.separator())
         today.identifier = NSUserInterfaceItemIdentifier("status.today")
         today.isEnabled = false
+        today.image = ListIcon.today.image(size: ListIcon.sidebarSize)
         menu.addItem(today)
         reminders.identifier = NSUserInterfaceItemIdentifier("status.reminders")
         reminders.target = self
