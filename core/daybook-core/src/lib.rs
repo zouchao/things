@@ -711,6 +711,12 @@ impl Core {
         Ok(store::setting(self.store.conn(), "external_add")?.as_deref() == Some("on"))
     }
 
+    /// 新库的默认标签，每个库只建一次；用户删掉以后不再出现（G2）。`titles` 是界面语言的名字。
+    /// 不进撤销栈、不发变更通知（应用在打开库后、显示界面前调用）。返回新建的标签 ID。
+    pub fn seed_default_tags(&self, titles: &[String]) -> Result<Vec<String>, CoreError> {
+        self.store.seed_default_tags(titles)
+    }
+
     /// 按核心时钟的今天解析一段输入：快速添加和 Jump Start 边输入边预览。
     pub fn parse_date(
         &self,

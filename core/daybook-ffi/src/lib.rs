@@ -1187,6 +1187,16 @@ impl DaybookCore {
         self.core.lock().expect("core lock").history().into()
     }
 
+    /// 新库的默认标签，每个库只建一次，删掉后不再出现（G2）。`titles` 是界面语言的名字。
+    /// 不进撤销栈、不发变更通知。返回新建的标签 ID。
+    pub fn seed_default_tags(&self, titles: Vec<String>) -> Result<Vec<String>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .seed_default_tags(&titles)?)
+    }
+
     /// `immediate` / `next_day` / `manual`。只影响之后关闭的项，不发变更通知。
     pub fn set_log_mode(&self, mode: String) -> Result<(), FfiError> {
         let mode = LogMode::parse(&mode)

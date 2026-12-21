@@ -1372,3 +1372,73 @@ fn creating_below_a_heading_row_puts_the_todo_first_in_that_heading() {
     run(&core, Command::Undo);
     assert_eq!(heading_titles(&core, &p)[1].1, vec!["装箱".to_string()]);
 }
+
+// MARK: 默认标签（G2）
+
+#[test]
+fn default_tags_are_seeded_once_and_never_come_back_after_deletion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.sqlite");
+    let names = ["家", "办公室", "跑腿", "重要", "待定"].map(String::from);
+    let clock = daybook_core::ManualClock::new(D);
+    let core = daybook_core::Core::open(&path, clock.clone()).unwrap();
+    let seeded = core.seed_default_tags(&names).unwrap();
+    assert_eq!(seeded.len(), 5);
+    let titles = |core: &daybook_core::Core| -> Vec<String> {
+        core.tags().unwrap().into_iter().map(|t| t.title).collect()
+    };
+    assert_eq!(titles(&core), names.to_vec(), "in the given order");
+    assert!(!core.history().can_undo(), "seeding is not a user edit");
+    assert!(
+        core.seed_default_tags(&names).unwrap().is_empty(),
+        "only once"
+    );
+    run(
+        &core,
+        Command::DeleteTag {
+            id: seeded[0].clone(),
+        },
+    );
+    drop(core);
+
+    let core = daybook_core::Core::open(&path, clock).unwrap();
+    assert!(
+        core.seed_default_tags(&names).unwrap().is_empty(),
+        "not recreated after reopening"
+    );
+    assert_eq!(
+        titles(&core),
+        names[1..].to_vec(),
+        "the deleted default stays deleted"
+    );
+}
+
+#[test]
+fn default_tags_are_not_seeded_into_a_library_that_already_has_tags() {
+    let (core, _) = core();
+    run(
+        &core,
+        Command::CreateTag {
+            title: "工作".into(),
+            parent: None,
+        },
+    );
+    assert!(core
+        .seed_default_tags(&["家".to_string()])
+        .unwrap()
+        .is_empty());
+    assert_eq!(core.tags().unwrap().len(), 1);
+}
+
+#[test]
+fn default_tags_are_offered_once_per_library_even_if_that_created_nothing() {
+    let (core, _) = core();
+    assert!(core.seed_default_tags(&[]).unwrap().is_empty());
+    assert!(
+        core.seed_default_tags(&["家".to_string()])
+            .unwrap()
+            .is_empty(),
+        "the one chance is used up"
+    );
+    assert!(core.tags().unwrap().is_empty());
+}

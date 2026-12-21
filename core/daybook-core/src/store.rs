@@ -177,6 +177,47 @@ impl Store {
         set_setting(&self.conn, key, value)
     }
 
+    /// 新库的默认标签（G2，Things 的 Home、Office、Errand、Important、Pending）：每个库只做一次，
+    /// 用 `default_tags_seeded` 设置记住。库里已经有标签（含已删除的）时只记下、不建。
+    /// 名字由平台层按界面语言给出。不进撤销栈。返回新建的标签 ID。
+    pub(crate) fn seed_default_tags(&self, titles: &[String]) -> Result<Vec<String>, CoreError> {
+        let tx = self.write_tx()?;
+        if setting(&tx, "default_tags_seeded")?.is_some() {
+            return Ok(Vec::new());
+        }
+        let any: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tags)", [], |r| r.get(0))?;
+        let mut ids = Vec::new();
+        if !any {
+            let now = now_ms();
+            for (n, title) in titles.iter().map(|t| t.trim()).enumerate() {
+                if title.is_empty() {
+                    continue;
+                }
+                let taken: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tags WHERE title = ?1 AND deleted_at IS NULL)",
+                    [title],
+                    |r| r.get(0),
+                )?;
+                if taken {
+                    continue;
+                }
+                let id = uuid::Uuid::now_v7().to_string();
+                tx.execute(
+                    "INSERT INTO tags (id, title, sort_order, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, title, (n + 1) as f64, now],
+                )?;
+                index_tag(&tx, &id)?;
+                ids.push(id);
+            }
+            if !ids.is_empty() {
+                bump_revision(&tx)?;
+            }
+        }
+        set_setting(&tx, "default_tags_seeded", "1")?;
+        tx.commit()?;
+        Ok(ids)
+    }
+
     pub(crate) fn history(&self) -> Result<undo::History, CoreError> {
         undo::history(&self.conn)
     }
