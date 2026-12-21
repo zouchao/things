@@ -294,6 +294,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "area.create" => Command::CreateArea {
             title: text("title"),
         },
+        "heading.create" => Command::CreateHeading {
+            project: text("project"),
+            title: text("title"),
+        },
         "todo.reorder" => Command::Reorder {
             ids: ids(),
             list: order_list(&text("list"))?,
@@ -414,7 +418,12 @@ fn order_list(s: &str) -> Result<OrderList, String> {
             "anytime" => OrderList::Anytime,
             "someday" => OrderList::Someday,
             "inbox" => OrderList::Inbox,
-            _ => return Err(format!("unknown ordered list `{s}`")),
+            _ => match list_key(s) {
+                Some(ListKey::Area(id)) => OrderList::Area(id),
+                Some(ListKey::Project(id)) => OrderList::Project(id),
+                Some(ListKey::Heading(id)) => OrderList::Heading(id),
+                None => return Err(format!("unknown ordered list `{s}`")),
+            },
         },
     })
 }

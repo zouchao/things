@@ -669,8 +669,24 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
             // 计划按日期排，没有手动顺序。
             _ => None,
         };
+        // 选中的是分组标题本身（G2，Things 的 ⌘N）：`after` 是分组 ID，新任务放在这个分组的最前面。
+        let at_heading_top = matches!(&new.target, CreateTarget::Heading(h) if h == after);
         if let Some(list) = list {
-            place(ctx, &list, std::slice::from_ref(&id), Some(after), None)?;
+            if at_heading_top {
+                let first = views::ordered(ctx.conn, &list, ctx.today)?
+                    .into_iter()
+                    .map(|(x, _)| x)
+                    .find(|x| *x != id);
+                place(
+                    ctx,
+                    &list,
+                    std::slice::from_ref(&id),
+                    None,
+                    first.as_deref(),
+                )?;
+            } else {
+                place(ctx, &list, std::slice::from_ref(&id), Some(after), None)?;
+            }
         }
     }
     Ok(Some(id))
@@ -949,6 +965,28 @@ fn place(
                         Some(ListKey::Heading(h)) => ListTarget::Heading(h.clone()),
                     };
                     move_to(ctx, &item, &to)?;
+                }
+            }
+        }
+        OrderList::Heading(h) => {
+            // 项目里拖进另一个分组（G2，分组还没有任务时也一样）：先移进这个分组，再在组内排序。
+            // 只接受同一个项目里的行，别的项目的任务走 `Move`。
+            let p = heading_project(ctx.conn, h)?;
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.row.project_id.as_deref() == Some(&p)
+                    && item.row.heading_id.as_deref() != Some(h)
+                {
+                    move_to(ctx, &item, &ListTarget::Heading(h.clone()))?;
+                }
+            }
+        }
+        OrderList::Project(p) => {
+            // 从分组拖到项目顶部不带分组的那一组：离开分组。
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.row.project_id.as_deref() == Some(p) && item.row.heading_id.is_some() {
+                    move_to(ctx, &item, &ListTarget::Project(p.clone()))?;
                 }
             }
         }
