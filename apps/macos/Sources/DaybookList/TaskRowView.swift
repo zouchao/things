@@ -89,7 +89,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     enum Chip { case when, deadline, reminder }
 
     weak var delegate: TaskCardDelegate?
-    private(set) var rowID: TaskID = ""
+    /// 控制器在新任务入库、单元格没重建时（组字期间推迟了重载）把占位 ID 换成真实 ID。
+    var rowID: TaskID = ""
 
     let checkbox = NSButton()
     /// 标题前面的图标：只放适用的那几个（Things：标题紧挨复选框，不为图标留位置）。
@@ -916,7 +917,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     // MARK: 输入
 
+    /// 输入法正在组字时，stringValue 里带着还没上屏的拼音（"mai"）：不算输入，不交给控制器（不进草稿、不安排保存）。
+    /// 选字上屏后还会再来一次变化通知，那时才交（Things 一样）。
     func controlTextDidChange(_ obj: Notification) {
+        if (titleField.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
         delegate?.card(rowID, didChangeTitle: titleField.stringValue)
     }
 
@@ -945,6 +949,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     func textDidChange(_ notification: Notification) {
+        // 和标题一样：组字期间的拼音不是输入。
+        if notesView.hasMarkedText() { return }
         delegate?.card(rowID, didChangeNotes: notesView.string)
     }
 
