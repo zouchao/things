@@ -431,9 +431,13 @@ final class ListHeaderBar: NSView {
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            // 贴着上边：下面留出和 Things 一样的空隙，再到第一行。
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
         ])
     }
+
+    /// 高度（含筛选条下面到第一行的空隙）。
+    static let height: CGFloat = 38
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }

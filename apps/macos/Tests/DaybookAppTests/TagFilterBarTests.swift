@@ -156,6 +156,26 @@ final class TagFilterBarTests: XCTestCase {
         XCTAssertEqual(main.list.modelForTesting.taskRows.map(\.title), ["打电话"])
     }
 
+    func testInANarrowWindowTheBarShrinksToTheListAndOverflows() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        var after: TaskID?
+        for name in ["重要", "跑腿", "电话", "团队", "出行", "家里", "阅读", "健身", "采购", "学习"] {
+            let t = try store.create(title: name, notes: "", in: .anytime, after: after)
+            try store.editTags([t], add: [try store.createTag(name)], remove: [])
+            after = t
+        }
+        let main = window(store)
+        let window = try XCTUnwrap(main.window)
+        window.setFrame(NSRect(x: 0, y: 0, width: 560, height: 500), display: true)
+        main.show(.anytime)
+        window.layoutIfNeeded()
+        let tagBar = main.headerBar.tagBar
+        XCTAssertFalse(tagBar.moreButton.isHidden, "not all ten fit: ···")
+        XCTAssertFalse(tagBar.hiddenTags.isEmpty)
+        let maxX = tagBar.convert(tagBar.moreButton.frame, to: main.headerBar).maxX
+        XCTAssertLessThanOrEqual(maxX, main.headerBar.bounds.width, "··· stays inside the list width")
+    }
+
     func testNoTagsNoBar() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         _ = try store.create(title: "A", notes: "", in: .anytime, after: nil)
