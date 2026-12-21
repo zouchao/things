@@ -488,6 +488,67 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
 
 // MARK: - 列表头部
 
+/// 列表顶上的大标题：彩色图标 + 列表名（I1，Things 的「★ Today」，list-today.jpg）。
+/// 项目用进度饼图（和侧边栏同一个），标签等没有图标的视图只显示名字。
+@MainActor
+final class ListTitleView: NSView {
+    let icon = ListIconView(size: ListIcon.titleSize)
+    let pie = ProgressPie()
+    let label = NSTextField(labelWithString: "")
+
+    static let height: CGFloat = 40
+
+    init() {
+        super.init(frame: .zero)
+        label.font = Theme.Font.title
+        label.textColor = Theme.fg
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [icon, pie, label] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
+        NSLayoutConstraint.activate([
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: ListIcon.titleSize),
+            icon.heightAnchor.constraint(equalToConstant: ListIcon.titleSize),
+            pie.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            pie.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            pie.widthAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
+            pie.heightAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
+            labelAfterIcon,
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
+        withIconLeading = labelAfterIcon
+    }
+
+    private var noIconLeading: NSLayoutConstraint!
+    private var withIconLeading: NSLayoutConstraint!
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// progress 只对项目有意义（饼图的份额）。
+    func update(view: ViewID, title: String, progress: Double?) {
+        label.stringValue = title
+        icon.icon = ListIcon(view)
+        let isProject = if case .project = view { true } else { false }
+        icon.isHidden = icon.icon == nil || isProject
+        pie.isHidden = !isProject
+        pie.fraction = progress ?? 0
+        let hasIcon = icon.icon != nil
+        withIconLeading.isActive = hasIcon
+        noIconLeading.isActive = !hasIcon
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(title)
+    }
+}
+
 /// 列表标题下方的一行：Slim Mode 的 ▾、标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
 @MainActor
 final class ListHeaderBar: NSView {

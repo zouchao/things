@@ -25,6 +25,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private let content = ContentViewController()
     private let toolbar = BottomToolbarView()
     let headerBar: ListHeaderBar
+    /// 列表顶上的「图标 + 列表名」（I1）。
+    let titleView = ListTitleView()
     private var tagsWindow: TagsWindowController?
     private var split: NSSplitViewController!
     private var popover: NSPopover?
@@ -82,6 +84,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         content.list = list
         content.toolbar = toolbar
         content.header = headerBar
+        content.titleView = titleView
         content.banner = reminderBanner
         reminderBanner.onSettings = { [weak self] in self?.onReminderSettings?() }
         reminderBanner.onDismiss = { [weak self] in
@@ -496,8 +499,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     func refreshHeader() {
         let title = currentTitle
+        titleView.update(view: currentView, title: title, progress: currentProgress)
         headerBar.update(header: list.header, title: title, slim: sidebarHidden, isTrash: currentView == .trash,
                          tagNames: [:])
+    }
+
+    /// 项目标题旁饼图的份额；其他视图为 nil。
+    private var currentProgress: Double? {
+        guard case .project(let id) = currentView,
+              let p = try? store.sidebar().projects.first(where: { $0.id == id }) else { return nil }
+        return ProjectProgress(open: p.openCount, done: p.doneCount).fraction
     }
 
     private var currentTitle: String {
@@ -691,6 +702,7 @@ final class ContentViewController: NSViewController {
     var list: TaskListController!
     var toolbar: BottomToolbarView!
     var header: ListHeaderBar!
+    var titleView: ListTitleView!
     var banner: ReminderBanner!
 
     override func loadView() {
@@ -701,6 +713,8 @@ final class ContentViewController: NSViewController {
         listView.translatesAutoresizingMaskIntoConstraints = false
         toolbar.translatesAutoresizingMaskIntoConstraints = false
         header.translatesAutoresizingMaskIntoConstraints = false
+        titleView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(titleView)
         root.addSubview(header)
         banner.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(banner)
@@ -713,7 +727,11 @@ final class ContentViewController: NSViewController {
         let fill = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
         fill.priority = .defaultLow
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 4),
+            titleView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            titleView.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
+            titleView.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
+            titleView.heightAnchor.constraint(equalToConstant: ListTitleView.height),
+            header.topAnchor.constraint(equalTo: titleView.bottomAnchor, constant: 6),
             header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: ListHeaderBar.height),

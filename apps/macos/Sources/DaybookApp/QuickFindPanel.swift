@@ -3,6 +3,7 @@
 
 import AppKit
 import DaybookCommands
+import DaybookList
 import DaybookQuickFind
 
 @MainActor
@@ -149,7 +150,29 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
             let text = item.shortcut.map { "\(item.title)    \($0)" } ?? item.title
             label = NSTextField(labelWithString: text)
             label.lineBreakMode = .byTruncatingTail
+            if let icon = Self.icon(for: item.destination) { return Self.row(icon, label) }
         }
         return label
     }
+
+    /// 列表、领域、项目的结果带上和侧边栏同一个彩色图标（I1）；快速跳转、标签、任务没有。
+    static func icon(for destination: QuickFindDestination) -> ListIcon? {
+        switch destination {
+        case .list(let kind): ListIcon(kind)
+        case .area: .area
+        case .project: .project
+        default: nil
+        }
+    }
+
+    private static func row(_ icon: ListIcon, _ label: NSTextField) -> NSView {
+        let view = ListIconView(size: ListIcon.sidebarSize)
+        view.icon = icon
+        let row = NSStackView(views: [view, label])
+        row.orientation = .horizontal
+        row.spacing = 6
+        return row
+    }
+
+    var tableForTesting: NSTableView { table }
 }
