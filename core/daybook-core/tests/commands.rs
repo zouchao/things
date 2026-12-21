@@ -71,7 +71,8 @@ fn every_core_command() -> Vec<Command> {
             | Command::ClearReminder { .. }
             | Command::MaterialiseOccurrence { .. }
             | Command::CreateTagOn { .. }
-            | Command::CreateProjectWith { .. } => {}
+            | Command::CreateProjectWith { .. }
+            | Command::MoveHeading { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -253,6 +254,10 @@ fn every_core_command() -> Vec<Command> {
         Command::CreateProjectWith {
             title: String::new(),
             ids: ids(),
+        },
+        Command::MoveHeading {
+            id: String::new(),
+            project: String::new(),
         },
     ];
     for when in [

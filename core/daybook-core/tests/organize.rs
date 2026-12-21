@@ -1528,3 +1528,56 @@ fn new_project_from_the_move_dialog_takes_the_selection_in_one_undo_step() {
         "nothing is left behind"
     );
 }
+
+#[test]
+fn moving_a_heading_takes_its_to_dos_to_the_other_project_in_one_undo_step() {
+    let (core, _) = core();
+    let trip = project(&core, "Travel to Faroe Islands");
+    let rome = project(&core, "Vacation in Rome");
+    let prep = heading(&core, &trip, "Preparation");
+    let a = new_in(&core, "Book flights", CreateTarget::Heading(prep.clone()));
+    let b = new_in(&core, "Pack", CreateTarget::Heading(prep.clone()));
+    let out = run(
+        &core,
+        Command::MoveHeading {
+            id: prep.clone(),
+            project: rome.clone(),
+        },
+    );
+    let moved = out.created_id().unwrap();
+    assert!(
+        core.headings(&trip).unwrap().is_empty(),
+        "the heading leaves the old project"
+    );
+    let there = core.headings(&rome).unwrap();
+    assert_eq!(there.len(), 1);
+    assert_eq!(there[0].id, moved);
+    assert_eq!(there[0].title, "Preparation");
+    for id in [&a, &b] {
+        let r = row(&core, id);
+        assert_eq!(r.project_id.as_deref(), Some(rome.as_str()));
+        assert_eq!(r.heading_id.as_deref(), Some(moved.as_str()));
+    }
+    assert_eq!(core.history().undo_label(), Some("heading.move"));
+    run(&core, Command::Undo);
+    assert_eq!(core.headings(&trip).unwrap()[0].id, prep);
+    assert!(core.headings(&rome).unwrap().is_empty());
+    assert_eq!(row(&core, &a).heading_id.as_deref(), Some(prep.as_str()));
+    let err = core
+        .execute(Command::MoveHeading {
+            id: prep.clone(),
+            project: a.clone(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::NotFound, "a to-do is not a project");
+    let same = core
+        .execute(Command::MoveHeading {
+            id: prep.clone(),
+            project: trip.clone(),
+        })
+        .unwrap();
+    assert!(
+        same.unchanged(),
+        "moving into its own project changes nothing"
+    );
+}

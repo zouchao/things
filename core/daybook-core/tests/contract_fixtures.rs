@@ -322,6 +322,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "area.create" => Command::CreateArea {
             title: text("title"),
         },
+        "heading.move" => Command::MoveHeading {
+            id: text("id"),
+            project: text("project"),
+        },
         "heading.create" => Command::CreateHeading {
             project: text("project"),
             title: text("title"),

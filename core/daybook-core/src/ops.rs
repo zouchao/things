@@ -579,6 +579,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::SetTags { .. }
         | Command::ToggleTag { .. }
         | Command::CreateTagOn { .. }
+        | Command::MoveHeading { .. }
         | Command::ReorderHeading { .. }
         | Command::RenameHeading { .. }
         | Command::ArchiveHeading { .. }

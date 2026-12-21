@@ -302,6 +302,7 @@ private final class Replayer {
         case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
         case "when.someday": command = .setWhen(ids: ids, when: "someday", date: nil)
         case "area.create": command = .createArea(title: text("title"))
+        case "heading.move": command = .moveHeading(id: text("id"), project: text("project"))
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
         case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))
         case "todo.delete": command = .delete(ids: ids)

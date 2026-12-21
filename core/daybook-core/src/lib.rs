@@ -314,6 +314,12 @@ pub enum Command {
         title: String,
         ids: Vec<String>,
     },
+    /// 分组标题 ··· 菜单的「移动」（I2，Things）：分组连同它的任务移到另一个项目的末尾，一个撤销组。
+    /// 返回分组在新项目里的 ID（分组和项目是复合外键，换项目即换一行）。移回自己的项目什么都不改。
+    MoveHeading {
+        id: String,
+        project: String,
+    },
 }
 
 impl Command {
@@ -400,6 +406,7 @@ impl Command {
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
             Command::CreateTagOn { .. } => "tag.create",
             Command::CreateProjectWith { .. } => "project.create",
+            Command::MoveHeading { .. } => "heading.move",
         }
     }
 }

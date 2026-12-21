@@ -534,6 +534,11 @@ pub enum FfiCommand {
         title: String,
         ids: Vec<String>,
     },
+    /// 分组标题 ··· 菜单的「移动」（I2）：分组连同任务移到 `project` 末尾，返回分组的新 ID。命令 ID `heading.move`。
+    MoveHeading {
+        id: String,
+        project: String,
+    },
 }
 
 /// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
@@ -1721,6 +1726,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         }
         FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
         FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
+        FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
     })
 }
 

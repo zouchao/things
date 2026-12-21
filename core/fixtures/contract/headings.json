@@ -1,6 +1,6 @@
 {
   "name": "headings",
-  "description": "G2：在分组标题下新建和拖进分组。选中分组标题按 ⌘N（Things 一样）：`todo.create` 的 target 是 `heading:<id>`、after 是分组 ID，新任务放在这个分组最前面；分组还没有任务也一样。项目视图里的界面可以直接传 target `project:<id>`、after 分组 ID，效果相同。拖进别的分组（含空分组）用 `todo.reorder` 到 `heading:<id>`：同一项目里的行先移进这个分组再排序，一个命令、一个撤销组；拖到项目顶部不带分组的那一组就离开分组。",
+  "description": "G2：在分组标题下新建和拖进分组。选中分组标题按 ⌘N（Things 一样）：`todo.create` 的 target 是 `heading:<id>`、after 是分组 ID，新任务放在这个分组最前面；分组还没有任务也一样。项目视图里的界面可以直接传 target `project:<id>`、after 分组 ID，效果相同。拖进别的分组（含空分组）用 `todo.reorder` 到 `heading:<id>`：同一项目里的行先移进这个分组再排序，一个命令、一个撤销组；拖到项目顶部不带分组的那一组就离开分组。分组 ··· 菜单的「移动」（I2，`heading.move`）把分组连同任务移到另一个项目末尾，分组换新 ID，一个撤销组。",
   "clock": { "day": "2026-12-18", "time": "09:00" },
   "steps": [
     { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "p" },
@@ -56,6 +56,29 @@
       "expect_sections": [
         { "kind": "plain", "rows": [{ "id": "$loose" }, { "id": "$box", "heading_id": null }] },
         { "kind": "heading", "rows": [{ "id": "$tape" }] },
+        { "kind": "heading", "rows": [{ "id": "$win" }] }
+      ]
+    },
+    { "do": { "command": "project.create", "title": "新家" }, "save_created_as": "q" },
+    {
+      "do": { "command": "heading.move", "id": "$h", "project": "$q" },
+      "save_created_as": "h2",
+      "expect_change": { "ids": ["$tape"], "views": ["anytime"], "lists": ["project:$p", "project:$q", "heading:$h", "heading:$h2"] }
+    },
+    {
+      "view": "project:$q",
+      "expect_sections": [
+        { "kind": "plain", "rows": [] },
+        { "kind": "heading", "rows": [{ "id": "$tape", "heading_id": "$h2" }] }
+      ]
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "heading.move", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$loose" }, { "id": "$box" }] },
+        { "kind": "heading", "rows": [{ "id": "$tape", "heading_id": "$h" }] },
         { "kind": "heading", "rows": [{ "id": "$win" }] }
       ]
     }
