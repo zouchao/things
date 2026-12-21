@@ -127,6 +127,16 @@ final class TagTokenField: NSTextField, NSTextFieldDelegate {
 
     private var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() ?? false }
 
+    /// 字段编辑器默认画一块文本背景（深色外观下是一条黑带）：输入框透明，只有光标和字。
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if let editor = currentEditor() as? NSTextView {
+            editor.drawsBackground = false
+            editor.insertionPointColor = Theme.fg
+        }
+        return ok
+    }
+
     func controlTextDidChange(_ obj: Notification) {
         if isComposing { return }
         onChange?(stringValue)
@@ -192,6 +202,8 @@ final class TagInputBox: NSView {
         translatesAutoresizingMaskIntoConstraints = !docked
         if docked { NSLayoutConstraint.activate(dockedSize) } else { NSLayoutConstraint.deactivate(dockedSize) }
         icon.isHidden = !docked
+        // 在标签行里只有光标（Things：胶囊后面没有「标签」两个字）。
+        field.placeholderString = docked ? L10n["card.tags"] : nil
         needsLayout = true
         needsDisplay = true
     }
@@ -252,7 +264,9 @@ final class TagSuggestionPanel: NSPanel {
             hide()
             return
         }
-        let size = list.fittingSize(minWidth: max(anchor.bounds.width, 160))
+        // 菜单大小：在图标栏里和输入框一样宽；在标签行里输入框占了一整行的剩余，下拉列表不跟着变宽。
+        let docked = (anchor as? TagInputBox)?.isDocked ?? true
+        let size = list.fittingSize(minWidth: docked ? max(anchor.bounds.width, 160) : 160)
         let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         setFrame(NSRect(x: rect.minX, y: rect.minY - 4 - size.height, width: size.width, height: size.height), display: true)
         if self.parent !== parent {
