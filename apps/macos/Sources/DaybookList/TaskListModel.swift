@@ -204,13 +204,17 @@ public struct TaskListModel: Sendable {
 
     /// 计划的日、月分组标题矮一些（空的日子只占一行标题，Things 一样）；领域、项目分组上面多留一段空。
     public static let dayHeaderHeight: CGFloat = 34
+    /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空，空的日子之间没有）。
+    public static let dayHeaderGap: CGFloat = 16
     public static let containerHeaderHeight: CGFloat = 46
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .more { return Self.rowHeight }
         if rows[index].kind == .header {
             switch rows[index].section {
-            case .day, .month: return Self.dayHeaderHeight
+            case .day, .month:
+                let afterTasks = index > 0 && rows[index - 1].kind != .header
+                return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
             case .container: return Self.containerHeaderHeight
             default: return Self.headerHeight
             }

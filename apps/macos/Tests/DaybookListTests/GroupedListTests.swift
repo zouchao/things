@@ -175,6 +175,9 @@ final class GroupedListTests: XCTestCase {
         let header = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == "header:day:\(d.adding(days: 2))" })
         let view = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: header) as? SectionHeaderView)
         XCTAssertEqual(view.accessibilityLabel(), "12月20日，周日，1 项")
+        // 有任务的那一天后面，下一天的标题上面留一段空；空的日子之间不留。
+        XCTAssertEqual(c.modelForTesting.height(ofRowAt: header + 2), TaskListModel.dayHeaderHeight + TaskListModel.dayHeaderGap)
+        XCTAssertEqual(c.modelForTesting.height(ofRowAt: header + 3), TaskListModel.dayHeaderHeight)
     }
 
     func testDroppingOntoAnEmptyDaySetsThatDate() throws {
