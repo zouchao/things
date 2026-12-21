@@ -5,7 +5,7 @@ import DaybookCore
 import DaybookStore
 import Foundation
 
-extension CoreTaskStore: ListOrganizing, RevisionReporting {
+extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing {
     public func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
         Self.checklistLines(fromPaste: text, into: target)
     }

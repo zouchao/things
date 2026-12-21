@@ -93,3 +93,13 @@ public protocol ReminderEditing: AnyObject {
     func setReminder(_ ids: [TaskID], time: String) throws
     func clearReminder(_ ids: [TaskID]) throws
 }
+
+/// 卡片里的标签输入框（H3，Things）：加一个已有的标签、新建并加上（一个撤销组）、去掉一个。真实核心实现它。
+@MainActor
+public protocol TagEditing: AnyObject {
+    /// 只改列出的标签，一个撤销组。
+    func editTags(_ ids: [TaskID], add: [String], remove: [String]) throws
+    /// 新建标签并加到这些项上，一个撤销组（核心的 tag.create 带 ids，G2）。返回标签 ID。
+    @discardableResult
+    func createTag(_ title: String, on ids: [TaskID]) throws -> String
+}

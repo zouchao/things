@@ -215,6 +215,7 @@ static CATALOG: &[CommandSpec] = commands![
     "tags.edit", Tags, List, true, true, "T16", M2;
     "tags.window", Tags, Window, false, false, "T16", M2;
     "tags.toggle", Tags, List, true, true, "T16", M2;
+    "tags.clear", Tags, List, true, true, "T16", M2;
     "tags.filter", Tags, Window, false, false, "T16", M2;
     "tags.clear_filter", Tags, Window, false, false, "T16", M2;
     "tag.create", Tags, Window, false, false, "T16", M2;

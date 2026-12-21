@@ -31,6 +31,9 @@ public enum Theme {
     public static let sidebarSelection = token("sidebar-selection", light: 0xDDDFE3, dark: 0x3A3C42)
     public static let pie = token("pie", light: 0x9EA3AC, dark: 0x8C919B)
     public static let duePill = token("due-pill", light: 0xE8475B, dark: 0xE5566A)
+    /// 卡片里的标签胶囊（H3，Things）：实心浅绿底、深绿字。列表行上的标签仍是灰色描边。
+    public static let cardTagPill = token("card-tag-pill", light: 0xCDE8D3, dark: 0x2D4A36)
+    public static let onCardTagPill = token("on-card-tag-pill", light: 0x2E6B3E, dark: 0xA6DDB3)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
 

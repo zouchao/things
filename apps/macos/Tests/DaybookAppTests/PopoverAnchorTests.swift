@@ -153,17 +153,20 @@ final class PopoverAnchorTests: XCTestCase {
         XCTAssertEqual(anchor.edge, .maxY)
     }
 
-    func testTheCardTagAndDeadlineIconsHangBelowThemselves() throws {
+    /// 标签图标（H3）不再弹窗，原地变成输入框（CardTagFieldTests）；截止日图标和移动按钮的弹窗挂在它们下面。
+    func testTheCardDeadlineAndMoveIconsHangBelowThemselves() throws {
         let (main, _, ids, table) = try open(in: .inbox)
         main.list.expandCard(ids[0])
         main.window?.layoutIfNeeded()
         settleExpansion()  // 等展开动画走完：动画中途读到的按钮位置和弹窗记下的锚点不是同一时刻
         let card = try cell(ids[0], main, table)
-        for (button, kind) in [(card.addTagsButton, PopoverKind.tags), (card.addDeadlineButton, .deadline)] {
-            button.performClick(nil)
-            XCTAssertEqual(main.isPopoverOpenForTesting, kind)
-            assertRect(main.lastPopoverAnchorForTesting?.rect, button.convert(button.bounds, to: table), "\(kind)")
-        }
+        card.addTagsButton.performClick(nil)
+        XCTAssertNil(main.isPopoverOpenForTesting, "the tag icon turns into the inline field")
+        XCTAssertTrue(card.isEditingTags)
+        let button = card.addDeadlineButton
+        button.performClick(nil)
+        XCTAssertEqual(main.isPopoverOpenForTesting, .deadline)
+        assertRect(main.lastPopoverAnchorForTesting?.rect, button.convert(button.bounds, to: table), "deadline")
         card.moveButton.performClick(nil)
         XCTAssertEqual(main.isPopoverOpenForTesting, .move)
         assertRect(main.lastPopoverAnchorForTesting?.rect, card.moveButton.convert(card.moveButton.bounds, to: table), "move")

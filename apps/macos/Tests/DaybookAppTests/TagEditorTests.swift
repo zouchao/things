@@ -112,7 +112,8 @@ final class TagEditorTests: XCTestCase {
         XCTAssertEqual(try store.tags().count, 4)
     }
 
-    /// H1：从卡片的标签行打开编辑器，勾上一个标签回车：卡片不收起，马上多出这个胶囊，弹窗挂在标签行上。
+    /// H1：批量的标签编辑器（H3 起卡片里点标签行是在卡片里编辑，编辑器留给菜单和多选）勾上一个标签回车：
+    /// 卡片不收起，马上多出这个胶囊，弹窗挂在标签行上。
     func testApplyingATagInTheEditorShowsItInTheOpenCardRightAway() throws {
         let (main, store, ids) = try open()
         let home = try store.createTag("家")
@@ -130,7 +131,7 @@ final class TagEditorTests: XCTestCase {
         }
         let before = try card()
         XCTAssertEqual(before.cardTagRow.titles, ["家"])
-        before.cardTagRow.performClick(nil)
+        main.editTags(for: [ids[0]])
         XCTAssertEqual(main.isPopoverOpenForTesting, .tags)
         let anchor = try XCTUnwrap(main.lastPopoverAnchorForTesting)
         XCTAssertTrue(anchor.view === table)
@@ -147,5 +148,23 @@ final class TagEditorTests: XCTestCase {
         let after = try card()
         XCTAssertEqual(after.cardTagRow.titles, ["家", "跑腿"], "the new pill shows without reopening the card")
         XCTAssertTrue(after.addTagsButton.isHidden)
+    }
+
+    /// H3：⇧⌘T 对打开的那张卡片在卡片里编辑标签（不弹窗）；选中几行时仍是批量的标签编辑器。
+    func testCommandShiftTEditsInTheOpenCardAndTheEditorStaysForSeveralRows() throws {
+        let (main, _, ids) = try open()
+        main.list.expandCard(ids[0])
+        main.handler.perform("tags.edit")
+        XCTAssertNil(main.isPopoverOpenForTesting, "no popover for the open card")
+        let table = try XCTUnwrap(main.list.tableForFocus as? NSTableView)
+        let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == ids[0] })
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertTrue(cell.isEditingTags, "the inline tag field")
+        XCTAssertNotNil(cell.tagInput.field.currentEditor())
+
+        main.list.collapseCard()
+        main.list.selectIDs(Set(ids))
+        main.handler.perform("tags.edit")
+        XCTAssertEqual(main.isPopoverOpenForTesting, .tags, "several rows: the batch editor")
     }
 }

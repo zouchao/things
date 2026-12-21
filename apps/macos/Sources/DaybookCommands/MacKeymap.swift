@@ -229,6 +229,7 @@ public struct MacKeymap: Sendable {
 
         KeyBinding("tags.edit", c("t", [.command, .shift])),
         KeyBinding("tags.window", c("t", [.command, .control])),
+        KeyBinding("tags.clear", k(.delete, .control)),
         KeyBinding("tags.clear_filter", k(.escape)),
 
         KeyBinding("nav.quick_find", c("f", .command)),

@@ -837,6 +837,17 @@
       "scope": "list"
     },
     {
+      "batch": true,
+      "enabled": true,
+      "group": "tags",
+      "id": "tags.clear",
+      "milestone": "m2",
+      "requirement": "T16",
+      "requires_selection": true,
+      "resource_key": "command.tags.clear",
+      "scope": "list"
+    },
+    {
       "batch": false,
       "enabled": true,
       "group": "tags",

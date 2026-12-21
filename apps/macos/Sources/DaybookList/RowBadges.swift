@@ -1,7 +1,7 @@
 // 行上和卡片里的小部件（E1，对照 Things 3 的列表行和展开的卡片）：
 // - 标签：灰色描边的胶囊（Errand、Phone），不是逗号分隔的文字；
 // - 「某天」的虚线复选框；
-// - 卡片里的标签行（H1）：同样的胶囊排成一行，点了打开标签编辑；
+// - 卡片里的标签行（H1、H3）：实心胶囊排成一行（放不下换行），点了在卡片里编辑标签；
 // - 卡片底部的日期行：「📅 周二 11月11日 🔔 19:00」「⚑ 截止：周五 11月14日  还剩 17 天」，点了打开对应的编辑，× 移除。
 // 颜色全部来自 Theme，在 draw 里按当时的外观解析。
 
@@ -48,12 +48,24 @@ final class TagPillView: NSView {
     }
 }
 
-/// 卡片里的标签行（H1，Things 的卡片）：已打的标签排成一行胶囊，在备注、清单下面，日期行上面。
-/// 整行是一个按钮：点哪个胶囊都打开标签编辑（发 tags.edit，弹窗挂在这一行下面）；Tab 停在整行上，读屏读「标签：家、跑腿」。
+/// 卡片里的标签行（H1、H3，Things 的卡片）：已打的标签是实心胶囊，在备注、清单下面，日期行上面；放不下时换行。
+/// 编辑标签时输入框（TagInputBox）跟在最后一个胶囊后面。整行是一个按钮：点空白处（或 Tab 到这里按空格）开始编辑标签，
+/// 点胶囊开始编辑并选中那个胶囊（onPillClick）；读屏读「标签：家、跑腿」。
 final class CardTagRow: NSButton {
-    private let stack = NSStackView()
     private(set) var titles: [String] = []
-    var pills: [TagPillView] { stack.arrangedSubviews.compactMap { $0 as? TagPillView } }
+    private(set) var pills: [CardTagPill] = []
+    /// 选中的胶囊（蓝色），⌫ 去掉它。
+    var selectedIndex: Int? {
+        didSet { for (i, pill) in pills.enumerated() { pill.isSelected = i == selectedIndex } }
+    }
+    /// 编辑时放在最后一个胶囊后面的输入框；nil 表示不在这一行。
+    private(set) var caret: NSView?
+    var onPillClick: ((Int) -> Void)?
+    private lazy var height = heightAnchor.constraint(equalToConstant: TaskListModel.tagRowHeight)
+
+    /// 输入框在一行里至少要这么宽，不够就换到下一行。
+    static let caretMinWidth: CGFloat = 60
+    static let pillSpacing: CGFloat = 4
 
     init() {
         super.init(frame: .zero)
@@ -64,20 +76,13 @@ final class CardTagRow: NSButton {
         imagePosition = .noImage
         identifier = NSUserInterfaceItemIdentifier("tags.edit")
         setAccessibilityRole(.button)
-        stack.orientation = .horizontal
-        stack.spacing = 4
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: TaskListModel.tagRowHeight),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+        height.isActive = true
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var isFlipped: Bool { true }
 
     /// 换成这些标签（按库里的顺序）。没变不重建胶囊。
     func show(_ titles: [String]) {
@@ -85,16 +90,86 @@ final class CardTagRow: NSButton {
         toolTip = L10n["command.tags.edit"]
         guard titles != self.titles else { return }
         self.titles = titles
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for tag in titles { stack.addArrangedSubview(TagPillView(title: tag)) }
-        invalidateIntrinsicContentSize()
+        pills.forEach { $0.removeFromSuperview() }
+        pills = titles.map(CardTagPill.init)
+        pills.forEach { addSubview($0) }
+        if let selectedIndex, selectedIndex >= pills.count { self.selectedIndex = nil }
+        needsLayout = true
     }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: stack.fittingSize.width, height: TaskListModel.tagRowHeight) }
+    /// 把输入框放进这一行（最后一个胶囊后面），nil 拿走。
+    func setCaret(_ view: NSView?) {
+        guard view !== caret else { return }
+        if let caret, caret.superview === self { caret.removeFromSuperview() }
+        caret = view
+        if let view { addSubview(view) }
+        needsLayout = true
+    }
 
-    /// 胶囊是普通视图，点在胶囊上也算点这一行。
+    /// 胶囊和输入框在宽 `width` 的一行里怎么摆（翻转坐标，从上往下），一共几行。卡片高度按同一个函数算（TaskListModel）。
+    static func arrange(pillWidths: [CGFloat], caret: Bool, width: CGFloat) -> (pills: [NSRect], caret: NSRect?, lines: Int) {
+        let lineHeight = TaskListModel.tagRowHeight
+        let step = lineHeight + TaskListModel.tagLineSpacing
+        var x: CGFloat = 0
+        var line = 0
+        var rects: [NSRect] = []
+        for w in pillWidths {
+            let w = min(w, width)
+            if x > 0, x + w > width {
+                line += 1
+                x = 0
+            }
+            rects.append(NSRect(x: x, y: CGFloat(line) * step, width: w, height: lineHeight))
+            x += w + pillSpacing
+        }
+        var caretRect: NSRect?
+        if caret {
+            if x > 0, width - x < caretMinWidth {
+                line += 1
+                x = 0
+            }
+            caretRect = NSRect(x: x, y: CGFloat(line) * step, width: max(width - x, caretMinWidth), height: lineHeight)
+        }
+        let lines = rects.isEmpty && caretRect == nil ? 0 : line + 1
+        return (rects, caretRect, lines)
+    }
+
+    static func lines(titles: [String], caret: Bool, width: CGFloat) -> Int {
+        arrange(pillWidths: titles.map(CardTagPill.width), caret: caret, width: width).lines
+    }
+
+    static func height(lines: Int) -> CGFloat {
+        lines == 0 ? 0 : CGFloat(lines) * TaskListModel.tagRowHeight + CGFloat(lines - 1) * TaskListModel.tagLineSpacing
+    }
+
+    /// 按现在的宽度排出来有几行。
+    var lineCount: Int { Self.lines(titles: titles, caret: caret != nil, width: bounds.width) }
+
+    override func layout() {
+        super.layout()
+        let a = Self.arrange(pillWidths: titles.map(CardTagPill.width), caret: caret != nil, width: bounds.width)
+        for (pill, rect) in zip(pills, a.pills) { pill.frame = rect }
+        if let caret, let rect = a.caret { caret.frame = rect }
+        let h = max(Self.height(lines: a.lines), TaskListModel.tagRowHeight)
+        if height.constant != h { height.constant = h }
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: height.constant) }
+
+    /// 胶囊是普通视图，点在胶囊上也算点这一行；输入框照常接收点击。
     override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        guard let hit = super.hitTest(point) else { return nil }
+        if let caret, hit === caret || hit.isDescendant(of: caret) { return hit }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if let i = pills.firstIndex(where: { $0.frame.contains(p) }), let onPillClick {
+            onPillClick(i)
+            return
+        }
+        super.mouseDown(with: event)
     }
 }
 

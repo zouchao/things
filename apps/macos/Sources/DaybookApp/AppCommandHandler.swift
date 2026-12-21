@@ -129,7 +129,7 @@ public final class AppCommandHandler {
     static let direct: Set<String> = [
         "edit.undo", "edit.redo", "todo.log_completed", "todo.reopen", "todo.restore", "todo.duplicate",
         "trash.empty", "window.toggle_sidebar", "nav.popover", "view.toggle_later", "tags.edit", "tags.window",
-        "tags.toggle", "tags.filter", "tags.clear_filter", "checklist.add", "search.continue",
+        "tags.toggle", "tags.clear", "tags.filter", "tags.clear_filter", "checklist.add", "search.continue",
         "project.create", "area.create", "heading.create", "heading.create_from_selection",
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
@@ -225,7 +225,15 @@ public final class AppCommandHandler {
         case "nav.popover": window?.openNavigation()
         case "view.toggle_later": try store.setHideLater(!(try store.hideLater())); list()?.reloadPage()
         case "tags.edit":
+            // 打开的那张卡片：在卡片里编辑标签（H3，Things）；多选或没有打开的卡片：批量的标签编辑。
+            if list()?.editTagsInOpenCard() == true { break }
             if !selection.isEmpty { window?.editTags(for: selection) }
+        case "tags.clear":
+            // ⌃⌫（Things）：去掉选中行的全部标签，一个撤销组。
+            let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+            var tags: [String] = []
+            for id in ids { for tag in try store.task(id).tagIDs where !tags.contains(tag) { tags.append(tag) } }
+            if !tags.isEmpty { try store.editTags(ids, add: [], remove: tags) }
         case "tags.window": window?.showTagsWindow()
         case "tags.toggle", "tags.filter":
             break // ⌃ / ⌃⌥ + 标签自己的快捷键：由 toggleTag(shortcut:) / filterTag(shortcut:) 处理

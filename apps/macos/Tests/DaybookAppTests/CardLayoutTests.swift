@@ -108,4 +108,31 @@ final class CardLayoutTests: XCTestCase {
         let tags = cell.cardTagRow.convert(cell.cardTagRow.bounds, to: table)
         XCTAssertTrue(table.rect(ofRow: row).contains(tags), "the tag row \(tags) is inside the visible row")
     }
+
+    /// H3：在卡片里打标签（输入框、加上第一个、胶囊换到第二行）的每一步，单元格都和行一样高，标签行在可见的行里。
+    func testWhileEditingTagsInTheCardTheCellStaysAsTallAsItsRow() throws {
+        try requireAwakeDisplay()
+        let (main, _, a, table) = try open()
+        main.list.expandCard(a)
+        settle()
+        let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
+        func cell() throws -> TaskCellView {
+            try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
+        }
+        try cell().addTagsButton.performClick(nil)
+        settle()
+        assertCellsFillTheirRows(table, "the field is open")
+        for name in ["家", "一个很长很长的标签名字甲", "一个很长很长的标签名字乙", "一个很长很长的标签名字丙", "一个很长很长的标签名字丁"] {
+            let editor = try XCTUnwrap(try cell().tagInput.field.currentEditor() as? NSTextView)
+            editor.insertText(name, replacementRange: editor.selectedRange())
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            settle()
+            assertCellsFillTheirRows(table, "after adding \(name)")
+        }
+        let c = try cell()
+        c.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThanOrEqual(c.cardTagRow.lineCount, 2, "the pills wrapped")
+        let tags = c.cardTagRow.convert(c.cardTagRow.bounds, to: table)
+        XCTAssertTrue(table.rect(ofRow: row).contains(tags), "the tag row \(tags) is inside the visible row")
+    }
 }
