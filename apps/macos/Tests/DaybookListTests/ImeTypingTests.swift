@@ -318,6 +318,41 @@ final class ImeTypingTests: XCTestCase {
         rowsMatchTable(f)
     }
 
+    /// (e) 空白新建的标题里按 ⌫：这一行消失。
+    func testBackspaceInAnEmptyNewTitleDropsIt() throws {
+        let f = try fixture()
+        let before = f.controller.modelForTesting.rows.count
+        let editor = try newTask(f)
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        XCTAssertNil(f.controller.modelForTesting.expandedID, "the card closed")
+        XCTAssertEqual(f.controller.modelForTesting.rows.count, before, "the empty new row is gone")
+        XCTAssertEqual(try storedTitles(f), ["读苏轼传"])
+        rowsMatchTable(f)
+    }
+
+    /// ⌫ 删掉最后一个字时照常删字，不关卡片；再按一次（标题已空）才丢掉这条新建。
+    func testBackspaceDeletingTheLastCharacterKeepsTheCard() throws {
+        let f = try fixture()
+        let editor = try newTask(f)
+        type("a", in: editor)
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        XCTAssertNotNil(f.controller.modelForTesting.expandedID, "deleting a character does not close the card")
+        XCTAssertEqual(try titleEditor(f).string, "")
+    }
+
+    /// 已有条目的空标题里按 ⌫：什么都不做（不删条目、不关卡片）。
+    func testBackspaceInAnEmptyTitleOfAnExistingTaskDoesNothing() throws {
+        let f = try fixture()
+        let first = try XCTUnwrap(f.controller.modelForTesting.taskRows.first?.id)
+        f.controller.expandCard(first)
+        let editor = try titleEditor(f)
+        editor.selectAll(nil)
+        type("", in: editor)
+        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        XCTAssertEqual(f.controller.modelForTesting.expandedID, first, "the card stays open")
+        XCTAssertNoThrow(try f.store.task(first))
+    }
+
     /// 备注里组字同样不自动保存。
     func testMarkedTextInNotesIsNotSaved() throws {
         let f = try fixture()

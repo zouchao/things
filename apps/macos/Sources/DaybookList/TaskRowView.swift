@@ -939,6 +939,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.cancelOperation(_:)):
             delegate?.cardDidRequestClose(rowID)
             return true
+        case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty && notesView.string.isEmpty
+            && TaskListModel.isPendingID(rowID):
+            // 还没入库的空白新建，在空标题里按 ⌫：这一条消失（收起时丢掉空白新建，Things 一样）。
+            delegate?.cardDidRequestClose(rowID)
+            return true
         case #selector(NSResponder.insertTab(_:)):
             return focusNext(from: titleField)
         case #selector(NSResponder.insertBacktab(_:)):
