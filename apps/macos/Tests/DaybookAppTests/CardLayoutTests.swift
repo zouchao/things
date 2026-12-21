@@ -92,4 +92,20 @@ final class CardLayoutTests: XCTestCase {
         settle()
         assertCellsFillTheirRows(table, "after expanding again")
     }
+
+    /// H1：有标签的卡片多一行胶囊，单元格仍和行一样高，标签行在可见的行里。
+    func testACardWithTagsIsAsTallAsItsRowAndShowsThePills() throws {
+        try requireAwakeDisplay()
+        let (main, store, a, table) = try open()
+        let home = try store.createTag("家")
+        try store.editTags([a], add: [home], remove: [])
+        main.list.expandCard(a)
+        settle()
+        assertCellsFillTheirRows(table, "a card with tags")
+        let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
+        cell.layoutSubtreeIfNeeded()
+        let tags = cell.cardTagRow.convert(cell.cardTagRow.bounds, to: table)
+        XCTAssertTrue(table.rect(ofRow: row).contains(tags), "the tag row \(tags) is inside the visible row")
+    }
 }

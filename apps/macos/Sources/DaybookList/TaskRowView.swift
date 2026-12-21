@@ -149,6 +149,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let whenRow = CardDateRow(command: "when.jump_start")
     let deadlineRow = CardDateRow(command: "deadline.set")
     private let dateStack = NSStackView()
+    /// 已打的标签（H1）：日期行上面一行胶囊，点了打开标签编辑。没有标签时不显示，右下角放标签图标。
+    let cardTagRow = CardTagRow()
+    /// 标签行 + 日期行，自上而下；底部和右下角的图标在同一行上。
+    private let lowerStack = NSStackView()
     let moveButton = NSButton()
     /// 右下角：只为还没设置的属性放图标（Things 的卡片；ui-design §5.2）。点了打开对应的编辑。
     let addWhenButton = NSButton()
@@ -296,6 +300,15 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         dateStack.detachesHiddenViews = true
         dateStack.addArrangedSubview(whenRow)
         dateStack.addArrangedSubview(deadlineRow)
+        cardTagRow.target = self
+        cardTagRow.action = #selector(tagRowPressed)
+        cardTagRow.isHidden = true
+        lowerStack.orientation = .vertical
+        lowerStack.alignment = .leading
+        lowerStack.spacing = TaskListModel.dateRowSpacing
+        lowerStack.detachesHiddenViews = true
+        lowerStack.addArrangedSubview(cardTagRow)
+        lowerStack.addArrangedSubview(dateStack)
         moveButton.image = symbol("arrow.right", L10n["command.todo.move"])
         moveButton.title = ""
         moveButton.toolTip = "\(L10n["command.todo.move"])  ⇧⌘M"
@@ -333,7 +346,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checklistStack.spacing = 0
         checklistStack.setAccessibilityLabel(L10n["card.checklist"])
         notesView.onPaste = { [weak self] text in self?.onPaste?(text, .notes) ?? false }
-        for view in [titleField, notesScroll, checklistStack, dateStack, moveButton, repeatChip, iconBar] as [NSView] {
+        for view in [titleField, notesScroll, checklistStack, lowerStack, moveButton, repeatChip, iconBar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -375,11 +388,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             checklistStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor,
                                                     constant: notesTextOffset - ChecklistRowView.circleInset),
             checklistStack.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            checklistStack.bottomAnchor.constraint(equalTo: dateStack.topAnchor, constant: -6),
-            // 日期行（有日期时）和备注文字对齐；最后一行和右下角的图标在同一行上。没有日期时只占底部一行的高度。
-            dateStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor, constant: notesTextOffset - 1),
+            checklistStack.bottomAnchor.constraint(equalTo: lowerStack.topAnchor, constant: -6),
+            // 标签行（有标签时）和日期行（有日期时）和备注文字对齐；最后一行和右下角的图标在同一行上。
+            // 没有日期时日期栈只占底部一行的高度；标签行在它上面，可以伸到右边（上面没有图标）。
+            lowerStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor, constant: notesTextOffset - 1),
+            lowerStack.trailingAnchor.constraint(lessThanOrEqualTo: titleField.trailingAnchor),
+            lowerStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
             dateStack.trailingAnchor.constraint(lessThanOrEqualTo: iconBar.leadingAnchor, constant: -12),
-            dateStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
             dateStack.heightAnchor.constraint(greaterThanOrEqualToConstant: TaskListModel.dateRowHeight),
             whenRow.widthAnchor.constraint(lessThanOrEqualTo: dateStack.widthAnchor),
             moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
@@ -392,8 +407,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         ])
         textField = titleLabel
 
-        // Tab 顺序（UI04）：标题 → 备注 → 清单各项 → 日期行 → 图标 → 按钮。
+        // Tab 顺序（UI04）：标题 → 备注 → 清单各项 → 标签行 → 日期行 → 图标 → 按钮。
         // 标题和备注里的 Tab 由 focusNext 按 cardTabOrder 处理；按钮之间靠 key view 链
+        cardTagRow.nextKeyView = whenRow.button
         whenRow.button.nextKeyView = deadlineRow.button
         deadlineRow.button.nextKeyView = repeatChip
         repeatChip.nextKeyView = moveButton
@@ -455,6 +471,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     var cardTabOrder: [NSView] {
         var order: [NSView] = [titleField, notesView]
         if !checklistStack.isHidden { order += checklistFields as [NSView] }
+        if !cardTagRow.isHidden { order.append(cardTagRow) }
         if !whenRow.isHidden { order.append(whenRow.button) }
         if !deadlineRow.isHidden { order.append(deadlineRow.button) }
         if !repeatChip.isHidden { order.append(repeatChip) }
@@ -552,6 +569,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             }
             configureDates(task, today: today)
             configureRepeatChip(row.repeatStyle)
+            configureTags(row.tagTitles)
         }
     }
 
@@ -631,8 +649,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         addWhenButton.isHidden = !whenRow.isHidden
         addDeadlineButton.isHidden = !deadlineRow.isHidden
-        // 标签：没有标签时放图标；有标签时也放（Things 里标签编辑总在这里），点了打开标签编辑。
-        addTagsButton.isHidden = false
+    }
+
+    /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了打开标签编辑，右下角不再放标签图标；没有标签时放图标。
+    private func configureTags(_ titles: [String]) {
+        cardTagRow.show(titles)
+        cardTagRow.isHidden = titles.isEmpty
+        addTagsButton.isHidden = !titles.isEmpty
     }
 
     // MARK: 清单
@@ -903,6 +926,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     @objc private func dateRowPressed(_ sender: NSButton) {
         guard let command = sender.identifier?.rawValue, let row = sender.superview else { return }
         delegate?.card(rowID, didRequestCommand: command, from: row)
+    }
+
+    /// 点标签行（哪个胶囊都一样）：打开标签编辑，弹窗挂在这一行下面。
+    @objc private func tagRowPressed() {
+        delegate?.card(rowID, didRequestCommand: "tags.edit", from: cardTagRow)
     }
 
     @objc private func iconPressed(_ sender: NSButton) {

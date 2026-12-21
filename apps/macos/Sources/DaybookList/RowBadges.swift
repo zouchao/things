@@ -1,6 +1,7 @@
 // 行上和卡片里的小部件（E1，对照 Things 3 的列表行和展开的卡片）：
 // - 标签：灰色描边的胶囊（Errand、Phone），不是逗号分隔的文字；
 // - 「某天」的虚线复选框；
+// - 卡片里的标签行（H1）：同样的胶囊排成一行，点了打开标签编辑；
 // - 卡片底部的日期行：「📅 周二 11月11日 🔔 19:00」「⚑ 截止：周五 11月14日  还剩 17 天」，点了打开对应的编辑，× 移除。
 // 颜色全部来自 Theme，在 draw 里按当时的外观解析。
 
@@ -44,6 +45,56 @@ final class TagPillView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+    }
+}
+
+/// 卡片里的标签行（H1，Things 的卡片）：已打的标签排成一行胶囊，在备注、清单下面，日期行上面。
+/// 整行是一个按钮：点哪个胶囊都打开标签编辑（发 tags.edit，弹窗挂在这一行下面）；Tab 停在整行上，读屏读「标签：家、跑腿」。
+final class CardTagRow: NSButton {
+    private let stack = NSStackView()
+    private(set) var titles: [String] = []
+    var pills: [TagPillView] { stack.arrangedSubviews.compactMap { $0 as? TagPillView } }
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isBordered = false
+        bezelStyle = .regularSquare
+        title = ""
+        imagePosition = .noImage
+        identifier = NSUserInterfaceItemIdentifier("tags.edit")
+        setAccessibilityRole(.button)
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: TaskListModel.tagRowHeight),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// 换成这些标签（按库里的顺序）。没变不重建胶囊。
+    func show(_ titles: [String]) {
+        setAccessibilityLabel(L10n.format("card.tags_spoken", titles.joined(separator: L10n["repeat.list_separator"])))
+        toolTip = L10n["command.tags.edit"]
+        guard titles != self.titles else { return }
+        self.titles = titles
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for tag in titles { stack.addArrangedSubview(TagPillView(title: tag)) }
+        invalidateIntrinsicContentSize()
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: stack.fittingSize.width, height: TaskListModel.tagRowHeight) }
+
+    /// 胶囊是普通视图，点在胶囊上也算点这一行。
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
     }
 }
 
