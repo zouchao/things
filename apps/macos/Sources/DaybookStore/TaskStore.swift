@@ -103,3 +103,44 @@ public protocol TagEditing: AnyObject {
     @discardableResult
     func createTag(_ title: String, on ids: [TaskID]) throws -> String
 }
+
+/// When / 截止日输入框的一个候选（I3，Things 的建议行），来自核心的 parse_date_candidates。
+public struct DateCandidate: Equatable, Sendable {
+    public enum Label: Equatable, Sendable {
+        case today, tomorrow, evening, someday, anytime, date
+        /// 「10 周后」：`unit` 是 day / week / month / year。
+        case offset(count: Int, unit: String)
+    }
+
+    /// 计划日期：`.on(day, evening:)`、`.someday`、`.anytime`。
+    public let when: When
+    /// `HH:MM`：When 模式下的提醒。
+    public let time: String?
+    public let label: Label
+    /// 交给 Jump Start 的规范写法：应用这个候选是一条命令、一次撤销。
+    public let text: String
+    /// 截止日模式里输入带了时间、被丢掉了。
+    public let timeIgnored: Bool
+
+    public init(when: When, time: String?, label: Label, text: String, timeIgnored: Bool) {
+        self.when = when
+        self.time = time
+        self.label = label
+        self.text = text
+        self.timeIgnored = timeIgnored
+    }
+
+    /// 计划日期那一天（今晚是今天）；某天、随时没有。
+    public func day(today: LocalDay) -> LocalDay? {
+        if case .on(let d, _) = when { d } else { nil }
+    }
+}
+
+/// When / 截止日输入框（I3）：边输入边给候选，回车把候选的文字交给 Jump Start。真实核心实现它。
+@MainActor
+public protocol DateEntering: AnyObject {
+    /// `deadline`：截止日模式（没有今晚、某天、随时，丢掉时间）。只读。
+    func dateCandidates(_ text: String, deadline: Bool) -> [DateCandidate]
+    /// 整段文字是日期；带时间时同时设置提醒。一个撤销组。
+    func jumpStart(_ ids: [TaskID], text: String) throws
+}

@@ -688,7 +688,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             whenRow.isHidden = true
         }
         if let deadline = task?.deadline {
-            let date = RowFormat.cardDate(deadline)
+            // Things：「Deadline: Jan 19, 2026  70 days left」（I3）。
+            let date = RowFormat.deadlineDate(deadline)
             let text = L10n.format("card.deadline", date)
             let detail = RowFormat.daysLeft(until: deadline, today: today)
             deadlineRow.show(symbol: "flag.fill", tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
