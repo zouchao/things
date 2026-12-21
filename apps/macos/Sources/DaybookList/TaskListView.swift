@@ -533,9 +533,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         updateCardHeight()
     }
 
-    /// 卡片里的行数（清单、日期、标签）可能变了：重算高度。
+    /// 卡片里的行数（清单、日期、标签）可能变了：重算高度。和备注一样不动画，打字时卡片立刻跟上（单元格高度 == 行高）。
     func updateCardHeight() {
-        setChecklistRows(checklistItems.count)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            setChecklistRows(checklistItems.count)
+        }
     }
 
     func cardDidRequestClose(_ id: TaskID) {
