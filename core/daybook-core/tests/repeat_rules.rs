@@ -246,6 +246,15 @@ fn yearly_on_a_month_and_day_or_an_nth_weekday() {
         dates("FREQ=YEARLY;BYMONTH=11;BYDAY=4TH", "2026-01-01", 3),
         ["2026-11-26", "2027-11-25", "2028-11-23"]
     );
+    // 一个月份里的第 N 个工作日：BYSETPOS 在这个月里挑。2027-03-31 周三，2028-03-31 周五。
+    assert_eq!(
+        dates(
+            "FREQ=YEARLY;BYMONTH=3;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+            "2026-12-21",
+            2
+        ),
+        ["2027-03-31", "2028-03-31"]
+    );
     // 每年 2 月 29 日：非闰年落到 28 日（和锚点回落一致）。
     assert_eq!(
         dates("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "2027-01-01", 2),
@@ -314,6 +323,9 @@ fn invalid_day_rules_are_rejected() {
         "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=0",
         "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6",
         "FREQ=WEEKLY;BYDAY=MO;BYSETPOS=1",
+        // 每年的 BYSETPOS 只在一个月份里挑
+        "FREQ=YEARLY;BYMONTH=3,4;BYDAY=MO,TU;BYSETPOS=1",
+        "FREQ=YEARLY;BYDAY=MO,TU;BYSETPOS=1",
         // BYMONTH 只用于每年；每年的星期几、日子要指明月份
         "FREQ=MONTHLY;BYMONTH=3",
         "FREQ=YEARLY;BYMONTH=13",

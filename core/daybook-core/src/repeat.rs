@@ -216,9 +216,11 @@ fn parse_line(text: &str) -> Result<Line, CoreError> {
     let bymonth = bymonth.unwrap_or_default();
     let plain_days = !byday.is_empty() && byday.iter().all(|(o, _)| *o == 0);
     let ordinal_days = byday.iter().all(|(o, _)| *o != 0);
-    if bysetpos.is_some() && (freq != Freq::Monthly || !plain_days || !bymonthday.is_empty()) {
+    // BYSETPOS 在一个月里挑：每月，或者每年的一个月份（每年 3 月最后一个工作日）。
+    let one_month = freq == Freq::Monthly || (freq == Freq::Yearly && bymonth.len() == 1);
+    if bysetpos.is_some() && (!one_month || !plain_days || !bymonthday.is_empty()) {
         return Err(invalid(
-            "BYSETPOS only picks from a monthly set of weekdays such as MO,TU,WE,TH,FR",
+            "BYSETPOS only picks from a set of weekdays within one month such as MO,TU,WE,TH,FR",
         ));
     }
     if !bymonth.is_empty() && freq != Freq::Yearly {

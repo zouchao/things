@@ -137,6 +137,7 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.create", Create, Window, false, false, "T03", M1;
     "todo.create_below", Create, List, false, false, "T03", M1;
     "checklist.add", Create, TextEditing, false, false, "T15", M2;
+    "repeat.new_todo", Create, Window, false, false, "T14", M2;
     "project.create", Create, Window, false, false, "T07", M1;
     "area.create", Create, Window, false, false, "T07", M1;
     "heading.create", Create, List, false, false, "T07", M1;

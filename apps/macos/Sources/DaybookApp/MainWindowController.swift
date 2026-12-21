@@ -340,27 +340,35 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
-    /// ⇧⌘R：没有重复时设置，已有时修改；模板另可创建下一份、暂停/恢复（§5.7）。
-    public func pickRepeat(for id: TaskID) {
+    /// ⇧⌘R：没有重复时设置，已有时修改（Things 的 Repeat 对话框）。创建下一份、暂停、恢复、停止在模板卡片的
+    /// 规则菜单里（I4）。`onCancel`：新建重复任务时取消对话框，要把刚建的空任务撤掉。
+    public func pickRepeat(for id: TaskID) { pickRepeat(for: id, onCancel: nil) }
+
+    func pickRepeat(for id: TaskID, onCancel: (() -> Void)?) {
         let existing = try? store.repeatRule(id)
         let picker = RepeatPickerController(localizer: localizer, store: store, existing: existing) { [weak self] result in
             guard let self else { return }
             self.closePopover()
-            guard let result else { return }
+            guard let result else {
+                onCancel?()
+                return
+            }
             do {
                 switch result {
                 case .set(let setting):
                     if existing == nil { try self.store.setRepeat(id, setting) } else { try self.store.editRepeat(id, setting) }
                 case .remove:
                     if self.confirmStopRepeat() { try self.store.stopRepeat([id]) }
-                case .createNext: try self.store.createNextOccurrence(id)
-                case .pause: try self.store.pauseRepeat([id])
-                case .resume: try self.store.resumeRepeat([id])
                 }
             } catch { self.report(error) }
         }
-        present(picker, kind: .repeatPicker, size: NSSize(width: 340, height: 380))
+        lastRepeatPicker = picker
+        present(picker, kind: .repeatPicker, size: picker.preferredSize)
+        picker.onResize = { [weak self] size in self?.popover?.contentSize = size }
     }
+
+    /// 最近打开的 RepeatPicker（测试读它的控件）。
+    private(set) weak var lastRepeatPicker: RepeatPickerController?
 
     /// 停止前说明：模板转普通项，已生成的副本保留（§5.7）。
     public func confirmStopRepeat() -> Bool {
