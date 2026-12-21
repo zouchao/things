@@ -34,6 +34,8 @@ public final class IPCServerHandle: @unchecked Sendable {
     public func stop() { server.stop() }
 }
 
+extension CoreTaskStore: DateEntering {}
+
 public extension CoreTaskStore {
     /// 快速添加：标题里的自然语言日期和时间由核心识别；`ignored` 是用户撤回的片段（按纯文本保存）。
     /// 没识别出日期时放进收件箱。返回新任务 ID。
@@ -83,6 +85,40 @@ public extension CoreTaskStore {
         let range = { (s: FfiSpan) in NSRange(location: Int(s.start), length: Int(s.end - s.start)) }
         return DatePreview(title: p.title, when: when, reminderTime: p.reminderTime,
                            spans: p.spans.map(range), rejected: p.rejected.map(range))
+    }
+
+    /// When / 截止日输入框的候选（I3）。日月的先后跟着系统的区域设置（「10-3」在日在前的区域里是 3 月 10 日）。
+    func dateCandidates(_ text: String, deadline: Bool) -> [DateCandidate] {
+        let list = (try? Self.wrap {
+            try core.parseDateCandidates(text: text, mode: deadline ? "deadline" : "when", dayFirst: Self.dayFirst)
+        }) ?? []
+        let today = self.today
+        return list.compactMap { c in
+            let when: When? = switch c.when {
+            case "on": c.day.flatMap(LocalDay.init).map { .on($0, evening: false) }
+            case "evening": .on(today, evening: true)
+            case "someday": .someday
+            case "anytime": .anytime
+            default: nil
+            }
+            let label: DateCandidate.Label = switch c.labelKind {
+            case "today": .today
+            case "tomorrow": .tomorrow
+            case "evening": .evening
+            case "someday": .someday
+            case "anytime": .anytime
+            case "offset": .offset(count: Int(c.offsetCount ?? 0), unit: c.offsetUnit ?? "day")
+            default: .date
+            }
+            return when.map { DateCandidate(when: $0, time: c.time, label: label, text: c.text, timeIgnored: c.timeIgnored) }
+        }
+    }
+
+    /// 区域设置里的短日期是不是日在月前（「d/M/y」）。
+    static var dayFirst: Bool {
+        let pattern = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current) ?? "M/d"
+        guard let d = pattern.firstIndex(of: "d"), let m = pattern.firstIndex(of: "M") else { return false }
+        return d < m
     }
 
     /// 外部入口。新建需要先打开「允许外部添加」，否则抛 `external_add_disabled`。

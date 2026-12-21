@@ -154,6 +154,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private var reloadingCard = false
     /// 标签输入框下面的下拉列表，整个列表共用一个。
     private lazy var tagPanel = TagSuggestionPanel()
+    /// 正在卡片里编辑日期的那一行和哪个日期（I3）：重载后输入框、焦点、下拉列表按它还原；收起、换卡片时清掉。
+    private(set) var dateEditing: (id: TaskID, mode: DateFieldMode)?
+    /// 日期输入框下面的下拉列表（I3）。
+    private lazy var datePanel = DateDropdownPanel()
+    private var datePicker: InlineDatePicker?
+    /// 下拉列表里的日期选择：应用层给（DatePickerController 的嵌入模式）。参数是这些项、哪个日期，
+    /// 以及选完或 Esc 之后要调的结束回调。没有设置时卡片里的图标照旧发命令（弹窗）。
+    public var makeInlineDatePicker: ((_ ids: [TaskID], _ mode: DateFieldMode, _ close: @escaping () -> Void) -> InlineDatePicker)?
     /// 「1 项已移出收件箱 [好]」（I2）：文字和它在行里的位置（移走的第一行原来的下标）。重载后照样放回去；
     /// 点「好」、过几秒、下一个操作、换列表时去掉。
     private var movedOut: (title: String, index: Int)?
@@ -252,7 +260,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去。
             // 正在编辑标签时（H3）还回标签输入框，光标在末尾，下拉列表跟着新的标签走。
             let editingTags = tagEditingID != nil && tagEditingID == model.expandedID && isEditingInCard
-            let caret = editingTags ? nil : editingCaret()
+            let editingDate = dateEditing != nil && dateEditing?.id == model.expandedID && isEditingInCard
+            let caret = editingTags || editingDate ? nil : editingCaret()
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups)
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
@@ -262,6 +271,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             reloadPreservingScroll()
             if editingTags, model.expandedID == tagEditingID {
                 focusTagField()
+            } else if editingDate, let editing = dateEditing, model.expandedID == editing.id {
+                focusDateField()
             } else if let caret, let row = expandedRowIndex {
                 focusCard(row: row, restoring: caret)
             }
@@ -374,6 +385,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                        today: store?.today ?? LocalDay.today())
         if expanded { configureChecklist(in: cell) }
         cell.setTagEditing(expanded && tagEditingID == item.id)
+        cell.setDateEditing(expanded && dateEditing?.id == item.id ? dateEditing?.mode : nil)
+        wireDateField(cell)
         return cell
     }
 
@@ -777,6 +790,90 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     var tagPanelForTesting: TagSuggestionPanel { tagPanel }
+
+    // MARK: 卡片里的日期（I3）
+
+    /// 日历图标、旗子、日期行：在卡片里原地编辑日期。没有内嵌的日期选择（应用层没给）时返回 false，照旧发命令。
+    func card(_ id: TaskID, didRequestDateEditing mode: DateFieldMode, from source: NSView) -> Bool {
+        guard model.expandedID == id, !TaskListModel.isPendingID(id), makeInlineDatePicker != nil else { return false }
+        beginDateEditing(mode)
+        return true
+    }
+
+    /// ⌘S / ⇧⌘D：选中的正是打开的那张卡片时在卡片里编辑日期，返回 true；否则（多选、收起的行）返回 false，
+    /// 由窗口在选中的行下面弹出 Jump Start（E2 的位置）。
+    @discardableResult
+    public func editDateInOpenCard(_ mode: DateFieldMode) -> Bool {
+        guard let id = model.expandedID, model.orderedSelection == [id], makeInlineDatePicker != nil,
+              !TaskListModel.isPendingID(id) else { return false }
+        beginDateEditing(mode)
+        return true
+    }
+
+    private func beginDateEditing(_ mode: DateFieldMode) {
+        guard let id = model.expandedID, let make = makeInlineDatePicker else { return }
+        commitDraft()
+        if tagEditingID != nil { endTagEditing() }
+        let previous = dateEditing
+        dateEditing = (id, mode)
+        if previous?.id != id || previous?.mode != mode {
+            datePanel.hide()
+            datePicker = make([id], mode) { [weak self] in self?.cardDidEndDateEditing(id, focusList: true) }
+        }
+        // 换输入框（计划 → 截止日期）会让原来那个失去焦点：这不是「点了别处」。
+        reloadingCard = true
+        defer { reloadingCard = false }
+        expandedCell?.setDateEditing(nil)
+        focusDateField()
+    }
+
+    /// 日期输入框重新拿到焦点，下拉列表挂在它下面。
+    private func focusDateField() {
+        guard let cell = expandedCell, let editing = dateEditing, let picker = datePicker else { return }
+        cell.setDateEditing(editing.mode)
+        wireDateField(cell)
+        cell.layoutSubtreeIfNeeded()
+        view.window?.layoutIfNeeded()
+        let field = cell.dateInput.field
+        if field.currentEditor() == nil || view.window?.firstResponder !== field.currentEditor() { cell.dateInput.focus() }
+        picker.setText(field.stringValue)
+        datePanel.show(picker, below: cell.dateInput)
+    }
+
+    private func wireDateField(_ cell: TaskCellView) {
+        let id = cell.rowID
+        cell.dateInput.onChange = { [weak self, weak cell] text in
+            guard let self, let cell, let picker = datePicker else { return }
+            picker.setText(text)
+            datePanel.reposition(below: cell.dateInput)
+        }
+        cell.dateInput.onCommand = { [weak self, weak cell] selector in
+            guard let self, let cell, let picker = datePicker else { return false }
+            let handled = picker.perform(selector)
+            if handled, dateEditing != nil { datePanel.reposition(below: cell.dateInput) }
+            return handled
+        }
+        cell.dateInput.onCancel = { [weak self] in self?.cardDidEndDateEditing(id, focusList: true) }
+        cell.dateInput.onEnd = { [weak self] in self?.cardDidEndDateEditing(id, focusList: false) }
+    }
+
+    /// 选完、Esc、✕（`focusList`：焦点回列表，卡片不收起）或点了别处。
+    func cardDidEndDateEditing(_ id: TaskID, focusList: Bool) {
+        guard !reloadingCard, dateEditing?.id == id else { return }
+        endDateEditing()
+        if focusList { view.window?.makeFirstResponder(table) }
+    }
+
+    private func endDateEditing() {
+        guard dateEditing != nil else { return }
+        dateEditing = nil
+        datePicker = nil
+        datePanel.hide()
+        expandedCell?.setDateEditing(nil)
+    }
+
+    var datePanelForTesting: NSWindow? { datePanel.picker == nil ? nil : datePanel }
+    public var dateDropdownForTesting: AnyObject? { datePicker }
 
     /// 清单图标：新建第一项并聚焦。
     func cardDidRequestChecklist(_ id: TaskID) {
@@ -1216,10 +1313,15 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 没有清单项、也没点过清单图标：不留清单的高度（清单不显示）。
         let n = count.flatMap { checklistRowsToShow($0) }
         let dates = model.expandedID.map { TaskCellView.dateRows(for: tasks[$0]) } ?? 0
-        // 换了卡片或收起：标签编辑跟着结束（H3）。
+        // 换了卡片或收起：标签编辑跟着结束（H3），日期编辑也是（I3）。
         if tagEditingID != nil, tagEditingID != model.expandedID {
             tagEditingID = nil
             tagPanel.hide()
+        }
+        if let editing = dateEditing, editing.id != model.expandedID {
+            dateEditing = nil
+            datePicker = nil
+            datePanel.hide()
         }
         // 标签行（H1、H3）：展开的那一行有标签时卡片高一行，胶囊换行时每行高一行；编辑时输入框跟在胶囊后面也占位置。
         let titles = model.expandedID.flatMap { id in model.rows.first { $0.id == id }?.tagTitles } ?? []

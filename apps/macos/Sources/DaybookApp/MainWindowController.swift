@@ -139,6 +139,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let self else { return true }
             return self.dispatcher.disabledReason(for: id, in: self.focusContext) == nil
         }
+        // I3：卡片里的日期输入框下面挂嵌入的 Jump Start（深色），选完写进库。
+        list.makeInlineDatePicker = { [weak self] ids, mode, close in
+            guard let self else { return DatePickerController(localizer: .system, mode: .when, today: .today()) { _ in } }
+            let picker = mode == .when ? self.makeWhenPicker(for: ids, embedded: true, close: close)
+                : self.makeDeadlinePicker(for: ids, embedded: true, close: close)
+            _ = picker.view
+            return picker
+        }
         sidebar.onError = { [weak self] in self?.report($0) }
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
@@ -374,7 +382,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
-    func makeWhenPicker(for ids: [TaskID]) -> DatePickerController {
+    /// 打字后换成建议行（I3）。`embedded`：放进卡片日期输入框的下拉列表（`close` 结束卡片里的编辑）。
+    func makeWhenPicker(for ids: [TaskID], embedded: Bool = false, close: (() -> Void)? = nil) -> DatePickerController {
         let hasDate = ids.contains { id in
             switch (try? store.task(id))?.when {
             case .on?, .someday?: true
@@ -382,9 +391,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             }
         }
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
-                                    preview: { [store] in try? store.parseDate($0) }) { [weak self] choice in
+                                    preview: { [store] in try? store.parseDate($0) },
+                                    suggest: { [store] in store.dateCandidates($0, deadline: false) },
+                                    embedded: embedded) { [weak self] choice in
             guard let self else { return }
-            self.closePopover()
+            if let close { close() } else { self.closePopover() }
             guard let choice else { return }
             self.apply(choice, toWhenOf: ids)
         }
@@ -396,6 +407,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             switch choice {
             case .when(let when): try store.setWhen(ids, when)
             case .text(let text): try store.jumpStart(ids, text: text)
+            // 建议行：规范文字交给核心的 Jump Start（带时间时同时设提醒），一次撤销。
+            case .suggestion(let c): try store.jumpStart(ids, text: c.text)
             case .reminder: pickReminder(for: ids); return
             case .deadline: return
             }
@@ -447,12 +460,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         present(picker, kind: .deadline, size: picker.preferredContentSize)
     }
 
-    /// 截止日弹窗：月历 + 已有截止日期时的「清除」。
-    func makeDeadlinePicker(for ids: [TaskID]) -> DatePickerController {
+    /// 截止日弹窗：输入框（I3）、月历 + 已有截止日期时的「清除」。打字后是建议行，不带时间。
+    func makeDeadlinePicker(for ids: [TaskID], embedded: Bool = false, close: (() -> Void)? = nil) -> DatePickerController {
         let hasDate = ids.contains { (try? store.task($0))?.deadline != nil }
-        return DatePickerController(localizer: localizer, mode: .deadline, today: store.today, hasDate: hasDate) { [weak self] choice in
+        return DatePickerController(localizer: localizer, mode: .deadline, today: store.today, hasDate: hasDate,
+                                    suggest: { [store] in store.dateCandidates($0, deadline: true) },
+                                    embedded: embedded) { [weak self] choice in
             guard let self else { return }
-            self.closePopover()
+            if let close { close() } else { self.closePopover() }
             guard case .deadline(let day)? = choice else { return }
             do {
                 try self.store.setDeadline(ids, day)
@@ -802,6 +817,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         popover.behavior = .transient
         popover.contentViewController = controller
         popover.contentSize = size
+        // Jump Start、截止日在 Things 里是深色的（浅色外观下也是，I3）。
+        if kind == .jumpStart || kind == .deadline { popover.appearance = NSAppearance(named: .darkAqua) }
         popover.delegate = PopoverCloser.shared
         PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
             if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
@@ -850,6 +867,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    var popoverControllerForTesting: NSViewController? { popover?.contentViewController }
     var tagEditorForTesting: TagEditorController? { popover?.contentViewController as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）

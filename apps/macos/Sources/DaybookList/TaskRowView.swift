@@ -89,6 +89,8 @@ protocol TaskCardDelegate: AnyObject {
     /// 新建标签并加上（一个撤销组）。
     func card(_ id: TaskID, didCreateTag title: String)
     func card(_ id: TaskID, didRemoveTag tag: String)
+    /// I3：日历图标、旗子、日期行：在卡片里原地编辑日期。返回 false 时（没有内嵌的日期选择）退回原来的命令。
+    func card(_ id: TaskID, didRequestDateEditing mode: DateFieldMode, from source: NSView) -> Bool
 }
 
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
@@ -180,6 +182,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private(set) var tagSuggestions = TagSuggestions()
     /// 下拉列表（控制器的，一个列表一个）。
     weak var tagPanel: TagSuggestionPanel?
+    /// When / 截止日输入框（I3）：编辑日期时出现，在那个图标或日期行的位置上。
+    let dateInput = DateInputBox()
+    /// 正在编辑哪个日期；nil 是没在编辑。
+    private(set) var dateEditMode: DateFieldMode?
+    /// 有没有 When、截止日那一行（configureDates 算的，编辑时那一行让给输入框）。
+    private var whenShown = false
+    private var deadlineShown = false
     /// 标签行 + 日期行，自上而下；底部和右下角的图标在同一行上。
     private let lowerStack = NSStackView()
     let moveButton = NSButton()
@@ -332,6 +341,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             row.removeButton.target = self
         }
         whenRow.removeButton.action = #selector(removeWhen)
+        dateInput.isHidden = true
         deadlineRow.removeButton.action = #selector(removeDeadline)
         dateStack.orientation = .vertical
         dateStack.alignment = .leading
@@ -703,29 +713,59 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             let spoken = reminder.map { "\(text)，\(L10n.format("row.reminder_spoken", $0))" } ?? text
             whenRow.show(symbol: symbolName, tint: tint, text: text, reminder: reminder,
                          spoken: L10n.format("card.open_when", spoken), removeLabel: L10n.format("card.remove_when", text))
-            whenRow.isHidden = false
+            whenShown = true
         case .someday:
             let text = L10n["view.someday"]
             whenRow.show(symbol: "archivebox.fill", tint: Theme.someday, text: text,
                          spoken: L10n.format("card.open_when", text), removeLabel: L10n.format("card.remove_when", text))
-            whenRow.isHidden = false
+            whenShown = true
         default:
-            whenRow.isHidden = true
+            whenShown = false
         }
         if let deadline = task?.deadline {
-            let date = RowFormat.cardDate(deadline)
+            // Things：「Deadline: Jan 19, 2026  70 days left」（I3）。
+            let date = RowFormat.deadlineDate(deadline)
             let text = L10n.format("card.deadline", date)
             let detail = RowFormat.daysLeft(until: deadline, today: today)
             deadlineRow.show(symbol: "flag.fill", tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
                              textColor: deadline <= today ? Theme.deadlineText : Theme.fg,
                              spoken: "\(L10n.format("card.open_deadline", date))，\(detail)",
                              removeLabel: L10n.format("card.remove_deadline", date))
-            deadlineRow.isHidden = false
+            deadlineShown = true
         } else {
-            deadlineRow.isHidden = true
+            deadlineShown = false
         }
-        addWhenButton.isHidden = !whenRow.isHidden
-        addDeadlineButton.isHidden = !deadlineRow.isHidden
+        layoutDateEditing()
+    }
+
+    /// 日期行、右下角图标和日期输入框按「有没有这个日期」「是不是在编辑它」摆好（I3）：
+    /// 输入框原地换掉那一行（有日期时）或那个图标（还没有日期时）。只摆视图，不动焦点。
+    private func layoutDateEditing() {
+        let mode = dateEditMode
+        whenRow.isHidden = !whenShown || mode == .when
+        deadlineRow.isHidden = !deadlineShown || mode == .deadline
+        addWhenButton.isHidden = whenShown || mode == .when
+        addDeadlineButton.isHidden = deadlineShown || mode == .deadline
+        if let stack = dateInput.superview as? NSStackView, stack.arrangedSubviews.contains(dateInput) {
+            stack.removeArrangedSubview(dateInput)
+        }
+        dateInput.removeFromSuperview()
+        dateInput.isHidden = mode == nil
+        guard let mode else { return }
+        switch (mode, mode == .when ? whenShown : deadlineShown) {
+        case (.when, true): dateStack.insertArrangedSubview(dateInput, at: 0)
+        case (.deadline, true): dateStack.insertArrangedSubview(dateInput, at: dateStack.arrangedSubviews.firstIndex(of: deadlineRow) ?? 1)
+        case (.when, false): iconBar.insertArrangedSubview(dateInput, at: iconBar.arrangedSubviews.firstIndex(of: addWhenButton) ?? 0)
+        case (.deadline, false):
+            iconBar.insertArrangedSubview(dateInput, at: iconBar.arrangedSubviews.firstIndex(of: addDeadlineButton) ?? iconBar.arrangedSubviews.count)
+        }
+    }
+
+    /// 开始 / 结束在卡片里编辑日期（控制器调，它记着状态，重载后还原）。换了模式时清空输入框。
+    func setDateEditing(_ mode: DateFieldMode?) {
+        if let mode, mode != dateEditMode || dateInput.isHidden { dateInput.configure(mode) }
+        dateEditMode = mode
+        layoutDateEditing()
     }
 
     /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了在卡片里编辑标签，右下角不再放标签图标；没有标签时放图标。
@@ -1129,6 +1169,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 点日期行：When 打开 Jump Start，截止日打开截止日选择（和右下角的图标同一条命令），弹窗挂在这一行下面。
     @objc private func dateRowPressed(_ sender: NSButton) {
         guard let command = sender.identifier?.rawValue, let row = sender.superview else { return }
+        // I3：日期行原地变成输入框（Things）；没有内嵌的日期选择时照旧发命令。
+        let mode: DateFieldMode = command == "deadline.set" ? .deadline : .when
+        if delegate?.card(rowID, didRequestDateEditing: mode, from: row) == true { return }
         delegate?.card(rowID, didRequestCommand: command, from: row)
     }
 
@@ -1144,6 +1187,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         } else if command == "tags.edit" {
             // 标签图标原地变成输入框（H3，Things），不弹窗。
             delegate?.card(rowID, didRequestTagEditingSelecting: nil, from: sender)
+        } else if command == "when.jump_start" || command == "deadline.set",
+                  delegate?.card(rowID, didRequestDateEditing: command == "deadline.set" ? .deadline : .when, from: sender) == true {
+            // 日历图标、旗子原地变成输入框（I3，Things），不弹窗。
         } else {
             delegate?.card(rowID, didRequestCommand: command, from: sender)
         }

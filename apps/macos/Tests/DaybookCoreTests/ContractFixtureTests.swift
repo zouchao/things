@@ -116,6 +116,10 @@ private final class Replayer {
                                                   capacity: (input["capacity"] as! NSNumber).uint64Value, pending: system)
                 try checkPlan(plan, step, at)
                 handToSystem(plan, accept: (input["accept"] as? NSNumber)?.intValue ?? .max)
+            } else if let input = step["date_candidates"] as? [String: Any] {
+                let list = try core.parseDateCandidates(text: input["text"] as! String, mode: input["mode"] as! String,
+                                                        dayFirst: input["day_first"] as? Bool ?? false)
+                checkCandidates(list.map(Self.json), step, at)
             } else if let mode = step["set_log_mode"] as? String {
                 try core.setLogMode(mode: mode)
             } else if let day = step["set_today"] as? String {
@@ -247,6 +251,26 @@ private final class Replayer {
             "tag_ids": r.tagIds,
             "checklist_done": r.checklistDone, "checklist_total": r.checklistTotal,
         ]
+    }
+
+    /// I3：候选的字段，和 Rust 重放器的 candidate_json 一致。
+    private static func json(_ c: FfiDateCandidate) -> [String: Any] {
+        ["when": c.when, "day": c.day ?? NSNull(), "time": c.time ?? NSNull(), "label": c.labelKind,
+         "text": c.text, "time_ignored": c.timeIgnored]
+    }
+
+    /// `expect` 逐个比较（个数相同），`expect_first` 只比较第一个列出的字段。
+    private func checkCandidates(_ got: [[String: Any]], _ step: [String: Any], _ at: String) {
+        func matches(_ want: [String: Any], _ got: [String: Any]) -> Bool {
+            want.allSatisfy { same(got[$0.key], $0.value) }
+        }
+        if let want = step["expect"] as? [[String: Any]] {
+            XCTAssertTrue(want.count == got.count && zip(want, got).allSatisfy(matches),
+                          "\(at): candidates \(got), expected \(want)")
+        }
+        if let want = step["expect_first"] as? [String: Any] {
+            XCTAssertTrue(got.first.map { matches(want, $0) } ?? false, "\(at): first candidate \(String(describing: got.first)), expected \(want)")
+        }
     }
 
     private func same(_ got: Any?, _ want: Any) -> Bool {

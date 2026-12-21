@@ -138,7 +138,8 @@ final class JumpStartPickerTests: XCTestCase {
         let picker = main.makeWhenPicker(for: [a])
         let w = host(picker)
         picker.typeForTesting("wed 8pm")
-        XCTAssertTrue(picker.previewText.contains("2026-12-23"), picker.previewText)
+        // I3：D2 的预览一行换成了建议行。
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "周三 12月23日 2026 20:00")
         key(#selector(NSResponder.insertNewline(_:)), in: w)
         XCTAssertEqual(try store.task(a).when, .on(LocalDay(year: 2026, month: 12, day: 23), evening: false))
         XCTAssertEqual(try store.reminderTime(of: a), "20:00")
@@ -247,7 +248,7 @@ final class JumpStartPickerTests: XCTestCase {
             XCTAssertNil(button(id, in: v), id)
         }
         XCTAssertEqual(button("jumpstart.day.2026-12-18", in: v)?.symbol, "star.fill", "today is a star here too")
-        XCTAssertNil(picker.view.subviews.first { $0 === picker.input }, "no text field")
+        // I3（Things）：截止日也有输入框（打「10w」），焦点在它上面；没有字时还是月历和清除。
         try XCTUnwrap(button("jumpstart.day.2026-12-22", in: v)).performClick(nil)
         XCTAssertEqual(try store.task(a).deadline, LocalDay(year: 2026, month: 12, day: 22))
 
@@ -255,7 +256,7 @@ final class JumpStartPickerTests: XCTestCase {
         let w = host(again)
         key(#selector(NSResponder.moveRight(_:)), in: w)
         key(#selector(NSResponder.insertNewline(_:)), in: w)
-        XCTAssertEqual(try store.task(a).deadline, LocalDay(year: 2026, month: 12, day: 19), "keys work without a text field")
+        XCTAssertEqual(try store.task(a).deadline, LocalDay(year: 2026, month: 12, day: 19), "with an empty field the keys walk the grid")
 
         let clear = main.makeDeadlinePicker(for: [a])
         try XCTUnwrap(button("jumpstart.clear", in: clear.view)).performClick(nil)
@@ -332,5 +333,148 @@ final class JumpStartScreenshot: XCTestCase {
             popover.close()
             host.close()
         }
+    }
+}
+
+/// I3：打字之后 Jump Start 的选项换成建议行（Things 的 natural-language-mac-sheet.jpg）：左边识别出的结果，右边灰字；
+/// 几种读法时几行（wed jul），↑↓ 选，回车写进库（经核心的 Jump Start，一次撤销）；截止日不带时间并说明；
+/// 有日期时清空输入框后还有「清除」；拼音组字时不算输入。
+@MainActor
+final class DateSuggestionPickerTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+    private let zh = Localizer(languages: ["zh-Hans"])
+
+    override func setUp() {
+        super.setUp()
+        L10n.current = zh
+    }
+
+    private func window(_ store: CoreTaskStore) -> MainWindowController {
+        MainWindowController(store: store, localizer: zh, dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                             defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!)
+    }
+
+    private func host(_ picker: DatePickerController) -> NSWindow {
+        let w = NSWindow(contentViewController: picker)
+        picker.focusInitialResponder()
+        return w
+    }
+
+    private func key(_ selector: Selector, in w: NSWindow) { w.firstResponder?.doCommand(by: selector) }
+
+    private func type(_ text: String, in w: NSWindow) throws {
+        let editor = try XCTUnwrap(w.firstResponder as? NSTextView)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    func testTypingReplacesTheChoicesWithSuggestionRows() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        XCTAssertFalse(picker.isShowingSuggestions, "no text: the Jump Start choices")
+        try type("10w", in: w)
+        XCTAssertTrue(picker.isShowingSuggestions)
+        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["10 周后"])
+        XCTAssertEqual(picker.suggestionTexts.map(\.detail), ["2027年2月26日 周五"])
+        XCTAssertEqual(picker.highlightedSuggestion, 0, "the first row is highlighted")
+        XCTAssertTrue(picker.isChoicesHidden, "today / evening / calendar are gone while typing")
+        key(#selector(NSResponder.insertNewline(_:)), in: w)
+        XCTAssertEqual(try store.task(a).when, .on(LocalDay(year: 2027, month: 2, day: 26), evening: false))
+        try store.undo()
+        XCTAssertEqual(try store.task(a).when, .inbox, "one undo step")
+    }
+
+    func testSeveralSuggestionsAndArrowsChoose() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        try type("wed jul", in: w)
+        XCTAssertEqual(picker.suggestionTexts.map(\.title),
+                       ["周三 7月7日 2027", "周三 7月14日 2027", "周三 7月21日 2027", "周三 7月28日 2027"])
+        key(#selector(NSResponder.moveDown(_:)), in: w)
+        key(#selector(NSResponder.moveDown(_:)), in: w)
+        XCTAssertEqual(picker.highlightedSuggestion, 2)
+        key(#selector(NSResponder.moveUp(_:)), in: w)
+        XCTAssertEqual(picker.highlightedSuggestion, 1)
+        for _ in 0..<6 { key(#selector(NSResponder.moveDown(_:)), in: w) }
+        XCTAssertEqual(picker.highlightedSuggestion, 3, "stops at the end")
+        key(#selector(NSResponder.insertNewline(_:)), in: w)
+        XCTAssertEqual(try store.task(a).when, .on(LocalDay(year: 2027, month: 7, day: 28), evening: false))
+    }
+
+    func testATimeBecomesTheReminder() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        try type("明天 9点", in: w)
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "明天 09:00")
+        key(#selector(NSResponder.insertNewline(_:)), in: w)
+        XCTAssertEqual(try store.task(a).when, .on(d.adding(days: 1), evening: false))
+        XCTAssertEqual(try store.reminderTime(of: a), "09:00")
+    }
+
+    func testDeadlineModeHasTheFieldAndIgnoresTimes() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeDeadlinePicker(for: [a])
+        let w = host(picker)
+        try type("tues 8am", in: w)
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "周二 12月22日 2026")
+        XCTAssertEqual(picker.suggestionTexts.first?.detail, "4 天后 · 截止日期不带时间")
+        key(#selector(NSResponder.insertNewline(_:)), in: w)
+        XCTAssertEqual(try store.task(a).deadline, LocalDay(year: 2026, month: 12, day: 22))
+        XCTAssertNil(try store.reminderTime(of: a), "a deadline sets no reminder")
+        if case .on = try store.task(a).when { XCTFail("a deadline sets no start date") }
+    }
+
+    func testNothingRecognizedSaysSoAndReturnDoesNothing() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        try type("banana", in: w)
+        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["没有识别出日期"])
+        XCTAssertNil(picker.highlightedSuggestion)
+        key(#selector(NSResponder.insertNewline(_:)), in: w)
+        XCTAssertEqual(try store.task(a).when, .inbox)
+    }
+
+    func testClearingTheTextBringsTheChoicesBackWithClear() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        try store.setWhen([a], .on(d.adding(days: 3), evening: false))
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        try type("t", in: w)
+        XCTAssertTrue(picker.isShowingSuggestions)
+        let editor = try XCTUnwrap(w.firstResponder as? NSTextView)
+        editor.selectAll(nil)
+        editor.deleteBackward(nil)
+        XCTAssertFalse(picker.isShowingSuggestions)
+        XCTAssertTrue(picker.hasClearRow)
+    }
+
+    func testPinyinBeingComposedIsNotInput() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        let w = host(picker)
+        let editor = try XCTUnwrap(w.firstResponder as? NSTextView)
+        editor.setMarkedText("mingtian", selectedRange: NSRange(location: 8, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: picker.input))
+        XCTAssertFalse(picker.isShowingSuggestions, "marked pinyin is not text")
+        editor.insertText("明天", replacementRange: editor.markedRange())
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "明天")
     }
 }

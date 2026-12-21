@@ -384,7 +384,8 @@ final class ThingsRowTests: XCTestCase {
         XCTAssertTrue(when.containsAttachments, "a small bell before it")
         XCTAssertEqual(card.whenRow.button.accessibilityLabel(), "更改计划日期 周二 12月22日，提醒 19:00")
         XCTAssertFalse(card.deadlineRow.isHidden)
-        XCTAssertEqual(card.deadlineRow.button.title.trimmingCharacters(in: .whitespaces), "截止：周五 12月25日")
+        XCTAssertEqual(card.deadlineRow.button.title.trimmingCharacters(in: .whitespaces), "截止：2026年12月25日",
+                       "I3: the deadline row is written like Things (Deadline: Jan 19, 2026)")
         XCTAssertEqual(card.deadlineRow.detailLabel.stringValue, "还剩 7 天")
         // 两行在底部、上下排列，左边和备注文字对齐；右下角只剩没设置的图标
         let whenFrame = frame(card.whenRow, in: card)

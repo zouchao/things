@@ -8,6 +8,7 @@ pub(crate) static LEXICON: Lexicon = Lexicon {
     locale: "en",
     matchers: &[day_word as Matcher, month_day, relative, time],
     anytime: &["anytime"],
+    tokens: &[candidate_tokens],
 };
 
 const WORDS: [(&str, DayRef); 4] = [
@@ -104,7 +105,7 @@ fn day_word(text: &str, pos: usize) -> Option<Hit> {
 }
 
 /// [on] dec 5 / december 25th。
-fn month_day(text: &str, pos: usize) -> Option<Hit> {
+pub(crate) fn month_day(text: &str, pos: usize) -> Option<Hit> {
     let at = pos + connector(text, pos, &["on"]);
     let word = word_at(text, at)?;
     let month = MONTHS.iter().position(|m| prefix_of(word, m))? as i64 + 1;
@@ -154,7 +155,7 @@ fn relative(text: &str, pos: usize) -> Option<Hit> {
 }
 
 /// [at] 8pm / 8 pm / 8:30am / 12am。
-fn time(text: &str, pos: usize) -> Option<Hit> {
+pub(crate) fn time(text: &str, pos: usize) -> Option<Hit> {
     let mut at = pos + connector(text, pos, &["at"]);
     let (hour, n) = digits_at(text, at)?;
     if n > 2 {
@@ -209,4 +210,126 @@ fn time(text: &str, pos: usize) -> Option<Hit> {
             bare: false,
         },
     })
+}
+
+// ---- When / 截止日输入框的记号（I3，见 candidates.rs）----
+
+use super::candidates::{ends_at, time_tok, OffsetUnit, Tok, WordKind};
+
+/// 记号表，按建议的先后：词、星期、月份，再是连接词和单位。
+const TOKENS: &[(&str, Tok)] = &[
+    ("today", Tok::Word(WordKind::Today)),
+    ("tomorrow", Tok::Word(WordKind::Tomorrow)),
+    ("tonight", Tok::Word(WordKind::Evening)),
+    ("someday", Tok::Word(WordKind::Someday)),
+    ("anytime", Tok::Word(WordKind::Anytime)),
+    ("next", Tok::Next),
+    ("in", Tok::In),
+    ("from", Tok::From),
+    ("after", Tok::From),
+    ("last", Tok::Last),
+    ("on", Tok::Filler),
+    ("at", Tok::Filler),
+    ("the", Tok::Filler),
+    ("of", Tok::Filler),
+    ("week", Tok::WeekWord),
+    ("weeks", Tok::WeekWord),
+    ("w", Tok::Unit(OffsetUnit::Week)),
+    ("wk", Tok::Unit(OffsetUnit::Week)),
+    ("wks", Tok::Unit(OffsetUnit::Week)),
+    ("d", Tok::Unit(OffsetUnit::Day)),
+    ("day", Tok::Unit(OffsetUnit::Day)),
+    ("days", Tok::Unit(OffsetUnit::Day)),
+    ("mo", Tok::Unit(OffsetUnit::Month)),
+    ("month", Tok::Unit(OffsetUnit::Month)),
+    ("months", Tok::Unit(OffsetUnit::Month)),
+    ("y", Tok::Unit(OffsetUnit::Year)),
+    ("yr", Tok::Unit(OffsetUnit::Year)),
+    ("year", Tok::Unit(OffsetUnit::Year)),
+    ("years", Tok::Unit(OffsetUnit::Year)),
+    ("first", Tok::Ordinal(1)),
+    ("second", Tok::Ordinal(2)),
+    ("third", Tok::Ordinal(3)),
+    ("fourth", Tok::Ordinal(4)),
+    ("fifth", Tok::Ordinal(5)),
+];
+
+fn candidate_tokens(text: &str, pos: usize) -> Vec<(usize, Tok)> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    if b[pos].is_ascii_digit() {
+        out.extend(time_tok(time(text, pos)));
+        // 3rd、9th
+        let n = b[pos..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let end = pos + n + 2;
+        if n <= 2
+            && (pos == 0 || !b[pos - 1].is_ascii_digit())
+            && end <= text.len()
+            && text
+                .get(pos + n..end)
+                .is_some_and(|s| ["st", "nd", "rd", "th"].contains(&s))
+            && b.get(end).is_none_or(|c| !c.is_ascii_alphanumeric())
+        {
+            if let Ok(v) = text[pos..pos + n].parse() {
+                out.push((n + 2, Tok::Ordinal(v)));
+            }
+        }
+        return out;
+    }
+    if !b[pos].is_ascii_alphabetic() || (pos > 0 && b[pos - 1].is_ascii_alphabetic()) {
+        return out;
+    }
+    out.extend(time_tok(time(text, pos)));
+    let n = b[pos..]
+        .iter()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .count();
+    let word = &text[pos..pos + n];
+    // 边输入边给：最后一个词可以只是前缀，哪怕只有一个字母。
+    let at_end = ends_at(text, pos + n);
+    // 「some」在句中是常用词，只有在最后时才当 someday 的前缀。
+    let matches = |full: &str| {
+        word == full || (full.starts_with(word) && (at_end || (word.len() >= 3 && word != "some")))
+    };
+    let mut push = |tok: Tok| {
+        if !out.iter().any(|(_, t)| *t == tok) {
+            out.push((n, tok));
+        }
+    };
+    for (full, tok) in &TOKENS[..5] {
+        if matches(full) {
+            push(*tok);
+        }
+    }
+    for (i, full) in WEEKDAYS.iter().enumerate() {
+        if matches(full) {
+            push(Tok::Weekday {
+                weekday: i as i64 + 1,
+                next: false,
+            });
+        }
+    }
+    for (i, full) in MONTHS.iter().enumerate() {
+        // 月份至少两个字母：「17d」是 17 天，不是 12 月 17 日。
+        if matches(full) && word.len() >= 2 {
+            push(Tok::Month(i as i64 + 1));
+        }
+    }
+    for (full, tok) in &TOKENS[5..] {
+        // 连接词和单位：单位的缩写（d、w、mo、y）只认整个词，其余可以是前缀。
+        if word == *full || (at_end && full.len() > 2 && full.starts_with(word)) {
+            push(*tok);
+        }
+    }
+    // 整个词就是它的读法排在前缀的读法前面：「17d」是 17 天，不是 12 月 17 日。
+    out.sort_by_key(|(_, tok)| !exact(word, *tok));
+    out
+}
+
+fn exact(word: &str, tok: Tok) -> bool {
+    match tok {
+        Tok::Weekday { weekday, .. } => WEEKDAYS[weekday as usize - 1] == word,
+        Tok::Month(m) => MONTHS[m as usize - 1] == word,
+        tok => TOKENS.iter().any(|(w, t)| *w == word && *t == tok),
+    }
 }

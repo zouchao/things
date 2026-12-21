@@ -109,6 +109,11 @@ extension RecordingTaskStore: TagEditing {
     public func createTag(_ title: String, on ids: [TaskID]) throws -> String { try base.createTag(title, on: ids) }
 }
 
+extension RecordingTaskStore: DateEntering {
+    public func dateCandidates(_ text: String, deadline: Bool) -> [DateCandidate] { base.dateCandidates(text, deadline: deadline) }
+    public func jumpStart(_ ids: [TaskID], text: String) throws { try base.jumpStart(ids, text: text) }
+}
+
 extension RecordingTaskStore: TargetMoving {
     @discardableResult
     public func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String? { try base.move(ids, toTarget: target) }

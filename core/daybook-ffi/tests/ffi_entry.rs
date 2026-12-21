@@ -246,3 +246,30 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
     let err = daybook_ffi::send_ipc(socket, "daybook://show?view=today".into()).unwrap_err();
     assert_eq!(code(err), "not_running");
 }
+
+/// I3：When / 截止日输入框的候选，只验证类型转换。
+#[test]
+fn date_candidates_cross_the_ffi() {
+    let core = core();
+    let list = core
+        .parse_date_candidates("10w".into(), "when".into(), false)
+        .unwrap();
+    assert_eq!(list[0].when, "on");
+    assert_eq!(list[0].day.as_deref(), Some("2027-02-26"));
+    assert_eq!(list[0].label_kind, "offset");
+    assert_eq!(list[0].offset_count, Some(10));
+    assert_eq!(list[0].offset_unit.as_deref(), Some("week"));
+    let list = core
+        .parse_date_candidates("tues 8am".into(), "deadline".into(), false)
+        .unwrap();
+    assert_eq!(list[0].time, None);
+    assert!(list[0].time_ignored);
+    let list = core
+        .parse_date_candidates("10-3".into(), "when".into(), true)
+        .unwrap();
+    assert_eq!(list[0].day.as_deref(), Some("2027-03-10"));
+    let err = core
+        .parse_date_candidates("tod".into(), "later".into(), false)
+        .unwrap_err();
+    assert_eq!(code(err), "invalid_argument");
+}

@@ -1,0 +1,602 @@
+{
+  "name": "date_candidates",
+  "description": "I3 契约样例：When / 截止日输入框的候选（Things 自然语言表的每一条，英文和中文）。D = 2026-12-18（星期五）。步骤 date_candidates 给 text、mode（when / deadline）、day_first；expect 逐个比较 when / day / time / label（label 是 label_kind），expect_first 只比较第一个的列出字段（含 text、time_ignored）。最后几步：候选的 text 交给 when.jump_start，一条命令、一次撤销。",
+  "clock": {
+    "day": "2026-12-18",
+    "time": "09:00"
+  },
+  "steps": [
+    {
+      "date_candidates": {
+        "text": "tod",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": null,
+          "label": "today"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "tom",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect_first": {
+        "when": "on",
+        "day": "2026-12-19",
+        "time": null,
+        "label": "tomorrow",
+        "text": "2026-12-19"
+      }
+    },
+    {
+      "date_candidates": {
+        "text": "10-3",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-10-03",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "10-3",
+        "mode": "when",
+        "day_first": true
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-03-10",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "10-3 9",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-10-03",
+          "time": "09:00",
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-10-03",
+          "time": "21:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "2p",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "14:00",
+          "label": "today"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17d",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-01-04",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3w",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-01-08",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "2mo",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-02-18",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "1y",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-12-18",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17d from jul9",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-26",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "jul9 + 17d",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-26",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "wed jul",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-07",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-07-14",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-07-21",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-07-28",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3rd wed jul",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-21",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3rd wed jul 2028",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2028-07-19",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "last fri jul",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-30",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "in 10 weeks",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-02-26",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "next week",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-21",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "tues 8am",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect_first": {
+        "when": "on",
+        "day": "2026-12-22",
+        "time": "08:00",
+        "label": "date",
+        "text": "2026-12-22 08:00",
+        "time_ignored": false
+      }
+    },
+    {
+      "date_candidates": {
+        "text": "tues 8am",
+        "mode": "deadline",
+        "day_first": false
+      },
+      "expect_first": {
+        "when": "on",
+        "day": "2026-12-22",
+        "time": null,
+        "label": "date",
+        "text": "2026-12-22",
+        "time_ignored": true
+      }
+    },
+    {
+      "date_candidates": {
+        "text": "今天",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": null,
+          "label": "today"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "明天 9点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "09:00",
+          "label": "tomorrow"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "下午2点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "14:00",
+          "label": "today"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17天后",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-01-04",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3周后",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-01-08",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "2个月后",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-02-18",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "1年后",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-12-18",
+          "time": null,
+          "label": "offset"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "下周",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-21",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "周三",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-23",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-30",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-01-06",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2027-01-13",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "下周三",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-23",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "7月第三个周三",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-21",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "7月最后一个周五",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-07-30",
+          "time": null,
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "tonight",
+        "mode": "deadline",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": null,
+          "label": "today"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "someday",
+        "mode": "deadline",
+        "day_first": false
+      },
+      "expect": []
+    },
+    {
+      "date_candidates": {
+        "text": "banana",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": []
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "Book flights"
+      },
+      "save_created_as": "a"
+    },
+    {
+      "do": {
+        "command": "when.jump_start",
+        "ids": [
+          "$a"
+        ],
+        "text": "2027-10-03 21:00"
+      },
+      "expect_change": {
+        "ids": [
+          "$a"
+        ],
+        "views": [
+          "inbox",
+          "upcoming"
+        ]
+      }
+    },
+    {
+      "item": "$a",
+      "expect_item": {
+        "start_date": "2027-10-03",
+        "reminder_time": "21:00"
+      }
+    },
+    {
+      "expect_history": {
+        "can_undo": true,
+        "can_redo": false,
+        "undo_label": "when.jump_start",
+        "redo_label": null
+      }
+    }
+  ]
+}
