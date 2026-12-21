@@ -5,9 +5,9 @@
 mod support;
 
 use daybook_core::{
-    Command, Core, CreateTarget, ErrorCode, ItemRow, ItemStatus, ListKey, LogMode, ManualClock,
-    RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind, SystemEvent, View, ViewKey, When,
-    WhenInput,
+    Command, ContainerKind, Core, CreateTarget, ErrorCode, ItemRow, ItemStatus, ListKey, LogMode,
+    ManualClock, RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind, SystemEvent, View,
+    ViewKey, When, WhenInput,
 };
 use support::*;
 
@@ -1092,4 +1092,144 @@ fn dayclock_generation_is_not_an_undo_step_and_is_searchable() {
         .search("独特标题甲乙", daybook_core::SearchScope::QuickFind)
         .unwrap();
     assert!(hits.iter().any(|h| h.id == made[0]));
+}
+
+// ---------- I4：「重复」列表（Quick Find 的 repeating，Things 的 Repeating 列表） ----------
+
+fn next_appear(r: &ItemRow) -> Option<String> {
+    r.repeat.as_ref().and_then(|x| x.next_appear.clone())
+}
+
+/// 分组像随时：先是不属于领域和项目的模板，再按侧栏顺序的领域、项目；组内按下一次出现排序；
+/// 暂停的和等待中的（完成后模式等当前副本完成）在最后的「已暂停」组。
+#[test]
+fn the_repeating_list_groups_like_anytime_orders_by_next_occurrence_and_puts_paused_last() {
+    let (core, _clock) = at("2026-12-21"); // 周一
+    let family = area(&core, "家庭");
+    let work = project(&core, "工作");
+    let loose_late = anytime(&core, "交房租");
+    let loose_soon = anytime(&core, "倒垃圾");
+    let checkup = new_in(&core, "体检", CreateTarget::Area(family.clone()));
+    let passport = new_in(&core, "换护照", CreateTarget::Area(family.clone()));
+    let recap = new_in(&core, "写月报", CreateTarget::Project(work.clone()));
+    let paused = anytime(&core, "浇花");
+    let waiting = anytime(&core, "理发");
+    let plain = anytime(&core, "不重复");
+    set_repeat(&core, &loose_late, schedule("FREQ=MONTHLY;BYMONTHDAY=1"));
+    set_repeat(&core, &loose_soon, schedule("FREQ=WEEKLY;BYDAY=TH"));
+    set_repeat(
+        &core,
+        &checkup,
+        schedule("FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=2"),
+    );
+    set_repeat(&core, &passport, schedule("FREQ=MONTHLY;BYMONTHDAY=9"));
+    let mut lead = schedule("FREQ=MONTHLY;BYMONTHDAY=15");
+    lead.lead_days = Some(10);
+    set_repeat(&core, &recap, lead);
+    set_repeat(&core, &paused, schedule("FREQ=DAILY"));
+    run(
+        &core,
+        Command::PauseRepeat {
+            ids: vec![paused.clone()],
+        },
+    );
+    set_repeat(&core, &waiting, after_completion("FREQ=WEEKLY"));
+
+    let list = core.repeating_list().unwrap();
+    let shape: Vec<(SectionKind, Vec<String>)> = list
+        .sections
+        .iter()
+        .map(|s| {
+            (
+                s.kind.clone(),
+                s.rows.iter().map(|r| r.title.clone()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            (SectionKind::Plain, vec!["倒垃圾".into(), "交房租".into()]),
+            (
+                SectionKind::Container {
+                    kind: ContainerKind::Project,
+                    id: work.clone(),
+                    title: "工作".into()
+                },
+                vec!["写月报".into()]
+            ),
+            (
+                SectionKind::Container {
+                    kind: ContainerKind::Area,
+                    id: family.clone(),
+                    title: "家庭".into()
+                },
+                vec!["换护照".into(), "体检".into()]
+            ),
+            (SectionKind::Paused, vec!["浇花".into(), "理发".into()]),
+        ],
+        "plain, then groups in sidebar order (loose projects before areas), paused last"
+    );
+    let rows: Vec<&ItemRow> = list.rows().collect();
+    assert!(rows.iter().all(|r| r.id != plain), "only templates");
+    assert!(rows
+        .iter()
+        .all(|r| r.repeat.as_ref().unwrap().kind == RepeatKind::Template));
+    let by_title = |t: &str| rows.iter().find(|r| r.title == t).unwrap();
+    assert_eq!(
+        next_appear(by_title("倒垃圾")).as_deref(),
+        Some("2026-12-24")
+    );
+    assert_eq!(
+        next_appear(by_title("交房租")).as_deref(),
+        Some("2027-01-01")
+    );
+    // 提前 10 天：15 日截止，5 日出现；12 月 15 日已过，下一次是 1 月 5 日。
+    assert_eq!(
+        next_appear(by_title("写月报")).as_deref(),
+        Some("2027-01-05")
+    );
+    assert_eq!(
+        next_appear(by_title("换护照")).as_deref(),
+        Some("2027-01-09")
+    );
+    assert_eq!(next_appear(by_title("体检")).as_deref(), Some("2027-09-02"));
+    // 完成后模式：首份今天就出现了，没有排好的下一次。
+    assert_eq!(next_appear(by_title("理发")), None);
+}
+
+/// 落实过的期次（提前完成）不再是「下一次」；模板回收后不在列表里；停止后也不在。
+#[test]
+fn the_next_occurrence_skips_consumed_keys_and_trashed_or_stopped_templates_leave_the_list() {
+    let (core, _clock) = at("2026-12-21");
+    let a = anytime(&core, "周会");
+    let b = anytime(&core, "月报");
+    let c = anytime(&core, "复盘");
+    set_repeat(&core, &a, schedule("FREQ=WEEKLY;BYDAY=TH"));
+    set_repeat(&core, &b, schedule("FREQ=MONTHLY;BYMONTHDAY=1"));
+    set_repeat(&core, &c, schedule("FREQ=MONTHLY;BYMONTHDAY=2"));
+    run(
+        &core,
+        Command::CompleteOccurrence {
+            id: a.clone(),
+            date: "2026-12-24".into(),
+        },
+    );
+    let list = core.repeating_list().unwrap();
+    let weekly = list.rows().find(|r| r.id == a).unwrap();
+    assert_eq!(next_appear(weekly).as_deref(), Some("2026-12-31"));
+    delete(&core, &[&b]);
+    run(
+        &core,
+        Command::StopRepeat {
+            ids: vec![c.clone()],
+        },
+    );
+    let ids: Vec<String> = core
+        .repeating_list()
+        .unwrap()
+        .rows()
+        .map(|r| r.id.clone())
+        .collect();
+    assert_eq!(ids, vec![a]);
 }

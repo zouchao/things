@@ -135,6 +135,8 @@ pub struct FfiItemRow {
     /// 项目行的进度（H2，只追加）：未完成 / 已完成的任务，不含已取消的；任务行是 0。
     pub project_open: u64,
     pub project_completed: u64,
+    /// 模板的下一次出现日（I4，只追加）：只在 `repeating_list` 里有值，「重复」列表行首的灰色日期。
+    pub next_appear: Option<String>,
 }
 
 impl From<ItemRow> for FfiItemRow {
@@ -150,7 +152,8 @@ impl From<ItemRow> for FfiItemRow {
             repeat_kind: repeat.as_ref().map(|x| x.kind.as_str().into()),
             repeat_rule_id: repeat.as_ref().map(|x| x.rule_id.clone()),
             repeat_template_id: repeat.as_ref().map(|x| x.template_id.clone()),
-            occurrence_date: repeat.and_then(|x| x.occurrence_date),
+            occurrence_date: repeat.as_ref().and_then(|x| x.occurrence_date.clone()),
+            next_appear: repeat.and_then(|x| x.next_appear),
             id: r.id,
             kind: r.kind,
             title: r.title,
@@ -181,7 +184,7 @@ impl From<ItemRow> for FfiItemRow {
 }
 
 /// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
-/// `area` / `project`；`date` 用于 day、month（该月 1 日）、closed_on。
+/// `area` / `project` / `paused`（「重复」列表最后的已暂停组）；`date` 用于 day、month（该月 1 日）、closed_on。
 /// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSection {
@@ -204,6 +207,7 @@ impl From<Section> for FfiSection {
             SectionKind::Month(d) => ("month", Some(d), None, None),
             SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
             SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
+            SectionKind::Paused => ("paused", None, None, None),
             SectionKind::Container { kind, id, title } => {
                 (container_id, container_title) = (Some(id), Some(title));
                 let kind = match kind {
@@ -1318,6 +1322,13 @@ impl DaybookCore {
     pub fn repeat_templates(&self) -> Result<Vec<FfiItemRow>, FfiError> {
         let rows = self.core.lock().expect("core lock").repeat_templates()?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 「重复」列表（I4）：模板按领域、项目分组，组内按下一次出现日；暂停和等待中的在最后的
+    /// `paused` 组。行的 `next_appear` 是下一次出现日。
+    pub fn repeating_list(&self) -> Result<Vec<FfiSection>, FfiError> {
+        let result = self.core.lock().expect("core lock").repeating_list()?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
     }
 
     /// RepeatPicker 实时预览：固定日程最多 4 次；完成后模式一次（今天完成 → 下次）。

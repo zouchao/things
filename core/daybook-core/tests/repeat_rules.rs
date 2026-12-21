@@ -205,3 +205,124 @@ fn a_series_that_never_occurs_stops_instead_of_looping() {
     // 真正永远不出现的：UNTIL 早于锚点。
     assert!(dates("FREQ=DAILY;UNTIL=20261201", "2026-12-18", 3).is_empty());
 }
+
+// ---------- I4：Things 的日期规则列表（「＋」添加多条，每月第三个周二，每年 3月15日） ----------
+
+/// 每月第 N 个星期几（Things：every 3rd Tuesday）。
+#[test]
+fn every_third_tuesday_of_the_month() {
+    assert_eq!(
+        dates("FREQ=MONTHLY;BYDAY=3TU", "2026-12-01", 3),
+        ["2026-12-15", "2027-01-19", "2027-02-16"]
+    );
+}
+
+/// 每月最后一个工作日 / 第一个周末日：星期几的集合加 BYSETPOS（RFC 5545）。
+#[test]
+fn last_weekday_and_first_weekend_day_of_the_month() {
+    assert_eq!(
+        dates(
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+            "2026-12-01",
+            3
+        ),
+        ["2026-12-31", "2027-01-29", "2027-02-26"]
+    );
+    assert_eq!(
+        dates("FREQ=MONTHLY;BYDAY=SA,SU;BYSETPOS=1", "2026-12-01", 3),
+        ["2026-12-05", "2027-01-02", "2027-02-06"]
+    );
+}
+
+/// 每年的某月某日、某月第 N 个星期几。
+#[test]
+fn yearly_on_a_month_and_day_or_an_nth_weekday() {
+    assert_eq!(
+        dates("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15", "2026-12-21", 3),
+        ["2027-03-15", "2028-03-15", "2029-03-15"]
+    );
+    // 11 月第 4 个周四。
+    assert_eq!(
+        dates("FREQ=YEARLY;BYMONTH=11;BYDAY=4TH", "2026-01-01", 3),
+        ["2026-11-26", "2027-11-25", "2028-11-23"]
+    );
+    // 每年 2 月 29 日：非闰年落到 28 日（和锚点回落一致）。
+    assert_eq!(
+        dates("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "2027-01-01", 2),
+        ["2027-02-28", "2028-02-29"]
+    );
+}
+
+/// 「＋」加的几条日期规则：每行一条 RRULE，共用频率和间隔，日期取并集、去重、升序。
+#[test]
+fn several_day_rules_are_a_union() {
+    assert_eq!(
+        dates(
+            "FREQ=MONTHLY;BYDAY=3TU\nFREQ=MONTHLY;BYMONTHDAY=1,15",
+            "2026-12-01",
+            6
+        ),
+        [
+            "2026-12-01",
+            "2026-12-15",
+            "2027-01-01",
+            "2027-01-15",
+            "2027-01-19",
+            "2027-02-01"
+        ]
+    );
+    // 两条规则落在同一天只算一次（2027-06-15 是第三个周二）。
+    assert_eq!(
+        after(
+            "FREQ=MONTHLY;BYDAY=3TU\nFREQ=MONTHLY;BYMONTHDAY=15",
+            "2026-12-01",
+            "2027-06-01",
+            2
+        ),
+        ["2027-06-15", "2027-07-15"]
+    );
+    assert_eq!(
+        dates(
+            "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=15\nFREQ=YEARLY;BYMONTH=9;BYMONTHDAY=1",
+            "2026-12-21",
+            3
+        ),
+        ["2027-03-15", "2027-09-01", "2028-03-15"]
+    );
+    // UNTIL、COUNT 作用于并集。
+    assert_eq!(
+        dates(
+            "FREQ=MONTHLY;BYMONTHDAY=1;COUNT=3\nFREQ=MONTHLY;BYMONTHDAY=15",
+            "2026-12-01",
+            10
+        ),
+        ["2026-12-01", "2026-12-15", "2027-01-01"]
+    );
+}
+
+#[test]
+fn invalid_day_rules_are_rejected() {
+    for bad in [
+        // 几行的频率或间隔不同
+        "FREQ=MONTHLY;BYMONTHDAY=1\nFREQ=WEEKLY",
+        "FREQ=MONTHLY;BYMONTHDAY=1\nFREQ=MONTHLY;INTERVAL=2;BYMONTHDAY=2",
+        // 几行的 UNTIL 不同
+        "FREQ=DAILY;UNTIL=20270101\nFREQ=DAILY;UNTIL=20270102",
+        // BYSETPOS 只配星期几的集合
+        "FREQ=MONTHLY;BYSETPOS=1",
+        "FREQ=MONTHLY;BYMONTHDAY=1;BYSETPOS=1",
+        "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=0",
+        "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6",
+        "FREQ=WEEKLY;BYDAY=MO;BYSETPOS=1",
+        // BYMONTH 只用于每年；每年的星期几、日子要指明月份
+        "FREQ=MONTHLY;BYMONTH=3",
+        "FREQ=YEARLY;BYMONTH=13",
+        "FREQ=YEARLY;BYMONTHDAY=15",
+        "FREQ=YEARLY;BYDAY=4TH",
+        "",
+        "\n",
+    ] {
+        let err = repeat_dates(bad, "2026-12-18", None, 1).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::InvalidArgument, "{bad:?}");
+    }
+}

@@ -263,6 +263,8 @@ pub enum SectionKind {
         id: String,
         title: String,
     },
+    /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
+    Paused,
 }
 
 /// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
