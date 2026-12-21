@@ -115,14 +115,17 @@ final class CardTagsTests: XCTestCase {
         let c = controller(store)
         var requested: [String] = []
         var anchor: NSRect?
+        var source: NSView?
         c.onRequestCommand = { command in
             requested.append(command)
+            source = c.lastCommandSource?.view
             anchor = c.anchorRect(for: command)?.1
         }
         c.expandCard(a)
         let cell = try card(c, a)
         cell.cardTagRow.performClick(nil)
         XCTAssertEqual(requested, ["tags.edit"], "the same command as ⇧⌘T")
+        XCTAssertTrue(source === cell.cardTagRow, "the click comes from the pill row")
         XCTAssertEqual(anchor, cell.cardTagRow.convert(cell.cardTagRow.bounds, to: c.tableForTesting), "hangs below the pill row")
 
         // 从键盘（⇧⌘T）对打开的卡片：也挂在标签行上。
