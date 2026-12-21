@@ -235,6 +235,10 @@ pub struct ItemRow {
     /// 任务行的「2/5」：已勾选的清单项 / 全部清单项（T15）。
     pub checklist_done: usize,
     pub checklist_total: usize,
+    /// 项目行的进度（H2，某天里的项目行画饼图）：未完成 / 已完成的任务，不含已取消、回收的。
+    /// 和侧边栏的 `ProjectRow` 同一个口径；任务行都是 0。
+    pub project_open: usize,
+    pub project_completed: usize,
 }
 
 /// 列表里的分组。

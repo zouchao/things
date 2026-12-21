@@ -461,6 +461,40 @@ fn sidebar_counts_today_items_due_today_or_overdue() {
     );
 }
 
+/// H2：项目作为一行出现（某天里休眠的项目）时带上进度，和侧边栏的进度环同一个口径：
+/// 不含已取消、回收的任务；任务行的这两个数是 0。
+#[test]
+fn project_rows_carry_their_progress() {
+    let (core, _) = core();
+    let p = project(&core, "以后的项目");
+    let a = new_in(&core, "a", CreateTarget::Project(p.clone()));
+    let b = new_in(&core, "b", CreateTarget::Project(p.clone()));
+    let c = new_in(&core, "c", CreateTarget::Project(p.clone()));
+    let _d = new_in(&core, "d", CreateTarget::Project(p.clone()));
+    let e = new_in(&core, "e", CreateTarget::Project(p.clone()));
+    complete(&core, &[&a]);
+    cancel(&core, &[&b]);
+    run(
+        &core,
+        Command::Delete {
+            ids: vec![e.clone()],
+        },
+    );
+    set_when(&core, &[&p], WhenInput::Someday);
+    let rows = core.view(&ViewKey::System(Someday)).unwrap();
+    let row = rows
+        .rows()
+        .find(|r| r.id == p)
+        .expect("dormant project row in Someday");
+    assert_eq!(
+        (row.project_completed, row.project_open),
+        (1, 2),
+        "c and d open, a done; b canceled, e trashed"
+    );
+    let task = core.item(&c).unwrap();
+    assert_eq!((task.project_completed, task.project_open), (0, 0));
+}
+
 #[test]
 fn project_view_groups_by_heading_in_heading_order() {
     let (core, _) = core();

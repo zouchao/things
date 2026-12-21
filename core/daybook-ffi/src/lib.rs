@@ -132,6 +132,9 @@ pub struct FfiItemRow {
     /// 任务行的「2/5」。
     pub checklist_done: u64,
     pub checklist_total: u64,
+    /// 项目行的进度（H2，只追加）：未完成 / 已完成的任务，不含已取消的；任务行是 0。
+    pub project_open: u64,
+    pub project_completed: u64,
 }
 
 impl From<ItemRow> for FfiItemRow {
@@ -171,6 +174,8 @@ impl From<ItemRow> for FfiItemRow {
             tag_ids: r.tag_ids,
             checklist_done: r.checklist_done as u64,
             checklist_total: r.checklist_total as u64,
+            project_open: r.project_open as u64,
+            project_completed: r.project_completed as u64,
         }
     }
 }

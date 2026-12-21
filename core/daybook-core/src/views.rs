@@ -245,7 +245,13 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
          WHERE it.item_id = i.id AND it.deleted_at IS NULL AND t.deleted_at IS NULL),
        (SELECT COUNT(*) FROM checklist_items c WHERE c.item_id = i.id AND c.deleted_at IS NULL),
        (SELECT COUNT(*) FROM checklist_items c
-         WHERE c.item_id = i.id AND c.deleted_at IS NULL AND c.done = 1)
+         WHERE c.item_id = i.id AND c.deleted_at IS NULL AND c.done = 1),
+       CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
+         WHERE k.project_id = i.id AND k.status = 'open' AND k.trashed_at IS NULL
+           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
+       CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
+         WHERE k.project_id = i.id AND k.status = 'completed' AND k.trashed_at IS NULL
+           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -310,6 +316,8 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
                 .unwrap_or_default(),
             checklist_total: r.get::<_, i64>(35)? as usize,
             checklist_done: r.get::<_, i64>(36)? as usize,
+            project_open: r.get::<_, i64>(37)? as usize,
+            project_completed: r.get::<_, i64>(38)? as usize,
         },
         deleted: r.get(16)?,
         template,
