@@ -938,9 +938,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 没有清单项、也没点过清单图标：不留清单的高度（清单不显示）。
         let n = count.flatMap { checklistRowsToShow($0) }
         let dates = model.expandedID.map { TaskCellView.dateRows(for: tasks[$0]) } ?? 0
-        guard model.expandedChecklistRows != n || model.expandedDateRows != dates else { return }
+        // 标签行（H1）：展开的那一行有标签时卡片高一行；标签改了（标签编辑）跟着变。
+        let tags = model.expandedID.map { id in model.rows.first { $0.id == id }?.tagTitles.isEmpty == false } ?? false
+        guard model.expandedChecklistRows != n || model.expandedDateRows != dates || model.expandedTagRow != tags else { return }
         model.expandedChecklistRows = n
         model.expandedDateRows = dates
+        model.expandedTagRow = tags
         if let row = expandedRowIndex { table.noteHeightOfRows(withIndexesChanged: [row]) }
     }
 
@@ -952,7 +955,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
 /// 卡片里弹窗可以挂的地方（E2）。只读卡片已有的视图，不改卡片本身。
 extension TaskCellView {
-    /// 右下角按命令 ID 标识的图标（when.jump_start、tags.edit、deadline.set）。
+    /// 右下角按命令 ID 标识的图标（when.jump_start、tags.edit、deadline.set）。有标签时标签图标藏起来，入口是标签行。
     func iconButton(_ command: String) -> NSButton? {
         [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].first { $0.identifier?.rawValue == command }
     }
@@ -965,7 +968,7 @@ extension TaskCellView {
         case "deadline.set": return deadlineRow.isHidden ? addDeadlineButton : deadlineRow
         case "reminder.set": return when
         case "repeat.set", "repeat.edit": return repeatChip.isHidden ? when : repeatChip
-        case "tags.edit": return addTagsButton
+        case "tags.edit": return cardTagRow.isHidden ? addTagsButton : cardTagRow
         case "todo.move": return moveButton
         default: return nil
         }

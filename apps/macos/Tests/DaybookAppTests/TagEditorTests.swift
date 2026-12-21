@@ -7,6 +7,7 @@ import DaybookCoreStore
 import DaybookStore
 import XCTest
 @testable import DaybookApp
+@testable import DaybookList
 
 @MainActor
 final class TagEditorTests: XCTestCase {
@@ -109,5 +110,42 @@ final class TagEditorTests: XCTestCase {
         try store.deleteTag(try XCTUnwrap(store.tags().first).id)
         XCTAssertEqual(try store.seedDefaultTags(zh), 0, "deleted defaults are not recreated")
         XCTAssertEqual(try store.tags().count, 4)
+    }
+
+    /// H1：从卡片的标签行打开编辑器，勾上一个标签回车：卡片不收起，马上多出这个胶囊，弹窗挂在标签行上。
+    func testApplyingATagInTheEditorShowsItInTheOpenCardRightAway() throws {
+        let (main, store, ids) = try open()
+        let home = try store.createTag("家")
+        let errand = try store.createTag("跑腿")
+        try store.editTags([ids[0]], add: [home], remove: [])
+        main.list.expandCard(ids[0])
+        main.window?.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        let table = try XCTUnwrap(main.list.tableForFocus as? NSTableView)
+        func card() throws -> TaskCellView {
+            let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == ids[0] })
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+            cell.layoutSubtreeIfNeeded()
+            return cell
+        }
+        let before = try card()
+        XCTAssertEqual(before.cardTagRow.titles, ["家"])
+        before.cardTagRow.performClick(nil)
+        XCTAssertEqual(main.isPopoverOpenForTesting, .tags)
+        let anchor = try XCTUnwrap(main.lastPopoverAnchorForTesting)
+        XCTAssertTrue(anchor.view === table)
+        XCTAssertEqual(anchor.rect, before.cardTagRow.convert(before.cardTagRow.bounds, to: table), "hangs below the pill row")
+
+        let editor = try XCTUnwrap(main.tagEditorForTesting)
+        _ = editor.view
+        editor.field.stringValue = "跑腿"
+        editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: editor.field))
+        editor.commitField()
+        editor.commitField()
+        XCTAssertEqual(Set(try store.task(ids[0]).tagIDs), [home, errand])
+        XCTAssertEqual(main.list.modelForApp.expandedID, ids[0], "the card stays open")
+        let after = try card()
+        XCTAssertEqual(after.cardTagRow.titles, ["家", "跑腿"], "the new pill shows without reopening the card")
+        XCTAssertTrue(after.addTagsButton.isHidden)
     }
 }
