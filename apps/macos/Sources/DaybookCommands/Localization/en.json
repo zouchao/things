@@ -326,6 +326,7 @@
   "section.count": "%d items",
   "section.empty": "no to-dos",
   "section.evening": "This Evening",
+  "section.paused": "Paused",
   "section.project": "project",
   "section.spoken": "Group %@",
   "section.spoken_pair": "%@, %@",

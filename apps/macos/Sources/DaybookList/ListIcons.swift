@@ -23,7 +23,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .trash: self = .trash
         case .area: self = .area
         case .project: self = .project
-        case .heading, .tag: return nil
+        case .heading, .tag, .repeating: return nil
         }
     }
 

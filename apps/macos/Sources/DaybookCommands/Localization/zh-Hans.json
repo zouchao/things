@@ -326,6 +326,7 @@
   "section.count": "%d 项",
   "section.empty": "没有任务",
   "section.evening": "今晚",
+  "section.paused": "已暂停",
   "section.project": "项目",
   "section.spoken": "分组 %@",
   "section.spoken_pair": "%@，%@",

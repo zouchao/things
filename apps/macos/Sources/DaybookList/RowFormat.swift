@@ -33,6 +33,7 @@ public enum RowFormat {
         case .closedOn(let day): monthDay(day)
         case .heading(_, let title): title
         case .container(_, _, let title): title
+        case .paused: L10n["section.paused"]
         }
     }
 

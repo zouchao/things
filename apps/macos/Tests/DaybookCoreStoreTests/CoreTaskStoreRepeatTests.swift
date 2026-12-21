@@ -94,4 +94,39 @@ final class CoreTaskStoreRepeatTests: XCTestCase {
         try store.setToday(LocalDay(year: 2026, month: 12, day: 20))
         XCTAssertEqual(try store.notify(.tick).generated.count, 2)
     }
+
+    // MARK: I4：「重复」列表
+
+    /// 「重复」列表：分组像随时（先是不属于领域和项目的，再按侧栏顺序），组内按下一次出现，
+    /// 暂停的在最后的「已暂停」组；行带下一次出现日。重复命令通知「重复」列表重查。
+    func testTheRepeatingListIsGroupedOrderedAndHasAPausedSection() throws {
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 21))
+        let family = try store.createArea("家庭")
+        let late = try store.create(title: "交房租", notes: "", in: .anytime, after: nil)
+        let soon = try store.create(title: "倒垃圾", notes: "", in: .anytime, after: nil)
+        let checkup = try store.create(title: "体检", notes: "", in: .area(family), after: nil)
+        let paused = try store.create(title: "浇花", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(late, RepeatSetting(mode: .schedule, rule: "FREQ=MONTHLY;BYMONTHDAY=1"))
+        try store.setRepeat(soon, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=TH"))
+        try store.setRepeat(checkup, RepeatSetting(mode: .schedule, rule: "FREQ=YEARLY;BYMONTH=9;BYMONTHDAY=2"))
+        try store.setRepeat(paused, RepeatSetting(mode: .schedule, rule: "FREQ=DAILY"))
+        var changed: [Set<ViewID>] = []
+        _ = store.subscribe { changed.append($0.views) }
+        try store.pauseRepeat([paused])
+        XCTAssertTrue(changed.last?.contains(.repeating) == true, "repeat commands refresh the Repeating list")
+
+        let result = try store.query(.repeating)
+        XCTAssertEqual(result.view, .repeating)
+        XCTAssertEqual(result.sections.map(\.kind), [.plain, .container(.area, id: family, title: "家庭"), .paused])
+        XCTAssertEqual(result.sections.map { $0.rows.map(\.title) }, [["倒垃圾", "交房租"], ["体检"], ["浇花"]])
+        let rows = Dictionary(uniqueKeysWithValues: result.rows.map { ($0.title, $0) })
+        XCTAssertEqual(rows["倒垃圾"]?.nextAppear, LocalDay(year: 2026, month: 12, day: 24))
+        XCTAssertEqual(rows["体检"]?.nextAppear, LocalDay(year: 2027, month: 9, day: 2))
+        XCTAssertNil(rows["浇花"]?.nextAppear)
+        XCTAssertTrue(result.rows.allSatisfy { $0.repeatBadge?.isTemplate == true })
+        // 列表页（标签筛选）走同一个查询。
+        XCTAssertEqual(try store.page(.repeating, filter: ListFilter()).result.rows.map(\.id), result.rows.map(\.id))
+        XCTAssertEqual(ViewID(key: "repeating"), .repeating)
+        XCTAssertFalse(ViewID.repeating.allowsCreate)
+    }
 }

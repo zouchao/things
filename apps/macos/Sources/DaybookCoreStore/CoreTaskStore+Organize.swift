@@ -138,6 +138,8 @@ public extension CoreTaskStore {
     // MARK: 列表页（T16 筛选、T26d 隐藏以后的项）
 
     func page(_ view: ViewID, filter: ListFilter) throws -> ListPage {
+        // 「重复」列表（I4）不是核心的视图键：标签筛选不适用，直接用它自己的查询。
+        if view == .repeating { return ListPage(result: try query(view), tags: [], hiddenLater: 0) }
         let p = try Self.wrap { try core.listPage(key: view.description, tag: filter.tag, hideLater: filter.hideLater) }
         let today = self.today
         let result = ViewResult(view: view, title: try title(of: view), sections: p.sections.map { Self.section($0, today: today) })

@@ -163,7 +163,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
-        case .tag: .filtered
+        case .tag, .repeating: .filtered
         }
     }
 
@@ -434,6 +434,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .upcoming: .project("\u{0}upcoming")
         case .logbook: .project("\u{0}logbook")
         case .heading(let id), .tag(let id): .project("\u{0}\(id)")
+        case .repeating: .project("\u{0}repeating")
         }
     }
 
