@@ -142,7 +142,8 @@ final class ThingsRowTests: XCTestCase {
         let a = try store.create(title: "借旅行指南", notes: "", in: .project(p), after: nil)
         let loose = try store.create(title: "理发", notes: "", in: .today, after: nil)
         try store.setWhen([a], .on(d, evening: false))
-        for view in [ViewID.today, .anytime] {
+        // 随时、某天按项目分组（F1，见 GroupedListTests），项目名在分组标题上，不在行里。
+        for view in [ViewID.today] {
             let c = controller(store, view)
             let row = try cell(c, a)
             XCTAssertTrue(visible(row.containerLabel), "\(view): project line")

@@ -316,11 +316,16 @@ final class StoreListControllerTests: XCTestCase {
     }
 
     func testAggregateRowShowsStarAndProjectName() throws {
+        // 随时按项目分组（F1）：星标照旧，项目名在分组标题上（读屏也从分组标题听到）。
         let f = try fixture(view: .anytime)
-        // 真实核心把项目 P 本身也列在随时里（第 0 行）；A 是它后面的第一个任务。
         let row = try XCTUnwrap(f.controller.modelForTesting.rows.firstIndex { $0.id == f.ids[0] })
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
-        XCTAssertEqual(cell.accessibilityLabel(), "A，未完成，今天，P")
+        XCTAssertEqual(cell.accessibilityLabel(), "A，未完成，今天")
+        // 今天是聚合列表：行里带项目名。
+        let today = try fixture(view: .today)
+        let todayRow = try XCTUnwrap(today.controller.modelForTesting.rows.firstIndex { $0.id == today.ids[0] })
+        let todayCell = try XCTUnwrap(today.table.view(atColumn: 0, row: todayRow, makeIfNecessary: true) as? TaskCellView)
+        XCTAssertEqual(todayCell.accessibilityLabel(), "A，未完成，P")
     }
 
     // MARK: 多选与批量（T09）

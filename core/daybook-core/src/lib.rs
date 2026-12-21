@@ -27,9 +27,9 @@ pub use backup::{fail_next_restore, RestoreFailpoint};
 pub use clock::{Clock, FixedClock, ManualClock};
 pub use day_clock::{DayReport, SystemEvent};
 pub use domain::{
-    AreaRow, CreateTarget, DayStep, DeletePreview, Expected, ItemRow, ItemStatus, ListKey,
-    ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section, SectionKind, Sidebar,
-    ViewKey, ViewResult, When, WhenInput,
+    AreaRow, ContainerKind, CreateTarget, DayStep, DeletePreview, Expected, ItemRow, ItemStatus,
+    ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section, SectionKind,
+    Sidebar, ViewKey, ViewResult, When, WhenInput,
 };
 pub use domain::{
     ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, TagRow,

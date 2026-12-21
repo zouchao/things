@@ -143,6 +143,11 @@ pub enum OrderList {
     Area(String),
     Project(String),
     Heading(String),
+    /// 随时里的一个分组（F1）：`None` 是最前面不属于任何领域或项目的那一组。
+    /// 从别的组放进来的项先移到这个领域或项目（同一个命令、同一个撤销组），再排序。
+    AnytimeGroup(Option<ListKey>),
+    /// 某天里的一个分组，规则同 `AnytimeGroup`。
+    SomedayGroup(Option<ListKey>),
 }
 
 /// 键盘挪动（⌘↑ ⌘↓ ⌥⌘↑ ⌥⌘↓）。
@@ -247,6 +252,20 @@ pub enum SectionKind {
     ClosedOn(String),
     /// 项目里的一个分组标题。
     Heading { id: String, title: String },
+    /// 随时、某天里的一个领域或项目（F1，Things 的分组）：领域的组里是它自己的任务和项目行，
+    /// 项目的组里是项目的任务。不属于任何领域或项目的项在最前面的 `Plain` 组。
+    Container {
+        kind: ContainerKind,
+        id: String,
+        title: String,
+    },
+}
+
+/// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContainerKind {
+    Area,
+    Project,
 }
 
 #[derive(Debug, Clone, PartialEq)]

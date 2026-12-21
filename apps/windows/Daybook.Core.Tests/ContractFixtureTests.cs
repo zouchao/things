@@ -231,7 +231,7 @@ public class ContractFixtureTests
         private FfiOutcome Perform(DaybookCore core, JsonElement a, string at)
         {
             string Text(string key) => Opt(key) ?? "";
-            string? Opt(string key) => a.TryGetProperty(key, out var v) ? Resolve(v.GetString()!) : null;
+            string? Opt(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? Resolve(v.GetString()!) : null;
             string[] Ids() => Resolve(a.GetProperty("ids"));
             var id = Str(a, "command");
             FfiCommand command;
@@ -268,6 +268,9 @@ public class ContractFixtureTests
                 case "reminder.clear": command = new FfiCommand.ClearReminder(Ids()); break;
                 case "repeat.materialise": command = new FfiCommand.MaterialiseOccurrence(Text("id"), Text("date")); break;
                 case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
+                case "when.someday": command = new FfiCommand.SetWhen(Ids(), "someday", null); break;
+                case "area.create": command = new FfiCommand.CreateArea(Text("title")); break;
+                case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
                 case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
                 case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;
@@ -320,6 +323,11 @@ public class ContractFixtureTests
                 Assert.True(Str(want, "kind") == section.Kind, $"{where} kind {section.Kind}");
                 var date = want.TryGetProperty("date", out var d) ? d.GetString() : null;
                 Assert.True(date == section.Date, $"{where} date {section.Date}");
+                // F1：领域、项目分组带 container_id / container_title。
+                if (want.TryGetProperty("container_id", out var cid))
+                    Assert.True(Resolve(cid.GetString()!) == section.ContainerId, $"{where} container_id {section.ContainerId}");
+                if (want.TryGetProperty("container_title", out var ctitle))
+                    Assert.True(ctitle.GetString() == section.ContainerTitle, $"{where} container_title {section.ContainerTitle}");
                 var rows = want.GetProperty("rows");
                 Assert.True(rows.GetArrayLength() == section.Rows.Length,
                     $"{where} rows [{string.Join(", ", section.Rows.Select(r => r.Id))}], expected {rows.GetArrayLength()}");

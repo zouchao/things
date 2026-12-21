@@ -14,10 +14,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use daybook_core::{
-    commands, AreaRow, ChangeSet, Clock, Command, Core, CoreError, CreateTarget, DayReport,
-    DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget, LogMode,
-    ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope, Section,
-    SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
+    commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
+    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget,
+    LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope,
+    Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
 use daybook_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
@@ -175,8 +175,9 @@ impl From<ItemRow> for FfiItemRow {
     }
 }
 
-/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading`；
-/// `date` 用于 day、month（该月 1 日）、closed_on。
+/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
+/// `area` / `project`；`date` 用于 day、month（该月 1 日）、closed_on。
+/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSection {
     pub kind: String,
@@ -184,10 +185,13 @@ pub struct FfiSection {
     pub heading_id: Option<String>,
     pub heading_title: Option<String>,
     pub rows: Vec<FfiItemRow>,
+    pub container_id: Option<String>,
+    pub container_title: Option<String>,
 }
 
 impl From<Section> for FfiSection {
     fn from(s: Section) -> Self {
+        let (mut container_id, mut container_title) = (None, None);
         let (kind, date, heading_id, heading_title) = match s.kind {
             SectionKind::Plain => ("plain", None, None, None),
             SectionKind::Evening => ("evening", None, None, None),
@@ -195,6 +199,14 @@ impl From<Section> for FfiSection {
             SectionKind::Month(d) => ("month", Some(d), None, None),
             SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
             SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
+            SectionKind::Container { kind, id, title } => {
+                (container_id, container_title) = (Some(id), Some(title));
+                let kind = match kind {
+                    ContainerKind::Area => "area",
+                    ContainerKind::Project => "project",
+                };
+                (kind, None, None, None)
+            }
         };
         FfiSection {
             kind: kind.into(),
@@ -202,6 +214,8 @@ impl From<Section> for FfiSection {
             heading_id,
             heading_title,
             rows: s.rows.into_iter().map(Into::into).collect(),
+            container_id,
+            container_title,
         }
     }
 }
@@ -1440,6 +1454,22 @@ fn order_list(s: &str) -> Result<OrderList, FfiError> {
         "inbox" => OrderList::Inbox,
         "anytime" => OrderList::Anytime,
         "someday" => OrderList::Someday,
+        // 随时、某天里的一个分组（F1）：`anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。
+        _ if s.starts_with("anytime:") || s.starts_with("someday:") => {
+            let (view, group) = s.split_once(':').expect("checked");
+            let group = match group {
+                "none" => None,
+                g => match list_key(g) {
+                    Some(k @ (ListKey::Area(_) | ListKey::Project(_))) => Some(k),
+                    _ => return Err(unknown("ordered list", s)),
+                },
+            };
+            if view == "anytime" {
+                OrderList::AnytimeGroup(group)
+            } else {
+                OrderList::SomedayGroup(group)
+            }
+        }
         _ => match list_key(s) {
             Some(ListKey::Area(id)) => OrderList::Area(id),
             Some(ListKey::Project(id)) => OrderList::Project(id),

@@ -324,7 +324,8 @@ fn paste_is_one_command_and_one_undo() {
         .collect();
     assert_eq!(titles, ["已有"]);
     run(&core, Command::Redo);
-    assert_eq!(members_count(&core, View::Anytime), 4 + 1);
+    // 四个任务；项目本身在随时里是它自己的分组标题，不是一行（F1）。
+    assert_eq!(members_count(&core, View::Anytime), 4);
 }
 
 fn members_count(core: &daybook_core::Core, view: View) -> usize {

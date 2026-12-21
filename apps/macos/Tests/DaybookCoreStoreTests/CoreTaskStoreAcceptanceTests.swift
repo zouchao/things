@@ -51,7 +51,9 @@ final class CoreTaskStoreAcceptanceTests: XCTestCase {
         XCTAssertEqual(try ids(store, .someday), [s])
         XCTAssertEqual(try ids(store, .project(p)), [x])
         XCTAssertEqual(try ids(store, .anytime).sorted(), [t, x].sorted())
-        XCTAssertEqual(try store.query(.anytime).rows.filter { $0.id == p }.count, 1, "the project itself is an anytime row")
+        // 随时按项目分组（F1）：项目由自己的分组标题代表，不是一行。
+        XCTAssertEqual(try store.query(.anytime).rows.filter { $0.id == p }.count, 0, "the project is its group header, not a row")
+        XCTAssertTrue(try store.query(.anytime).sections.contains { $0.kind == .container(.project, id: p, title: "搬家") })
     }
 
     func testCreateAfterASelectedRowInsertsBelowIt() throws {

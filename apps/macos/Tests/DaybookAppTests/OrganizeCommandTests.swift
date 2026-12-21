@@ -80,9 +80,11 @@ final class OrganizeCommandTests: XCTestCase {
 
     func testClosingAProjectWithOpenChildrenAsksAndCancelAbortsWithoutWriting() throws {
         let (store, list, window, handler) = try setup()
-        let p = try store.createProject("搬家")
+        // 随时按项目分组（F1），项目不是一行：在领域列表里选项目行。
+        let area = try store.createArea("家")
+        let p = try store.createProject("搬家", area: area)
         let a = try store.create(title: "装箱", notes: "", in: .project(p), after: nil)
-        list.show(.anytime)
+        list.show(.area(area))
         list.selectIDs([p])
         let before = store.revision
         handler.perform("todo.complete")
@@ -106,12 +108,14 @@ final class OrganizeCommandTests: XCTestCase {
 
     func testBatchCloseAsksOnceWithTheTotal() throws {
         let (store, list, window, handler) = try setup()
-        let p = try store.createProject("p")
-        let q = try store.createProject("q")
+        // 随时按项目分组（F1），项目不是一行：在领域列表里选项目行。
+        let area = try store.createArea("家")
+        let p = try store.createProject("p", area: area)
+        let q = try store.createProject("q", area: area)
         _ = try store.create(title: "a", notes: "", in: .project(p), after: nil)
         _ = try store.create(title: "b", notes: "", in: .project(q), after: nil)
         _ = try store.create(title: "c", notes: "", in: .project(q), after: nil)
-        list.show(.anytime)
+        list.show(.area(area))
         list.selectIDs([p, q])
         window.closeAnswers = [.completeAll]
         handler.perform("todo.cancel")
@@ -122,9 +126,11 @@ final class OrganizeCommandTests: XCTestCase {
 
     func testClosingWithoutOpenChildrenDoesNotAsk() throws {
         let (store, list, window, handler) = try setup()
-        let p = try store.createProject("空项目")
-        let t = try store.create(title: "t", notes: "", in: .anytime, after: nil)
-        list.show(.anytime)
+        // 随时按项目分组（F1），项目不是一行：在领域列表里选项目行。
+        let area = try store.createArea("家")
+        let p = try store.createProject("空项目", area: area)
+        let t = try store.create(title: "t", notes: "", in: .area(area), after: nil)
+        list.show(.area(area))
         list.selectIDs([p, t])
         handler.perform("todo.complete")
         XCTAssertEqual(window.closePrompts, [])
@@ -136,11 +142,13 @@ final class OrganizeCommandTests: XCTestCase {
 
     func testUX07DeletingAProjectShowsCountsAndCancelWritesNothing() throws {
         let (store, list, window, handler) = try setup()
-        let p = try store.createProject("搬家")
+        // 随时按项目分组（F1），项目不是一行：在领域列表里选项目行。
+        let area = try store.createArea("家")
+        let p = try store.createProject("搬家", area: area)
         let h = try store.createHeading("打包", in: p)
         _ = try store.create(title: "装箱", notes: "", in: .heading(h), after: nil)
         _ = try store.create(title: "退押金", notes: "", in: .project(p), after: nil)
-        list.show(.anytime)
+        list.show(.area(area))
         list.selectIDs([p])
         let before = store.revision
         handler.perform("todo.delete")

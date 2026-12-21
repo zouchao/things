@@ -43,7 +43,8 @@ public struct TaskEdit: Equatable, Sendable {
 
 public struct TaskListModel: Sendable {
     public struct Row: Equatable, Sendable {
-        public enum Kind: Equatable, Sendable { case task, header }
+        /// `more`：随时里折起来的长分组末尾的「显示另外 N 项」（Things 的 Show 18 more），点它展开。
+        public enum Kind: Equatable, Sendable { case task, header, more }
 
         public let id: String
         public var title: String
@@ -83,7 +84,8 @@ public struct TaskListModel: Sendable {
             isEvening = view != .today && row.isEveningToday
             deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
             switch view {
-            case .project, .area: containerTitle = nil
+            // 随时、某天按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
+            case .project, .area, .anytime, .someday: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
@@ -105,6 +107,19 @@ public struct TaskListModel: Sendable {
             row.section = kind
             return row
         }
+
+        static func more(_ kind: TaskSection.Kind, hidden: Int) -> Row {
+            var row = Row(id: "more:\(TaskSection(kind: kind, rows: []).id)", title: L10n.format("list.show_more", hidden))
+            row.kind = .more
+            row.section = kind
+            row.hiddenCount = hidden
+            return row
+        }
+
+        /// `more` 行折起来的行数。
+        public var hiddenCount = 0
+        /// 分组标题下面有几行任务（读屏说「没有任务」「3 项」）。
+        public var sectionCount = 0
     }
 
     /// 卡片里正在编辑的内容。`saved*` 是最近一次提交（或展开时）的值，用来判断改没改。
@@ -155,23 +170,55 @@ public struct TaskListModel: Sendable {
         view = nil
     }
 
+    /// 随时里一个项目分组最多先显示几行，其余折进「显示另外 N 项」（Things 一样）。某天全部显示。
+    public static let collapsedGroupLimit = 3
+
     /// 把数据源的查询结果铺成行：没有标题的普通组不画标题行。
-    public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:]) {
+    /// `expandedGroups` 是这次会话里点过「显示另外 N 项」的分组（`TaskSection.id`）。
+    public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = []) {
         view = result.view
         rows = result.sections.flatMap { section -> [Row] in
-            let tasks = section.rows.map {
+            var tasks = section.rows.map {
                 var row = Row($0, view: result.view, today: today, section: section.kind)
                 row.tagTitles = $0.tagIDs.compactMap { tagTitles[$0] }
                 return row
             }
-            return section.kind == .plain ? tasks : [Row.header(section.kind, today: today)] + tasks
+            guard section.kind != .plain else { return tasks }
+            var header = Row.header(section.kind, today: today)
+            header.sectionCount = tasks.count
+            if Self.folds(section, in: result.view), !expandedGroups.contains(section.id) {
+                let hidden = tasks.count - Self.collapsedGroupLimit
+                tasks = Array(tasks.prefix(Self.collapsedGroupLimit)) + [Row.more(section.kind, hidden: hidden)]
+            }
+            return [header] + tasks
         }
+    }
+
+    /// 随时里任务超过上限的项目分组折起来。
+    static func folds(_ section: TaskSection, in view: ViewID) -> Bool {
+        guard view == .anytime, case .container(.project, _, _) = section.kind else { return false }
+        return section.rows.count > collapsedGroupLimit
     }
 
     public var taskRows: [Row] { rows.filter { $0.kind == .task } }
 
+    /// 计划的日、月分组标题矮一些（空的日子只占一行标题，Things 一样）；领域、项目分组上面多留一段空。
+    public static let dayHeaderHeight: CGFloat = 34
+    /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空，空的日子之间没有）。
+    public static let dayHeaderGap: CGFloat = 16
+    public static let containerHeaderHeight: CGFloat = 46
+
     public func height(ofRowAt index: Int) -> CGFloat {
-        if rows[index].kind == .header { return Self.headerHeight }
+        if rows[index].kind == .more { return Self.rowHeight }
+        if rows[index].kind == .header {
+            switch rows[index].section {
+            case .day, .month:
+                let afterTasks = index > 0 && rows[index - 1].kind != .header
+                return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
+            case .container: return Self.containerHeaderHeight
+            default: return Self.headerHeight
+            }
+        }
         guard rows[index].id == expandedID else {
             return rows[index].containerTitle == nil ? Self.rowHeight : Self.subtitledRowHeight
         }

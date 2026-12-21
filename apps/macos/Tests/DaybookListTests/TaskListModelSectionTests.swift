@@ -228,7 +228,9 @@ final class RowFormatTests: XCTestCase {
         let row = TaskRow(id: "a", title: "a", container: .project("p"), containerTitle: "搬家", isInToday: true)
         let inAnytime = TaskListModel.Row(row, view: .anytime, today: d)
         XCTAssertTrue(inAnytime.showsTodayStar)
-        XCTAssertEqual(inAnytime.containerTitle, "搬家")
+        // 随时、某天按项目分组（F1）：分组标题就是项目名，行里不重复。
+        XCTAssertNil(inAnytime.containerTitle)
+        XCTAssertEqual(TaskListModel.Row(row, view: .inbox, today: d).containerTitle, "搬家")
         let inToday = TaskListModel.Row(row, view: .today, today: d)
         XCTAssertFalse(inToday.showsTodayStar)
         let inProject = TaskListModel.Row(row, view: .project("p"), today: d)
