@@ -58,6 +58,8 @@ final class KeyRouting: AppWindowActions {
     func openQuickFind(typing: String?) {}
     func showShortcutHelp() {}
     func showSettings() {}
+    var tagEditorRequests: [[TaskID]] = []
+    func editTags(for ids: [TaskID]) { tagEditorRequests.append(ids) }
     func toggleToolbar() {}
     func showMove(_ ids: [TaskID]) { moveRequests.append(ids); controller.onRequestMove?(ids) }
     func pickWhen(for ids: [TaskID]) {}
