@@ -416,10 +416,14 @@ final class ListHeaderBar: NSView {
     private let stack = NSStackView()
     private let localizer: Localizer
     private(set) var buttons: [NSButton] = []
+    /// 标签筛选条（F2）；这一页没有标签时不在视图层级里。
+    let tagBar: TagFilterBar
 
     init(localizer: Localizer) {
         self.localizer = localizer
+        tagBar = TagFilterBar(allTitle: localizer["tags.filter_all"], moreTitle: localizer["tags.filter_more"])
         super.init(frame: .zero)
+        tagBar.onSelect = { [weak self] tag in self?.onFilter?(tag) }
         stack.orientation = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -437,6 +441,7 @@ final class ListHeaderBar: NSView {
     func update(header: ListHeader, title: String, slim: Bool, isTrash: Bool, tagNames: [String: String]) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buttons = []
+        var hasTags = false
         func button(_ text: String, _ handler: @escaping () -> Void, on: Bool = false) {
             let b = ClosureButton(title: text, handler: handler)
             b.bezelStyle = .inline
@@ -448,17 +453,16 @@ final class ListHeaderBar: NSView {
         // Slim Mode：侧边栏收起时，列表标题右侧的 ▾ 打开导航弹窗（§5.17）。
         if slim { button("\(title) ▾") { [weak self] in self?.onNavigate?() } }
         if !header.tags.isEmpty {
-            button(localizer["tags.filter_all"], { [weak self] in self?.onFilter?(nil) }, on: header.selectedTag == nil)
-            for tag in header.tags {
-                button(tag.title, { [weak self] in self?.onFilter?(tag.id) }, on: header.selectedTag == tag.id)
-            }
+            tagBar.update(tags: header.tags, selected: header.selectedTag)
+            stack.addArrangedSubview(tagBar)
+            hasTags = true
         }
         if let later = header.laterToggle { button(later) { [weak self] in self?.onToggleLater?() } }
         for h in header.archivedHeadings {
             button("\(localizer["heading.archived_section"]): \(h.title) ↺") { [weak self] in self?.onRestoreHeading?(h.id) }
         }
         if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
-        isHidden = buttons.isEmpty
+        isHidden = buttons.isEmpty && !hasTags
     }
 }
 

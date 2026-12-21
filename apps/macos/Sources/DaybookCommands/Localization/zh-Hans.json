@@ -399,6 +399,7 @@
   "status_item.today": "今天 %d 项未完成",
   "tags.apply": "应用",
   "tags.filter_all": "全部",
+  "tags.filter_more": "更多标签",
   "tags.mixed": "部分选中项有这个标签",
   "tags.new_placeholder": "新标签名",
   "tags.parent_none": "无上级",
