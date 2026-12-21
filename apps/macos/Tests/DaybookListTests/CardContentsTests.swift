@@ -91,9 +91,12 @@ final class CardContentsTests: XCTestCase {
         XCTAssertFalse(plain.addTagsButton.isHidden, "tags icon")
         XCTAssertFalse(plain.addDeadlineButton.isHidden, "no deadline: flag icon")
         plain.addWhenButton.performClick(nil)
-        plain.addTagsButton.performClick(nil)
         plain.addDeadlineButton.performClick(nil)
-        XCTAssertEqual(requested, ["when.jump_start", "tags.edit", "deadline.set"], "the same commands as the menu and keys")
+        XCTAssertEqual(requested, ["when.jump_start", "deadline.set"], "the same commands as the menu and keys")
+        // 标签图标原地变成输入框（H3，CardTagFieldTests），不发命令、不弹窗。
+        plain.addTagsButton.performClick(nil)
+        XCTAssertEqual(requested, ["when.jump_start", "deadline.set"])
+        XCTAssertTrue(try card(c, a).isEditingTags)
 
         c.expandCard(b)
         let set = try card(c, b)
