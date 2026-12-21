@@ -1,0 +1,19 @@
+{
+  "name": "sidebar_today_due",
+  "description": "H2：侧边栏快照的 today_due = 今天里截止日期是今天或已过期、还没完成的任务数（Things 今天旁边的红色数字），平台只在大于 0 时显示红色小块。步骤 sidebar 部分比较：键是系统视图名（未完成数）或 today_due。D = 2026-12-18。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "sidebar": { "inbox": 0, "today": 0, "today_due": 0 } },
+    { "do": { "command": "todo.create", "title": "今天到期", "when": "2026-12-18", "deadline": "2026-12-18" }, "save_created_as": "a" },
+    { "do": { "command": "todo.create", "title": "以后到期", "when": "2026-12-18", "deadline": "2026-12-25" }, "save_created_as": "b" },
+    { "do": { "command": "todo.create", "title": "没有截止日期", "when": "2026-12-18" }, "save_created_as": "c" },
+    { "do": { "command": "todo.create", "title": "收件箱", "target": "inbox" } },
+    { "sidebar": { "inbox": 1, "today": 3, "today_due": 1 } },
+    { "set_today": "2026-12-19" },
+    { "sidebar": { "today": 3, "today_due": 1 } },
+    { "do": { "command": "todo.complete", "ids": ["$a"] } },
+    { "sidebar": { "today": 2, "today_due": 0 } },
+    { "set_today": "2026-12-26" },
+    { "sidebar": { "today": 2, "today_due": 1 } }
+  ]
+}

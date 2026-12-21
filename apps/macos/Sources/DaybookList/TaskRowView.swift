@@ -114,6 +114,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let deadlineFlag = NSImageView()
     private let reminderIcon = NSImageView()
     private let reminderLabel = NSTextField(labelWithString: "")
+    /// 项目行（H2，list-someday.jpg）：复选框的位置画灰色饼图，最右边是灰色的未完成数。
+    let projectPie = ProgressPie()
+    let remainingLabel = NSTextField(labelWithString: "")
     /// 清单项（T15）：每项一个圆形复选框和输入框。没有常驻的新建一格：回车在当前项后面新建一项（Things 一样），
     /// 新建的那一项在输入之前只在界面上（pendingChecklist），有了文字才入库。
     let checklistStack = NSStackView()
@@ -240,6 +243,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         meta.setCustomSpacing(12, after: reminderLabel)
         meta.addArrangedSubview(deadlineFlag)
         meta.addArrangedSubview(deadlineLabel)
+        remainingLabel.font = Theme.Font.meta
+        remainingLabel.textColor = Theme.fg2
+        meta.setCustomSpacing(12, after: deadlineLabel)
+        meta.addArrangedSubview(remainingLabel)
         meta.setContentHuggingPriority(.required, for: .horizontal)
         meta.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -352,6 +359,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         // 卡片在复选框之下，复选框在两种状态下都可用
         addSubview(checkbox, positioned: .above, relativeTo: card)
+        projectPie.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(projectPie)
+        NSLayoutConstraint.activate([
+            projectPie.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
+            projectPie.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            projectPie.widthAnchor.constraint(equalToConstant: 15),
+            projectPie.heightAnchor.constraint(equalToConstant: 15),
+        ])
 
         titleCenter = titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor)
         titleTop = titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6)
@@ -501,6 +516,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
         checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
         checkbox.setAccessibilityLabel(L10n.format("row.complete_checkbox", title))
+        // 项目行：饼图代替复选框，右边灰色的未完成数（Things 的某天）。
+        let progress = row.projectProgress
+        checkbox.isHidden = progress != nil
+        projectPie.isHidden = progress == nil
+        projectPie.fraction = progress?.fraction ?? 0
+        remainingLabel.isHidden = (progress?.open ?? 0) == 0
+        remainingLabel.stringValue = progress.map { String($0.open) } ?? ""
 
         // 标题前：⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、🔄（模板和副本）。
         starIcon.isHidden = !row.showsTodayStar || row.isEvening
@@ -549,6 +571,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         let parts = [title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
                      row.reminderTime.map { L10n.format("row.reminder_spoken", $0) },
+                     row.projectProgress.flatMap { $0.open > 0 ? String(L10n.format("row.project_remaining", $0.open).dropFirst()) : nil },
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle,
                      row.checklistText.map { "\(L10n["card.checklist"]) \($0)" },
                      row.tagTitles.isEmpty ? nil : "\(L10n["card.tags"]) \(row.tagTitles.joined(separator: ", "))"]
@@ -557,7 +580,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         setAccessibilityExpanded(expanded)
 
         // 折叠行的元素在展开时让位给卡片
-        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
         if expanded {
             let text = draft?.title ?? row.title

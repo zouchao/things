@@ -235,6 +235,10 @@ pub struct ItemRow {
     /// 任务行的「2/5」：已勾选的清单项 / 全部清单项（T15）。
     pub checklist_done: usize,
     pub checklist_total: usize,
+    /// 项目行的进度（H2，某天里的项目行画饼图）：未完成 / 已完成的任务，不含已取消、回收的。
+    /// 和侧边栏的 `ProjectRow` 同一个口径；任务行都是 0。
+    pub project_open: usize,
+    pub project_completed: usize,
 }
 
 /// 列表里的分组。
@@ -300,6 +304,8 @@ pub struct Sidebar {
     pub counts: Vec<(View, usize)>,
     pub areas: Vec<AreaRow>,
     pub projects: Vec<ProjectRow>,
+    /// 今天里截止日期是今天或已过期的未完成任务数（H2：Things 今天旁边的红色数字）。
+    pub today_due: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]

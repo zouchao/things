@@ -23,7 +23,7 @@ let package = Package(
         // TaskStore 的真实实现：包住 Rust 核心（DaybookCore），回调切回主线程
         .target(name: "DaybookCoreStore", dependencies: ["DaybookCore", "DaybookStore"], path: "Sources/DaybookCoreStore"),
         // 侧边栏与移动弹窗
-        .target(name: "DaybookSidebar", dependencies: ["DaybookStore", "DaybookList"], path: "Sources/DaybookSidebar"),
+        .target(name: "DaybookSidebar", dependencies: ["DaybookStore", "DaybookList", "DaybookCommands"], path: "Sources/DaybookSidebar"),
         // B3 手动复核用的演示 App：swift run ListDemo
         .executableTarget(
             name: "ListDemo",

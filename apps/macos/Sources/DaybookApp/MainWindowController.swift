@@ -129,6 +129,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.handlerReveal(id) }
         sidebar.onError = { [weak self] in self?.report($0) }
+        // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
+        sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
         _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
     }

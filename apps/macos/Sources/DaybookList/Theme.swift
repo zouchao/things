@@ -27,6 +27,10 @@ public enum Theme {
     public static let filterPill = token("filter-pill", light: 0xA3A8B1, dark: 0x5C6069)
     public static let onFilterPill = token("on-filter-pill", light: 0xFFFFFF, dark: 0xF2F3F5)
     public static let filterPillOutline = token("filter-pill-outline", light: 0xC9CDD3, dark: 0x4C4F56)
+    /// 侧边栏（H2，Things）：选中行是圆角灰底，不是蓝色；项目饼图和计数是灰色；今天到期数是红色小块。
+    public static let sidebarSelection = token("sidebar-selection", light: 0xDDDFE3, dark: 0x3A3C42)
+    public static let pie = token("pie", light: 0x9EA3AC, dark: 0x8C919B)
+    public static let duePill = token("due-pill", light: 0xE8475B, dark: 0xE5566A)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
 
@@ -36,6 +40,9 @@ public enum Theme {
         public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
         public static var body: NSFont { NSFont.systemFont(ofSize: 14) }
         public static var meta: NSFont { NSFont.systemFont(ofSize: 12) }
+        /// 侧边栏（Things：13pt，领域名加粗）。
+        public static var sidebar: NSFont { NSFont.systemFont(ofSize: 13) }
+        public static var sidebarArea: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
     }
 
     private static func token(_ name: String, light: UInt32, dark: UInt32) -> NSColor {

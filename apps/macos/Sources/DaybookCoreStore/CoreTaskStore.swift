@@ -64,7 +64,8 @@ public final class CoreTaskStore: TaskStore {
             projects: s.projects.map {
                 ProjectSummary(id: $0.id, title: $0.title, areaID: $0.areaId, openCount: Int($0.open), doneCount: Int($0.completed))
             },
-            areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title) })
+            areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title) },
+            todayDue: Int(s.todayDue))
     }
 
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
@@ -458,6 +459,9 @@ public final class CoreTaskStore: TaskStore {
                           headingID: r.headingId)
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime
+        if r.kind == "project" {
+            row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
+        }
         return row
     }
 

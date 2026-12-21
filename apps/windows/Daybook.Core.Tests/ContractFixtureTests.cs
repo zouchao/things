@@ -80,6 +80,17 @@ public class ContractFixtureTests
                     Assert.True(history.GetProperty("undo_label").GetString() == h.UndoLabel, $"{at}: undo_label {h.UndoLabel}");
                     Assert.True(history.GetProperty("redo_label").GetString() == h.RedoLabel, $"{at}: redo_label {h.RedoLabel}");
                 }
+                else if (step.TryGetProperty("sidebar", out var sidebarWant))
+                {
+                    var sidebar = core.Sidebar();
+                    foreach (var field in sidebarWant.EnumerateObject())
+                    {
+                        var got = field.Name == "today_due"
+                            ? sidebar.TodayDue
+                            : sidebar.Counts.FirstOrDefault(c => c.View == field.Name)?.Count ?? 0;
+                        Assert.True(field.Value.GetUInt64() == got, $"{at}: sidebar {field.Name} {got}");
+                    }
+                }
                 else if (step.TryGetProperty("open_children", out var list))
                 {
                     var got = core.OpenChildren(Resolve(list.GetProperty("ids")));
