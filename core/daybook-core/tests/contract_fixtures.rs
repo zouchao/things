@@ -28,6 +28,7 @@
 //!   `save_added_keys_as` 把新增的键依次存成别名。
 //!
 //! `tag.create` 带 `ids` 时是标签编辑器里的新建并加到这些项上（G2，`CreateTagOn`）。
+//! `project.create` 带 `ids` 时是移动弹窗里的新建项目并移入（I2，`CreateProjectWith`）。
 //! `todo.complete` / `todo.cancel` 带 `remaining` 键（`complete_all` / `cancel_all` / `null`）时
 //! 走带剩余子项处理的关闭命令（requirements.md §2.3 末尾）。
 
@@ -268,6 +269,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                 after: opt_str(action, "after", aliases),
             }),
         },
+        "project.create" if action.get("ids").is_some() => Command::CreateProjectWith {
+            title: text("title"),
+            ids: ids(),
+        },
         "project.create" => Command::CreateProject {
             title: text("title"),
             notes: text("notes"),
@@ -333,6 +338,10 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         },
         "area.create" => Command::CreateArea {
             title: text("title"),
+        },
+        "heading.move" => Command::MoveHeading {
+            id: text("id"),
+            project: text("project"),
         },
         "heading.create" => Command::CreateHeading {
             project: text("project"),

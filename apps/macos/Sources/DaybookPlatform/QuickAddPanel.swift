@@ -92,6 +92,12 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     private let hintLabel = NSTextField(labelWithString: "")
     /// 右下角的「丢弃」（ui-design §5.5）：草稿不为空时才显示。没有快捷键：⌘⌫ 是输入框的删到行首。
     let discardButton = NSButton()
+    /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
+    /// 没有设置 `onChooseDestination` 时不显示。
+    public let destinationButton = NSButton()
+    public var onChooseDestination: ((NSButton) -> Void)? {
+        didSet { destinationButton.isHidden = onChooseDestination == nil }
+    }
     /// 自动填充读不到时的一行说明（权限不够等），显示在提示行的位置。
     private var autofillHint: String?
     private var state = QuickAddState()
@@ -203,7 +209,14 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         discardButton.setAccessibilityLabel(texts.discard)
         discardButton.setAccessibilityIdentifier("quickadd.discard")
         discardButton.isHidden = true
-        let footer = NSStackView(views: [hintLabel, discardButton])
+        destinationButton.bezelStyle = .inline
+        destinationButton.controlSize = .small
+        destinationButton.font = .systemFont(ofSize: 11, weight: .semibold)
+        destinationButton.target = self
+        destinationButton.action = #selector(destinationClicked)
+        destinationButton.setAccessibilityIdentifier("quickadd.destination")
+        destinationButton.isHidden = true
+        let footer = NSStackView(views: [destinationButton, hintLabel, discardButton])
         footer.orientation = .horizontal
         footer.distribution = .fill
 
@@ -261,6 +274,14 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         apply(state.discard())
         fill(QuickAddDraft())
     }
+
+    /// 目标按钮上的字（列表名）和读屏标签。
+    public func setDestination(title: String, spoken: String) {
+        destinationButton.title = title
+        destinationButton.setAccessibilityLabel(spoken)
+    }
+
+    @objc private func destinationClicked() { onChooseDestination?(destinationButton) }
 
     @objc private func discardClicked() {
         discardDraft()

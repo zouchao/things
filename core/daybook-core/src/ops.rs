@@ -164,7 +164,8 @@ fn targets(command: &Command) -> Vec<String> {
         Command::Close { ids, .. }
         | Command::SetTags { ids, .. }
         | Command::ToggleTag { ids, .. }
-        | Command::CreateTagOn { ids, .. } => ids.clone(),
+        | Command::CreateTagOn { ids, .. }
+        | Command::CreateProjectWith { ids, .. } => ids.clone(),
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -416,6 +417,33 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             }
             Ok(None)
         }
+        Command::CreateProjectWith { title, ids } => {
+            let title = title.trim();
+            if title.is_empty() {
+                return Err(invalid("a new project needs a title".into()));
+            }
+            for id in ids {
+                ctx.item(id)?;
+            }
+            let created = apply(
+                ctx,
+                &Command::CreateProject {
+                    title: title.to_owned(),
+                    notes: String::new(),
+                    area: None,
+                },
+            )?;
+            if let Some(project) = &created {
+                apply(
+                    ctx,
+                    &Command::Move {
+                        ids: ids.clone(),
+                        to: ListTarget::Project(project.clone()),
+                    },
+                )?;
+            }
+            Ok(created)
+        }
         Command::Move { ids, to } => {
             check_destination(ctx, to)?;
             for id in ids {
@@ -551,6 +579,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::SetTags { .. }
         | Command::ToggleTag { .. }
         | Command::CreateTagOn { .. }
+        | Command::MoveHeading { .. }
         | Command::ReorderHeading { .. }
         | Command::RenameHeading { .. }
         | Command::ArchiveHeading { .. }

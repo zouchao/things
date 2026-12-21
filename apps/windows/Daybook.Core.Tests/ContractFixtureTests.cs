@@ -266,6 +266,7 @@ public class ContractFixtureTests
                     var created = core.CreateTodo(Text("title"));
                     return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
                 case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), Opt("target")!, Opt("after")); break;
+                case "project.create" when a.TryGetProperty("ids", out _): command = new FfiCommand.CreateProjectWith(Text("title"), Ids()); break;
                 case "project.create": command = new FfiCommand.CreateProject(Text("title"), Text("notes"), Opt("area")); break;
                 case "todo.complete" or "todo.cancel" when a.TryGetProperty("remaining", out var remaining):
                     // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
@@ -288,6 +289,7 @@ public class ContractFixtureTests
                 case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
                 case "when.someday": command = new FfiCommand.SetWhen(Ids(), "someday", null); break;
                 case "area.create": command = new FfiCommand.CreateArea(Text("title")); break;
+                case "heading.move": command = new FfiCommand.MoveHeading(Text("id"), Text("project")); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;
                 case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;

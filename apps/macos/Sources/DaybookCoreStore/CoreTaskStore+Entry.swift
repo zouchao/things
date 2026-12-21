@@ -40,9 +40,10 @@ public extension CoreTaskStore {
     /// 快速添加：标题里的自然语言日期和时间由核心识别；`ignored` 是用户撤回的片段（按纯文本保存）。
     /// 没识别出日期时放进收件箱。返回新任务 ID。
     @discardableResult
-    func quickEntry(title: String, notes: String = "", ignored: [String] = []) throws -> TaskID {
+    /// `list` 是快速添加里在移动菜单选的项目、领域或分组标题的 ID（I2）；nil 是收件箱（有日期时按日期）。
+    func quickEntry(title: String, notes: String = "", ignored: [String] = [], list: String? = nil) throws -> TaskID {
         let outcome = try Self.wrap {
-            try core.execute(command: .quickEntry(title: title, notes: notes, when: nil, deadline: nil, list: nil,
+            try core.execute(command: .quickEntry(title: title, notes: notes, when: nil, deadline: nil, list: list,
                                                   parseTitle: true, ignored: ignored, tags: []), expected: [])
         }
         guard let id = outcome.createdId else { throw StoreError(code: "unchanged", message: "blank to-do was not stored") }

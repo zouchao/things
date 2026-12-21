@@ -169,3 +169,37 @@ public extension CoreTaskStore {
                      snippet: h.snippet, snippetRanges: ranges(h.snippetRanges))
     }
 }
+
+// MARK: 移动菜单（I2）
+
+extension CoreTaskStore: TargetMoving {
+    /// 收件箱、无项目、领域、项目、分组标题：一个 `todo.move`。新建项目：`project.create` 带 `ids`，
+    /// 建项目和移进去是同一个撤销组，返回项目 ID。
+    @discardableResult
+    public func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String? {
+        let to: String
+        switch target {
+        case .inbox: to = "inbox"
+        case .noProject: to = "no_list"
+        case .area(let a): to = "area:\(a)"
+        case .project(let p): to = "project:\(p)"
+        case .heading(let h, _): to = "heading:\(h)"
+        case .newProject(let title):
+            guard let id = try execute(.createProjectWith(title: title, ids: ids)).createdId else {
+                throw StoreError.invalid("blank project title")
+            }
+            return id
+        }
+        try execute(.move(ids: ids, to: to))
+        return nil
+    }
+
+    /// 分组 ··· 菜单的「移动」：分组连同任务移到另一个项目末尾，返回分组的新 ID。
+    @discardableResult
+    public func moveHeading(_ id: String, toProject project: String) throws -> String {
+        guard let moved = try execute(.moveHeading(id: id, project: project)).createdId else {
+            throw StoreError.invalid("heading did not move")
+        }
+        return moved
+    }
+}

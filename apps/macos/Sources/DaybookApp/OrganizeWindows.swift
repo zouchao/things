@@ -495,16 +495,25 @@ final class ListTitleView: NSView {
     let icon = ListIconView(size: ListIcon.titleSize)
     let pie = ProgressPie()
     let label = NSTextField(labelWithString: "")
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
+    let more = NSButton()
+    var onMore: ((NSView) -> Void)?
 
     static let height: CGFloat = 40
 
     init() {
         super.init(frame: .zero)
+        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
+        more.isBordered = false
+        more.contentTintColor = Theme.fg2
+        more.target = self
+        more.action = #selector(showMore)
+        more.isHidden = true
         label.font = Theme.Font.title
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [icon, pie, label] as [NSView] {
+        for view in [icon, pie, label, more] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -519,8 +528,10 @@ final class ListTitleView: NSView {
             pie.widthAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             pie.heightAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             labelAfterIcon,
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
+            more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
         ])
         noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
         withIconLeading = labelAfterIcon
@@ -540,6 +551,8 @@ final class ListTitleView: NSView {
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject
         pie.fraction = progress ?? 0
+        more.isHidden = !isProject
+        more.setAccessibilityLabel(L10n["project.menu"])
         let hasIcon = icon.icon != nil
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
@@ -547,6 +560,8 @@ final class ListTitleView: NSView {
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(title)
     }
+
+    @objc private func showMore() { onMore?(more) }
 }
 
 /// 列表标题下方的一行：Slim Mode 的 ▾、标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
@@ -612,6 +627,19 @@ final class ListHeaderBar: NSView {
         if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
         isHidden = buttons.isEmpty && !hasTags
     }
+}
+
+/// 带闭包的菜单项。
+final class ClosureMenuItem: NSMenuItem {
+    private var handler: (() -> Void)?
+
+    convenience init(title: String, handler: @escaping () -> Void) {
+        self.init(title: title, action: #selector(fire), keyEquivalent: "")
+        self.handler = handler
+        target = self
+    }
+
+    @objc private func fire() { handler?() }
 }
 
 /// 带闭包的按钮，省掉每个按钮一个 @objc 方法。

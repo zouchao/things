@@ -329,6 +329,18 @@ public enum MoveDestination: Hashable, Sendable {
     }
 }
 
+/// 移动菜单（I2）的目标。比 MoveDestination 多了「无项目」「分组标题」「新建项目」：这些只在移动菜单里出现。
+public enum MoveTarget: Hashable, Sendable {
+    case inbox
+    /// 去掉项目和领域，计划日期不变（Things 的 No Project；移动项目时是 No Area）。
+    case noProject
+    case area(String)
+    case project(String)
+    case heading(id: String, project: String)
+    /// 没有匹配时的最后一行：新建这个名字的项目（不属于领域），把选中项移进去。
+    case newProject(String)
+}
+
 public struct ProjectSummary: Hashable, Sendable {
     public let id: String
     public var title: String

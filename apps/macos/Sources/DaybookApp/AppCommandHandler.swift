@@ -110,7 +110,7 @@ public final class AppCommandHandler {
     static let indirect: Set<String> = [
         "todo.reorder", "when.set",
         "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder",
-        "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert",
+        "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move",
         "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete",
     ]
 
@@ -134,7 +134,7 @@ public final class AppCommandHandler {
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
-        "edit.copy", "todo.move_copied_here", "quick_add.autofill",
+        "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project",
     ]
 
     /// 执行一条命令。
@@ -219,7 +219,11 @@ public final class AppCommandHandler {
         case "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder":
             // 清单的操作在打开的卡片里：菜单项把焦点放到清单（没有打开的卡片时什么都不做）。
             list()?.addChecklistToOpenCard()
-        case "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert":
+        case "todo.remove_from_project":
+            // 行的右键菜单「从项目中移除」（I2，Things）：移动菜单的「无项目」，计划日期不变。
+            let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+            if !ids.isEmpty { list()?.move(ids, toTarget: .noProject) }
+        case "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move":
             break // 分组标题行的 ··· 菜单和拖动（ui-design §5.16），作用于那个分组，不作用于选中的任务
         case "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete":
             window?.showTagsWindow()
