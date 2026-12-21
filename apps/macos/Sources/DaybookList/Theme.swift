@@ -22,6 +22,10 @@ public enum Theme {
     public static let logbook = token("logbook", light: 0x3BA55C, dark: 0x5CC37A)
     /// Jump Start 里键盘 / 鼠标选中的那一行或那一天（Things 是实心蓝底白字）。
     public static let pickerSelection = token("picker-selection", light: 0x2F6FDE, dark: 0x3A73D9)
+    /// 标签筛选条：选中的一项是实心灰胶囊（Things 的「All」），悬停的一项是灰色描边胶囊。
+    public static let filterPill = token("filter-pill", light: 0xA3A8B1, dark: 0x5C6069)
+    public static let onFilterPill = token("on-filter-pill", light: 0xFFFFFF, dark: 0xF2F3F5)
+    public static let filterPillOutline = token("filter-pill-outline", light: 0xC9CDD3, dark: 0x4C4F56)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
 

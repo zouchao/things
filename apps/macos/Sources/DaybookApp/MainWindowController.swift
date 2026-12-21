@@ -703,7 +703,7 @@ final class ContentViewController: NSViewController {
             header.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 4),
             header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 28),
+            header.heightAnchor.constraint(equalToConstant: ListHeaderBar.height),
             banner.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
             banner.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 8),
             banner.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -8),
