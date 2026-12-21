@@ -16,8 +16,9 @@ use crate::{CoreError, View};
 
 /// 计划视图逐日分组的天数（T06）：之后按月。
 pub(crate) const UPCOMING_DAYS: i64 = 7;
-/// 当前月份之后这么多个月即使没有任务也显示空的月份分组，作为拖放目标（ui-design.md §5.14）。
-pub(crate) const EMPTY_MONTHS_AHEAD: usize = 2;
+/// 预测重复期次的窗口：到当前月份之后这么多个月的月末（repeat.rs `window_end`）。
+/// 计划视图本身只显示有任务的日子和月份（G2，Things 一样），没有空分组。
+pub(crate) const FORECAST_MONTHS_AHEAD: usize = 2;
 
 /// 推导成员所需的父项目事实。
 #[derive(Debug, Clone)]
@@ -569,7 +570,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
     Ok(ViewResult { sections })
 }
 
-/// 计划视图：未来 7 天逐日（每天都有分组，没有任务也是拖放目标），之后按月（T06、ui-design §5.14）。
+/// 计划视图：未来 7 天逐日，之后按月（T06、ui-design §5.14）；只有有任务的日子和月份才有分组（G2）。
 fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
     rows.sort_by(|a, b| {
         a.upcoming_day()
@@ -578,15 +579,8 @@ fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
             .then_with(|| a.row.id.cmp(&b.row.id))
     });
     let last_daily = today.add_days(UPCOMING_DAYS);
-    let mut days: BTreeMap<Day, Vec<ItemRow>> = (1..=UPCOMING_DAYS)
-        .map(|n| (today.add_days(n), Vec::new()))
-        .collect();
+    let mut days: BTreeMap<Day, Vec<ItemRow>> = BTreeMap::new();
     let mut months: BTreeMap<Day, Vec<ItemRow>> = BTreeMap::new();
-    let mut m = today.first_of_month();
-    for _ in 0..EMPTY_MONTHS_AHEAD {
-        m = m.next_month();
-        months.insert(m, Vec::new());
-    }
     for l in rows {
         let day = l.upcoming_day();
         if day <= last_daily {

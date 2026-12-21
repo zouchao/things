@@ -374,11 +374,13 @@ fn priority_trash_then_logbook_then_table() {
 }
 
 #[test]
-fn upcoming_has_seven_daily_groups_then_months_with_two_empty_targets() {
+fn upcoming_shows_only_days_and_months_that_have_items() {
     let (core, _) = core();
     let near = anytime(&core, "近");
+    let week = anytime(&core, "第七天");
     let far = anytime(&core, "远");
-    on(&core, &[&near], "2026-12-25");
+    on(&core, &[&near], "2026-12-21");
+    on(&core, &[&week], "2026-12-25");
     on(&core, &[&far], "2027-03-09");
     let kinds: Vec<SectionKind> = core
         .view(&ViewKey::System(Upcoming))
@@ -387,12 +389,22 @@ fn upcoming_has_seven_daily_groups_then_months_with_two_empty_targets() {
         .into_iter()
         .map(|s| s.kind)
         .collect();
-    let mut expected: Vec<SectionKind> = (19..=25)
-        .map(|d| SectionKind::Day(format!("2026-12-{d}")))
-        .collect();
-    expected
-        .extend(["2027-01-01", "2027-02-01", "2027-03-01"].map(|m| SectionKind::Month(m.into())));
-    assert_eq!(kinds, expected, "day 7 is daily, day 8 starts the months");
+    assert_eq!(
+        kinds,
+        vec![
+            SectionKind::Day("2026-12-21".into()),
+            SectionKind::Day("2026-12-25".into()),
+            SectionKind::Month("2027-03-01".into()),
+        ],
+        "day 7 is still daily, day 8 starts the months; days and months without items are not shown (Things)"
+    );
+}
+
+#[test]
+fn upcoming_is_empty_without_items() {
+    let (core, _) = core();
+    let sections = core.view(&ViewKey::System(Upcoming)).unwrap().sections;
+    assert!(sections.is_empty(), "{sections:?}");
 }
 
 #[test]

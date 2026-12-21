@@ -1,6 +1,6 @@
 // 截图探针（不是测试）：设置 DAYBOOK_GROUP_SHOTS=<目录> 才跑。种一份和 Things 截图差不多的数据
 // （list-anytime.jpg、list-upcoming.jpg）：散项、领域「家庭」和它的项目、超过三项的项目（折起来，
-// 显示另外 N 项）、领域「工作」；计划里明天两项、后天几项、中间有空的日子。
+// 显示另外 N 项）、领域「工作」；计划里明天两项、后天几项、下个月一项（没有任务的日子不显示，G2）。
 // 随时、计划，浅色、深色各一张，用 screencapture -l 截窗口（锁屏时改为离屏绘制）。平时跳过。
 
 import AppKit
@@ -42,7 +42,7 @@ final class GroupShotProbe: XCTestCase {
         try store.editTags([karaoke], add: [phone], remove: [])
         _ = try store.create(title: "整理报销单", notes: "", in: .area(work), after: nil)
 
-        // 计划：明天两项、后天四项（一个重复）、之后空几天、下个月一项。
+        // 计划：明天两项、后天四项（一个重复）、下个月一项。
         let restaurants = try store.create(title: "看看餐厅", notes: "", in: .project(party), after: karaoke)
         let proposal = try store.create(title: "重新提交设计方案", notes: "", in: .area(work), after: nil)
         try store.setWhen([restaurants, proposal], .on(today.adding(days: 1), evening: false))

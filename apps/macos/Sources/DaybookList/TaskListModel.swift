@@ -202,9 +202,9 @@ public struct TaskListModel: Sendable {
 
     public var taskRows: [Row] { rows.filter { $0.kind == .task } }
 
-    /// 计划的日、月分组标题矮一些（空的日子只占一行标题，Things 一样）；领域、项目分组上面多留一段空。
+    /// 计划的日、月分组标题矮一些（Things 一样）；领域、项目分组上面多留一段空。
     public static let dayHeaderHeight: CGFloat = 34
-    /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空，空的日子之间没有）。
+    /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空）。
     public static let dayHeaderGap: CGFloat = 16
     public static let containerHeaderHeight: CGFloat = 46
 

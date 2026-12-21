@@ -116,10 +116,32 @@ fn view_returns_sections_and_full_rows() {
     assert_eq!(today[1].rows[0].id, b);
     assert!(today[1].rows[0].evening);
 
+    // 计划视图只有有任务的日子和月份（G2）。
+    assert!(core.view("upcoming".into()).unwrap().is_empty());
+    let soon = create(&core, "明天", "upcoming");
+    let later = create(&core, "以后", "anytime");
+    core.execute(
+        FfiCommand::SetWhen {
+            ids: vec![later.clone()],
+            when: "on".into(),
+            date: Some("2027-02-14".into()),
+        },
+        vec![],
+    )
+    .unwrap();
     let upcoming = core.view("upcoming".into()).unwrap();
-    assert_eq!(upcoming[0].kind, "day");
-    assert_eq!(upcoming[0].date.as_deref(), Some("2026-12-19"));
-    assert!(upcoming.iter().any(|s| s.kind == "month"));
+    let shape: Vec<_> = upcoming
+        .iter()
+        .map(|s| (s.kind.as_str(), s.date.as_deref(), s.rows.len()))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("day", Some("2026-12-19"), 1),
+            ("month", Some("2027-02-01"), 1)
+        ]
+    );
+    assert_eq!(upcoming[0].rows[0].id, soon);
 
     let h = core
         .execute(

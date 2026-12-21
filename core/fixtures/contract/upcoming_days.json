@@ -1,0 +1,30 @@
+{
+  "name": "upcoming_days",
+  "description": "G2：计划视图只显示有任务的日子和月份（Things 一样），不再预先放 7 个空的日子和 2 个空的月份。未来 7 天逐日，第 8 天起按月；一项都没有时没有分组。拖到已有的日子分组照样改期（todo.reorder 不涉及，改期走 when.set）。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "view": "upcoming", "expect_sections": [] },
+    { "do": { "command": "todo.create", "title": "近", "target": "anytime" }, "save_created_as": "near" },
+    { "do": { "command": "todo.create", "title": "第七天", "target": "anytime" }, "save_created_as": "week" },
+    { "do": { "command": "todo.create", "title": "远", "target": "anytime" }, "save_created_as": "far" },
+    { "do": { "command": "when.set", "ids": ["$near"], "date": "2026-12-21" } },
+    { "do": { "command": "when.set", "ids": ["$week"], "date": "2026-12-25" } },
+    { "do": { "command": "when.set", "ids": ["$far"], "date": "2027-03-09" } },
+    {
+      "view": "upcoming",
+      "expect_sections": [
+        { "kind": "day", "date": "2026-12-21", "rows": [{ "id": "$near" }] },
+        { "kind": "day", "date": "2026-12-25", "rows": [{ "id": "$week" }] },
+        { "kind": "month", "date": "2027-03-01", "rows": [{ "id": "$far", "start_date": "2027-03-09" }] }
+      ]
+    },
+    { "do": { "command": "when.set", "ids": ["$week"], "date": "2026-12-21" } },
+    {
+      "view": "upcoming",
+      "expect_sections": [
+        { "kind": "day", "date": "2026-12-21", "rows": [{ "id": "$near" }, { "id": "$week" }] },
+        { "kind": "month", "date": "2027-03-01", "rows": [{ "id": "$far" }] }
+      ]
+    }
+  ]
+}

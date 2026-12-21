@@ -111,19 +111,21 @@ final class CoreTaskStoreAcceptanceTests: XCTestCase {
 
     // MARK: 计划视图（T06）
 
-    func testUpcomingHasSevenDayGroupsThenMonthsIncludingTwoEmptyOnes() throws {
+    func testUpcomingShowsOnlyDaysAndMonthsThatHaveTasks() throws {
         let store = try makeStore()
+        XCTAssertEqual(try store.query(.upcoming).sections.map(\.kind), [], "no empty days or months (Things, G2)")
+        let soon = try store.create(title: "soon", notes: "", in: .anytime, after: nil)
+        let week = try store.create(title: "week", notes: "", in: .anytime, after: nil)
         let late = try store.create(title: "late", notes: "", in: .anytime, after: nil)
+        try store.setWhen([soon], .on(d.adding(days: 2), evening: false))
+        try store.setWhen([week], .on(d.adding(days: 7), evening: false))
         try store.setWhen([late], .on(LocalDay(year: 2027, month: 4, day: 2), evening: false))
 
-        let kinds = try store.query(.upcoming).sections.map(\.kind)
-        let days = (1...7).map { TaskSection.Kind.day(d.adding(days: $0)) }
-        XCTAssertEqual(Array(kinds.prefix(7)), days)
-        XCTAssertEqual(Array(kinds.dropFirst(7)), [
-            .month(LocalDay(year: 2027, month: 1, day: 1)),
-            .month(LocalDay(year: 2027, month: 2, day: 1)),
+        XCTAssertEqual(try store.query(.upcoming).sections.map(\.kind), [
+            .day(d.adding(days: 2)),
+            .day(d.adding(days: 7)),
             .month(LocalDay(year: 2027, month: 4, day: 1)),
-        ])
+        ], "seven days are daily, then months")
     }
 
     func testDroppingIntoAnUpcomingGroupReschedulesAllSelectedTasks() throws {
