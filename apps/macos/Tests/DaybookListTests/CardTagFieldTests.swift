@@ -342,6 +342,21 @@ final class CardTagFieldTests: XCTestCase {
         XCTAssertFalse(try card(f, f.plain).isEditingTags, "reopening the card does not reopen the field")
     }
 
+    /// 别处的修改（撤销、另一个窗口）让列表重查：输入框还开着、焦点还在里面，下拉列表跟着新的标签。
+    func testAReloadWhileEditingKeepsTheFieldFocused() throws {
+        let f = try fixture()
+        f.controller.expandCard(f.tagged)
+        try card(f, f.tagged).cardTagRow.performClick(nil)
+        _ = try tagEditor(f, f.tagged)
+        try f.store.editTags([f.tagged], add: [f.tags["重要"]!], remove: [])
+        XCTAssertTrue(try card(f, f.tagged).isEditingTags)
+        _ = try tagEditor(f, f.tagged)
+        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["Errand", "Phone call"])
+        try f.store.undo()
+        _ = try tagEditor(f, f.tagged)
+        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["重要", "Errand", "Phone call"])
+    }
+
     // MARK: 输入法
 
     func testMarkedTextIsNotInput() throws {
@@ -418,6 +433,22 @@ final class CardTagFieldTests: XCTestCase {
             XCTAssertTrue(cell.cardTagRow.bounds.contains(pill.frame), "every pill inside the row")
         }
         XCTAssertTrue(cell.cardTagRow.bounds.contains(cell.tagInput.frame), "the caret too")
+
+        // 光标那一格放不下、换到新的一行时，卡片也高一行（编辑时按带光标的行数）。
+        var n = 0
+        while CardTagRow.lines(titles: cell.cardTagRow.titles, caret: true, width: cell.cardTagRow.bounds.width)
+            == CardTagRow.lines(titles: cell.cardTagRow.titles, caret: false, width: cell.cardTagRow.bounds.width), n < 40 {
+            n += 1
+            type("标签\(n)", in: try tagEditor(f, f.plain))
+            try tagEditor(f, f.plain).doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            cell = try card(f, f.plain)
+        }
+        let withCaret = CGFloat(CardTagRow.lines(titles: cell.cardTagRow.titles, caret: true, width: cell.cardTagRow.bounds.width))
+        XCTAssertEqual(CGFloat(cell.cardTagRow.lineCount), withCaret, "the caret took a line of its own")
+        XCTAssertEqual(rowHeight(f, f.plain) - closed,
+                       withCaret * TaskListModel.tagRowHeight + (withCaret - 1) * TaskListModel.tagLineSpacing + TaskListModel.dateRowSpacing,
+                       accuracy: 0.5, "the caret's line counts")
+        XCTAssertEqual(cell.frame.height, rowHeight(f, f.plain), accuracy: 0.5)
 
         // 结束编辑：胶囊还在，光标那一格没了，高度按剩下的行数。
         try tagEditor(f, f.plain).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
