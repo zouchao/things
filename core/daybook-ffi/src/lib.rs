@@ -210,6 +210,12 @@ impl From<Section> for FfiSection {
             SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
             SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
             SectionKind::Paused => ("paused", None, None, None),
+            // 「所有项目」（K3）：某个领域以后的项目，`container_id` 是领域（不在领域里的为空）。
+            SectionKind::Later { area } => {
+                container_id = area;
+                ("later", None, None, None)
+            }
+            SectionKind::Logged => ("logged", None, None, None),
             SectionKind::Container { kind, id, title } => {
                 (container_id, container_title) = (Some(id), Some(title));
                 let kind = match kind {
@@ -1340,6 +1346,14 @@ impl DaybookCore {
     /// `paused` 组。行的 `next_appear` 是下一次出现日。
     pub fn repeating_list(&self) -> Result<Vec<FfiSection>, FfiError> {
         let result = self.core.lock().expect("core lock").repeating_list()?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// 「所有项目」（K3）：不在领域里的项目（`plain`），每个领域一组（`area`），各自后面跟着以后的项目
+    /// （`later`，`container_id` 是领域），最后是已关闭的项目（`logged`）。行的 `project_open` /
+    /// `project_completed` 是进度（不含已取消）。
+    pub fn all_projects(&self) -> Result<Vec<FfiSection>, FfiError> {
+        let result = self.core.lock().expect("core lock").all_projects()?;
         Ok(result.sections.into_iter().map(Into::into).collect())
     }
 

@@ -674,6 +674,13 @@ impl Core {
         })
     }
 
+    /// 「所有项目」（K3，Quick Find 的 All Projects / Logged Projects）：见 `views::all_projects`。
+    pub fn all_projects(&self) -> Result<ViewResult, CoreError> {
+        Ok(ViewResult {
+            sections: views::all_projects(self.store.conn(), self.today()?)?,
+        })
+    }
+
     /// RepeatPicker 的实时预览（T14）：固定日程接下来最多 4 次的出现日与截止日；
     /// 完成后模式一次：假设今天完成，下一份的日期。规则不合法返回 `invalid_argument`。
     pub fn repeat_preview(&self, spec: &RepeatSpec) -> Result<Vec<RepeatPreview>, CoreError> {
@@ -723,6 +730,10 @@ impl Core {
             }
             UrlRequest::ShowView(view) => match View::parse(&view) {
                 Some(_) => Ok(UrlOutcome::ShowView { view }),
+                // 不是系统视图、界面能打开的列表（K3）。
+                None if view == "all_projects" || view == "logged_projects" => {
+                    Ok(UrlOutcome::ShowView { view })
+                }
                 None => Err(CoreError::Invalid {
                     reason: format!("unknown view `{view}`"),
                 }),
