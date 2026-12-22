@@ -100,3 +100,13 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 - A tag on an area is inherited by every to-do in it, including to-dos inside its projects: filter Upcoming / Today / search by that tag to see only that area.
 - Things → Settings → General → "Group to-dos in the Today list" (iOS: Today → "Group by list"): Today shows a header per area/project (green cube or blue pie + bold name + ›, a rule under it) instead of the grey subtitle under each row.
 - iOS sidebar: areas collapse with a chevron (⌄ expanded / › collapsed).
+
+## Slim Mode (article 3238254 "Show and Hide Things' Sidebar", video `mac-sidebar.mp4`; `slim-mode-mac.jpg`, `slim-mode-titlebar-mac.png`; shortcuts article 2785159)
+- ⌘/ (or dragging the sidebar edge, or a two-finger swipe) hides the sidebar. The big list title ("★ Today") stays exactly where it was; nothing is added under it.
+- Instead, the window's titlebar shows the list name centred in small grey text with an up/down chevron ("Today ⌃⌄"). It is only there while the sidebar is hidden; showing the sidebar removes it.
+- Navigation in Slim Mode: start typing (Quick Find) or press ⇧⌘O "Show navigation popover". The article doesn't show the popover itself; Daybook drops it straight down from the titlebar name, left edge aligned, dark and arrowless like the Move menu (`move-mac-basics-sheet.jpg`: Things' menus never have an arrow).
+- Daybook (K1): `daybook-slim-1-title-*.png`, `daybook-slim-2-navigation-*.png`.
+
+## Code fences in notes (article 4651820 "Markdown Guide"; `md-codefences-mac.jpg`)
+- A ``` fenced block is one light-grey rounded rectangle (radius about 4pt) covering every line including both fence lines, as wide as the note's text area; the code sits slightly inset inside it in a monospaced font. Inline `code` only gets a background behind its glyphs.
+- Daybook (K1): same screenshots as Slim Mode (project notes and an open card).
