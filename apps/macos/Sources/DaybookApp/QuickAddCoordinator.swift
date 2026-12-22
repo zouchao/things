@@ -201,14 +201,4 @@ public final class QuickAddCoordinator {
         panel.setDestination(title: l["view.inbox"], spoken: "\(l["move.quick_entry_button"]): \(l["view.inbox"])")
         return panel
     }
-
-    /// 首次启动：询问是否录制全局快捷键（ui-design §7「首次启用时录制」、规则 3「首次录制可跳过」）。
-    public func offerFirstRecording(record: () -> HotKeyCombo?) -> HotKeyBinding.Outcome? {
-        guard binding.shouldOfferFirstRecording else { return nil }
-        guard let combo = record() else {
-            binding.skipFirstRecording()
-            return nil
-        }
-        return binding.record(combo)
-    }
 }

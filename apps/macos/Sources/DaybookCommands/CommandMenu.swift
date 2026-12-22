@@ -173,7 +173,8 @@ public final class CommandRouter: NSObject, NSMenuItemValidation {
     public var unclaimed: (@MainActor (KeyPress) -> Bool)?
 
     /// 当前的第一响应者（默认是 key 窗口的）。它有自己的快捷键（备注的 Markdown 格式）时先交给它。
-    public var responder: @MainActor () -> NSResponder? = { NSApp.keyWindow?.firstResponder }
+    /// 还没有 NSApplication 时（单独跑的测试进程）NSApp 是 nil，当作没有响应者。
+    public var responder: @MainActor () -> NSResponder? = { NSApp?.keyWindow?.firstResponder }
 
     @discardableResult
     public func route(_ press: KeyPress) -> Bool {

@@ -116,7 +116,7 @@ final class AppCommandTests: XCTestCase {
         XCTAssertEqual(events, [.launch])
         workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
         center.post(name: .NSSystemTimeZoneDidChange, object: nil)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        RunLoopWait.until { events.dropFirst(3).contains(.tick) }
         XCTAssertEqual(Array(events.prefix(3)), [.launch, .wake, .timeZoneChanged])
         XCTAssertTrue(events.dropFirst(3).contains(.tick), "a tick every interval")
         driver.stop()

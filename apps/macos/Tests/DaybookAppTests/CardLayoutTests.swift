@@ -46,7 +46,8 @@ final class CardLayoutTests: XCTestCase {
         return (main, store, a, try XCTUnwrap(main.list.tableForFocus as? NSTableView))
     }
 
-    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.6)) }
+    /// 等行高动画走完（不再固定睡 0.6 秒）。
+    private func settle(_ table: NSTableView) { RunLoopWait.rowsSettled(table) }
 
     private func assertCellsFillTheirRows(_ table: NSTableView, _ note: String, file: StaticString = #filePath, line: UInt = #line) {
         for r in 0..<table.numberOfRows {
@@ -59,7 +60,7 @@ final class CardLayoutTests: XCTestCase {
         try requireAwakeDisplay()
         let (main, _, a, table) = try open()
         main.list.expandCard(a)
-        settle()
+        settle(table)
         assertCellsFillTheirRows(table, "after expanding")
     }
 
@@ -67,7 +68,7 @@ final class CardLayoutTests: XCTestCase {
         try requireAwakeDisplay()
         let (main, _, a, table) = try open()
         main.list.expandCard(a)
-        settle()
+        settle(table)
         let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
         cell.layoutSubtreeIfNeeded()
@@ -84,12 +85,12 @@ final class CardLayoutTests: XCTestCase {
         try requireAwakeDisplay()
         let (main, _, a, table) = try open()
         main.list.expandCard(a)
-        settle()
+        settle(table)
         main.list.collapseCard()
-        settle()
+        settle(table)
         assertCellsFillTheirRows(table, "after collapsing")
         main.list.expandCard(a)
-        settle()
+        settle(table)
         assertCellsFillTheirRows(table, "after expanding again")
     }
 
@@ -100,7 +101,7 @@ final class CardLayoutTests: XCTestCase {
         let home = try store.createTag("家")
         try store.editTags([a], add: [home], remove: [])
         main.list.expandCard(a)
-        settle()
+        settle(table)
         assertCellsFillTheirRows(table, "a card with tags")
         let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
@@ -114,19 +115,19 @@ final class CardLayoutTests: XCTestCase {
         try requireAwakeDisplay()
         let (main, _, a, table) = try open()
         main.list.expandCard(a)
-        settle()
+        settle(table)
         let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
         func cell() throws -> TaskCellView {
             try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TaskCellView)
         }
         try cell().addTagsButton.performClick(nil)
-        settle()
+        settle(table)
         assertCellsFillTheirRows(table, "the field is open")
         for name in ["家", "一个很长很长的标签名字甲", "一个很长很长的标签名字乙", "一个很长很长的标签名字丙", "一个很长很长的标签名字丁"] {
             let editor = try XCTUnwrap(try cell().tagInput.field.currentEditor() as? NSTextView)
             editor.insertText(name, replacementRange: editor.selectedRange())
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-            settle()
+            settle(table)
             assertCellsFillTheirRows(table, "after adding \(name)")
         }
         let c = try cell()

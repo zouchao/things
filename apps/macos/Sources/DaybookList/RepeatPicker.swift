@@ -32,8 +32,6 @@ public enum RepeatWeekday: Int, CaseIterable, Sendable, Comparable {
     case monday = 0, tuesday, wednesday, thursday, friday, saturday, sunday
 
     var code: String { ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][rawValue] }
-    /// `date.weekday.N` 的 N：1 = 周日 … 7 = 周六。
-    var weekdayKey: Int { rawValue == 6 ? 1 : rawValue + 2 }
 
     init?(code: String) {
         guard let n = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"].firstIndex(of: code) else { return nil }

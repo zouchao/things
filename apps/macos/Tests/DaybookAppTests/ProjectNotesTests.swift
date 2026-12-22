@@ -103,7 +103,6 @@ final class ProjectNotesTests: XCTestCase {
         XCTAssertEqual(try store.task(p).title, "罗马度假")
         XCTAssertTrue(InputMethodState.isTextEditing(window.firstResponder), "⌘K etc. go to the note, not the list")
         try store.undo()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(try store.task(p).notes, "")
     }
 
@@ -136,7 +135,7 @@ final class ProjectNotesTests: XCTestCase {
         _ = window.makeFirstResponder(main.list.tableForFocus)
         XCTAssertEqual(try store.task(p).notes, "带伞", "leaving the notes commits without waiting")
         try store.edit(p, title: nil, notes: "带伞和**墨镜**")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        spin(until: { editor.string == "带伞和**墨镜**" })
         XCTAssertEqual(editor.string, "带伞和**墨镜**", "a change from elsewhere (undo, CLI) shows up")
     }
 
@@ -147,7 +146,7 @@ final class ProjectNotesTests: XCTestCase {
         main.show(.project(p))
         let one = main.projectNotes.fittingHeight
         try store.edit(p, title: nil, notes: "一\n二\n三")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        spin(until: { main.projectNotes.fittingHeight > 2.5 * one })
         XCTAssertGreaterThan(main.projectNotes.fittingHeight, 2.5 * one, "three lines, three times as tall")
     }
 

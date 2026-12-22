@@ -137,7 +137,6 @@ final class QuickAddFieldEditorTests: XCTestCase {
                                                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         XCTAssertTrue(c.panel.performKeyEquivalent(with: event))
         let next = try XCTUnwrap(c.panel.firstResponder as? NSTextView, "focus is back in a text view")
-        print("after cmd-return: firstResponder delegate =", String(describing: next.delegate), "field editor =", String(describing: c.field.currentEditor()))
         XCTAssertTrue(next === c.field.currentEditor(), "focus is in the title field again")
         next.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         XCTAssertEqual(hidden, 1, "Esc hides after saving one")
