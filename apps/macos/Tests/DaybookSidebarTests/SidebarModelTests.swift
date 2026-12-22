@@ -67,6 +67,35 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertFalse(SidebarCollapseState(defaults: defaults).isCollapsed(work))
     }
 
+    /// K4，Things 的快捷键表：⌘ + 点击折叠箭头 = 全部领域一起折叠或展开（跟着被点的那个领域翻转），
+    /// ⌥⌘ + 点击 = 只展开这一个，别的都折叠。
+    func testCommandClickTogglesAllAreasAndOptionCommandClickExpandsOnlyOne() throws {
+        let (store, work, p1, _, _) = try store()
+        let home = try store.createArea("家")
+        let p3 = try store.createProject("修水管", area: home)
+        let defaults = defaults()
+        var model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults))
+        func collapsed(_ a: String) -> Bool? { model.items.first { $0.view == .area(a) }?.isCollapsed }
+
+        model.toggle(area: work, modifiers: .all)
+        XCTAssertEqual(collapsed(work), true)
+        XCTAssertEqual(collapsed(home), true, "⌘-click collapses every area")
+        XCTAssertFalse(model.items.contains { $0.view == .project(p1) || $0.view == .project(p3) })
+
+        model.toggle(area: home, modifiers: .all)
+        XCTAssertEqual(collapsed(work), false, "and expands every area again")
+        XCTAssertEqual(collapsed(home), false)
+
+        model.toggle(area: home, modifiers: .only)
+        XCTAssertEqual(collapsed(home), false, "⌥⌘-click keeps this one open")
+        XCTAssertEqual(collapsed(work), true, "and collapses the others")
+        XCTAssertTrue(SidebarCollapseState(defaults: defaults).isCollapsed(work), "persisted")
+
+        model.toggle(area: work, modifiers: .only)
+        XCTAssertEqual(collapsed(work), false)
+        XCTAssertEqual(collapsed(home), true)
+    }
+
     func testDropTargetsAreListsThatAcceptTasks() throws {
         let (store, work, p1, _, _) = try store()
         let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))

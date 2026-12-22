@@ -182,8 +182,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         if table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
     }
 
-    public func toggle(area: String) {
-        model.toggle(area: area)
+    /// `flags`：点击时按着的键；⌘ 全部翻转、⌥⌘ 只展开这一个（K4，Things）。
+    public func toggle(area: String, flags: NSEvent.ModifierFlags = []) {
+        let mods = flags.intersection([.command, .option])
+        let scope: SidebarModel.ToggleScope = mods == [.command, .option] ? .only : mods == .command ? .all : .one
+        model.toggle(area: area, modifiers: scope)
         table.reloadData()
         applySelection()
     }
@@ -212,7 +215,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SidebarCellView) ?? SidebarCellView(identifier: id)
         cell.configure(item, isDropTarget: dropRow == row)
         cell.onToggle = { [weak self] in
-            if case .area(let a) = item.view { self?.toggle(area: a) }
+            if case .area(let a) = item.view { self?.toggle(area: a, flags: NSApp.currentEvent?.modifierFlags ?? []) }
         }
         return cell
     }

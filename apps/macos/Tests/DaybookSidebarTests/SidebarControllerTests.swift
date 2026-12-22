@@ -102,6 +102,23 @@ final class SidebarControllerTests: XCTestCase {
         XCTAssertEqual(try store.sidebar().projects.first { $0.id == p }?.areaID, work)
     }
 
+    /// K4：点折叠箭头时按着 ⌘ / ⌥⌘ 就是全部翻转 / 只展开这一个（Things）。
+    func testModifierClicksOnTheDisclosureReachTheModel() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.createArea("家")
+        let b = try store.createArea("工作")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        sidebar.toggle(area: a, flags: [.command])
+        XCTAssertEqual(sidebar.items.filter { if case .area = $0.view { $0.isCollapsed } else { false } }.count, 2)
+        sidebar.toggle(area: b, flags: [.command, .option])
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(b) }?.isCollapsed, false)
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(a) }?.isCollapsed, true)
+        sidebar.toggle(area: a, flags: [])
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(a) }?.isCollapsed, false, "a plain click toggles just this one")
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(b) }?.isCollapsed, false)
+    }
+
     /// K4：领域行的右键菜单有「标签…」（Things 一样给领域打标签）。
     func testAnAreaRowHasATagsContextMenu() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
