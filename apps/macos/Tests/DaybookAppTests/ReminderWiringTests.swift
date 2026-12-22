@@ -69,6 +69,18 @@ private final class PickerWindow: AppWindowActions {
 @MainActor
 final class ReminderWiringTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
+    private var savedL10n = L10n.current
+
+    override func setUp() {
+        super.setUp()
+        savedL10n = L10n.current
+    }
+
+    /// 有的测试换了界面语言：还原，后面的测试不受影响。
+    override func tearDown() {
+        L10n.current = savedL10n
+        super.tearDown()
+    }
 
     /// 等对账跑完：对账在 Task 里异步执行。
     private func settle(_ service: ReminderService, _ center: FakeCenter, until done: () -> Bool = { false }) async {
