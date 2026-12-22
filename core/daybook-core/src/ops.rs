@@ -42,6 +42,8 @@ pub(crate) struct Ctx<'a> {
     pub(crate) lists: Vec<ListKey>,
     /// 成员推导看不出来、但内容变了的系统视图（重复规则改变了计划视图的预测行）。
     pub(crate) views: Vec<View>,
+    /// 标签变了的领域（K4）：里面的项继承的标签跟着变，提交前把它们所在的视图加进通知。
+    pub(crate) tagged_areas: Vec<String>,
 }
 
 impl<'a> Ctx<'a> {
@@ -56,6 +58,7 @@ impl<'a> Ctx<'a> {
             touched: Vec::new(),
             lists: Vec::new(),
             views: Vec::new(),
+            tagged_areas: Vec::new(),
         }
     }
 
@@ -220,15 +223,22 @@ pub(crate) fn run(
         touched: Vec::new(),
         lists: Vec::new(),
         views: Vec::new(),
+        tagged_areas: Vec::new(),
     };
     let created = apply(&mut ctx, command)?;
     let Ctx {
         group,
         touched,
-        lists,
-        views: extra_views,
+        mut lists,
+        views: mut extra_views,
+        tagged_areas,
         ..
     } = ctx;
+    if !tagged_areas.is_empty() {
+        let (v, l) = views::area_reach(conn, &tagged_areas, today)?;
+        extra_views.extend(v);
+        lists.extend(l);
+    }
     let mut all = ids.clone();
     all.extend(touched.iter().cloned());
     let after = views::membership_map(conn, &all, today)?;
@@ -750,11 +760,29 @@ fn set_deadline(
 
 /// 完成或取消：记录关闭时刻、关闭日和当时的入日志模式；立即模式同一事务入日志（§2.3）。
 /// 已关闭的项不改：完成与取消互不覆盖，重开走 `Reopen`。
+/// 领域是长期的，不能完成或取消（K4，Things：「areas are ongoing and can't be completed」）。
+pub(crate) fn reject_areas(conn: &Connection, ids: &[String]) -> Result<(), CoreError> {
+    let area: Option<String> = conn
+        .query_row(
+            "SELECT id FROM areas WHERE id IN (SELECT value FROM json_each(?1)) LIMIT 1",
+            [views::serde_json_array(ids)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match area {
+        Some(a) => Err(invalid(format!(
+            "`{a}` is an area; areas are ongoing and cannot be completed or canceled"
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn close(
     ctx: &mut Ctx<'_>,
     ids: &[String],
     status: ItemStatus,
 ) -> Result<Option<String>, CoreError> {
+    reject_areas(ctx.conn, ids)?;
     for id in ids {
         let item = ctx.item(id)?;
         // 勾选模板等于完成最近一期，模板本身不关闭（design.md §4.3）。

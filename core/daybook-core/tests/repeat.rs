@@ -1154,7 +1154,8 @@ fn the_repeating_list_groups_like_anytime_orders_by_next_occurrence_and_puts_pau
                 SectionKind::Container {
                     kind: ContainerKind::Project,
                     id: work.clone(),
-                    title: "工作".into()
+                    title: "工作".into(),
+                    evening: false,
                 },
                 vec!["写月报".into()]
             ),
@@ -1162,7 +1163,8 @@ fn the_repeating_list_groups_like_anytime_orders_by_next_occurrence_and_puts_pau
                 SectionKind::Container {
                     kind: ContainerKind::Area,
                     id: family.clone(),
-                    title: "家庭".into()
+                    title: "家庭".into(),
+                    evening: false,
                 },
                 vec!["换护照".into(), "体检".into()]
             ),

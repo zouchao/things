@@ -525,10 +525,11 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
         })
         .unwrap();
     let got: Vec<String> = page.rows().map(|r| r.id.clone()).collect();
+    // K4：项目里的任务都继承项目的「工作」（Things），所以 c 也在。
     assert_eq!(
         got,
-        vec![a.clone(), b.clone()],
-        "work includes its child mail"
+        vec![a.clone(), b.clone(), c.clone()],
+        "work includes its child mail, and c inherits work from the project"
     );
     let page = core
         .list_page(&ListQuery {

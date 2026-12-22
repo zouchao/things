@@ -32,8 +32,8 @@ pub use domain::{
     Sidebar, ViewKey, ViewResult, When, WhenInput,
 };
 pub use domain::{
-    ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
-    TagState,
+    ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, SearchPage,
+    TagRow, TagState,
 };
 pub use error::{CoreError, ErrorCode};
 pub use migrations::SCHEMA_VERSION;
@@ -991,6 +991,29 @@ impl Core {
 
     pub fn hide_later(&self) -> Result<bool, CoreError> {
         Ok(store::setting(self.store.conn(), "hide_later")?.as_deref() == Some("1"))
+    }
+
+    /// 「在今天列表中分组」（K4，Things → 设置 → 常规）：今天按领域、项目分组。全局偏好，
+    /// 不进撤销栈、不发变更通知（界面改了以后自己重查今天）。
+    pub fn set_group_today(&self, on: bool) -> Result<(), CoreError> {
+        self.store
+            .set_setting("group_today", if on { "1" } else { "0" })
+    }
+
+    pub fn group_today(&self) -> Result<bool, CoreError> {
+        store::group_today(self.store.conn())
+    }
+
+    /// 继续搜索的结果页（T20、K4）：结果里出现过的标签（含继承的，筛选条），按 `tag` 筛选后的结果。
+    /// Things：在快速查找输入、继续搜索，再按标签筛选。
+    pub fn search_page(
+        &self,
+        query: &str,
+        scope: SearchScope,
+        tag: Option<&str>,
+    ) -> Result<SearchPage, CoreError> {
+        let hits = self.store.search(query, scope)?;
+        organize::search_page(self.store.conn(), hits, tag, self.today()?)
     }
 
     /// A0 契约的扁平查询：视图里的全部行，按显示顺序。

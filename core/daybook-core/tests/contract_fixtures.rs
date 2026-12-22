@@ -27,6 +27,12 @@
 //!   `remove` 是键列表，其余是数量或时刻；`beyond_capacity_at_least` 是下限。
 //!   `save_added_keys_as` 把新增的键依次存成别名。
 //!
+//! - `set_group_today`（K4）：「在今天列表中分组」开或关。
+//! - `sidebar_area`（K4）：侧边栏里这个领域的 `tag_ids`，和 `expect_tag_ids` 比较。
+//! - `list_page`（K4）：`key`（视图键或 `tag:<id>`）、可选 `tag`（筛选）；`expect_titles` 按显示顺序比较行标题，
+//!   `expect_tags` 比较筛选条里的标签。
+//! - `view` 的分组可比较 `container_evening`（K4，分组的今天里今晚之后的组）。
+//!
 //! `tag.create` 带 `ids` 时是标签编辑器里的新建并加到这些项上（G2，`CreateTagOn`）。
 //! `project.create` 带 `ids` 时是移动弹窗里的新建项目并移入（I2，`CreateProjectWith`）。
 //! `todo.complete` / `todo.cancel` 带 `remaining` 键（`complete_all` / `cancel_all` / `null`）时
@@ -40,8 +46,9 @@ use daybook_core::quick_entry::EntryInput;
 use daybook_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use daybook_core::{
     ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey,
-    ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, Remaining, RepeatMode,
-    RepeatSpec, Section, SectionKind, Status, SystemEvent, TodoRow, View, ViewKey, When, WhenInput,
+    ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey, Remaining,
+    RepeatMode, RepeatSpec, Section, SectionKind, Status, SystemEvent, TodoRow, View, ViewKey,
+    When, WhenInput,
 };
 use serde_json::Value;
 
@@ -173,6 +180,51 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 .and_then(Value::as_u64)
                 .map_or(usize::MAX, |n| n as usize);
             hand_to_system(&mut system, &plan, accept);
+        } else if let Some(on) = step.get("set_group_today") {
+            core.set_group_today(on.as_bool().unwrap())
+                .map_err(|e| at(e.to_string()))?;
+        } else if let Some(area) = step.get("sidebar_area") {
+            let area = resolve(str_of(area), &aliases);
+            let sidebar = core.sidebar().map_err(|e| at(e.to_string()))?;
+            let got = sidebar
+                .areas
+                .iter()
+                .find(|a| a.id == area)
+                .map(|a| a.tag_ids.clone())
+                .ok_or_else(|| at(format!("no area {area}")))?;
+            let want = ids_of(
+                &serde_json::json!({ "ids": step["expect_tag_ids"] }),
+                &aliases,
+            );
+            if got != want {
+                return Err(at(format!("area tags {got:?}, expected {want:?}")));
+            }
+        } else if let Some(input) = step.get("list_page") {
+            let key = resolve(str_of(&input["key"]), &aliases);
+            let key = match key.strip_prefix("tag:") {
+                Some(id) => PageKey::Tag(id.into()),
+                None => PageKey::View(view_key(&key).map_err(at)?),
+            };
+            let page = core
+                .list_page(&ListQuery {
+                    key,
+                    tag: opt_str(input, "tag", &aliases),
+                    hide_later: false,
+                })
+                .map_err(|e| at(e.to_string()))?;
+            if let Some(want) = step.get("expect_titles") {
+                let got: Vec<&str> = page.rows().map(|r| r.title.as_str()).collect();
+                let want: Vec<&str> = want.as_array().unwrap().iter().map(str_of).collect();
+                if got != want {
+                    return Err(at(format!("page rows {got:?}, expected {want:?}")));
+                }
+            }
+            if let Some(want) = step.get("expect_tags") {
+                let want = ids_of(&serde_json::json!({ "ids": want }), &aliases);
+                if page.tags != want {
+                    return Err(at(format!("page tags {:?}, expected {want:?}", page.tags)));
+                }
+            }
         } else if let Some(mode) = step.get("set_log_mode") {
             let mode = LogMode::parse(str_of(mode)).ok_or_else(|| at(format!("mode {mode}")))?;
             core.set_log_mode(mode).map_err(|e| at(e.to_string()))?;
@@ -327,6 +379,14 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "repeat.materialise" => Command::MaterialiseOccurrence {
             id: text("id"),
             date: text("date"),
+        },
+        "when.today" => Command::SetWhen {
+            ids: ids(),
+            when: WhenInput::Today,
+        },
+        "when.evening" => Command::SetWhen {
+            ids: ids(),
+            when: WhenInput::Evening,
         },
         "when.anytime" => Command::SetWhen {
             ids: ids(),
@@ -664,7 +724,7 @@ fn row_json(r: &ItemRow) -> Value {
         "project_id": r.project_id, "heading_id": r.heading_id,
         "container_title": r.container_title, "closed_day": r.closed_day,
         "logged": r.logged, "trashed": r.trashed, "in_today": r.in_today,
-        "overdue": r.overdue, "tag_ids": r.tag_ids,
+        "overdue": r.overdue, "tag_ids": r.tag_ids, "inherited_tag_ids": r.inherited_tag_ids,
         "checklist_done": r.checklist_done, "checklist_total": r.checklist_total,
     })
 }
@@ -687,7 +747,17 @@ fn check_sections(expected: &Value, got: &[Section], aliases: &Aliases) -> Resul
             ));
         }
         // F1：领域、项目分组带 `container_id`（可用 `$别名`）和 `container_title`。
-        if let SectionKind::Container { id, title, .. } = &section.kind {
+        if let SectionKind::Container {
+            id, title, evening, ..
+        } = &section.kind
+        {
+            if let Some(w) = want.get("container_evening") {
+                if w.as_bool() != Some(*evening) {
+                    return Err(format!(
+                        "section {i} container_evening {evening}, expected {w}"
+                    ));
+                }
+            }
             for (field, got) in [("container_id", id), ("container_title", title)] {
                 if let Some(w) = want.get(field) {
                     let w = resolve_value(w, aliases);

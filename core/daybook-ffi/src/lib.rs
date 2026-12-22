@@ -139,6 +139,8 @@ pub struct FfiItemRow {
     pub project_completed: u64,
     /// 模板的下一次出现日（I4，只追加）：只在 `repeating_list` 里有值，「重复」列表行首的灰色日期。
     pub next_appear: Option<String>,
+    /// 从所在领域、项目继承的标签（K4，只追加）：行上不显示，筛选和标签视图都算。
+    pub inherited_tag_ids: Vec<String>,
 }
 
 impl From<ItemRow> for FfiItemRow {
@@ -177,6 +179,7 @@ impl From<ItemRow> for FfiItemRow {
             overdue: r.overdue,
             version: r.version,
             tag_ids: r.tag_ids,
+            inherited_tag_ids: r.inherited_tag_ids,
             checklist_done: r.checklist_done as u64,
             checklist_total: r.checklist_total as u64,
             project_open: r.project_open as u64,
@@ -187,7 +190,8 @@ impl From<ItemRow> for FfiItemRow {
 
 /// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
 /// `area` / `project` / `paused`（「重复」列表最后的已暂停组）；`date` 用于 day、month（该月 1 日）、closed_on。
-/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`。
+/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`；
+/// 分组的今天（K4）里今晚之后的领域、项目组 `container_evening` 为真。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSection {
     pub kind: String,
@@ -197,11 +201,13 @@ pub struct FfiSection {
     pub rows: Vec<FfiItemRow>,
     pub container_id: Option<String>,
     pub container_title: Option<String>,
+    /// 只追加（K4）。
+    pub container_evening: bool,
 }
 
 impl From<Section> for FfiSection {
     fn from(s: Section) -> Self {
-        let (mut container_id, mut container_title) = (None, None);
+        let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
         let (kind, date, heading_id, heading_title) = match s.kind {
             SectionKind::Plain => ("plain", None, None, None),
             SectionKind::Evening => ("evening", None, None, None),
@@ -210,8 +216,14 @@ impl From<Section> for FfiSection {
             SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
             SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
             SectionKind::Paused => ("paused", None, None, None),
-            SectionKind::Container { kind, id, title } => {
-                (container_id, container_title) = (Some(id), Some(title));
+            SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening,
+            } => {
+                (container_id, container_title, container_evening) =
+                    (Some(id), Some(title), evening);
                 let kind = match kind {
                     ContainerKind::Area => "area",
                     ContainerKind::Project => "project",
@@ -227,6 +239,7 @@ impl From<Section> for FfiSection {
             rows: s.rows.into_iter().map(Into::into).collect(),
             container_id,
             container_title,
+            container_evening,
         }
     }
 }
@@ -241,6 +254,8 @@ pub struct FfiViewCount {
 pub struct FfiArea {
     pub id: String,
     pub title: String,
+    /// 领域自己的标签（K4，只追加）。
+    pub tag_ids: Vec<String>,
 }
 
 impl From<AreaRow> for FfiArea {
@@ -248,6 +263,7 @@ impl From<AreaRow> for FfiArea {
         FfiArea {
             id: a.id,
             title: a.title,
+            tag_ids: a.tag_ids,
         }
     }
 }
@@ -877,6 +893,13 @@ pub struct FfiListPage {
     pub hidden_later: u64,
 }
 
+/// 继续搜索的结果页（K4）：筛选条里的标签（含继承的）和筛选后的结果。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSearchPage {
+    pub tags: Vec<String>,
+    pub hits: Vec<FfiSearchHit>,
+}
+
 /// 粘贴列表变成清单（ui-design.md §5.19）。`target`：`checklist` 或 `notes`。
 /// 返回 `None` 表示照常粘贴文本。
 #[uniffi::export]
@@ -1133,6 +1156,29 @@ impl DaybookCore {
         Ok(hits.into_iter().map(Into::into).collect())
     }
 
+    /// 继续搜索的结果页（K4）：`tag` 是顶部的标签筛选（含继承的标签）。
+    pub fn search_page(
+        &self,
+        query: String,
+        scope: String,
+        tag: Option<String>,
+    ) -> Result<FfiSearchPage, FfiError> {
+        let scope = match scope.as_str() {
+            "quick_find" => SearchScope::QuickFind,
+            "full" => SearchScope::Full,
+            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
+        };
+        let page =
+            self.core
+                .lock()
+                .expect("core lock")
+                .search_page(&query, scope, tag.as_deref())?;
+        Ok(FfiSearchPage {
+            tags: page.tags,
+            hits: page.hits.into_iter().map(Into::into).collect(),
+        })
+    }
+
     /// 一个任务的清单子项，按顺序。
     pub fn checklist(&self, item: String) -> Result<Vec<FfiChecklistItem>, FfiError> {
         let rows = self.core.lock().expect("core lock").checklist(&item)?;
@@ -1210,6 +1256,15 @@ impl DaybookCore {
 
     pub fn hide_later(&self) -> Result<bool, FfiError> {
         Ok(self.core.lock().expect("core lock").hide_later()?)
+    }
+
+    /// 「在今天列表中分组」（K4）：全局偏好，不进撤销栈、不发变更通知。
+    pub fn set_group_today(&self, on: bool) -> Result<(), FfiError> {
+        Ok(self.core.lock().expect("core lock").set_group_today(on)?)
+    }
+
+    pub fn group_today(&self) -> Result<bool, FfiError> {
+        Ok(self.core.lock().expect("core lock").group_today()?)
     }
 
     pub fn history(&self) -> FfiHistory {

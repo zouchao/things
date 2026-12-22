@@ -37,7 +37,22 @@ const MIGRATIONS: &[Migration] = &[
         name: "heading_versions",
         sql: V5_HEADING_VERSIONS,
     },
+    Migration {
+        name: "area_tags",
+        sql: V6_AREA_TAGS,
+    },
 ];
+
+/// K4：领域的标签（Things：给领域打标签，里面的任务都继承）。`item_tags.item_id` 引用 items，
+/// 放不下领域，所以单独一张表，结构同 item_tags：`id` 给撤销栈记行镜像，去掉的关系软删除、再加回复用同一行。
+const V6_AREA_TAGS: &str = "
+CREATE TABLE area_tags (
+  id TEXT PRIMARY KEY,
+  area_id TEXT NOT NULL REFERENCES areas(id), tag_id TEXT NOT NULL REFERENCES tags(id),
+  updated_at INTEGER NOT NULL, deleted_at INTEGER, UNIQUE (area_id, tag_id)
+);
+CREATE INDEX area_tags_by_tag ON area_tags(tag_id);
+";
 
 /// 跳过单次要能撤销：撤销栈按 `id` 列记录整行镜像，`skipped_occurrences` 原来只有复合主键。
 /// 协调者分配的编号是 5（4 号属于 C3）；合并时由协调者按编号排好顺序。表在此之前没有写入者，不用回填。

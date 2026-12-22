@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::date::Day;
 use crate::domain::{
     ChecklistRow, DeletePreview, HeadingRow, ItemStatus, ListKey, ListPage, ListQuery, PageKey,
-    PasteTarget, Remaining, Section, SectionKind, TagRow, TagState, ViewKey, When,
+    PasteTarget, Remaining, SearchPage, Section, SectionKind, TagRow, TagState, ViewKey, When,
 };
 use crate::ops::{close, conflict, heading_project, invalid, text, Ctx};
 use crate::store::index_tag;
@@ -177,6 +177,22 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
                         &[("deleted_at", Value::Integer(ctx.now))],
                     )?;
                 }
+                let area_links: Vec<(String, String)> = ctx
+                    .conn
+                    .prepare(
+                        "SELECT id, area_id FROM area_tags WHERE tag_id = ?1 AND deleted_at IS NULL",
+                    )?
+                    .query_map([tag], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<Result<_, _>>()?;
+                for (link, area) in area_links {
+                    set_row(
+                        ctx,
+                        "area_tags",
+                        &link,
+                        &[("deleted_at", Value::Integer(ctx.now))],
+                    )?;
+                    ctx.tagged_areas.push(area);
+                }
                 set_row(ctx, "tags", tag, &[("deleted_at", Value::Integer(ctx.now))])?;
                 index_tag(ctx.conn, tag)?;
             }
@@ -187,7 +203,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         }
         Command::CreateTagOn { title, ids } => {
             for id in ids {
-                ctx.item(id)?;
+                taggable(ctx, id)?;
             }
             let created = apply(
                 ctx,
@@ -209,8 +225,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             live_tag(ctx.conn, tag)?;
             let mut all_have = !ids.is_empty();
             for id in ids {
-                ctx.item(id)?;
-                all_have &= has_tag(ctx.conn, id, tag)?;
+                let table = taggable(ctx, id)?;
+                all_have &= has_tag(ctx.conn, table, id, tag)?;
             }
             let one = std::slice::from_ref(tag);
             if all_have {
@@ -285,6 +301,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
                 return Err(invalid("closing needs completed or canceled".into()));
             }
             let status = *status;
+            crate::ops::reject_areas(ctx.conn, ids)?;
             for id in ids {
                 ctx.item(id)?;
             }
@@ -712,11 +729,51 @@ fn check_parent(conn: &Connection, child: Option<&str>, parent: &str) -> Result<
     Ok(())
 }
 
-fn has_tag(conn: &Connection, item: &str, tag: &str) -> Result<bool, CoreError> {
+/// 能打标签的对象：任务、项目（`item_tags`），或领域（`area_tags`，K4）。不存在返回 `not_found`。
+fn taggable(ctx: &Ctx<'_>, id: &str) -> Result<TagTable, CoreError> {
+    let area: bool = ctx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM areas WHERE id = ?1 AND deleted_at IS NULL)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if area {
+        return Ok(TagTable::Area);
+    }
+    ctx.item(id)?;
+    Ok(TagTable::Item)
+}
+
+/// 标签关系在哪张表、哪一列指向所有者。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TagTable {
+    Item,
+    Area,
+}
+
+impl TagTable {
+    fn table(self) -> &'static str {
+        match self {
+            TagTable::Item => "item_tags",
+            TagTable::Area => "area_tags",
+        }
+    }
+
+    fn owner(self) -> &'static str {
+        match self {
+            TagTable::Item => "item_id",
+            TagTable::Area => "area_id",
+        }
+    }
+}
+
+fn has_tag(conn: &Connection, t: TagTable, owner: &str, tag: &str) -> Result<bool, CoreError> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM item_tags WHERE item_id = ?1 AND tag_id = ?2
-           AND deleted_at IS NULL)",
-        params![item, tag],
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM {} WHERE {} = ?1 AND tag_id = ?2 AND deleted_at IS NULL)",
+            t.table(),
+            t.owner()
+        ),
+        params![owner, tag],
         |r| r.get(0),
     )?)
 }
@@ -740,20 +797,24 @@ fn set_tags(
     add: &[String],
     remove: &[String],
 ) -> Result<(), CoreError> {
+    let mut owners = Vec::with_capacity(ids.len());
     for id in ids {
-        ctx.item(id)?;
+        owners.push(taggable(ctx, id)?);
     }
     for tag in add.iter().chain(remove) {
         live_tag(ctx.conn, tag)?;
     }
-    for id in ids {
+    for (id, t) in ids.iter().zip(owners) {
+        let (table, owner) = (t.table(), t.owner());
         let mut changed = false;
         for tag in add {
             let link: Option<(String, bool)> = ctx
                 .conn
                 .query_row(
-                    "SELECT id, deleted_at IS NOT NULL FROM item_tags
-                     WHERE item_id = ?1 AND tag_id = ?2",
+                    &format!(
+                        "SELECT id, deleted_at IS NOT NULL FROM {table}
+                         WHERE {owner} = ?1 AND tag_id = ?2"
+                    ),
                     params![id, tag],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
@@ -761,15 +822,17 @@ fn set_tags(
             match link {
                 Some((_, false)) => {}
                 Some((link, true)) => {
-                    set_row(ctx, "item_tags", &link, &[("deleted_at", Value::Null)])?;
+                    set_row(ctx, table, &link, &[("deleted_at", Value::Null)])?;
                     changed = true;
                 }
                 None => {
                     let link = uuid::Uuid::now_v7().to_string();
-                    ctx.group.touch(ctx.conn, "item_tags", &link)?;
+                    ctx.group.touch(ctx.conn, table, &link)?;
                     ctx.conn.execute(
-                        "INSERT INTO item_tags (id, item_id, tag_id, updated_at)
-                         VALUES (?1, ?2, ?3, ?4)",
+                        &format!(
+                            "INSERT INTO {table} (id, {owner}, tag_id, updated_at)
+                             VALUES (?1, ?2, ?3, ?4)"
+                        ),
                         params![link, id, tag, ctx.now],
                     )?;
                     changed = true;
@@ -780,8 +843,10 @@ fn set_tags(
             let link: Option<String> = ctx
                 .conn
                 .query_row(
-                    "SELECT id FROM item_tags WHERE item_id = ?1 AND tag_id = ?2
-                       AND deleted_at IS NULL",
+                    &format!(
+                        "SELECT id FROM {table} WHERE {owner} = ?1 AND tag_id = ?2
+                           AND deleted_at IS NULL"
+                    ),
                     params![id, tag],
                     |r| r.get(0),
                 )
@@ -789,15 +854,18 @@ fn set_tags(
             if let Some(link) = link {
                 set_row(
                     ctx,
-                    "item_tags",
+                    table,
                     &link,
                     &[("deleted_at", Value::Integer(ctx.now))],
                 )?;
                 changed = true;
             }
         }
-        if changed {
-            bump_item(ctx, id)?;
+        match (changed, t) {
+            // 项目里的任务继承它的标签：通知按改动项的成员算，项目的子项已经算在里面。
+            (true, TagTable::Item) => bump_item(ctx, id)?,
+            (true, TagTable::Area) => ctx.tagged_areas.push(id.clone()),
+            (false, _) => {}
         }
     }
     Ok(())
@@ -831,21 +899,25 @@ pub(crate) fn tag_states(
     today: Day,
 ) -> Result<Vec<TagState>, CoreError> {
     let rows = views::load_ids(conn, ids, today)?;
+    // 领域也能打标签（K4）：它的标签按同一个顺序放进来。
+    let areas = views::sidebar_areas(conn)?;
+    let mut owned: Vec<&[String]> = Vec::with_capacity(ids.len());
     for id in ids {
-        if !rows.iter().any(|r| &r.row.id == id && !r.deleted()) {
+        if let Some(r) = rows.iter().find(|r| &r.row.id == id && !r.deleted()) {
+            owned.push(&r.row.tag_ids);
+        } else if let Some(a) = areas.iter().find(|a| &a.id == id) {
+            owned.push(&a.tag_ids);
+        } else {
             return Err(CoreError::NotFound { id: id.clone() });
         }
     }
     Ok(tags(conn)?
         .into_iter()
         .filter_map(|t| {
-            let n = rows
-                .iter()
-                .filter(|r| r.row.tag_ids.contains(&t.id))
-                .count();
+            let n = owned.iter().filter(|tags| tags.contains(&t.id)).count();
             (n > 0).then_some(TagState {
                 tag_id: t.id,
-                mixed: n < rows.len(),
+                mixed: n < owned.len(),
             })
         })
         .collect())
@@ -1124,7 +1196,7 @@ pub(crate) fn list_page(
     }
     let mut shown: Vec<&str> = Vec::new();
     for row in sections.iter().flat_map(|s| s.rows.iter()) {
-        shown.extend(row.tag_ids.iter().map(String::as_str));
+        shown.extend(all_tags_of(row));
     }
     let page_tags: Vec<String> = all_tags
         .iter()
@@ -1144,8 +1216,9 @@ pub(crate) fn list_page(
     let mut hidden_later = 0;
     for section in &mut sections {
         section.rows.retain(|r| {
-            let tagged =
-                |want: &[String]| want.is_empty() || r.tag_ids.iter().any(|t| want.contains(t));
+            let tagged = |want: &[String]| {
+                want.is_empty() || all_tags_of(r).any(|t| want.contains(&t.to_owned()))
+            };
             tagged(&filter_tags) && tagged(&selected)
         });
         if container {
@@ -1159,10 +1232,62 @@ pub(crate) fn list_page(
             }
         }
     }
+    // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
+    sections.retain(|s| !s.rows.is_empty() || !matches!(s.kind, SectionKind::Container { .. }));
     Ok(ListPage {
         sections,
         tags: page_tags,
         hidden_later,
+    })
+}
+
+/// 一行算有的全部标签：自己的和继承的（K4）。筛选、筛选条都看它；行上只显示自己的。
+fn all_tags_of(row: &crate::ItemRow) -> impl Iterator<Item = &str> {
+    row.tag_ids
+        .iter()
+        .chain(&row.inherited_tag_ids)
+        .map(String::as_str)
+}
+
+/// 继续搜索的结果页（K4）：任务和项目的标签（含继承的）组成筛选条；带 `tag` 时只留带这个标签（或它的子标签）的任务、项目。
+pub(crate) fn search_page(
+    conn: &Connection,
+    hits: Vec<crate::SearchHit>,
+    tag: Option<&str>,
+    today: Day,
+) -> Result<SearchPage, CoreError> {
+    let all_tags = tags(conn)?;
+    let ids: Vec<String> = hits
+        .iter()
+        .filter(|h| matches!(h.kind.as_str(), "todo" | "project"))
+        .map(|h| h.id.clone())
+        .collect();
+    let rows = views::load_ids(conn, &ids, today)?;
+    let tags_of = |id: &str| -> Vec<String> {
+        rows.iter()
+            .find(|r| r.row.id == id)
+            .map(|r| all_tags_of(&r.row).map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let shown: Vec<String> = ids.iter().flat_map(|id| tags_of(id)).collect();
+    let page_tags = all_tags
+        .iter()
+        .filter(|t| shown.contains(&t.id))
+        .map(|t| t.id.clone())
+        .collect();
+    let hits = match tag {
+        None => hits,
+        Some(tag) => {
+            live_tag(conn, tag)?;
+            let want = family(&all_tags, tag);
+            hits.into_iter()
+                .filter(|h| tags_of(&h.id).iter().any(|t| want.contains(t)))
+                .collect()
+        }
+    };
+    Ok(SearchPage {
+        tags: page_tags,
+        hits,
     })
 }
 
