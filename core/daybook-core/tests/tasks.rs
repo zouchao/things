@@ -708,7 +708,11 @@ fn ux09_batch_only_touches_the_field_the_user_changed() {
 fn project_notes_store_markdown_verbatim_and_undo_in_one_step() {
     let (core, _) = core();
     let p = project(&core, "罗马度假");
-    assert_eq!(row(&core, &p).notes, "", "a new project starts with empty notes");
+    assert_eq!(
+        row(&core, &p).notes,
+        "",
+        "a new project starts with empty notes"
+    );
     let md = "# 行程\n- [ ] 订机票\n- [x] **护照**\n\n```\nlet a = \"x\" -- y\n```\n::别忘了:: [地图](https://maps.example)";
     run(
         &core,
