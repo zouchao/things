@@ -523,8 +523,11 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
         list.refusesFirstResponder = true
         list.target = self
         list.doubleAction = #selector(clickConfirm)
+        // 导航弹窗放在深色面板上（K1）：表格不画自己的底，透出面板的颜色。
+        list.backgroundColor = .clear
         let scroll = NSScrollView()
         scroll.documentView = list
+        scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
 
@@ -550,8 +553,11 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
 
     public override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(field)
+        focusField()
     }
+
+    /// 输入框拿焦点（放在子面板里时 viewDidAppear 不一定来，面板显示后调用）。
+    public func focusField() { view.window?.makeFirstResponder(field) }
 
     public var visibleTitles: [String] { model.visible.map(\.title) }
     public var highlightedTitle: String? { model.highlighted?.title }

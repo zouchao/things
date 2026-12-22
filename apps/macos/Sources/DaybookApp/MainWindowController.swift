@@ -27,6 +27,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     let headerBar: ListHeaderBar
     /// 列表顶上的「图标 + 列表名」（I1）。
     let titleView = ListTitleView()
+    /// Slim Mode 时标题栏正中的「列表名 ⌃⌄」（K1）。
+    let slimTitle = SlimTitleButton()
     /// 项目标题下面的备注（J2）；别的列表藏起来、不占高度。
     let projectNotes: ProjectNotesView
     private var tagsWindow: TagsWindowController?
@@ -104,7 +106,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
         list.onAskHeadingTitle = { [weak self] current in self?.askText(prompt: "command.heading.rename", value: current) }
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
-        headerBar.onNavigate = { [weak self] in self?.openNavigation() }
+        slimTitle.target = self
+        slimTitle.action = #selector(slimTitleClicked)
         headerBar.onFilter = { [weak self] tag in self?.list.setTagFilter(tag) }
         headerBar.onToggleLater = { [weak self] in self?.handler.perform("view.toggle_later") }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
@@ -120,6 +123,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         split.addSplitViewItem(NSSplitViewItem(viewController: content))
         if let frameAutosaveName { split.splitView.autosaveName = "\(frameAutosaveName).split" }
         window.contentViewController = split
+        // 标题栏透明、内容铺满：按钮放在标题栏的视图上（和红绿灯同一层），点击不会被当成拖窗口。
+        if let titlebar = window.standardWindowButton(.closeButton)?.superview {
+            slimTitle.translatesAutoresizingMaskIntoConstraints = false
+            titlebar.addSubview(slimTitle)
+            NSLayoutConstraint.activate([
+                slimTitle.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
+                slimTitle.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
+            ])
+        }
         // 装内容视图时窗口会按内容调整尺寸，所以先定回默认尺寸，再恢复上次记下的尺寸。
         // 注意 setFrameAutosaveName 只登记名字、之后自动保存，不会恢复尺寸；恢复要靠 setFrameUsingName。
         // 先恢复、后登记：先登记的话，上面这些调整会立刻写进偏好，把上次的尺寸覆盖掉。
@@ -559,10 +571,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         toggleSidebar(nil)
     }
 
-    /// 侧边栏看不见（Slim Mode 或窄窗口）：列表标题旁出现 ▾。
+    /// 侧边栏看不见（Slim Mode 或窄窗口）：标题栏正中出现「列表名 ⌃⌄」。
     var sidebarHidden: Bool { isSidebarCollapsed }
 
-    /// ⇧⌘O：导航弹窗（复用移动弹窗组件，§5.15/§5.17）。
+    @objc private func slimTitleClicked() { openNavigation() }
+
+    /// ⇧⌘O 或点标题栏的列表名：导航弹窗（复用移动弹窗组件，§5.15/§5.17）。和 Things 的移动菜单一样是没有箭头的面板，
+    /// 挂在列表名正下方、左边对齐：Slim Mode 时是标题栏的列表名，否则是大标题。
     public func openNavigation() {
         guard let snapshot = try? store.sidebar() else { return }
         closePopover()
@@ -577,7 +592,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                                               self?.show(view)
                                           }
                                       }, onCancel: { [weak self] in self?.closePopover() })
-        present(nav, kind: .navigation, size: NSSize(width: 260, height: 320))
+        nav.preferredContentSize = NSSize(width: 260, height: 320)
+        let title: NSView = sidebarHidden && !slimTitle.isHidden ? slimTitle : titleView.label
+        present(nav, kind: .navigation, size: nav.preferredContentSize,
+                anchor: PopoverAnchor(view: title, rect: title.bounds, edge: title.isFlipped ? .maxY : .minY))
     }
 
     /// 导航弹窗用 MoveDestination 做行的身份；计划和日志不是移动目标，另行编码。
@@ -663,8 +681,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let title = currentTitle
         titleView.update(view: currentView, title: title, progress: currentProgress)
         projectNotes.show(currentView)
-        headerBar.update(header: list.header, title: title, slim: sidebarHidden, isTrash: currentView == .trash,
-                         tagNames: [:])
+        slimTitle.update(title: title)
+        slimTitle.isHidden = !sidebarHidden
+        headerBar.update(header: list.header, isTrash: currentView == .trash, tagNames: [:])
     }
 
     /// 项目标题旁饼图的份额；其他视图为 nil。
@@ -829,9 +848,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let anchor = fixed ?? popoverAnchor(for: kind)
         lastPopoverAnchor = anchor
         // 收起的行上的 Jump Start、截止日（J3，Things）：没有箭头的深色小面板，挂在行的正下方。
-        if kind == .jumpStart || kind == .deadline, let window {
-            let underRow = anchor.view === list.tableForFocus
-            datePanel.show(controller, in: window, underRow: underRow) { [weak view = anchor.view] in
+        // 导航弹窗（K1）也是：挂在列表名正下方，左边对齐。
+        if kind == .jumpStart || kind == .deadline || kind == .navigation, let window {
+            let placement: DatePanel.Placement = kind == .navigation ? .leftAligned
+                : anchor.view === list.tableForFocus ? .underRow : .centered
+            datePanel.show(controller, in: window, placement: placement) { [weak view = anchor.view] in
                 guard let view, let window = view.window else { return nil }
                 return window.convertToScreen(view.convert(anchor.rect, to: nil))
             }
