@@ -1,5 +1,6 @@
 // 截图探针（不是测试）：设置 DAYBOOK_AREAS_SHOTS=<目录> 才跑。K4：
 // 1. 分组的今天（today-grouped-ios.jpg）：不属于列表的任务在最前面，每个领域、项目一个标题（立方体 / 饼 + 粗体名字 + ›、下面一条线）；
+//    领域是绿色立方体、项目是蓝色的真实进度饼（K3 的内容区颜色）；
 // 2. 打了标签的领域：标题旁灰色的标签名，今天按这个继承来的标签筛选。
 // 浅色、深色各一张。
 
@@ -39,6 +40,9 @@ final class AreasShotProbe: XCTestCase {
             ids.append(try store.create(title: title, notes: "", in: list, after: nil))
         }
         try store.setWhen(ids, .on(today, evening: false))
+        // 项目里已经完成一项：标题上是真实进度的蓝饼（K3）。
+        let picked = try store.create(title: "选照片", notes: "", in: .project(show), after: nil)
+        try store.setStatus([picked], .completed)
         let night = try store.create(title: "洗照片", notes: "", in: .project(show), after: nil)
         try store.setWhen([night], .on(today, evening: true))
         try store.editTags([club], add: [tag], remove: [])

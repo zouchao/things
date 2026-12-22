@@ -1,7 +1,8 @@
 # K4：领域照 Things 3（长期、标签继承、今天分组、新建领域、移动项目）
 
 分支 `k4-areas`，从 main `95955b1` 开出，写 Mac 端之前变基到 main `cb4d6ef`（K1 已合并，没有冲突）。
-没有推送，也没有合进 main。提交范围：main `cb4d6ef` 之后的 5 个提交（`cb4d6ef..k4-areas`，最后一个是本报告）。
+没有推送，也没有合进 main。第一轮：main `cb4d6ef` 之后的 5 个提交（`cb4d6ef..22c5501`）。
+第二轮（协调者：K3 合进 main `9c6f4d8` 后合并冲突）：把 main 合进来，再加 ⌘ / ⌥⌘ + 点击折叠领域，见末尾「第二轮」。
 
 ## 对照
 
@@ -16,7 +17,7 @@
 | 领域打了标签，今天按这个标签筛选只剩这个领域（含它的项目）的任务；继承的标签不画在行上 | `daybook-areas-3-today-filtered-light.png` / `-dark.png` |
 
 截图由 `Tests/DaybookAppTests/AreasShotProbe.swift` 生成（只有设置了 `DAYBOOK_AREAS_SHOTS=<目录>` 才跑）。
-截图里领域图标是灰色立方体：沿用现在的 `Theme.listArea`；Things 的绿色立方体属于 K3（彩色图标）的范围，没动。
+第二轮合进 K3 以后重新截了图：分组的今天里领域是绿色立方体、项目是蓝色的真实进度饼（今晚的组也一样），领域标题也是绿色立方体。
 
 ## 查证的结论
 
@@ -30,7 +31,7 @@
    「no key in §7」）。补了测试 `testNewAreaIsInTheFileMenuWithoutAShortcut`。⌥⌘N 仍是新建项目，没改。
 3. **Mac 上的领域能不能折叠**：能。快捷键表「Other」一节有「Expand/Collapse all areas：⌘ + click」「Expand single area and collapse
    all others：⌥⌘ + click」。Daybook 早就有领域折叠（悬停出现 ⌄ / ›，← / → 折叠展开，状态存在本机偏好），这次没改；
-   ⌘ + 点击全部折叠、⌥⌘ + 点击只展开一个还没做，记在下面「没做的」。
+   第二轮补上了 ⌘ + 点击、⌥⌘ + 点击。
 4. **项目的标签也继承**：2803581：「When you tag a list, all of the items inside the list inherit that tag」，「list」指项目或领域；
    「when a to-do inherits a tag from the list it's in, the tag won't be visible on the to-do itself (only directly-applied tags are shown).
    However, when you filter a list by that tag or search for it, those items will be included.」所以继承的标签不画胶囊，但筛选、搜索都算。
@@ -104,7 +105,23 @@
 ## 没做的 / 留给以后
 
 - 领域的重命名、删除：核心还没有领域的 rename / delete 命令（原来也没有），领域 ··· 菜单里只有「标签…」。
-- ⌘ + 点击折叠 / 展开全部领域、⌥⌘ + 点击只展开一个（Things Mac 有）：没做。
 - 侧边栏里拖动项目改变顺序、拖到「无领域」：没做，只做了拖到领域上（Things 里移出领域可以用移动菜单的「无领域」，Daybook 也有）。
 - 今天分组后在某个领域组的末尾新建任务，仍然建在今天、不属于这个领域（和原来一样，界面在普通组末尾新建）。
-- 领域图标的绿色：K3 的范围。
+
+## 第二轮：合并 main（K3）和领域折叠的修饰键
+
+- `git merge main`（`9c6f4d8`，K3：所有项目、内容区彩色图标、真实进度饼）。冲突在 `views.rs`（K3 的 `all_projects` 和 K4 的 `sidebar_areas` 都留下，
+  K3 新建的 `SectionKind::Container` 补上 `evening: false`）、`daybook-ffi/src/lib.rs`（K3 的 `later` / `logged` 分组和 K4 的 `container_evening` 都留下）、
+  `MainWindowController.swift`、`OrganizeWindows.swift`（标题的蓝饼颜色 + 标签灰字）、`TaskListView.swift`（K3 的分组标题进度 + K4 的点标题打开；
+  两边都加了 `onOpenList`，合成一个：所有项目里打开项目、分组的今天里点标题，窗口都 `show`）、`TaskRowView.swift`（标题里 K3 的饼 + K4 的 ›）。
+- 迁移编号：K3 没有加迁移（main 上仍是 5 个），`area_tags` 仍是第 6 版。
+- K3 的颜色用到分组的今天：K3 的 `.container` 分支（绿色立方体 / 蓝色真实进度饼）也给 `.openable` 用；今晚之后的项目组（`.eveningGroup`）的进度也从
+  `projectProgress(of:)` 取（原来只认 `.container`）。测试 `testGroupedTodayHeadersUseTheContentColoursAndRealPies`：领域图标是 `ListIcon.area.color(in: .content)`，
+  白天和今晚两个项目组都画蓝饼、份额 1/3、带 ›；去掉今晚组的进度时这条失败（回退检查）。
+- ⌘ + 点击领域的折叠箭头：所有领域跟着被点的那个一起折叠或展开；⌥⌘ + 点击：只展开这一个，其余折叠（`SidebarModel.toggle(area:modifiers:)`，
+  `.one` / `.all` / `.only`，照旧存在本机偏好里）。普通点击、← / → 不变。测试 `testCommandClickTogglesAllAreasAndOptionCommandClickExpandsOnlyOne`、
+  `testModifierClicksOnTheDisclosureReachTheModel`（先写，编不过 = 失败，再实现）。
+- 领域的重命名、删除仍不在范围内（核心没有命令），见上面「没做的」。
+- 重新截了 `daybook-areas-*`（探针里给项目完成一项，饼有份额）。
+- 检查：`cargo test --no-fail-fast`、clippy、fmt、`swift test` 两次、C# 冒烟、`app-smoke.sh`，结果见下一节。
+
