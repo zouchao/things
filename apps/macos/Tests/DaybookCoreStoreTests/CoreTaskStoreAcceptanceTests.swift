@@ -86,14 +86,16 @@ final class CoreTaskStoreAcceptanceTests: XCTestCase {
         XCTAssertEqual(today.sections[1].rows.map(\.id), [id])
     }
 
-    func testDeadlineOnAnInboxTaskTurnsItIntoAnytime() throws {
+    /// J3（Things）：收件箱里的任务设了截止日仍在收件箱，未到期时也在计划里。
+    func testDeadlineOnAnInboxTaskKeepsItInTheInbox() throws {
         let store = try makeStore()
         let id = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         try store.setDeadline([id], d.adding(days: 6))
-        XCTAssertEqual(try store.task(id).when, .anytime)
-        XCTAssertEqual(try ids(store, .anytime), [id])
+        XCTAssertEqual(try store.task(id).when, .inbox)
+        XCTAssertEqual(try ids(store, .inbox), [id])
+        XCTAssertEqual(try ids(store, .anytime), [])
         XCTAssertEqual(try ids(store, .upcoming), [id])
-        XCTAssertEqual(try tasks(store, .anytime)[0].deadline, d.adding(days: 6))
+        XCTAssertEqual(try tasks(store, .inbox)[0].deadline, d.adding(days: 6))
     }
 
     func testCrossingMidnightMovesDatedTaskIntoTodayAndNotifies() throws {

@@ -71,7 +71,7 @@ public struct TaskListModel: Sendable {
         public var reminderTime: String?
         /// 项目行（某天里的休眠项目等）：饼图和右边灰色的剩余数（H2，list-someday.jpg）。
         public var projectProgress: ProjectProgress?
-        /// 「重复」列表行首的灰色日期块（I4，Things）：下一次出现在一周内写星期（「周四」），否则「9月2日」。
+        /// 标题前的灰色日期块（I4、J3，Things）：一周内写星期（「周四」），否则「9月2日」。见 `dateChip(_:view:today:)`。
         public var dateChip: String?
 
         public init(id: String, title: String) {
@@ -98,7 +98,21 @@ public struct TaskListModel: Sendable {
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
             isSomeday = row.when == .someday
             projectProgress = row.isProject ? row.projectProgress : nil
-            if view == .repeating, let next = row.nextAppear { dateChip = RowFormat.dateChip(next, today: today) }
+            dateChip = Self.dateChip(row, view: view, today: today).map { RowFormat.dateChip($0, today: today) }
+        }
+
+        /// 标题前灰色日期块上的那一天（J3，Things 的 sidebar-project-mac.png「Nov 13」）：
+        /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签里是以后某天的开始日。
+        /// 计划已按天分组，收件箱、今天、某天没有；今天、今晚的项照旧是 ⭐ / 🌙。
+        public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay) -> LocalDay? {
+            switch view {
+            case .repeating: return row.nextAppear
+            case .logbook: return row.closedDay
+            case .project, .area, .heading, .anytime, .tag:
+                guard case .on(let start, _) = row.when, start > today else { return nil }
+                return start
+            default: return nil
+            }
         }
 
         func with(section: TaskSection.Kind, notes: String) -> Row {

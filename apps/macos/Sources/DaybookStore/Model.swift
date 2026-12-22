@@ -217,6 +217,8 @@ public struct TaskRow: Hashable, Sendable {
     public var projectProgress: ProjectProgress? = nil
     /// 模板的下一次出现日（I4）：只在「重复」列表里有值，行首的灰色日期「9月2日」「周四」。
     public var nextAppear: LocalDay? = nil
+    /// 关闭日（完成或取消的那一天）：日志行首的灰色日期（J3，Things）。未关闭的项为 nil。
+    public var closedDay: LocalDay? = nil
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,

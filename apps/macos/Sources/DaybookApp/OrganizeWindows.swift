@@ -384,12 +384,16 @@ public struct SearchPageModel: Equatable, Sendable {
         public let title: Line
         /// 正文命中的那一行；在日志里的前面标「日志」。
         public let detail: Line?
+        /// 标题前的灰色日期块（J3，和列表里一样）：以后某天开始的任务写开始日，日志里的写完成日。
+        public var dateChip: String?
     }
 
     public let query: String
     public let rows: [Row]
 
-    public init(query: String, results: [SearchResult], localizer: Localizer) {
+    /// `task`：按 ID 读任务（日期块要开始日、关闭日）；读不到时没有日期块。
+    public init(query: String, results: [SearchResult], localizer: Localizer, today: LocalDay = .today(),
+                task: (String) -> TaskRow? = { _ in nil }) {
         self.query = query
         rows = results.map { r in
             var detail = r.snippet.map { Line(text: $0, ranges: r.snippetRanges) }
@@ -399,7 +403,12 @@ public struct SearchPageModel: Equatable, Sendable {
                 detail = Line(text: prefix + (detail?.text ?? ""),
                               ranges: (detail?.ranges ?? []).map { NSRange(location: $0.location + shift, length: $0.length) })
             }
-            return Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
+            var row = Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
+            if r.kind == "todo", let task = task(r.id),
+               let day = TaskListModel.Row.dateChip(task, view: r.isLogged ? .logbook : .anytime, today: today) {
+                row.dateChip = RowFormat.dateChip(day, today: today)
+            }
+            return row
         }
     }
 
@@ -460,7 +469,15 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         let r = model.rows[row]
         let title = NSTextField(labelWithAttributedString: SearchPageModel.attributed(r.title))
         title.font = Theme.Font.body
-        let views: [NSView] = [title] + (r.detail.map { d -> NSView in
+        var titleLine: NSView = title
+        if let chip = r.dateChip {
+            let label = DateChipLabel()
+            label.stringValue = chip
+            let line = NSStackView(views: [label, title])
+            line.spacing = 4
+            titleLine = line
+        }
+        let views: [NSView] = [titleLine] + (r.detail.map { d -> NSView in
             let label = NSTextField(labelWithAttributedString: SearchPageModel.attributed(d))
             label.font = Theme.Font.meta
             label.textColor = Theme.fg2
@@ -471,7 +488,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
-        stack.setAccessibilityLabel(([r.result.title, r.result.snippet].compactMap { $0 }).joined(separator: ", "))
+        stack.setAccessibilityLabel(([r.dateChip, r.result.title, r.result.snippet].compactMap { $0 }).joined(separator: ", "))
         return stack
     }
 

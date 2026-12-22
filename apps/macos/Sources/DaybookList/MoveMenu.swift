@@ -11,7 +11,7 @@ public enum MoveSubject: Equatable, Sendable {
     case todos
     case project
     case heading
-    /// 快速添加：只选目标，存的时候才放进去；不能新建项目，也没有「无项目」（没有日期、没有列表的新任务就在收件箱）。
+    /// 快速添加：只选目标，存的时候才放进去；不能新建项目。「无项目」存成随时（J3，Things 的 Move → No Project）。
     case quickEntry
 }
 
@@ -113,7 +113,7 @@ public struct MoveMenuModel: Sendable {
     // MARK: 行
 
     private var takesInbox: Bool { subject == .todos || subject == .quickEntry }
-    private var takesNoProject: Bool { subject == .todos || subject == .project }
+    private var takesNoProject: Bool { subject != .heading }
     private var takesAreas: Bool { subject != .heading }
     private var takesProjects: Bool { subject != .project }
 

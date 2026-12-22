@@ -87,7 +87,7 @@ final class CardDateInlineShotProbe: XCTestCase {
             try type("wed jul")
             try shot("3-several")
             try editor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-            // 截止日在「计划」里改：收件箱里的项设了截止日会移到随时，卡片就不在收件箱了。
+            // 截止日在「计划」里改（排了日期的项）。
             try store.setWhen([a], .on(today.adding(days: 3), evening: false))
             main.show(.upcoming)
             main.list.expandCard(a)

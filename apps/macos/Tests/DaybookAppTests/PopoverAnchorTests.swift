@@ -1,4 +1,4 @@
-// E2：弹窗像 Things 3 一样挂在发起它的地方。用户在选中的行上按 ⌘S，Jump Start 却出现在屏幕底部、离那一行很远：
+// E2：弹窗像 Things 3 一样挂在发起它的地方（J3：收起的行上的 Jump Start、截止日是没有箭头的 DatePanel，锚点不变）。用户在选中的行上按 ⌘S，Jump Start 却出现在屏幕底部、离那一行很远：
 // 以前每个弹窗都挂在列表顶部正中（再被 AppKit 翻到下面）。
 // - 卡片右下角的图标：挂在那个按钮下面；
 // - 键盘或菜单、有选中项：挂在第一个选中的行下面（打开的卡片挂在它的日期行 / 底部图标上），先把它滚进可见区域；
@@ -176,8 +176,8 @@ final class PopoverAnchorTests: XCTestCase {
 
     // MARK: 屏幕上
 
-    /// 真的显示出来时，弹窗贴着那一行（上下都算贴着：AppKit 在下面放不下时会翻到上面）。
-    func testOnScreenThePopoverTouchesTheSelectedRow() throws {
+    /// 真的显示出来时，日期面板贴着那一行（J3：没有箭头的面板，不是 NSPopover；下面放不下时贴在上面）。
+    func testOnScreenTheDatePanelTouchesTheSelectedRow() throws {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
         try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
                       "needs an awake, unlocked display")
@@ -187,8 +187,10 @@ final class PopoverAnchorTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         let rowRect = table.rect(ofRow: try row(of: ids[0], in: main))
         let rowOnScreen = try XCTUnwrap(main.window).convertToScreen(table.convert(rowRect, to: nil))
-        let pop = try XCTUnwrap(NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible })
-        XCTAssertEqual(pop.frame.maxY, rowOnScreen.minY, accuracy: 24, "the popover hangs right under the row (\(pop.frame) vs \(rowOnScreen))")
+        XCTAssertFalse(NSApp.windows.contains { $0.className.contains("Popover") && $0.isVisible }, "no arrow")
+        let pop = try XCTUnwrap(main.datePanelForTesting)
+        XCTAssertTrue(pop.isVisible)
+        XCTAssertEqual(pop.frame.maxY, rowOnScreen.minY, accuracy: 1, "the panel hangs right under the row (\(pop.frame) vs \(rowOnScreen))")
         XCTAssertGreaterThan(pop.frame.maxX, rowOnScreen.minX)
         XCTAssertLessThan(pop.frame.minX, rowOnScreen.maxX)
     }

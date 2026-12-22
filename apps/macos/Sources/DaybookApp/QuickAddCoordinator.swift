@@ -108,14 +108,16 @@ public final class QuickAddCoordinator {
     /// 快速添加里选的目标（I2）：收件箱、领域、项目或分组标题。存一次后留着（Things 一样，面板下次还在那里）。
     public private(set) var destination: MoveTarget = .inbox
 
+    /// 核心 quick entry 的 `list`：`no_list` 是无项目（随时）。
     var destinationList: String? {
         switch destination {
         case .area(let id), .project(let id), .heading(let id, _): id
-        case .inbox, .noProject, .newProject: nil
+        case .noProject: "no_list"
+        case .inbox, .newProject: nil
         }
     }
 
-    /// 目标按钮：打开和主窗口同一个移动菜单（只有收件箱、领域、项目、分组），挂在按钮下面。
+    /// 目标按钮：打开和主窗口同一个移动菜单（收件箱、无项目、领域、项目、分组），挂在按钮下面。
     func chooseDestination(from button: NSButton) {
         guard let snapshot = try? store.sidebar() else { return }
         let headings = snapshot.projects.flatMap { p in
@@ -158,14 +160,15 @@ public final class QuickAddCoordinator {
         case .area(let id): snapshot?.areas.first { $0.id == id }?.title ?? ""
         case .project(let id): snapshot?.projects.first { $0.id == id }?.title ?? ""
         case .heading(let id, _): headings.first { $0.id == id }?.title ?? ""
-        case .inbox, .noProject, .newProject: localizer["view.inbox"]
+        case .noProject: localizer["move.no_project"]
+        case .inbox, .newProject: localizer["view.inbox"]
         }
         panel.setDestination(title: title, spoken: "\(localizer["move.quick_entry_button"]): \(title)")
     }
 
     func create(_ draft: QuickAddDraft) throws {
         // 选过的项目、领域后来删了：回到收件箱，不让这一条存不进去。
-        if destinationList != nil, !destinationExists { setDestination(.inbox) }
+        if destination != .inbox, destination != .noProject, !destinationExists { setDestination(.inbox) }
         do {
             try store.quickEntry(title: draft.title, notes: draft.notes, ignored: draft.ignored, list: destinationList)
         } catch let error as StoreError {

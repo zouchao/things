@@ -247,12 +247,22 @@ fn row8_due_overrides_dormancy_and_removing_the_deadline_restores_it() {
 }
 
 #[test]
-fn boundary_deadline_on_an_inbox_item_files_it_as_anytime() {
+fn a_deadline_on_an_inbox_item_keeps_it_in_the_inbox_like_things() {
+    // Things：只有移进列表或排了日期才离开收件箱（文章 4001304）；收件箱里可以有带截止日的项（3.15.9 发布说明）。
     let (core, _) = core();
     let id = inbox_todo(&core, "x");
     deadline(&core, &[&id], "2026-12-25");
-    assert_eq!(row(&core, &id).when, daybook_core::When::Anytime);
-    assert_eq!(views_of(&core, &id), vec![Upcoming, Anytime]);
+    assert_eq!(row(&core, &id).when, daybook_core::When::Inbox);
+    assert_eq!(views_of(&core, &id), vec![Inbox, Upcoming]);
+    deadline(&core, &[&id], D);
+    assert_eq!(views_of(&core, &id), vec![Inbox, Today], "due: Today too");
+    run(
+        &core,
+        Command::ClearDeadline {
+            ids: vec![id.clone()],
+        },
+    );
+    assert_eq!(views_of(&core, &id), vec![Inbox]);
 }
 
 #[test]
