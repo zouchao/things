@@ -3,7 +3,7 @@
 
 import AppKit
 
-/// 清单项的圆形复选框：未勾是 1.5pt 强调色圆环，勾上是实心强调色圆加白色的勾。
+/// 清单项的复选框（checklist-done-mac.png）：没勾是 1.5pt 强调色圆环，勾上只剩一个灰色的 ✓（没有圆）。
 /// 圆 14pt，热区是整个按钮（至少 24×24，WCAG 2.5.8）。状态由数据决定：点击只发 action，不自己翻转。
 final class ChecklistCheckbox: NSButton {
     static let diameter: CGFloat = 14
@@ -40,31 +40,30 @@ final class ChecklistCheckbox: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        Self.drawCircle(in: circleRect, on: isOn, color: Theme.accent)
-        guard isOn else { return }
+        guard isOn else {
+            Self.drawRing(in: circleRect, color: Theme.accent)
+            return
+        }
+        // 勾占圆的位置，比圆略窄，颜色和勾掉的文字一样。
         let r = circleRect
         let check = NSBezierPath()
-        check.move(to: NSPoint(x: r.minX + 3.8, y: r.midY + (isFlipped ? -0.2 : 0.2)))
-        check.line(to: NSPoint(x: r.midX - 1, y: isFlipped ? r.maxY - 3.8 : r.minY + 3.8))
-        check.line(to: NSPoint(x: r.maxX - 3.5, y: isFlipped ? r.minY + 4 : r.maxY - 4))
+        let y = { (fromBottom: CGFloat) in self.isFlipped ? r.maxY - fromBottom : r.minY + fromBottom }
+        check.move(to: NSPoint(x: r.minX + 1.5, y: y(7)))
+        check.line(to: NSPoint(x: r.minX + 5.5, y: y(2.5)))
+        check.line(to: NSPoint(x: r.maxX - 1, y: y(12)))
         check.lineWidth = 1.6
         check.lineCapStyle = .round
         check.lineJoinStyle = .round
-        NSColor.white.setStroke()
+        Theme.textCompleted.setStroke()
         check.stroke()
     }
 
-    /// 圆环（描边在圆内，外沿就是 rect）或实心圆。
-    static func drawCircle(in rect: NSRect, on: Bool, color: NSColor) {
-        if on {
-            color.setFill()
-            NSBezierPath(ovalIn: rect).fill()
-        } else {
-            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2))
-            ring.lineWidth = lineWidth
-            color.setStroke()
-            ring.stroke()
-        }
+    /// 圆环（描边在圆内，外沿就是 rect）。
+    static func drawRing(in rect: NSRect, color: NSColor) {
+        let ring = NSBezierPath(ovalIn: rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2))
+        ring.lineWidth = lineWidth
+        color.setStroke()
+        ring.stroke()
     }
 
     override func drawFocusRingMask() { NSBezierPath(ovalIn: circleRect.insetBy(dx: -1, dy: -1)).fill() }
@@ -173,7 +172,7 @@ final class ChecklistRowView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if box == nil {
             // 正在新建的那一项：空心圆，比真的复选框淡。
-            ChecklistCheckbox.drawCircle(in: circleRect, on: false, color: Theme.controlBorder.withAlphaComponent(0.45))
+            ChecklistCheckbox.drawRing(in: circleRect, color: Theme.controlBorder.withAlphaComponent(0.45))
         }
         guard drawsSeparator else { return }
         separatorColor.setFill()
