@@ -102,9 +102,14 @@ final class AreasThingsTests: XCTestCase {
         XCTAssertEqual(rows[1].section, .container(.area, id: a, title: "摄影社"))
         XCTAssertEqual(rows[3].section, .container(.project, id: p, title: "学生展览"))
         XCTAssertTrue(rows.allSatisfy { $0.containerTitle == nil }, "no grey subtitle under the rows")
-        // 标题：图标 + 粗体名字 + ›。
+        // 标题（L3，Mac 的 today-grouped-mac.png）：图标 + 粗体名字，没有 ›（› 是 iOS 的样子）；名字比行大一号；
+        // 上面的空比随时的分组标题大。
         let cell = try XCTUnwrap(main.list.tableView(main.list.tableForTesting, viewFor: nil, row: 1) as? SectionHeaderView)
-        XCTAssertFalse(cell.chevron.isHidden, "› after the name opens the list")
+        XCTAssertEqual(cell.style, .openable(.area, "摄影社"))
+        XCTAssertEqual(cell.label.font, NSFont.systemFont(ofSize: 15, weight: .bold))
+        XCTAssertEqual(cell.subviews.compactMap { $0 as? NSImageView }, [cell.icon], "no › after the name")
+        XCTAssertGreaterThan(main.list.modelForTesting.height(ofRowAt: 1), TaskListModel.containerHeaderHeight,
+                             "a generous gap above each Today group")
         // 点标题打开那个列表。
         main.list.openHeader(at: 3)
         XCTAssertEqual(main.currentView, .project(p))
@@ -137,7 +142,6 @@ final class AreasThingsTests: XCTestCase {
             XCTAssertEqual(cell.pie.color, Theme.projectContent)
             // 1 已完成、2 未完成（写照片说明、洗照片）。
             XCTAssertEqual(cell.pie.fraction, 1.0 / 3, accuracy: 0.001)
-            XCTAssertFalse(cell.chevron.isHidden)
         }
     }
 

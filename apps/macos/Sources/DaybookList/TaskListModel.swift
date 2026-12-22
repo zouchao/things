@@ -314,6 +314,8 @@ public struct TaskListModel: Sendable {
     /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空）。
     public static let dayHeaderGap: CGFloat = 16
     public static let containerHeaderHeight: CGFloat = 46
+    /// 分组的今天（L3，today-grouped-mac.png）：组与组之间的空比随时大，标题下面的线离名字也远一点。
+    public static let todayGroupHeaderHeight: CGFloat = 58
 
     /// 「已移出」那一条的高度（Things 的灰底条比一行任务矮一点，上下留白）。
     public static let noticeHeight: CGFloat = 34
@@ -340,7 +342,8 @@ public struct TaskListModel: Sendable {
             case .day, .month:
                 let afterTasks = index > 0 && rows[index - 1].kind != .header
                 return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
-            case .container, .eveningGroup: return Self.containerHeaderHeight
+            case .container where view == .today, .eveningGroup: return Self.todayGroupHeaderHeight
+            case .container: return Self.containerHeaderHeight
             default: return Self.headerHeight
             }
         }
