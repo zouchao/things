@@ -123,6 +123,8 @@ public enum MarkdownStyler {
         let open: Int, close: (NSTextCheckingResult) -> Int
     }
 
+    /// `*` 可以夹在字中间（CommonMark，`中**文**字` 也算）；`_` 只在 ASCII 词边界上，`file_name` 不算斜体，
+    /// 中文挨着 `_` 照样算（\w 包括汉字，不能用它当边界）。
     private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
     nonisolated(unsafe) private static let inlines: [Inline] = [
@@ -130,12 +132,12 @@ public enum MarkdownStyler {
         Inline(pattern: re("\\[([^\\]\\n]+)\\]\\(([^)\\s]*)\\)"),
                kind: { m, ns in .link(ns.substring(with: m.range(at: 2))) }, open: 1,
                close: { m in m.range(at: 2).length + 3 }),
-        Inline(pattern: re("(?<![*\\w])\\*\\*\\*(?![\\s*])[^\\n]*?(?<![\\s*])\\*\\*\\*(?![*\\w])"),
+        Inline(pattern: re("(?<!\\*)\\*\\*\\*(?![\\s*])[^\\n]*?(?<![\\s*])\\*\\*\\*(?!\\*)"),
                kind: { _, _ in .boldItalic }, open: 3, close: { _ in 3 }),
-        Inline(pattern: re("(?<![*\\w])\\*\\*(?![\\s*])[^\\n]*?(?<![\\s*])\\*\\*(?![*\\w])"), kind: { _, _ in .bold }, open: 2, close: { _ in 2 }),
-        Inline(pattern: re("(?<![_\\w])__(?![\\s_])[^\\n]*?(?<![\\s_])__(?![_\\w])"), kind: { _, _ in .bold }, open: 2, close: { _ in 2 }),
-        Inline(pattern: re("(?<![*\\w])\\*(?![\\s*])[^*\\n]*?(?<![\\s*])\\*(?![*\\w])"), kind: { _, _ in .italic }, open: 1, close: { _ in 1 }),
-        Inline(pattern: re("(?<![_\\w])_(?![\\s_])[^_\\n]*?(?<![\\s_])_(?![_\\w])"), kind: { _, _ in .italic }, open: 1, close: { _ in 1 }),
+        Inline(pattern: re("(?<!\\*)\\*\\*(?![\\s*])[^\\n]*?(?<![\\s*])\\*\\*(?!\\*)"), kind: { _, _ in .bold }, open: 2, close: { _ in 2 }),
+        Inline(pattern: re("(?<![_A-Za-z0-9])__(?![\\s_])[^\\n]*?(?<![\\s_])__(?![_A-Za-z0-9])"), kind: { _, _ in .bold }, open: 2, close: { _ in 2 }),
+        Inline(pattern: re("(?<!\\*)\\*(?![\\s*])[^*\\n]*?(?<![\\s*])\\*(?!\\*)"), kind: { _, _ in .italic }, open: 1, close: { _ in 1 }),
+        Inline(pattern: re("(?<![_A-Za-z0-9])_(?![\\s_])[^_\\n]*?(?<![\\s_])_(?![_A-Za-z0-9])"), kind: { _, _ in .italic }, open: 1, close: { _ in 1 }),
         Inline(pattern: re("::(?!\\s)[^\\n]*?(?<!\\s)::"), kind: { _, _ in .highlight }, open: 2, close: { _ in 2 }),
         Inline(pattern: re("~~(?!\\s)[^\\n]*?(?<!\\s)~~"), kind: { _, _ in .strike }, open: 2, close: { _ in 2 }),
     ]

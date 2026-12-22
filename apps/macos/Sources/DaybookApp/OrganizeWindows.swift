@@ -681,3 +681,143 @@ final class ClosureButton: NSButton {
 
     @objc private func fire() { handler?() }
 }
+
+/// 项目标题下面的备注（J2，Things：project-notes-poster-mac.jpg）：正文字号、次要文字色，空的时候是灰色的「备注」。
+/// 点进去原地编辑，和卡片里同一个 Markdown 编辑器；停输一会儿、或离开备注时经 `store.edit`（todo.save_close）保存纯文本。
+/// 不在编辑时跟着数据源（撤销、命令行改了备注）。别的列表没有这一块，高度为 0。
+@MainActor
+final class ProjectNotesView: NSView, NSTextViewDelegate {
+    let editor = MarkdownNotesView()
+    var saveDelay: Duration = .milliseconds(400)
+    /// 高度变了（打字多了一行、换了项目）：窗口按 fittingHeight 改约束。
+    var onHeightChange: (() -> Void)?
+    var onError: ((Error) -> Void)?
+    private let store: CoreTaskStore
+    private(set) var projectID: String?
+    private var saved = ""
+    private var timer: Task<Void, Never>?
+    private var token: UInt64?
+    /// 文字左边和标题行的图标对齐（Things）。
+    static let leading: CGFloat = 18
+    static let trailing: CGFloat = 40
+
+    init(store: CoreTaskStore) {
+        self.store = store
+        super.init(frame: .zero)
+        editor.markdownStyle = MarkdownStyle(font: Theme.Font.body, color: Theme.fg2)
+        editor.placeholderText = L10n["project.notes"]
+        editor.setAccessibilityLabel(L10n["project.notes"])
+        editor.drawsBackground = false
+        editor.insertionPointColor = Theme.fg
+        editor.textContainerInset = .zero
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textContainer?.widthTracksTextView = true
+        editor.isVerticallyResizable = false
+        editor.delegate = self
+        editor.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(editor)
+        NSLayoutConstraint.activate([
+            editor.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.leading),
+            editor.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.trailing),
+            editor.topAnchor.constraint(equalTo: topAnchor),
+            editor.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        isHidden = true
+        token = store.subscribe { [weak self] _ in self?.reloadIfIdle() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// 换到 `view`：项目就显示它的备注，别的列表藏起来。换项目前先保存正在写的；还是同一个项目时不动（标题刷新也走这里）。
+    func show(_ view: ViewID) {
+        let id: String? = if case .project(let p) = view { p } else { nil }
+        guard id != projectID || isHidden != (id == nil) else { return }
+        commit()
+        projectID = id
+        isHidden = id == nil
+        reload(force: true)
+    }
+
+    private var isEditing: Bool { window?.firstResponder === editor }
+
+    private func reloadIfIdle() {
+        guard projectID != nil, !isEditing else { return }
+        reload(force: false)
+    }
+
+    private func reload(force: Bool) {
+        let notes = projectID.flatMap { try? store.task($0).notes } ?? ""
+        guard force || notes != editor.string else { return }
+        saved = notes
+        editor.setMarkdown(notes)
+        onHeightChange?()
+    }
+
+    /// 窗口给这一块的高度：一行起（空的时候是提示），跟着排出来的行数长；不是项目时 0。
+    var fittingHeight: CGFloat {
+        guard !isHidden else { return 0 }
+        let width = max(bounds.width - Self.leading - Self.trailing, 200)
+        let font = editor.markdownStyle.font
+        let line = ceil(NSLayoutManager().defaultLineHeight(for: font))
+        return max(MarkdownNotesView.height(of: editor.string, width: width, style: editor.markdownStyle), line)
+    }
+
+    override func layout() {
+        super.layout()
+        onHeightChange?()
+    }
+
+    func textDidChange(_ notification: Notification) {
+        onHeightChange?()
+        // 组字时的拼音不是输入（和卡片一样）
+        if editor.hasMarkedText() { return }
+        timer?.cancel()
+        let delay = saveDelay
+        timer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.commit()
+        }
+    }
+
+    func textDidEndEditing(_ notification: Notification) {
+        commit()
+    }
+
+    /// 点链接：用默认程序打开。
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) else { return false }
+        NSWorkspace.shared.open(url)
+        return true
+    }
+
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if textView.hasMarkedText() { return false }
+        // Esc：结束编辑，焦点回列表（保存在 textDidEndEditing）
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            window?.makeFirstResponder(nil)
+            return true
+        }
+        return false
+    }
+
+    /// 把编辑器里的文字存进项目（没变就不存，不多一步撤销）。
+    func commit() {
+        timer?.cancel()
+        timer = nil
+        guard let id = projectID, !editor.hasMarkedText(), editor.string != saved else { return }
+        let text = editor.string
+        do {
+            try store.edit(id, title: nil, notes: text)
+            saved = text
+        } catch {
+            onError?(error)
+        }
+    }
+
+    func detach() {
+        if let token { store.unsubscribe(token) }
+        token = nil
+    }
+}

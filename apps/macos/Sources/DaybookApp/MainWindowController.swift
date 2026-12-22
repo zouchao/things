@@ -27,6 +27,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     let headerBar: ListHeaderBar
     /// 列表顶上的「图标 + 列表名」（I1）。
     let titleView = ListTitleView()
+    /// 项目标题下面的备注（J2）；别的列表藏起来、不占高度。
+    let projectNotes: ProjectNotesView
     private var tagsWindow: TagsWindowController?
     private var split: NSSplitViewController!
     private var popover: NSPopover?
@@ -53,6 +55,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         self.localizer = localizer
         self.dispatcher = dispatcher
         headerBar = ListHeaderBar(localizer: localizer)
+        projectNotes = ProjectNotesView(store: store)
         reminderBanner = ReminderBanner(localizer: localizer)
         sidebar = SidebarController(store: store, defaults: defaults)
         list = TaskListController(store: store, view: .today)
@@ -85,6 +88,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         content.toolbar = toolbar
         content.header = headerBar
         content.titleView = titleView
+        content.projectNotes = projectNotes
+        projectNotes.onError = { [weak self] in self?.report($0) }
         content.banner = reminderBanner
         reminderBanner.onSettings = { [weak self] in self?.onReminderSettings?() }
         reminderBanner.onDismiss = { [weak self] in
@@ -225,12 +230,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 调整时就写），隐藏不影响。真正销毁只在退出时，由应用关库。
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         list.commitDraft()
+        projectNotes.commit()
         closePopover()
         sender.orderOut(nil)
         return false
     }
 
     public func windowWillClose(_ notification: Notification) {
+        projectNotes.commit()
+        projectNotes.detach()
         list.detach()
         sidebar.detach()
     }
@@ -654,6 +662,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     func refreshHeader() {
         let title = currentTitle
         titleView.update(view: currentView, title: title, progress: currentProgress)
+        projectNotes.show(currentView)
         headerBar.update(header: list.header, title: title, slim: sidebarHidden, isTrash: currentView == .trash,
                          tagNames: [:])
     }
@@ -914,7 +923,9 @@ final class ContentViewController: NSViewController {
     var toolbar: BottomToolbarView!
     var header: ListHeaderBar!
     var titleView: ListTitleView!
+    var projectNotes: ProjectNotesView!
     var banner: ReminderBanner!
+    private var notesHeight: NSLayoutConstraint?
 
     override func loadView() {
         // 背景跟着深色 / 浅色切换（固定的 cgColor 在切外观后不会变，深色模式下外围会留白）。
@@ -926,6 +937,8 @@ final class ContentViewController: NSViewController {
         header.translatesAutoresizingMaskIntoConstraints = false
         titleView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(titleView)
+        projectNotes.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(projectNotes)
         root.addSubview(header)
         banner.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(banner)
@@ -942,7 +955,10 @@ final class ContentViewController: NSViewController {
             titleView.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             titleView.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             titleView.heightAnchor.constraint(equalToConstant: ListTitleView.height),
-            header.topAnchor.constraint(equalTo: titleView.bottomAnchor, constant: 6),
+            projectNotes.topAnchor.constraint(equalTo: titleView.bottomAnchor),
+            projectNotes.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
+            projectNotes.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
+            header.topAnchor.constraint(equalTo: projectNotes.bottomAnchor, constant: 6),
             header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: ListHeaderBar.height),
@@ -961,6 +977,15 @@ final class ContentViewController: NSViewController {
             toolbar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             toolbar.heightAnchor.constraint(equalToConstant: 40),
         ])
+        let height = projectNotes.heightAnchor.constraint(equalToConstant: 0)
+        height.isActive = true
+        notesHeight = height
+        // 项目备注跟着行数长（Things）；排出来的高度变了才改约束，避免布局里反复失效。
+        projectNotes.onHeightChange = { [weak self] in
+            guard let self, let notes = self.projectNotes, let c = self.notesHeight else { return }
+            let h = notes.fittingHeight
+            if abs(c.constant - h) > 0.5 { c.constant = h }
+        }
         view = root
     }
 }

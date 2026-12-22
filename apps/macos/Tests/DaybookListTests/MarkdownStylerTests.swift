@@ -42,6 +42,11 @@ final class MarkdownStylerTests: XCTestCase {
         XCTAssertTrue(texts("**没关上", .bold).isEmpty)
     }
 
+    func testEmphasisNextToChineseCharacters() {
+        XCTAssertEqual(texts("出发，**别忘了**护照", .bold), ["**别忘了**"])
+        XCTAssertEqual(texts("记得_带伞_哦", .italic), ["_带伞_"])
+    }
+
     func testQuoteListsAndTasks() {
         let text = "> 引用\n- 一\n* 二\n+ 三\n• 四\n  1. 编号\n- [ ] 待办\n- [x] 做完\n- [~] 取消"
         XCTAssertEqual(texts(text, .quote), ["> 引用"])
