@@ -385,25 +385,38 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         } catch { report(error) }
     }
 
-    public func pickWhen(for ids: [TaskID]) {
-        let picker = makeWhenPicker(for: ids)
+    public func pickWhen(for ids: [TaskID]) { pickWhen(for: ids, reminder: false) }
+
+    /// `reminder`：⇧⌘A（K2），Jump Start 停在「添加提醒」那一步，打时间设日期 + 提醒。
+    public func pickWhen(for ids: [TaskID], reminder: Bool) {
+        let picker = makeWhenPicker(for: ids, reminder: reminder)
         _ = picker.view
         present(picker, kind: .jumpStart, size: picker.preferredContentSize)
     }
 
     /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
     /// 打字后换成建议行（I3）。`embedded`：放进卡片日期输入框的下拉列表（`close` 结束卡片里的编辑）。
-    func makeWhenPicker(for ids: [TaskID], embedded: Bool = false, close: (() -> Void)? = nil) -> DatePickerController {
-        let hasDate = ids.contains { id in
-            switch (try? store.task(id))?.when {
-            case .on?, .someday?: true
+    /// `reminder`：打开在「添加提醒」那一步；一项时它已有的提醒和日期给弹窗（那一行写「提醒 09:00」，时间落在那一天）。
+    func makeWhenPicker(for ids: [TaskID], embedded: Bool = false, reminder: Bool = false,
+                        close: (() -> Void)? = nil) -> DatePickerController {
+        let rows = ids.compactMap { try? store.task($0) }
+        let hasDate = rows.contains { row in
+            switch row.when {
+            case .on, .someday: true
             default: false
             }
+        }
+        let single = rows.count == 1 ? rows.first : nil
+        let day: String? = switch single?.when {
+        case .on(let d, true)? where d <= store.today: "tonight"
+        case .on(let d, _)?: d < store.today ? nil : d.description
+        default: nil
         }
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
                                     preview: { [store] in try? store.parseDate($0) },
                                     suggest: { [store] in store.dateCandidates($0, deadline: false) },
-                                    embedded: embedded) { [weak self] choice in
+                                    embedded: embedded, reminder: single?.reminderTime, reminderDay: day,
+                                    addingReminder: reminder) { [weak self] choice in
             guard let self else { return }
             if let close { close() } else { self.closePopover() }
             guard let choice else { return }
@@ -411,7 +424,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
-    /// Jump Start 的选择：按钮和日历走 setWhen；输入框的文字交给核心的 JumpStart（同一个日期解析）。
+    /// Jump Start 的选择：按钮和日历走 setWhen；输入框的文字交给核心的 JumpStart（同一个日期解析，带时间时同时设提醒）。
+    /// 第一次设提醒时请求通知权限（用户操作之后，不在启动时）。
     func apply(_ choice: DatePickerController.Choice, toWhenOf ids: [TaskID]) {
         do {
             switch choice {
@@ -419,32 +433,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .text(let text): try store.jumpStart(ids, text: text)
             // 建议行：规范文字交给核心的 Jump Start（带时间时同时设提醒），一次撤销。
             case .suggestion(let c): try store.jumpStart(ids, text: c.text)
-            case .reminder: pickReminder(for: ids); return
             case .deadline: return
+            }
+            if ids.contains(where: { (try? store.task($0))?.reminderTime != nil }),
+               reminders?.status.permission == .notDetermined {
+                reminders?.requestPermission()
             }
             handler.warnConflicts(ids)
         } catch { report(error) }
-    }
-
-    /// ⇧⌘A：ReminderPicker（§5.8）。没有计划日期的项同时安排到今天，标题提示。
-    /// 第一次设置提醒时请求通知权限（用户操作之后，不在启动时）。
-    public func pickReminder(for ids: [TaskID]) {
-        let rows = ids.compactMap { try? store.task($0) }
-        guard !rows.isEmpty else { return }
-        let picker = ReminderPickerController(localizer: localizer, model: ReminderPickerModel(rows: rows)) { [weak self] result in
-            guard let self else { return }
-            self.closePopover()
-            guard let result else { return }
-            do {
-                switch result {
-                case .set(let time):
-                    try self.store.setReminder(ids, time: time)
-                    if self.reminders?.status.permission == .notDetermined { self.reminders?.requestPermission() }
-                case .remove: try self.store.clearReminder(ids)
-                }
-            } catch { self.report(error) }
-        }
-        present(picker, kind: .reminder, size: NSSize(width: 340, height: 160))
     }
 
     /// 对账状态：未覆盖时在列表上方提示数量与最早时刻；错过的汇总一次（design.md §4.6）。
@@ -865,7 +861,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let command: String? = switch kind {
         case .jumpStart: "when.jump_start"
         case .deadline: "deadline.set"
-        case .reminder: "reminder.set"
         case .repeatPicker: "repeat.set"
         case .tags: "tags.edit"
         case .move: "todo.move"

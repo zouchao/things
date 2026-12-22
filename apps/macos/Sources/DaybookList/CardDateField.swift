@@ -16,6 +16,8 @@ public protocol InlineDatePicker: AnyObject {
     /// 编辑命令；处理了返回 true。
     func perform(_ selector: Selector) -> Bool
     var preferredContentSize: NSSize { get }
+    /// Jump Start 的「添加提醒」那一步（K2）：输入框里打时间。
+    func pickReminder()
 }
 
 public enum DateFieldMode: Sendable { case when, deadline }

@@ -436,3 +436,14 @@ fn time_candidates_round_trip_through_jump_start() {
         }
     }
 }
+
+/// Jump Start 的「添加提醒」（K2）：项已有日期时界面把日期写在时间前面（「2027-01-05 3pm」），候选是那一天的那个时刻。
+#[test]
+fn a_date_before_the_time_keeps_that_day() {
+    assert_eq!(days(&at("2027-01-05 3pm", "16:00")), ["2027-01-05 15:00"]);
+    assert_eq!(
+        days(&at("2027-01-05 9", "16:00")),
+        ["2027-01-05 09:00", "2027-01-05 21:00"]
+    );
+    assert_eq!(days(&at("tonight 8", "16:00")), ["evening 20:00"]);
+}

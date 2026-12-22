@@ -91,6 +91,10 @@ protocol TaskCardDelegate: AnyObject {
     func card(_ id: TaskID, didRemoveTag tag: String)
     /// I3：日历图标、旗子、日期行：在卡片里原地编辑日期。返回 false 时（没有内嵌的日期选择）退回原来的命令。
     func card(_ id: TaskID, didRequestDateEditing mode: DateFieldMode, from source: NSView) -> Bool
+    /// K2：收起的行左边悬停出现的日历、读屏的「计划…」：选中这一行，打开它的 Jump Start（和 ⌘S 一样）。
+    func rowDidRequestWhen(_ id: TaskID, from source: NSView)
+    /// 这一行现在能不能显示悬停的日历（拖动时、日志和垃圾箱里不能）。
+    func rowCanShowHoverDate(_ id: TaskID) -> Bool
 }
 
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
@@ -103,6 +107,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     var rowID: TaskID = ""
 
     let checkbox = NSButton()
+    /// K2：鼠标在收起的行上时，复选框左边出现的灰色小日历（Things），点了打开这一行的 Jump Start。
+    let hoverDateButton = NSButton()
     /// 标题前面的图标：只放适用的那几个（Things：标题紧挨复选框，不为图标留位置）。
     let leadingIcons = NSStackView()
     let starIcon = NSImageView()
@@ -246,6 +252,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.action = #selector(toggleStatus)
         checkbox.setAccessibilityRole(.checkBox)
 
+        hoverDateButton.isBordered = false
+        hoverDateButton.bezelStyle = .regularSquare
+        hoverDateButton.imagePosition = .imageOnly
+        hoverDateButton.image = ThingsSymbol.when.image(size: 12)
+        hoverDateButton.contentTintColor = Theme.fg2
+        hoverDateButton.toolTip = "\(L10n["menu.row.when"])  ⌘S"
+        hoverDateButton.setAccessibilityLabel(L10n["menu.row.when"])
+        // 读屏用这一行的「计划…」操作；这个按钮只给鼠标。
+        hoverDateButton.setAccessibilityElement(false)
+        hoverDateButton.target = self
+        hoverDateButton.action = #selector(hoverDatePressed)
+        hoverDateButton.isHidden = true
+
         icon(starIcon, .today)
         icon(eveningIcon, .evening)
         // Things：模板标题前是蓝色的循环箭头。
@@ -265,7 +284,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         tagPills.spacing = 4
         deadlineFlag.image = ThingsSymbol.deadline.image(size: Self.iconSize)
         deadlineFlag.contentTintColor = Theme.deadlineIcon
-        reminderIcon.image = symbol("bell", L10n["reminder.picker.title"])
+        reminderIcon.image = symbol("bell", L10n["reminder.title"])
         reminderIcon.contentTintColor = Theme.fg2
 
         titleLabel.font = Theme.Font.body
@@ -400,7 +419,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         iconBar.detachesHiddenViews = true
         dockTagInput()
 
-        for view in [checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
+        for view in [hoverDateButton, checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -433,6 +452,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             checkbox.widthAnchor.constraint(equalToConstant: 28),
             checkbox.heightAnchor.constraint(equalToConstant: 28),
+            // 复选框左边的空白里（方框本身左边还有 6pt 空白），和方框在同一行上。
+            hoverDateButton.trailingAnchor.constraint(equalTo: checkbox.leadingAnchor, constant: 6),
+            hoverDateButton.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            hoverDateButton.widthAnchor.constraint(equalToConstant: 12),
+            hoverDateButton.heightAnchor.constraint(equalToConstant: 12),
             // 标题紧挨复选框（Things 约 8pt，从方框的右边算）；前面的图标插在中间，没有图标时不占位置。
             leadingIcons.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
             leadingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
@@ -642,6 +666,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             .compactMap { $0 }
         setAccessibilityLabel(parts.joined(separator: L10n["list.separator"]))
         setAccessibilityExpanded(expanded)
+        isExpandedRow = expanded
+        setHovered(isHovered)
+        let canPlan = delegate?.rowCanShowHoverDate(row.id) ?? false
+        setAccessibilityCustomActions(canPlan && !expanded ? [NSAccessibilityCustomAction(name: L10n["menu.row.when"]) { [weak self] in
+            guard let self else { return false }
+            delegate?.rowDidRequestWhen(rowID, from: self)
+            return true
+        }] : [])
 
         // 折叠行的元素在展开时让位给卡片
         for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
@@ -1138,6 +1170,29 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             startNewChecklistItem(after: nil)
         }
     }
+
+    // MARK: 悬停的日历（K2）
+
+    private var isExpandedRow = false
+    private(set) var isHovered = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    /// 鼠标进出这一行：收起的任务行、不在拖动、不在日志 / 垃圾箱里时显示日历。
+    func setHovered(_ hovered: Bool) {
+        isHovered = hovered
+        hoverDateButton.isHidden = !(hovered && !isExpandedRow && (delegate?.rowCanShowHoverDate(rowID) ?? false))
+    }
+
+    @objc private func hoverDatePressed() { delegate?.rowDidRequestWhen(rowID, from: hoverDateButton) }
 
     @objc private func toggleStatus() {
         // 按住 ⌥ 点复选框 = 取消（§7）

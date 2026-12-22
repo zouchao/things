@@ -675,6 +675,28 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         onRequestCommand?(command)
     }
 
+    // MARK: 悬停的日历（K2）
+
+    /// 正在拖动行：悬停的日历不出现。
+    private var isDragging = false
+    var draggingForTesting: Bool {
+        get { isDragging }
+        set { isDragging = newValue }
+    }
+
+    func rowCanShowHoverDate(_ id: TaskID) -> Bool {
+        guard !isDragging, currentView != .logbook, currentView != .trash, !TaskListModel.isPendingID(id) else { return false }
+        // 预测的期次（还不是任务）没有自己的日期可改。
+        return model.rows.contains { $0.id == id && $0.kind == .task && $0.repeatStyle != .forecast }
+    }
+
+    /// 选中这一行（点的不在已选中的多行里时），发 ⌘S 同一条命令；面板挂在这一行下面。
+    func rowDidRequestWhen(_ id: TaskID, from source: NSView) {
+        guard rowCanShowHoverDate(id) else { return }
+        if model.orderedSelection != [id] { selectIDs([id]) }
+        onRequestCommand?("when.jump_start")
+    }
+
     // MARK: 弹窗的位置（E2）
 
     /// 正在执行的、由卡片图标发出的命令和那个图标。命令返回后清掉：之后从键盘来的同一命令挂在选中项上。
@@ -803,10 +825,15 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// ⌘S / ⇧⌘D：选中的正是打开的那张卡片时在卡片里编辑日期，返回 true；否则（多选、收起的行）返回 false，
     /// 由窗口在选中的行下面弹出 Jump Start（E2 的位置）。
     @discardableResult
-    public func editDateInOpenCard(_ mode: DateFieldMode) -> Bool {
+    /// `addingReminder`：⇧⌘A（K2），下拉列表停在「添加提醒」那一步。
+    public func editDateInOpenCard(_ mode: DateFieldMode, addingReminder: Bool = false) -> Bool {
         guard let id = model.expandedID, model.orderedSelection == [id], makeInlineDatePicker != nil,
               !TaskListModel.isPendingID(id) else { return false }
         beginDateEditing(mode)
+        if addingReminder, mode == .when {
+            datePicker?.pickReminder()
+            if let cell = expandedCell { datePanel.reposition(below: cell.dateInput) }
+        }
         return true
     }
 
@@ -1240,6 +1267,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
                           willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
         commitDraft()
+        isDragging = true
+        hideHoverDates()
+    }
+
+    private func hideHoverDates() {
+        table.enumerateAvailableRowViews { rowView, _ in
+            (rowView.view(atColumn: 0) as? TaskCellView)?.setHovered(false)
+        }
     }
 
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
@@ -1257,6 +1292,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
                           endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        isDragging = false
         highlightDropSection(nil)
     }
 

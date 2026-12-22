@@ -198,8 +198,11 @@ final class JumpStartPickerTests: XCTestCase {
         let r = DatePickerController(localizer: zh, mode: .when, today: d) { choice = $0 }
         let rw = host(r)
         r.model = { var m = r.model; m.select(.addReminder); return m }()
+        choice = nil
         key(#selector(NSResponder.insertNewline(_:)), in: rw)
-        XCTAssertEqual(choice, .reminder)
+        XCTAssertNil(choice, "Add Reminder stays in the panel")
+        XCTAssertTrue(r.isAddingReminder)
+        XCTAssertTrue(rw.firstResponder === r.input.currentEditor(), "focus in the field to type a time")
     }
 
     func testArrowsAcrossTheMonthEdgeFlipTheCalendar() throws {

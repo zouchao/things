@@ -2,6 +2,7 @@
 // 月历星期一开头；当月从今天所在的那一周开始，今天以前的格子空着（不能选），今天画成 ★；
 // 月末后面一格是 `>`，翻到下个月；翻过去以后才能回来（`<`），不早于当月。
 // 一列从上到下：今天、今晚、日历、某天、添加提醒、清除（已有日期时）。截止日模式只有日历和清除。
+// 「添加提醒」不关弹窗（K2，Things：→ + Add Reminder → 输入时间）：同一个面板换成输入时间的那一步。
 
 import DaybookStore
 import Foundation
@@ -88,8 +89,8 @@ public struct JumpStartModel: Equatable, Sendable {
     public enum Outcome: Equatable, Sendable {
         case when(When)
         case deadline(LocalDay?)
-        /// 关掉日期弹窗，打开 ReminderPicker。
-        case reminder
+        /// 留在弹窗里，换成输入时间（输入框里打「3pm」设日期 + 提醒）。
+        case addReminder
     }
 
     public let mode: Mode
@@ -146,7 +147,7 @@ public struct JumpStartModel: Equatable, Sendable {
         case (.when, .day(let d)): .when(.on(d, evening: false))
         case (.deadline, .day(let d)): .deadline(d)
         case (_, .someday): .when(.someday)
-        case (_, .addReminder): .reminder
+        case (_, .addReminder): .addReminder
         case (.when, .clear): .when(.anytime)
         case (.deadline, .clear): .deadline(nil)
         }

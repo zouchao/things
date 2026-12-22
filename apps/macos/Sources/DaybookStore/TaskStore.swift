@@ -94,7 +94,7 @@ public protocol RevisionReporting: AnyObject {
     var revision: UInt64 { get }
 }
 
-/// 提醒（T17）：真实核心（CoreTaskStore）实现它。列表卡片的提醒芯片 × 和 ReminderPicker 用。
+/// 提醒（T17）：真实核心（CoreTaskStore）实现它。⇧⌘A / Jump Start 的提醒走 Jump Start 命令；「移除提醒」命令用它。
 @MainActor
 public protocol ReminderEditing: AnyObject {
     /// 批量设置 `HH:MM`；没有 When 日期的项同时安排到今天（ui-design §5.8）。一个撤销组。
