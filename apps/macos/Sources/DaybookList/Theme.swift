@@ -53,6 +53,12 @@ public enum Theme {
     /// 「重复」列表行首的日期块（Things 的灰底「Sep 2」「Thu」）。
     public static let dateChip = token("date-chip", light: 0xE9EBEE, dark: 0x383A40)
     public static let onDateChip = token("on-date-chip", light: 0x6B717C, dark: 0xB5BAC5)
+    /// 备注 Markdown（J2）：语法字符（`#`、`**`、列表符号）比正文淡、仍看得见；高亮是淡黄底（Things 的 ::高亮::），
+    /// 行内代码、代码块是浅灰底，引用是次要文字色。
+    public static let markdownSyntax = token("markdown-syntax", light: 0x9AA0AA, dark: 0x7F8590)
+    public static let markdownHighlight = token("markdown-highlight", light: 0xFCEFA1, dark: 0x5C4F14)
+    public static let markdownCode = token("markdown-code", light: 0xF0F1F3, dark: 0x2E3035)
+    public static let markdownQuote = token("markdown-quote", light: 0x6B717C, dark: 0xA3A8B2)
 
     /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
     public enum Font {

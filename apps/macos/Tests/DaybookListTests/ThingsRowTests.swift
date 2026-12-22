@@ -444,7 +444,12 @@ final class ThingsRowTests: XCTestCase {
         XCTAssertNil(storage.attribute(.link, at: 0, effectiveRange: nil), "plain text is not a link")
         XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, Theme.fg2)
         XCTAssertEqual(card.notesView.linkTextAttributes?[.foregroundColor] as? NSColor, Theme.accent, "links in the accent colour")
-        XCTAssertTrue(card.notesView.isAutomaticLinkDetectionEnabled, "typed URLs are detected too")
+        // J2：链接由 Markdown 渲染识别（裸网址、邮箱和 [文字](网址)），打字时每次改字都重新识别。
+        card.notesView.setSelectedRange(NSRange(location: storage.length, length: 0))
+        card.notesView.insertText(" www.typed.example", replacementRange: card.notesView.selectedRange())
+        let typed = (storage.string as NSString).range(of: "www.typed.example")
+        XCTAssertNotNil(storage.attribute(.link, at: typed.location, effectiveRange: nil), "typed URLs are detected too")
+        card.notesView.undoManager?.undo()
         XCTAssertEqual(storage.string, notes, "the text itself is unchanged")
     }
 }

@@ -701,3 +701,38 @@ fn ux09_batch_only_touches_the_field_the_user_changed() {
         "any failure rolls back the group"
     );
 }
+
+/// J2（T30）：项目备注和任务备注同一条 `todo.save_close`，原样存 Markdown 纯文本（不转义、不解析），
+/// 一步撤销，继续搜索按纯文本找到项目。
+#[test]
+fn project_notes_store_markdown_verbatim_and_undo_in_one_step() {
+    let (core, _) = core();
+    let p = project(&core, "罗马度假");
+    assert_eq!(
+        row(&core, &p).notes,
+        "",
+        "a new project starts with empty notes"
+    );
+    let md = "# 行程\n- [ ] 订机票\n- [x] **护照**\n\n```\nlet a = \"x\" -- y\n```\n::别忘了:: [地图](https://maps.example)";
+    run(
+        &core,
+        Command::Edit {
+            id: p.clone(),
+            title: None,
+            notes: Some(md.into()),
+        },
+    );
+    let r = row(&core, &p);
+    assert_eq!(r.notes, md, "stored as typed, syntax and all");
+    assert_eq!(r.title, "罗马度假", "the title is untouched");
+    let hits = core
+        .search("护照", daybook_core::SearchScope::Full)
+        .unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+        vec![p.clone()],
+        "continue search finds the project by the plain text of its notes"
+    );
+    undo(&core);
+    assert_eq!(row(&core, &p).notes, "");
+}

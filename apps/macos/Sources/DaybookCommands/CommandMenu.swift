@@ -28,6 +28,7 @@ public struct CommandMenuBuilder {
     public static let notInMenu: Set<String> = ["repeat.edit"]
 
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
+        + ["menu.markdown"] + MarkdownAction.allCases.map(\.resourceKey) + TextFindAction.allCases.map(\.resourceKey)
 
     public let catalog: CommandCatalog
     public let keymap: MacKeymap
@@ -69,12 +70,21 @@ public struct CommandMenuBuilder {
                 if !menu.items.isEmpty { menu.addItem(.separator()) }
                 ids.forEach { menu.addItem(item(for: $0.id, router: router)) }
             }
+            // 编辑 ▸ 在文本中查找、Markdown（J2）：发给第一响应者，焦点不在备注里时置灰。
+            if spec.titleKey == "menu.edit" { addTextEditingItems(to: menu) }
             let extra = spec.extra.filter { catalog[$0]?.isEnabled == true }
             if !extra.isEmpty, !menu.items.isEmpty { menu.addItem(.separator()) }
             extra.forEach { menu.addItem(item(for: $0, router: router)) }
             if !menu.items.isEmpty { main.addItem(top(menu)) }
         }
         return main
+    }
+
+    @MainActor
+    private func addTextEditingItems(to menu: NSMenu) {
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        Self.findInTextItems(localizer: localizer).forEach(menu.addItem)
+        menu.addItem(Self.markdownMenu(localizer: localizer))
     }
 
     private func top(_ menu: NSMenu) -> NSMenuItem {
@@ -162,9 +172,17 @@ public final class CommandRouter: NSObject, NSMenuItemValidation {
     /// 按用户给标签定的快捷键开关或筛选标签（ui-design §7 标签分组）。返回 true 表示已消费。
     public var unclaimed: (@MainActor (KeyPress) -> Bool)?
 
+    /// 当前的第一响应者（默认是 key 窗口的）。它有自己的快捷键（备注的 Markdown 格式）时先交给它。
+    public var responder: @MainActor () -> NSResponder? = { NSApp.keyWindow?.firstResponder }
+
     @discardableResult
     public func route(_ press: KeyPress) -> Bool {
         let context = context()
+        // 备注有焦点：Markdown 格式键（⌘B、⌘K…）归备注，不是列表命令（J2，Things 一样）。组字时一律归输入法。
+        if !context.isComposing, let editor = responder() as? TextShortcutHandling,
+           editor.performTextShortcut(press.chord) {
+            return true
+        }
         let result = dispatcher.dispatch(press, in: context)
         if result == .unhandled, press.modifiers.contains(.control), !press.modifiers.contains(.command),
            !context.isTextEditing, !context.isComposing, let unclaimed {
