@@ -54,7 +54,6 @@ final class ListIconsTests: XCTestCase {
         for icon in ListIcon.allCases {
             XCTAssertNotEqual(srgb(icon.color, .aqua), srgb(icon.color, .darkAqua), "\(icon) has a dark value")
         }
-        XCTAssertNotEqual(srgb(Theme.listGlyph, .aqua), srgb(Theme.listGlyph, .darkAqua))
     }
 
     /// 画进位图，取图标中心附近一个必然着色的点。
@@ -73,11 +72,11 @@ final class ListIconsTests: XCTestCase {
         return rep.colorAt(x: Int(point.x), y: side - 1 - Int(point.y))!.usingColorSpace(.sRGB)!
     }
 
-    func testTheSameImageDrawsInTheColorOfTheCurrentAppearance() {
-        // 星的中心、日志书脊、某天的盒身：都是主色
-        let samples: [(ListIcon, NSPoint)] = [(.today, NSPoint(x: 16, y: 15)), (.logbook, NSPoint(x: 18, y: 4)),
-                                              (.someday, NSPoint(x: 6, y: 6)), (.inbox, NSPoint(x: 6, y: 8))]
-        for (icon, point) in samples {
+    func testTheSameImageDrawsInTheColorOfTheCurrentAppearance() throws {
+        // J1：取 Things 符号路径里一块实心的地方（四周都在路径内），那里是主色。
+        for icon in ListIcon.allCases {
+            guard let symbol = icon.symbol else { continue }
+            let point = try XCTUnwrap(solidPoint(symbol), "\(icon)")
             let light = pixel(icon, .aqua, at: point)
             let dark = pixel(icon, .darkAqua, at: point)
             XCTAssertGreaterThan(light.alphaComponent, 0.9, "\(icon) is painted at \(point)")
@@ -87,6 +86,31 @@ final class ListIconsTests: XCTestCase {
             XCTAssertEqual(light.greenComponent, want.greenComponent, accuracy: 0.03, "\(icon) green")
             XCTAssertEqual(light.blueComponent, want.blueComponent, accuracy: 0.03, "\(icon) blue")
         }
+    }
+
+    /// 符号路径里一个四周都被填上的点，换算成 32pt 位图的坐标（y 向上）。
+    private func solidPoint(_ symbol: ThingsSymbol) -> NSPoint? {
+        for y in 3...28 {
+            for x in 3...28 {
+                let c = CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5)
+                let ring = [(-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7), (0, 0)]
+                if ring.allSatisfy({ symbol.path.contains(CGPoint(x: c.x + $0.0, y: c.y + $0.1), using: symbol.fillRule) }) {
+                    return NSPoint(x: x, y: 31 - y)
+                }
+            }
+        }
+        return nil
+    }
+
+    func testListIconsAreDrawnFromTheThingsSymbols() {
+        // J1：官方符号；项目在侧边栏和标题上是实时进度饼（ProgressPie），垃圾箱 Things 没有符号，都还是自己画的。
+        let expected: [ListIcon: ThingsSymbol] = [.inbox: .inbox, .today: .today, .upcoming: .upcoming, .anytime: .anytime,
+                                                  .someday: .someday, .logbook: .logbook, .area: .area]
+        for icon in ListIcon.allCases {
+            XCTAssertEqual(icon.symbol, expected[icon], "\(icon)")
+        }
+        XCTAssertNil(ListIcon.trash.symbol)
+        XCTAssertNil(ListIcon.project.symbol)
     }
 
     func testImagesCarryTheirIconAndAreNotTemplates() {

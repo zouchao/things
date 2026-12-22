@@ -1,5 +1,6 @@
-// I1：Things 的彩色列表图标（sidebar-icons-colored.jpg、sidebar-project-mac.png），自己用矢量画，
-// 不用 Things 的位图。侧边栏、列表标题、移动弹窗、快速查找、菜单栏菜单都从这里取，同一个视图同一个图标。
+// I1：Things 的彩色列表图标（sidebar-icons-colored.jpg、sidebar-project-mac.png）。侧边栏、列表标题、移动弹窗、
+// 快速查找、菜单栏菜单都从这里取，同一个视图同一个图标。J1 起用 Things 官方符号（ThingsSymbol）画；
+// 垃圾箱 Things 没有符号，项目在侧边栏和标题上是实时的进度饼（ProgressPie），这两个仍是自己画的。
 //
 // 颜色是 Theme 里的动态 token。图片用 drawingHandler：每次画的时候按当时的外观取色，
 // 切深色 / 浅色后同一个 NSImage 重画即可，不缓存固定颜色。
@@ -58,6 +59,20 @@ public enum ListIcon: String, CaseIterable, Sendable {
         }
     }
 
+    /// 画这个图标的 Things 符号；垃圾箱和项目（空的进度圈）没有，自己画。
+    public var symbol: ThingsSymbol? {
+        switch self {
+        case .inbox: .inbox
+        case .today: .today
+        case .upcoming: .upcoming
+        case .anytime: .anytime
+        case .someday: .someday
+        case .logbook: .logbook
+        case .area: .area
+        case .trash, .project: nil
+        }
+    }
+
     /// 侧边栏 16pt，列表标题 24pt（Things 的「★ Today」）。
     public static let sidebarSize: CGFloat = 16
     public static let titleSize: CGFloat = 24
@@ -85,133 +100,25 @@ public enum ListIcon: String, CaseIterable, Sendable {
     /// 图片的读屏描述记下图标名；用图标的控件自己有文字标签，图片本身不朗读。
     private static let descriptionPrefix = "daybook.list-icon."
 
-    // MARK: 画法：16×16 的网格，按 rect 缩放
+    // MARK: 画法
 
     func draw(in rect: NSRect) {
+        let color = Self.resolve(self.color)
+        if let symbol {
+            symbol.draw(in: rect, color: color)
+            return
+        }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // 自己画的两个：16×16 的网格，按 rect 缩放
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: rect.width / 16, y: rect.height / 16)
-        let color = Self.resolve(self.color)
-        let glyph = Self.resolve(Theme.listGlyph)
-        switch self {
-        case .inbox: drawInbox(color, glyph)
-        case .today: drawStar(color)
-        case .upcoming: drawCalendar(color, glyph)
-        case .anytime: drawLayers(color)
-        case .someday: drawArchive(color, glyph)
-        case .logbook: drawBook(color, glyph)
-        case .trash: drawBin(color)
-        case .area: drawCube(color)
-        case .project: drawPie(color)
-        }
+        if self == .trash { drawBin(color) } else { drawPie(color) }
         context.restoreGState()
     }
 
     /// 按当前的绘制外观解析动态颜色。
-    private static func resolve(_ color: NSColor) -> NSColor {
-        var out = color
-        NSAppearance.currentDrawing().performAsCurrentDrawingAppearance { out = color.usingColorSpace(.sRGB) ?? color }
-        return out
-    }
-
-    /// 蓝色圆角方块，上半是白色托盘，中间一个向下的口。
-    private func drawInbox(_ color: NSColor, _ glyph: NSColor) {
-        color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 14, height: 14), xRadius: 3.2, yRadius: 3.2).fill()
-        glyph.setFill()
-        let tray = NSBezierPath(roundedRect: NSRect(x: 3.4, y: 8, width: 9.2, height: 4.8), xRadius: 1, yRadius: 1)
-        tray.append(NSBezierPath(roundedRect: NSRect(x: 5.6, y: 5.6, width: 4.8, height: 3.4), xRadius: 0.8, yRadius: 0.8))
-        tray.fill()
-    }
-
-    /// 黄色五角星，圆一点的角。
-    private func drawStar(_ color: NSColor) {
-        let center = NSPoint(x: 8, y: 7.6)
-        let star = NSBezierPath()
-        for i in 0..<10 {
-            let radius: CGFloat = i % 2 == 0 ? 7.6 : 3.3
-            let angle = CGFloat.pi / 2 + CGFloat(i) * .pi / 5
-            let p = NSPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
-            if i == 0 { star.move(to: p) } else { star.line(to: p) }
-        }
-        star.close()
-        star.lineJoinStyle = .round
-        star.lineWidth = 1
-        color.setFill()
-        color.setStroke()
-        star.fill()
-        star.stroke()
-    }
-
-    /// 红色日历：实心外框和顶栏，白色的日期区，里面是 4×2 的小格。
-    private func drawCalendar(_ color: NSColor, _ glyph: NSColor) {
-        color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 1.5, y: 1.5, width: 13, height: 13), xRadius: 2.6, yRadius: 2.6).fill()
-        glyph.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 2.9, y: 2.9, width: 10.2, height: 8), xRadius: 1.1, yRadius: 1.1).fill()
-        color.withAlphaComponent(0.75).setFill()
-        for row in 0..<2 {
-            for column in 0..<4 {
-                NSRect(x: 4 + CGFloat(column) * 2.2, y: 4.3 + CGFloat(row) * 2.6, width: 1.4, height: 1.4).fill()
-            }
-        }
-    }
-
-    /// 青绿色的三层：最上一层是实心菱形，下面两层是越来越淡的折线。
-    private func drawLayers(_ color: NSColor) {
-        for (i, alpha) in [(2, 0.55), (1, 0.8)] as [(Int, CGFloat)] {
-            let y = 9.6 - CGFloat(i) * 2.9
-            let chevron = NSBezierPath()
-            chevron.move(to: NSPoint(x: 1.2, y: y))
-            chevron.line(to: NSPoint(x: 8, y: y - 3.6))
-            chevron.line(to: NSPoint(x: 14.8, y: y))
-            chevron.lineWidth = 1.7
-            chevron.lineCapStyle = .round
-            chevron.lineJoinStyle = .round
-            color.withAlphaComponent(alpha).setStroke()
-            chevron.stroke()
-        }
-        let top = NSBezierPath()
-        top.move(to: NSPoint(x: 8, y: 14.4))
-        top.line(to: NSPoint(x: 15, y: 10.4))
-        top.line(to: NSPoint(x: 8, y: 6.4))
-        top.line(to: NSPoint(x: 1, y: 10.4))
-        top.close()
-        top.lineJoinStyle = .round
-        top.lineWidth = 0.8
-        color.setFill()
-        color.setStroke()
-        top.fill()
-        top.stroke()
-    }
-
-    /// 卡其色的档案盒：深一点的盖子，浅一点的盒身，中间一个把手槽。
-    private func drawArchive(_ color: NSColor, _ glyph: NSColor) {
-        color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 2, y: 1.5, width: 12, height: 8.6), xRadius: 1, yRadius: 1).fill()
-        (color.shadow(withLevel: 0.15) ?? color).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 1, y: 10.4, width: 14, height: 3.8), xRadius: 1, yRadius: 1).fill()
-        glyph.withAlphaComponent(0.9).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 5.8, y: 6.8, width: 4.4, height: 1.5), xRadius: 0.75, yRadius: 0.75).fill()
-    }
-
-    /// 绿色的书：左边深一点的书脊，封面上一个白色的勾。
-    private func drawBook(_ color: NSColor, _ glyph: NSColor) {
-        color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 2.5, y: 1, width: 11, height: 14), xRadius: 1.6, yRadius: 1.6).fill()
-        (color.shadow(withLevel: 0.2) ?? color).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 2.5, y: 1, width: 2.4, height: 14), xRadius: 1.2, yRadius: 1.2).fill()
-        let check = NSBezierPath()
-        check.move(to: NSPoint(x: 6.4, y: 8.1))
-        check.line(to: NSPoint(x: 8.3, y: 6.1))
-        check.line(to: NSPoint(x: 11.4, y: 10.2))
-        check.lineWidth = 1.6
-        check.lineCapStyle = .round
-        check.lineJoinStyle = .round
-        glyph.setStroke()
-        check.stroke()
-    }
+    private static func resolve(_ color: NSColor) -> NSColor { ThingsSymbol.resolve(color) }
 
     /// 灰色垃圾桶描边：盖子、把手、桶身和两条竖线。
     private func drawBin(_ color: NSColor) {
@@ -238,26 +145,6 @@ public enum ListIcon: String, CaseIterable, Sendable {
             path.lineJoinStyle = .round
             path.stroke()
         }
-    }
-
-    /// 绿色描边的立方体（Things 的领域）：六边形外框，三条棱交在中心。
-    private func drawCube(_ color: NSColor) {
-        let cube = NSBezierPath()
-        let points = [NSPoint(x: 8, y: 15), NSPoint(x: 14.2, y: 11.6), NSPoint(x: 14.2, y: 4.4),
-                      NSPoint(x: 8, y: 1), NSPoint(x: 1.8, y: 4.4), NSPoint(x: 1.8, y: 11.6)]
-        cube.move(to: points[0])
-        points.dropFirst().forEach { cube.line(to: $0) }
-        cube.close()
-        let center = NSPoint(x: 8, y: 8.2)
-        cube.move(to: points[5])
-        cube.line(to: center)
-        cube.line(to: points[1])
-        cube.move(to: center)
-        cube.line(to: points[3])
-        cube.lineWidth = 1.3
-        cube.lineJoinStyle = .round
-        color.setStroke()
-        cube.stroke()
     }
 
     /// 项目：灰色细圆圈（进度在 ProgressPie 里画；这里是没有进度时的样子）。

@@ -218,6 +218,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     private func icon(_ view: NSImageView, _ name: String, _ label: String, _ tint: NSColor, size: CGFloat = iconSize) {
         view.image = symbol(name, label)?.withSymbolConfiguration(.init(pointSize: size - 1, weight: .regular))
+        constrain(view, tint, size)
+    }
+
+    /// Things 官方符号（J1）：彩色的自带颜色，单色的是模板图，按 tint 着色。
+    private func icon(_ view: NSImageView, _ symbol: ThingsSymbol, _ tint: NSColor? = nil, size: CGFloat = iconSize) {
+        view.image = symbol.image(size: size)
+        view.imageScaling = .scaleProportionallyUpOrDown
+        constrain(view, tint, size)
+    }
+
+    private func constrain(_ view: NSImageView, _ tint: NSColor?, _ size: CGFloat) {
         view.contentTintColor = tint
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: size).isActive = true
@@ -235,10 +246,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.action = #selector(toggleStatus)
         checkbox.setAccessibilityRole(.checkBox)
 
-        icon(starIcon, "star.fill", L10n["row.today"], Theme.today)
-        icon(eveningIcon, "moon.fill", L10n["section.evening"], Theme.evening)
-        // Things：模板标题前是蓝色的圆形循环箭头。
-        icon(repeatIcon, "arrow.clockwise.circle.fill", L10n["repeat.badge.template"], Theme.repeatArrow, size: 14)
+        icon(starIcon, .today)
+        icon(eveningIcon, .evening)
+        // Things：模板标题前是蓝色的循环箭头。
+        icon(repeatIcon, .repeat, Theme.repeatArrow, size: 14)
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
         icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
         for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [notesIcon, checklistIcon, tagPills])] {
@@ -252,7 +263,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         trailingIcons.setCustomSpacing(6, after: checklistIcon)
         tagPills.orientation = .horizontal
         tagPills.spacing = 4
-        deadlineFlag.image = symbol("flag.fill", L10n["row.deadline"])
+        deadlineFlag.image = ThingsSymbol.deadline.image(size: Self.iconSize)
         deadlineFlag.contentTintColor = Theme.deadlineIcon
         reminderIcon.image = symbol("bell", L10n["reminder.picker.title"])
         reminderIcon.contentTintColor = Theme.fg2
@@ -330,7 +341,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             chip.font = Theme.Font.meta
             chip.target = self
         }
-        ruleButton.image = symbol("arrow.clockwise.circle.fill", L10n["repeat.badge.template"])
+        ruleButton.image = ThingsSymbol.repeat.image(size: 14)
         ruleButton.imagePosition = .imageLeading
         ruleButton.contentTintColor = Theme.repeatArrow
         ruleButton.action = #selector(showRuleMenu)
@@ -370,16 +381,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         moveButton.action = #selector(requestMove)
         repeatChip.action = #selector(openTemplate)
         moveButton.setAccessibilityLabel(L10n["command.todo.move"])
-        for (button, symbolName, command, label) in [
-            (addWhenButton, "calendar", "when.jump_start", L10n["command.when.jump_start"]),
-            (addTagsButton, "tag", "tags.edit", L10n["command.tags.edit"]),
-            (addChecklistButton, "checklist", "checklist.add", L10n["command.checklist.add"]),
-            (addDeadlineButton, "flag", "deadline.set", L10n["command.deadline.set"]),
+        // When 和截止日是 Things 的日历、旗子（J1）；标签、清单 Things 没给符号，还是 SF Symbols。
+        for (button, image, command, label) in [
+            (addWhenButton, ThingsSymbol.when.image(size: 16), "when.jump_start", L10n["command.when.jump_start"]),
+            (addTagsButton, symbol("tag", L10n["command.tags.edit"]), "tags.edit", L10n["command.tags.edit"]),
+            (addChecklistButton, symbol("checklist", L10n["command.checklist.add"]), "checklist.add", L10n["command.checklist.add"]),
+            (addDeadlineButton, ThingsSymbol.deadline.image(size: 15), "deadline.set", L10n["command.deadline.set"]),
         ] {
             button.isBordered = false
             button.bezelStyle = .regularSquare
             button.imagePosition = .imageOnly
-            button.image = symbol(symbolName, label)
+            button.image = image
             button.contentTintColor = Theme.fg2
             button.toolTip = label
             button.setAccessibilityLabel(label)
@@ -706,17 +718,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         let reminder = task?.status == .open ? task?.reminderTime : nil
         switch task?.when {
         case .on(let day, let evening):
-            let (symbolName, tint, text): (String, NSColor, String) =
-                if day <= today, evening { ("moon.fill", Theme.evening, L10n["section.evening"]) }
-                else if day <= today { ("star.fill", Theme.today, L10n["row.today"]) }
-                else { ("calendar", Theme.deadlineIcon, RowFormat.cardDate(day)) }
+            let (symbol, text): (ThingsSymbol, String) =
+                if day <= today, evening { (.evening, L10n["section.evening"]) }
+                else if day <= today { (.today, L10n["row.today"]) }
+                else { (.upcoming, RowFormat.cardDate(day)) }
             let spoken = reminder.map { "\(text)，\(L10n.format("row.reminder_spoken", $0))" } ?? text
-            whenRow.show(symbol: symbolName, tint: tint, text: text, reminder: reminder,
+            whenRow.show(symbol: symbol, text: text, reminder: reminder,
                          spoken: L10n.format("card.open_when", spoken), removeLabel: L10n.format("card.remove_when", text))
             whenShown = true
         case .someday:
             let text = L10n["view.someday"]
-            whenRow.show(symbol: "archivebox.fill", tint: Theme.someday, text: text,
+            whenRow.show(symbol: .someday, text: text,
                          spoken: L10n.format("card.open_when", text), removeLabel: L10n.format("card.remove_when", text))
             whenShown = true
         default:
@@ -727,7 +739,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             let date = RowFormat.deadlineDate(deadline)
             let text = L10n.format("card.deadline", date)
             let detail = RowFormat.daysLeft(until: deadline, today: today)
-            deadlineRow.show(symbol: "flag.fill", tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
+            deadlineRow.show(symbol: .deadline, tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
                              textColor: deadline <= today ? Theme.deadlineText : Theme.fg,
                              spoken: "\(L10n.format("card.open_deadline", date))，\(detail)",
                              removeLabel: L10n.format("card.remove_deadline", date))
@@ -1391,6 +1403,8 @@ final class SectionHeaderView: NSTableCellView {
         case day(number: String, detail: String)
         case month(String)
         case container(TaskSection.ContainerKind, String)
+        /// 今天列表的「今晚」：前面是月亮（J1，list-today.jpg 的「🌙 This Evening」）。
+        case evening(String)
         case plain(String)
         /// 「重复」列表最后的灰色「已暂停」（I4）。
         case paused(String)
@@ -1460,6 +1474,7 @@ final class SectionHeaderView: NSTableCellView {
             return .day(number: number, detail: detail)
         case .month: return .month(title)
         case .container(let kind, _, let name): return .container(kind, name)
+        case .evening: return .evening(title)
         case .paused: return .paused(title)
         default: return .plain(title)
         }
@@ -1488,10 +1503,19 @@ final class SectionHeaderView: NSTableCellView {
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
         case .container(let kind, let title):
+            // Things 的领域立方体、项目饼（J1），和侧边栏一样的灰色。
             icon.isHidden = false
-            icon.image = NSImage(systemSymbolName: kind == .area ? "shippingbox" : "circle.lefthalf.filled",
-                                 accessibilityDescription: nil)
-            icon.contentTintColor = kind == .area ? Theme.logbook : Theme.accent
+            icon.image = (kind == .area ? ThingsSymbol.area : .project).image(size: 16)
+            icon.contentTintColor = kind == .area ? Theme.listArea : Theme.pie
+            number.stringValue = ""
+            label.stringValue = title
+            label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
+            label.textColor = tint
+            NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
+        case .evening(let title):
+            icon.isHidden = false
+            icon.image = ThingsSymbol.evening.image(size: 16)
+            icon.contentTintColor = nil
             number.stringValue = ""
             label.stringValue = title
             label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
