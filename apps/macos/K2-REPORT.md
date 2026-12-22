@@ -72,3 +72,22 @@
 ## 留给以后
 - 一次选了多项、日期各不相同时，「添加提醒」按打的时间给统一的日期，不会逐项保留原来的日子。
 - 在卡片的嵌入输入框里，提醒步骤不换输入框的占位文字（下拉列表里有一行灰字提示）。
+
+## 复查（协调者看了截图之后）
+1. **年份只在不是今年时写**：建议行左边和右边一列都一样。今年的写「周日 12月20日 15:00」「12月25日 周五」，明年的写「周二 1月5日 2027」，英文同理（`date_field.*_this_year` 键）。
+   测试是 `DateSuggestionTextTests.testTheYearOnlyWhenItIsNotThisYear`，几个写死了旧格式的断言也一起改了。
+2. **悬停的日历有空间了**：
+   - 原来图标离内容区左边约 1pt，看着像被裁掉。新增了一个共用常量 `ListMetrics.leadingInset = 14`（DaybookList），没有另加别的机制。
+   - 用到它的地方：行、卡片、分组标题（`TaskRowView.swift` 里只改了左边距常量）、项目分组标题（`TaskListOrganize.swift`）、列表标题、项目备注和标签栏（`OrganizeWindows.swift`）。这些一起右移，彼此仍然对齐。
+   - All Projects 的行用的是同一个 TaskCellView，跟着右移。
+   - 图标放在单元格里面（中途试过伸到单元格外面，会被滚动区域裁掉）。现在离内容区左边 7pt，离方框 6pt。
+   - 新测试：
+     - `HoverDateMarginTests`：检查今天、项目列表、收起侧边栏三种情况：离边 ≥ 6pt，离方框约 6pt，图标在单元格内。
+     - `ListLeadingAlignmentTests`：检查列表标题图标、标签栏、备注、复选框一起移动并保持对齐。
+     - 两个测试都做了回退检查：改坏后变红。
+   - 原来列表标题图标和备注在 +18，复选框的方框和标签栏在 +12，这 6pt 的差是原有的，这次没有改。
+   - 截图新增 `daybook-reminder-1-hover-project-*`（项目列表）和 `daybook-reminder-1-hover-slim-*`（收起侧边栏），其余几张也重拍了。
+3. 合入了 main `9c6f4d8`（K3）。之后的检查：
+   - cargo test 412 个通过；clippy、fmt 干净；
+   - `swift test` 连跑两次，都是 298 个全部通过，跳过的只有截图探针；
+   - C# 37 个通过；app-smoke ok。
