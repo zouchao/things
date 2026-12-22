@@ -80,3 +80,15 @@ In the open card the calendar icon turns, in place, into a "When" field with the
 - Edit → Markdown menu and the same submenu in the notes context menu. Spelling and Grammar / Substitutions in the context menu.
 - Find in Text (Edit → Find in Text, ⌥ turns it into Find and Replace) scoped to the open note.
 - Titles never show styling. No images, no text colour, links shown at full length.
+
+## All Projects (article 8491676 "Why Some To-Dos Get Stuck"; `all-projects-mac.jpg`, `project-steps-mac.jpg`)
+- Quick Find "All Projects" opens the list. Title icon: two overlapping blue circles (projects stack). One section per area: green-outlined cube + bold area name, thin rule under it; loose projects (no area) first without a header.
+- Project row: blue progress pie (real progress, completed / total to-dos), bold title, a small outlined box with the number of open to-dos, a grey page icon when the project has notes.
+- Each area ends with grey "Show N later projects" (Upcoming/Someday projects), the list ends with "Show logged projects". "Logged Projects" in Quick Find lists completed ones.
+- Colours: in the sidebar area cubes and project pies are grey; in the content area (list titles, All Projects, group headers) areas are green and project pies blue.
+
+## Areas (article 6037627 "Split Up Areas to Sharpen Your Focus"; `areas-sidebar-ios.jpg`, `today-grouped-ios.jpg`)
+- Areas are ongoing and can't be completed. File → New Area (iPhone: + → New Area; iPad: New List → New Area). Move existing projects into areas.
+- A tag on an area is inherited by every to-do in it, including to-dos inside its projects: filter Upcoming / Today / search by that tag to see only that area.
+- Things → Settings → General → "Group to-dos in the Today list" (iOS: Today → "Group by list"): Today shows a header per area/project (green cube or blue pie + bold name + ›, a rule under it) instead of the grey subtitle under each row.
+- iOS sidebar: areas collapse with a chevron (⌄ expanded / › collapsed).
