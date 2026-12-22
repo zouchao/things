@@ -120,6 +120,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistPending: String??
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
     public var onOpenTemplate: ((TaskID) -> Void)?
+    /// 分组的今天里点了领域、项目标题（K4）：打开那个列表。
+    public var onOpenList: ((ViewID) -> Void)?
     /// 模板规则菜单的「显示上一份」：在所属列表里选中这份副本（I4）。
     public var onRevealCopy: ((TaskID) -> Void)?
     /// 行菜单项能不能用（窗口按命令目录和焦点上下文算，和菜单栏一致）；没设时都能用。
@@ -327,6 +329,23 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.rows[row].kind == .task || model.rows[row].headingID != nil
     }
 
+    /// 分组的今天里一个领域、项目标题打开哪个列表；别的标题为 nil（随时、某天的分组标题照旧不能点）。
+    static func list(opening section: TaskSection.Kind, in view: ViewID?) -> ViewID? {
+        guard view == .today else { return nil }
+        switch section {
+        case .container(.area, let id, _), .eveningGroup(.area, let id, _): return .area(id)
+        case .container(.project, let id, _), .eveningGroup(.project, let id, _): return .project(id)
+        default: return nil
+        }
+    }
+
+    /// 测试与键盘用：打开第 `row` 行标题对应的列表。
+    public func openHeader(at row: Int) {
+        guard model.rows.indices.contains(row), let list = Self.list(opening: model.rows[row].section, in: currentView),
+              model.rows[row].kind == .header else { return }
+        onOpenList?(list)
+    }
+
     /// 点了「显示另外 N 项」：这个分组在本次会话里一直展开（切走再回来也是）。
     public func showMore(_ section: TaskSection.Kind) {
         expandedGroups.insert(TaskSection(kind: section, rows: []).id)
@@ -350,9 +369,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let id = NSUserInterfaceItemIdentifier("SectionHeader")
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
             let today = store?.today ?? LocalDay.today()
-            cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today),
+            cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section)
+            cell.onClick = Self.list(opening: item.section, in: currentView).map { list in { [weak self] in self?.onOpenList?(list) } }
             return cell
         }
         if item.kind == .notice {

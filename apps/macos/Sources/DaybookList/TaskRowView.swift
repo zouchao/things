@@ -1332,6 +1332,8 @@ final class SectionHeaderView: NSTableCellView {
         case day(number: String, detail: String)
         case month(String)
         case container(TaskSection.ContainerKind, String)
+        /// 分组的今天（K4，today-grouped-ios.jpg）：同样的图标和粗体名字，后面一个灰色的 ›，点标题打开那个列表。
+        case openable(TaskSection.ContainerKind, String)
         /// 今天列表的「今晚」：前面是月亮（J1，list-today.jpg 的「🌙 This Evening」）。
         case evening(String)
         case plain(String)
@@ -1343,6 +1345,10 @@ final class SectionHeaderView: NSTableCellView {
     let label = NSTextField(labelWithString: "")
     let icon = NSImageView()
     let rule = NSBox()
+    /// 分组的今天里领域、项目标题后面的 ›（K4）。
+    let chevron = NSImageView()
+    /// 点了这一行（分组的今天打开那个列表）；别的标题为 nil。
+    var onClick: (() -> Void)?
     private(set) var style: Style = .plain("")
     private var ruleBesideLabel: [NSLayoutConstraint] = []
     private var ruleBelowLabel: [NSLayoutConstraint] = []
@@ -1361,7 +1367,11 @@ final class SectionHeaderView: NSTableCellView {
         rule.boxType = .custom
         rule.borderWidth = 0
         rule.fillColor = Theme.line
-        for view in [number, label, icon, rule] as [NSView] {
+        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        chevron.contentTintColor = Theme.fg2
+        chevron.isHidden = true
+        for view in [number, label, icon, rule, chevron] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -1388,7 +1398,11 @@ final class SectionHeaderView: NSTableCellView {
             icon.heightAnchor.constraint(equalToConstant: 16),
             rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.heightAnchor.constraint(equalToConstant: 1),
+            chevron.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 5),
+            chevron.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 1),
+            chevron.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
         ])
+        addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(click)))
         textField = label
         setAccessibilityRole(.staticText)
     }
@@ -1396,13 +1410,18 @@ final class SectionHeaderView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    static func style(for section: TaskSection.Kind, title: String, today: LocalDay) -> Style {
+    @objc private func click() { onClick?() }
+
+    /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天），带 ›。
+    static func style(for section: TaskSection.Kind, title: String, today: LocalDay, view: ViewID? = nil) -> Style {
         switch section {
+        case .container(let kind, _, let name) where view == .today: return .openable(kind, name)
         case .day(let day):
             let (number, detail) = RowFormat.dayHeader(day, today: today)
             return .day(number: number, detail: detail)
         case .month: return .month(title)
         case .container(let kind, _, let name): return .container(kind, name)
+        case .eveningGroup(let kind, _, let name): return .openable(kind, name)
         case .evening: return .evening(title)
         case .paused: return .paused(title)
         default: return .plain(title)
@@ -1414,6 +1433,7 @@ final class SectionHeaderView: NSTableCellView {
         NSLayoutConstraint.deactivate(ruleBesideLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
         number.isHidden = true
         icon.isHidden = true
+        chevron.isHidden = true
         let tint = isDropTarget ? Theme.accent : Theme.fg
         switch style {
         case .day(let n, let detail):
@@ -1431,7 +1451,8 @@ final class SectionHeaderView: NSTableCellView {
             label.font = NSFont.systemFont(ofSize: 18, weight: .bold)
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
-        case .container(let kind, let title):
+        case .container(let kind, let title), .openable(let kind, let title):
+            if case .openable = style { chevron.isHidden = false }
             // Things 的领域立方体、项目饼（J1），和侧边栏一样的灰色。
             icon.isHidden = false
             icon.image = (kind == .area ? ThingsSymbol.area : .project).image(size: 16)

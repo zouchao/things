@@ -265,7 +265,7 @@ public struct TaskListModel: Sendable {
             case .day, .month:
                 let afterTasks = index > 0 && rows[index - 1].kind != .header
                 return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
-            case .container: return Self.containerHeaderHeight
+            case .container, .eveningGroup: return Self.containerHeaderHeight
             default: return Self.headerHeight
             }
         }
