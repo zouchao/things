@@ -153,6 +153,33 @@ fn explicit_fields_list_and_deadline() {
     assert_eq!(row.when, When::Anytime);
 }
 
+/// J3：快速添加的目标菜单选了「无项目」（Things：Move → No Project 把收件箱的项放进随时）。
+/// `list` 写移动命令的稳定键 `no_list`：建成随时、不属于任何项目；标题里的日期照样识别。
+#[test]
+fn quick_entry_to_no_project_goes_to_anytime() {
+    let (core, _) = core();
+    let entry = |title: &str| EntryInput {
+        title: title.into(),
+        list: Some("no_list".into()),
+        parse_title: true,
+        ..EntryInput::default()
+    };
+    let id = run(&core, Command::QuickEntry(entry("买木板")))
+        .created_id()
+        .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.when, When::Anytime);
+    assert_eq!((row.project_id, row.area_id), (None, None));
+    assert_eq!(views_of(&core, &id), vec![View::Anytime]);
+    let id = run(&core, Command::QuickEntry(entry("买钉子 明天")))
+        .created_id()
+        .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.when, dated("2026-12-19"));
+    assert_eq!(row.title, "买钉子");
+    assert_eq!(views_of(&core, &id), vec![View::Upcoming]);
+}
+
 #[test]
 fn bad_fields_are_clear_errors_and_write_nothing() {
     let (core, _) = core();

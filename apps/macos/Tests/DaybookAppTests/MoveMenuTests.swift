@@ -302,7 +302,7 @@ final class MoveMenuTests: XCTestCase {
         quick.chooseDestination(from: button)
         let menu = try XCTUnwrap(quick.destinationMenu?.contentViewController as? MoveMenuController)
         XCTAssertEqual(menu.currentTitles, ["收件箱"])
-        XCTAssertFalse(menu.titles.contains("无项目"))
+        XCTAssertTrue(menu.titles.contains("无项目"), "J3: No Project too, like the Move menu (DatesThingsTests)")
         type("build", in: menu)
         XCTAssertEqual(menu.titles, ["Build a treehouse"], "Quick Entry does not offer New Project")
         press(#selector(NSResponder.insertNewline(_:)), in: menu)

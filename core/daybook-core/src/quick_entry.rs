@@ -22,7 +22,7 @@ pub struct EntryInput {
     pub when: Option<String>,
     /// 同上，但只能是具体日期。
     pub deadline: Option<String>,
-    /// 项目或领域：ID，或者不分大小写的完整名称（同名时报错，不猜）。
+    /// 项目或领域：ID，或者不分大小写的完整名称（同名时报错，不猜）；`no_list` 是无项目（随时）。
     pub list: Option<String>,
     /// 快速添加：从标题里识别日期和时间（`when` 为空时才用）。外部入口的标题按原文保存。
     pub parse_title: bool,
@@ -105,7 +105,9 @@ pub(crate) fn create(
         },
         None => None,
     };
-    let target = match &input.list {
+    // `no_list`：快速添加的「无项目」（J3，Things 的 Move → No Project）：随时、不属于任何项目。
+    let target = match input.list.as_deref().map(str::trim) {
+        Some(NO_LIST) => CreateTarget::Anytime,
         Some(list) => resolve_list(sink.conn(), list)?,
         None => CreateTarget::Inbox,
     };
@@ -233,6 +235,9 @@ fn strip_marker(line: &str) -> &str {
     }
     s
 }
+
+/// 快速添加「无项目」的列表键，和移动命令的目标同一个稳定字符串。
+pub const NO_LIST: &str = "no_list";
 
 /// 列表参数：项目、领域或分组标题的 ID，或者项目、领域的名称（不分大小写，不含垃圾箱里的）。
 fn resolve_list(conn: &Connection, list: &str) -> Result<CreateTarget, CoreError> {
