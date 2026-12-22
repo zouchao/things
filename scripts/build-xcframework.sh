@@ -63,11 +63,29 @@ EOF
 
 lipo -create "${LIBS[@]}" -output "$STAGE/libdaybook_ffi.a"
 
-rm -rf "$GEN/DaybookFFI.xcframework" "$GEN/Swift"
-mkdir -p "$GEN/Swift"
 xcodebuild -create-xcframework \
   -library "$STAGE/libdaybook_ffi.a" -headers "$STAGE/headers" \
-  -output "$GEN/DaybookFFI.xcframework" >/dev/null
-cp "$STAGE/swift/daybook_ffi.swift" "$GEN/Swift/"
+  -output "$STAGE/DaybookFFI.xcframework" >/dev/null
+cp "$STAGE/swift/daybook_ffi.swift" "$STAGE/DaybookFFI.swift"
+
+# K5：产物没变就不动 Generated 里的文件。swift build 按头文件的修改时间判断要不要重编，换一遍文件
+# 就会把所有模块重编一遍（约 15 秒）。debug 和 release 各留一份（app-smoke 编 release，swift test 用 debug）：
+# 切回来时按原来的修改时间恢复，SwiftPM 各配置自己的构建记录认得它，不再重编。
+CACHE="$GEN/.cache/$PROFILE-$MODE"
+if ! [[ -d "$CACHE" ]] || ! diff -rq "$STAGE/DaybookFFI.xcframework" "$CACHE/DaybookFFI.xcframework" >/dev/null 2>&1 \
+  || ! cmp -s "$STAGE/DaybookFFI.swift" "$CACHE/DaybookFFI.swift"; then
+  rm -rf "$CACHE"
+  mkdir -p "$CACHE"
+  mv "$STAGE/DaybookFFI.xcframework" "$STAGE/DaybookFFI.swift" "$CACHE/"
+fi
+if [[ -d "$GEN/DaybookFFI.xcframework" ]] && diff -rq "$CACHE/DaybookFFI.xcframework" "$GEN/DaybookFFI.xcframework" >/dev/null \
+  && cmp -s "$CACHE/DaybookFFI.swift" "$GEN/Swift/daybook_ffi.swift"; then
+  echo "up to date $GEN/DaybookFFI.xcframework (${TARGETS[*]}, $PROFILE)"
+  exit 0
+fi
+rm -rf "$GEN/DaybookFFI.xcframework" "$GEN/Swift"
+mkdir -p "$GEN/Swift"
+cp -Rp "$CACHE/DaybookFFI.xcframework" "$GEN/"
+cp -p "$CACHE/DaybookFFI.swift" "$GEN/Swift/daybook_ffi.swift"
 
 echo "built $GEN/DaybookFFI.xcframework (${TARGETS[*]}, $PROFILE)"
