@@ -236,10 +236,10 @@ final class CardDateRow: NSView {
 
     /// `text` 是读屏和按钮上的字；`detail` 为空时不占位置。
     /// `reminder`（HH:MM）跟在日期后面，前面一个小铃铛（Things：「Tue, Nov 11 🔔 19:00」，单色的铃铛）。
-    func show(symbol: String, tint: NSColor, text: String, reminder: String? = nil, detail: String = "", textColor: NSColor = Theme.fg,
-              spoken: String, removeLabel: String) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+    /// 图标是 Things 的符号（J1）：彩色的（今天、今晚、计划、某天）自带颜色，单色的（截止日）按 `tint` 着色。
+    func show(symbol: ThingsSymbol, tint: NSColor? = nil, text: String, reminder: String? = nil, detail: String = "",
+              textColor: NSColor = Theme.fg, spoken: String, removeLabel: String) {
+        button.image = symbol.image(size: 14)
         button.contentTintColor = tint
         let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: textColor]
         let title = NSMutableAttributedString(string: " \(text)", attributes: attrs)

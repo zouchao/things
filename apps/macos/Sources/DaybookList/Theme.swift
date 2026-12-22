@@ -16,7 +16,8 @@ public enum Theme {
     public static let accent = token("accent", light: 0x2159C2, dark: 0x92B6FF)
     public static let select = token("select", light: 0xE6EEFD, dark: 0x2C3A55)
     public static let today = token("today", light: 0xF5B700, dark: 0xF5C431)
-    public static let evening = token("evening", light: 0x5E7BC4, dark: 0x8EA6E3)
+    /// 今晚的月亮（J1：浅色是 Things 官方符号的颜色）。
+    public static let evening = token("evening", light: 0x80A4D6, dark: 0x92B2E0)
     public static let deadlineIcon = token("deadline-icon", light: 0xE5484D, dark: 0xF26D71)
     public static let deadlineText = token("deadline-text", light: 0xB52935, dark: 0xFF999C)
     public static let someday = token("someday", light: 0xB89A6A, dark: 0xC9AE82)
@@ -35,16 +36,16 @@ public enum Theme {
     public static let cardTagPill = token("card-tag-pill", light: 0xCDE8D3, dark: 0x2D4A36)
     public static let onCardTagPill = token("on-card-tag-pill", light: 0x2E6B3E, dark: 0xA6DDB3)
     /// 列表图标（I1，Things 的彩色图标，sidebar-icons-colored.jpg）：每个列表一个主色，深色下略亮。
-    public static let listInbox = token("list-inbox", light: 0x1C8CF2, dark: 0x3D9FF5)
-    public static let listToday = token("list-today", light: 0xF8C81E, dark: 0xF9CF3A)
-    public static let listUpcoming = token("list-upcoming", light: 0xEA3E64, dark: 0xF05A7C)
-    public static let listAnytime = token("list-anytime", light: 0x38A08F, dark: 0x4DB8A6)
-    public static let listSomeday = token("list-someday", light: 0xCDB679, dark: 0xD6C28C)
-    public static let listLogbook = token("list-logbook", light: 0x45B654, dark: 0x5CC76A)
+    /// J1：浅色是 Things 官方符号的颜色（docs/things-reference/README.md §「Official Things symbols」）。
+    public static let listInbox = token("list-inbox", light: 0x1BADF8, dark: 0x3DB8F9)
+    public static let listToday = token("list-today", light: 0xFFD400, dark: 0xFFD91F)
+    public static let listUpcoming = token("list-upcoming", light: 0xFF3370, dark: 0xFF5687)
+    public static let listAnytime = token("list-anytime", light: 0x39A89D, dark: 0x4DBCB0)
+    public static let listSomeday = token("list-someday", light: 0xCCBF7E, dark: 0xD6CA8E)
+    public static let listLogbook = token("list-logbook", light: 0x4CBF60, dark: 0x5FCA72)
     public static let listTrash = token("list-trash", light: 0x8E939C, dark: 0x9EA3AC)
-    public static let listArea = token("list-area", light: 0x46AE8A, dark: 0x62C3A0)
-    /// 彩色图标里的白色部分（托盘、日历格底、日志的勾）。
-    public static let listGlyph = token("list-glyph", light: 0xFFFFFF, dark: 0xF4F5F7)
+    /// 领域的立方体：Things 的单色符号（#414750），侧边栏和分组标题上看起来是中灰，深色下提亮。
+    public static let listArea = token("list-area", light: 0x868B94, dark: 0xA7ACB5)
     /// 实心强调色上的文字。
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
     /// 重复模板标题前的循环箭头（I4，Things 的蓝色 circle-arrow，repeating-list-mac.jpg）。

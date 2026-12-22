@@ -19,7 +19,13 @@ let package = Package(
         // 任务列表：NSTableView + 纯 Swift 的交互模型，A1 验证拖拽、多选、原地展开
         // 列表数据源契约 TaskStore 与界面 DTO；实现在 DaybookCoreStore
         .target(name: "DaybookStore", path: "Sources/DaybookStore"),
-        .target(name: "DaybookList", dependencies: ["DaybookStore", "DaybookCommands"], path: "Sources/DaybookList"),
+        // Symbols/ 链到 docs/things-reference/symbols：Things 官方符号的 SVG（J1），运行时解析成路径来画
+        .target(
+            name: "DaybookList",
+            dependencies: ["DaybookStore", "DaybookCommands"],
+            path: "Sources/DaybookList",
+            resources: [.copy("Symbols")]
+        ),
         // TaskStore 的真实实现：包住 Rust 核心（DaybookCore），回调切回主线程
         .target(name: "DaybookCoreStore", dependencies: ["DaybookCore", "DaybookStore"], path: "Sources/DaybookCoreStore"),
         // 侧边栏与移动弹窗

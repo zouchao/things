@@ -500,9 +500,14 @@ final class PickerButton: NSButton {
         wantsLayer = true
         layer?.cornerRadius = 5
         if let symbol {
-            let config = NSImage.SymbolConfiguration(pointSize: centered ? 11 : 13, weight: .semibold)
-            image = NSImage(systemSymbolName: symbol, accessibilityDescription: title.isEmpty ? nil : title)?
-                .withSymbolConfiguration(config)
+            // J1：今天、今晚、某天是 Things 的符号；今天那格的 ★ 是模板图，跟着选中变白。箭头、＋ 还是 SF Symbols。
+            if let things = ThingsSymbol(systemName: symbol) {
+                image = centered ? things.template(size: 13) : things.image(size: 16)
+            } else {
+                let config = NSImage.SymbolConfiguration(pointSize: centered ? 11 : 13, weight: .semibold)
+                image = NSImage(systemSymbolName: symbol, accessibilityDescription: title.isEmpty ? nil : title)?
+                    .withSymbolConfiguration(config)
+            }
             contentTintColor = tint
         }
         imagePosition = title.isEmpty ? .imageOnly : .imageLeading
@@ -633,7 +638,9 @@ final class SuggestionRowsView: NSView {
             var x = r.minX + 7
             if let (symbol, tint) = row.icon {
                 let color = current && tint == Theme.fg2 ? Self.text : tint
-                let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                // J1：Things 的符号；彩色的自带颜色，单色的（截止日的旗子）用这一行的颜色。
+                let image = ThingsSymbol(systemName: symbol).map { $0.color == nil ? $0.image(size: 14, tint: color) : $0.image(size: 14) }
+                    ?? NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
                     .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [color])))
                 image?.draw(in: NSRect(x: x, y: r.midY - 7, width: 14, height: 14))
                 x += 21

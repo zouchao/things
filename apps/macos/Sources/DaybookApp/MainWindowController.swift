@@ -978,7 +978,9 @@ final class BottomToolbarView: NSView {
         self.buttons = buttons
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for b in buttons {
-            let image = NSImage(systemSymbolName: Self.symbols[b.commandID] ?? "circle", accessibilityDescription: b.tooltip)
+            // When 是 Things 的日历（J1，模板图，和其他按钮一样的灰）；其他按钮 Things 没给符号。
+            let image = b.commandID == "when.jump_start" ? ThingsSymbol.when.template(size: 17)
+                : NSImage(systemSymbolName: Self.symbols[b.commandID] ?? "circle", accessibilityDescription: b.tooltip)
             let button = NSButton(image: image ?? NSImage(), target: self, action: #selector(pressed(_:)))
             button.isBordered = false
             button.identifier = NSUserInterfaceItemIdentifier(b.commandID)

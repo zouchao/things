@@ -515,8 +515,7 @@ final class ListTitleView: NSView {
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        repeatIcon.image = NSImage(systemSymbolName: "arrow.clockwise.circle.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: ListIcon.titleSize - 4, weight: .regular))
+        repeatIcon.image = ThingsSymbol.repeat.image(size: ListIcon.titleSize - 2)
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
         for view in [icon, pie, label, more, repeatIcon] as [NSView] {

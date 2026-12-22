@@ -65,9 +65,9 @@ final class DateInputBox: NSView, NSTextFieldDelegate {
 
     func configure(_ mode: DateFieldMode) {
         self.mode = mode
-        let (symbol, key) = mode == .when ? ("calendar", "date_field.when") : ("flag", "date_field.deadline")
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
+        // Things 的日历、旗子（J1），灰色。
+        let (symbol, key) = mode == .when ? (ThingsSymbol.when, "date_field.when") : (.deadline, "date_field.deadline")
+        icon.image = symbol.image(size: 14)
         icon.contentTintColor = Theme.fg2
         field.placeholderString = L10n[key]
         field.setAccessibilityLabel(L10n[key])
