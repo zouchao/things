@@ -1534,7 +1534,7 @@ fn materialise(
 }
 
 /// 清单子项复制到副本，勾选清空（模板内清单不可勾选，副本从未完成开始）。
-fn copy_checklist(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError> {
+pub(crate) fn copy_checklist(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError> {
     let lines: Vec<(String, f64)> = ctx
         .conn
         .prepare_cached(

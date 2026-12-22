@@ -70,6 +70,17 @@
       "batch": false,
       "enabled": true,
       "group": "create",
+      "id": "project.duplicate",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.project.duplicate",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "create",
       "id": "heading.create",
       "milestone": "m1",
       "requirement": "T07",
@@ -351,6 +362,28 @@
       "requires_selection": false,
       "resource_key": "command.heading.convert",
       "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "area.rename",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.area.rename",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
+      "id": "area.delete",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.area.delete",
+      "scope": "window"
     },
     {
       "batch": false,

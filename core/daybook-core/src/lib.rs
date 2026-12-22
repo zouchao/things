@@ -4,6 +4,7 @@
 mod backup;
 mod clock;
 pub mod commands;
+mod containers;
 mod date;
 mod day_clock;
 mod domain;
@@ -320,6 +321,26 @@ pub enum Command {
         id: String,
         project: String,
     },
+    /// 领域改名（L2）：去掉首尾空白，空标题返回 `invalid_argument`。
+    RenameArea {
+        id: String,
+        title: String,
+    },
+    /// 删除领域（L2）：它的项目（连同子项）和直接的任务进垃圾箱，领域本身不再显示。一次撤销全部回来。
+    /// 界面先用 `delete_preview(&[领域 ID])` 说明数量。从垃圾箱恢复时原归属不在，走 UX08 选新归属。
+    DeleteArea {
+        id: String,
+    },
+    /// 复制项目（L2，Things 的 More → Duplicate Project，模板就靠它）：分组、未关闭的任务、清单（勾选清空）、
+    /// 备注、标签都复制，日期照旧。返回副本 ID。重复项目、回收的项目、不是项目返回 `invalid_argument`。
+    DuplicateProject {
+        id: String,
+    },
+    /// ⌘D（L2）：每一项复制一份放在它下面（同样带清单、备注、标签和日期），项目行等于复制项目。
+    /// 返回第一份副本的 ID；重复模板返回 `invalid_argument`。
+    Duplicate {
+        ids: Vec<String>,
+    },
 }
 
 impl Command {
@@ -407,6 +428,10 @@ impl Command {
             Command::CreateTagOn { .. } => "tag.create",
             Command::CreateProjectWith { .. } => "project.create",
             Command::MoveHeading { .. } => "heading.move",
+            Command::RenameArea { .. } => "area.rename",
+            Command::DeleteArea { .. } => "area.delete",
+            Command::DuplicateProject { .. } => "project.duplicate",
+            Command::Duplicate { .. } => "todo.duplicate",
         }
     }
 }
@@ -709,7 +734,7 @@ impl Core {
         reminder::plan(self.store.conn(), now, zone, capacity, pending)
     }
 
-    /// 外部入口（design.md §9.1）。`add` 需要先打开「允许外部添加」，否则返回
+    /// 外部入口（design.md §9.1）。`add`、`rename-area`、`delete-area`（L2）需要先打开「允许外部添加」，否则返回
     /// `external_add_disabled`、不写入；`show` 只读，校验目标存在后交给界面层定位。
     pub fn open_url(&self, url: &str) -> Result<quick_entry::UrlOutcome, CoreError> {
         use quick_entry::{UrlOutcome, UrlRequest};
@@ -723,6 +748,25 @@ impl Core {
                     reason: "add needs a non-empty title".into(),
                 })?;
                 Ok(UrlOutcome::Created { id })
+            }
+            UrlRequest::RenameArea { area, title } => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let id = quick_entry::resolve_area(self.store.conn(), &area)?;
+                self.execute(Command::RenameArea {
+                    id: id.clone(),
+                    title,
+                })?;
+                Ok(UrlOutcome::Changed { id })
+            }
+            UrlRequest::DeleteArea { area } => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let id = quick_entry::resolve_area(self.store.conn(), &area)?;
+                self.execute(Command::DeleteArea { id: id.clone() })?;
+                Ok(UrlOutcome::Changed { id })
             }
             UrlRequest::ShowItem(id) => {
                 self.item(&id)?;

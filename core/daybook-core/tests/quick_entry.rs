@@ -535,3 +535,53 @@ fn quick_entry_and_paste_never_create_templates() {
         "a template project is not a target by name"
     );
 }
+
+/// L2：领域改名、删除领域也能从外部入口（URL、CLI）做；和 add 一样要先打开「允许外部添加」。
+/// `area` 是领域 ID 或不分大小写的完整名称；结果是 `changed`，带领域 ID。
+#[test]
+fn areas_can_be_renamed_and_deleted_from_a_url() {
+    use daybook_core::quick_entry::UrlOutcome;
+    let (core, _) = core();
+    let a = run(
+        &core,
+        Command::CreateArea {
+            title: "工作".into(),
+        },
+    )
+    .created_id()
+    .unwrap();
+    let err = core
+        .open_url("daybook://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "external_add_disabled");
+    core.set_external_add_allowed(true).unwrap();
+    assert_eq!(
+        core.open_url("daybook://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+            .unwrap(),
+        UrlOutcome::Changed { id: a.clone() }
+    );
+    assert_eq!(core.sidebar().unwrap().areas[0].title, "Teaching");
+    for (url, code) in [
+        ("daybook://rename-area?area=teaching", "invalid_argument"),
+        ("daybook://rename-area?title=x", "invalid_argument"),
+        ("daybook://rename-area?area=nowhere&title=x", "not_found"),
+        ("daybook://delete-area?area=nowhere", "not_found"),
+        (
+            "daybook://delete-area?area=teaching&title=x",
+            "invalid_argument",
+        ),
+    ] {
+        assert_eq!(
+            core.open_url(url).unwrap_err().code().as_str(),
+            code,
+            "{url}"
+        );
+    }
+    assert_eq!(
+        core.open_url(&format!("daybook://delete-area?area={a}"))
+            .unwrap(),
+        UrlOutcome::Changed { id: a }
+    );
+    assert!(core.sidebar().unwrap().areas.is_empty());
+    assert_eq!(core.history().undo_label(), Some("area.delete"));
+}

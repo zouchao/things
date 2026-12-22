@@ -3,6 +3,7 @@
 //! ```text
 //! daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
 //! daybook show <view> | daybook show --id <uuid>
+//! daybook area rename <area> <title> | daybook area delete <area>
 //! ```
 
 use daybook_core::quick_entry::encode;
@@ -10,7 +11,8 @@ use daybook_core::quick_entry::encode;
 use crate::Request;
 
 pub const USAGE: &str = "usage: daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
-       daybook show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | daybook show --id <uuid>";
+       daybook show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | daybook show --id <uuid>
+       daybook area rename <name|id> <new title> | daybook area delete <name|id>";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
 pub fn parse(args: &[String]) -> Result<Request, String> {
@@ -21,6 +23,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     let allowed: &[&str] = match verb.as_str() {
         "add" => &["when", "deadline", "list", "notes", "tags"],
         "show" => &["id"],
+        "area" => &[],
         "help" | "--help" | "-h" => return Ok(Request::Help),
         other => return Err(format!("unknown command `{other}`\n{USAGE}")),
     };
@@ -43,6 +46,21 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             }
             Ok(Request::Url(format!("daybook://add?{}", query.join("&"))))
         }
+        // 领域改名、删除（L2）：`area` 是名称或 ID，由应用解析。
+        "area" => match positional.as_slice() {
+            [op, area, title] if op == "rename" => Ok(Request::Url(format!(
+                "daybook://rename-area?area={}&title={}",
+                encode(area),
+                encode(title)
+            ))),
+            [op, area] if op == "delete" => Ok(Request::Url(format!(
+                "daybook://delete-area?area={}",
+                encode(area)
+            ))),
+            _ => Err(format!(
+                "area takes `rename <area> <title>` or `delete <area>`\n{USAGE}"
+            )),
+        },
         _ => {
             let id = flags.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
             match (id, positional.as_slice()) {

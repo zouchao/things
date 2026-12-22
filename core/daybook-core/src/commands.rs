@@ -140,6 +140,7 @@ static CATALOG: &[CommandSpec] = commands![
     "repeat.new_todo", Create, Window, false, false, "T14", M2;
     "project.create", Create, Window, false, false, "T07", M1;
     "area.create", Create, Window, false, false, "T07", M1;
+    "project.duplicate", Create, List, false, false, "T07", M2;
     "heading.create", Create, List, false, false, "T07", M1;
     "heading.create_from_selection", Create, List, true, true, "T07", M1;
     "quick_add.show", Create, Window, false, false, "T18", M2;
@@ -167,6 +168,8 @@ static CATALOG: &[CommandSpec] = commands![
     "heading.archive", Edit, List, false, false, "T07", M2;
     "heading.restore", Edit, List, false, false, "T07", M2;
     "heading.convert", Edit, List, false, false, "T07", M2;
+    "area.rename", Edit, Window, false, false, "T07", M2;
+    "area.delete", Edit, Window, false, false, "T07", M2;
 
     "select.first", Select, List, false, false, "T09", M1;
     "select.last", Select, List, false, false, "T09", M1;
