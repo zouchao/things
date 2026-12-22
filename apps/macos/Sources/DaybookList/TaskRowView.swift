@@ -256,7 +256,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         hoverDateButton.isBordered = false
         hoverDateButton.bezelStyle = .regularSquare
         hoverDateButton.imagePosition = .imageOnly
-        hoverDateButton.image = ThingsSymbol.when.image(size: 12)
+        hoverDateButton.image = ThingsSymbol.when.image(size: 13)
         hoverDateButton.contentTintColor = Theme.fg2
         hoverDateButton.toolTip = "\(L10n["menu.row.when"])  ⌘S"
         hoverDateButton.setAccessibilityLabel(L10n["menu.row.when"])
@@ -446,15 +446,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleCenter = titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor)
         titleTop = titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6)
         NSLayoutConstraint.activate([
-            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6 + ListMetrics.leadingInset),
             checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             checkbox.widthAnchor.constraint(equalToConstant: 28),
             checkbox.heightAnchor.constraint(equalToConstant: 28),
-            // 复选框左边的空白里（方框本身左边还有 6pt 空白），和方框在同一行上。
-            hoverDateButton.trailingAnchor.constraint(equalTo: checkbox.leadingAnchor, constant: 6),
+            // 离方框约 6pt（方框本身在热区里左边还有 6pt 空白），和方框在同一行上；在 ListMetrics.leadingInset 挪出来的那一段里，
+            // 离单元格左边也有空。
+            hoverDateButton.trailingAnchor.constraint(equalTo: checkbox.leadingAnchor),
+            hoverDateButton.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 6),
             hoverDateButton.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
-            hoverDateButton.widthAnchor.constraint(equalToConstant: 12),
-            hoverDateButton.heightAnchor.constraint(equalToConstant: 12),
+            hoverDateButton.widthAnchor.constraint(equalToConstant: 13),
+            hoverDateButton.heightAnchor.constraint(equalToConstant: 13),
             // 标题紧挨复选框（Things 约 8pt，从方框的右边算）；前面的图标插在中间，没有图标时不占位置。
             leadingIcons.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
             leadingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
@@ -468,7 +470,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             meta.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
 
-            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset),
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset + ListMetrics.leadingInset),
             card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.cardInset),
             card.topAnchor.constraint(equalTo: topAnchor, constant: 0),
             card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
@@ -526,7 +528,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 最多 maxNotesLines 行，再多就在框里滚动。行高由 TaskListModel 按这个高度算。
     static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
         let line = TaskListModel.notesLineHeight
-        let width = cellWidth - 2 * cardInset - textLeading - textTrailing
+        let width = cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing
         // 按渲染后的文字排（标题更大、代码等宽），和编辑器里看到的一样高：单元格高度 == 行高。
         let used = MarkdownNotesView.height(of: notes, width: width, style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
         return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
@@ -834,7 +836,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
     static func tagRowWidth(cellWidth: CGFloat) -> CGFloat {
-        cellWidth - 2 * cardInset - textLeading - textTrailing + 1
+        cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing + 1
     }
 
     /// 卡片里的标签行排成几行：编辑时（且已有标签）输入框跟在最后一个胶囊后面，也占位置。
@@ -1428,7 +1430,7 @@ final class SectionHeaderView: NSTableCellView {
         }
         labelAfterNumber = label.leadingAnchor.constraint(equalTo: number.trailingAnchor, constant: 6)
         labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
-        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset)
         // 日、月：线在文字右边，和数字的中线对齐（Things 的线从「Tomorrow」后面接出去）。
         ruleBesideLabel = [
             rule.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
@@ -1436,14 +1438,14 @@ final class SectionHeaderView: NSTableCellView {
         ]
         // 领域、项目、其他：线在文字下面，从左边到右边。
         ruleBelowLabel = [
-            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
         ]
         NSLayoutConstraint.activate([
-            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             number.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             label.firstBaselineAnchor.constraint(equalTo: number.firstBaselineAnchor),
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
@@ -1556,7 +1558,7 @@ final class ShowMoreView: NSTableCellView {
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
         NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             button.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

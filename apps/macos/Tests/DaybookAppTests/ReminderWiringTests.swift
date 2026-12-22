@@ -11,6 +11,7 @@ import DaybookPlatform
 import DaybookStore
 import XCTest
 @testable import DaybookApp
+@testable import DaybookList
 
 /// 假的通知中心：权限、待触发的预约和上限都可控。
 @MainActor
@@ -407,5 +408,75 @@ final class ReminderWiringTests: XCTestCase {
         await settle(s, center)
         XCTAssertNil(coordinator.status.lastError, "no planner call on the closed library")
         XCTAssertEqual(coordinator.status.covered, 0, "the read-back plan never ran")
+    }
+}
+
+/// K2 复查：悬停的日历不贴着内容区的左边（Things 留了空），离复选框约 6pt；今天、项目列表、收起侧边栏都一样。
+@MainActor
+final class HoverDateMarginTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+
+    func testTheHoverIconHasRoomInsideTheContentPane() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("罗马度假")
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        let b = try store.create(title: "B", notes: "", in: .project(p), after: nil)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let window = try XCTUnwrap(main.window)
+        window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
+        defer { window.close() }
+        func check(_ view: ViewID, _ id: TaskID, _ note: String) throws {
+            main.show(view)
+            window.layoutIfNeeded()
+            let cell = try XCTUnwrap(main.list.cellView(id), note)
+            cell.setHovered(true)
+            cell.layoutSubtreeIfNeeded()
+            let pane = try XCTUnwrap(main.list.view.superview, note)
+            let icon = cell.hoverDateButton.convert(cell.hoverDateButton.bounds, to: pane)
+            let box = cell.checkbox.convert(cell.checkbox.bounds, to: pane)
+            XCTAssertGreaterThanOrEqual(icon.minX - pane.bounds.minX, 6, "\(note): not touching the pane edge")
+            // 画得出来：整个图标在单元格里（行在滚动区域里，伸到外面会被裁掉）。
+            XCTAssertGreaterThanOrEqual(cell.hoverDateButton.frame.minX, 0, "\(note): inside the cell")
+            XCTAssertEqual((box.minX + 6) - icon.maxX, 6, accuracy: 1.5, "\(note): ~6pt to the checkbox's box")
+            cell.setHovered(false)
+        }
+        try check(.today, a, "Today")
+        try check(.project(p), b, "project")
+        main.toggleSidebar()
+        window.layoutIfNeeded()
+        try check(.today, a, "collapsed sidebar")
+    }
+}
+
+/// K2 复查：行、卡片、分组标题和列表上方的标题、项目备注、标签栏共用 ListMetrics.leadingInset，一起往右挪，彼此仍然对齐。
+@MainActor
+final class ListLeadingAlignmentTests: XCTestCase {
+    func testTitleTagBarNotesAndCheckboxesMoveTogether() throws {
+        let d = LocalDay(year: 2026, month: 12, day: 18)
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("罗马度假")
+        let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
+        _ = try store.createTag("跑腿", on: [a])
+        try store.edit(p, title: nil, notes: "去看 Antonia")
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let window = try XCTUnwrap(main.window)
+        window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
+        defer { window.close() }
+        main.show(.project(p))
+        window.layoutIfNeeded()
+        let list = main.list.view
+        func x(_ v: NSView) -> CGFloat { v.convert(v.bounds, to: list).minX }
+        let cell = try XCTUnwrap(main.list.cellView(a))
+        cell.layoutSubtreeIfNeeded()
+        let inset = ListMetrics.leadingInset
+        // 方框在 28pt 热区里左边还有 6pt 空白。
+        XCTAssertEqual(x(cell.checkbox) + 6, 12 + inset, accuracy: 0.5, "checkbox box")
+        XCTAssertEqual(x(main.titleView.icon), 18 + inset, accuracy: 0.5, "list title icon")
+        XCTAssertEqual(x(main.headerBar.tagBar), 12 + inset, accuracy: 0.5, "tag bar")
+        XCTAssertEqual(x(main.projectNotes.editor), 18 + inset, accuracy: 0.5, "project notes")
+        XCTAssertEqual(x(main.titleView.icon), x(main.projectNotes.editor), accuracy: 0.5, "title and notes line up")
+        XCTAssertEqual(x(main.headerBar.tagBar), x(cell.checkbox) + 6, accuracy: 0.5, "tag bar and checkbox box line up")
     }
 }

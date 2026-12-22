@@ -1,5 +1,5 @@
 // 截图探针（不是测试）：设置 DAYBOOK_REMINDER_SHOTS=<目录> 才跑。K2，浅色、深色各一张，对照 Things：
-// 1-hover：今天列表里鼠标停在一行上，复选框左边灰色的小日历（用户的截图）；
+// 1-hover：今天列表里鼠标停在一行上，复选框左边灰色的小日历（用户的截图）；-project、-slim：项目列表、收起侧边栏；
 // 2-time：⇧⌘A 打开 Jump Start 的「添加提醒」那一步，输入「3pm」：今天、明天、后天，右边一列是日期；
 // 3-footer：已有提醒的项再打开 Jump Start，最下面是「提醒 15:00」和「清除」。
 // 和 DatesShotProbe 一样用 cacheDisplay 画窗口内容，子窗口按屏幕位置另外画上去。
@@ -68,6 +68,21 @@ final class ReminderShotProbe: XCTestCase {
             main.list.cellView(b)?.setHovered(true)
             try capture(window, to: "\(dir)/daybook-reminder-1-hover-\(name).png")
             main.list.cellView(b)?.setHovered(false)
+            // 项目列表和收起的侧边栏：日历同样不贴着内容区的边。
+            main.show(.project(trip))
+            window.layoutIfNeeded()
+            main.list.cellView(a)?.setHovered(true)
+            try capture(window, to: "\(dir)/daybook-reminder-1-hover-project-\(name).png")
+            main.list.cellView(a)?.setHovered(false)
+            main.toggleSidebar()
+            main.show(.today)
+            window.layoutIfNeeded()
+            main.list.cellView(b)?.setHovered(true)
+            try capture(window, to: "\(dir)/daybook-reminder-1-hover-slim-\(name).png")
+            main.list.cellView(b)?.setHovered(false)
+            main.toggleSidebar()
+            main.show(.today)
+            window.layoutIfNeeded()
 
             main.list.selectIDs([b])
             main.handler.perform("reminder.set")

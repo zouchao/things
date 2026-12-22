@@ -47,7 +47,8 @@ final class HoverDateIconTests: XCTestCase {
         let box = row.checkbox.convert(row.checkbox.bounds, to: row)
         XCTAssertLessThanOrEqual(icon.maxX, box.minX + 7, "left of the checkbox's box")
         XCTAssertEqual(icon.midY, box.midY, accuracy: 1, "on the checkbox's line")
-        XCTAssertGreaterThanOrEqual(icon.minX, 0, "inside the row")
+        // 伸到单元格左边外面，落在列表和内容区之间留的空里（HoverDateMarginTests 在主窗口里检查）。
+        XCTAssertGreaterThanOrEqual(icon.minX, -10, "just left of the cell")
         XCTAssertEqual(ThingsSymbol.symbol(of: row.hoverDateButton.image), .when, "the official When symbol")
         XCTAssertEqual(row.hoverDateButton.contentTintColor, Theme.fg2, "tinted grey")
         row.setHovered(false)
