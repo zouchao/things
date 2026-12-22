@@ -682,11 +682,10 @@ final class SlimTitleButton: NSButton {
     override func mouseExited(with event: NSEvent) { isHovered = false }
 }
 
-/// 列表标题下方的一行：标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
+/// 列表标题下方的一行：标签筛选条、已归档的分组、清空垃圾箱（以后的项的开关在列表里，L3）。
 @MainActor
 final class ListHeaderBar: NSView {
     var onFilter: ((String?) -> Void)?
-    var onToggleLater: (() -> Void)?
     var onRestoreHeading: ((String) -> Void)?
     var onEmptyTrash: (() -> Void)?
     private let stack = NSStackView()
@@ -735,7 +734,6 @@ final class ListHeaderBar: NSView {
             stack.addArrangedSubview(tagBar)
             hasTags = true
         }
-        if let later = header.laterToggle { button(later) { [weak self] in self?.onToggleLater?() } }
         for h in header.archivedHeadings {
             button("\(localizer["heading.archived_section"]): \(h.title) ↺") { [weak self] in self?.onRestoreHeading?(h.id) }
         }

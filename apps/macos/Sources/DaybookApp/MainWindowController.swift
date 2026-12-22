@@ -109,7 +109,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         slimTitle.target = self
         slimTitle.action = #selector(slimTitleClicked)
         headerBar.onFilter = { [weak self] tag in self?.list.setTagFilter(tag) }
-        headerBar.onToggleLater = { [weak self] in self?.handler.perform("view.toggle_later") }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
         headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
         toolbar.onPress = { [weak self] id in self?.handler.perform(id) }

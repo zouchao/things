@@ -210,7 +210,7 @@
   "jump_start.previous_month": "上个月",
   "jump_start.preview": "→ %@  回车确认",
   "jump_start.preview.none": "没有识别出日期",
-  "later.hide": "隐藏以后的 %d 项",
+  "later.hide": "隐藏以后的项",
   "later.show": "显示以后的 %d 项",
   "list.position": "%@，%@第 %d 项，共 %d 项",
   "list.separator": "，",
@@ -566,5 +566,13 @@
   "menu.markdown": "Markdown",
   "project.notes": "备注",
   "settings.group_today": "在今天列表中分组待办事项",
-  "area.menu": "领域操作"
+  "area.menu": "领域操作",
+  "list.show_logged_items": "显示已归档的项",
+  "list.hide_logged_items": "隐藏已归档的项",
+  "list.show_active_projects": "显示活动项目里的项",
+  "list.hide_active_projects": "隐藏活动项目里的项",
+  "sidebar.deadline_today": "今天",
+  "sidebar.deadline_days_left": "还剩 %d 天",
+  "sidebar.deadline_days_ago": "已过 %d 天",
+  "sidebar.deadline_spoken": "截止 %@"
 }

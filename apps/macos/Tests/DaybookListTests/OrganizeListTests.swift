@@ -59,22 +59,6 @@ final class OrganizeListTests: XCTestCase {
         XCTAssertEqual(titles(c), ["A", "B"])
     }
 
-    func testHideLaterTogglesAndShowsTheCount() throws {
-        let store = try CoreTaskStore.inMemory(today: d)
-        let p = try store.createProject("p")
-        _ = try store.create(title: "现在", notes: "", in: .project(p), after: nil)
-        let later = try store.create(title: "以后", notes: "", in: .project(p), after: nil)
-        try store.setWhen([later], .on(d.adding(days: 3), evening: false))
-        let c = controller(store, .project(p))
-        XCTAssertEqual(c.header.laterToggle, "隐藏以后的 1 项")
-        try store.setHideLater(true)
-        c.reloadPage()
-        XCTAssertEqual(titles(c), ["现在"])
-        XCTAssertEqual(c.header.laterToggle, "显示以后的 1 项")
-        c.show(.anytime)
-        XCTAssertNil(c.header.laterToggle, "only projects and areas")
-    }
-
     func testHeadingDragMovesTheWholeGroupAndKeepsItsOrder() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("p")

@@ -64,6 +64,7 @@ final class AllProjectsTests: XCTestCase {
             case .header: "#\($0.title)"
             case .more: "…\($0.title)"
             case .notice: "!\($0.title)"
+            case .toggle: "~\($0.title)"
             case .task: $0.title
             }
         }

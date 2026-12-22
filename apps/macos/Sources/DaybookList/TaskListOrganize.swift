@@ -23,9 +23,9 @@ public struct ListHeader: Equatable, Sendable {
     /// 这一页出现过的标签（加筛选前），按标签窗口的顺序。
     public var tags: [TagInfo] = []
     public var selectedTag: String?
-    /// 「隐藏以后的 N 项」/「显示以后的 N 项」；没有以后的项、或不是项目和领域时为 nil。
-    public var laterToggle: String?
+    /// 项目、领域里以后的项（⇧⌘E）：开关是列表里的一行（L3），这里只记状态。
     public var isHidingLater = false
+    public var laterCount = 0
     /// 项目底部「已归档的分组」一栏：标题带任务数。
     public var archivedHeadings: [ArchivedHeading] = []
 }
@@ -56,9 +56,7 @@ extension TaskListController {
         }
         next.selectedTag = tagFilter
         next.isHidingLater = hide
-        if view.hasLaterItems, page.hiddenLater > 0 {
-            next.laterToggle = L10n.format(hide ? "later.show" : "later.hide", page.hiddenLater)
-        }
+        next.laterCount = view.hasLaterItems ? page.hiddenLater : 0
         if case .project(let p) = view {
             headingInfo = (try? organizer.headings(in: p)) ?? []
             next.archivedHeadings = headingInfo.filter(\.isArchived).map {
@@ -71,6 +69,19 @@ extension TaskListController {
         allTags = all
         onHeaderChange?(next)
         return (page.result, Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    /// 列表里的「显示 / 隐藏…」一行（L3）：以后的项改全局偏好（和 ⇧⌘E 同一个），别的只记在这次会话里。
+    public func toggle(_ row: TaskListModel.Row) {
+        guard let toggle = row.toggle else { return }
+        switch toggle {
+        case .later:
+            guard let organizer else { return }
+            perform { try organizer.setHideLater(!header.isHidingLater) }
+        case .logged, .activeProjects:
+            flipGroup(toggle.rawValue)
+        }
+        refresh()
     }
 
     /// 重查当前页：偏好（隐藏以后的项）改了之后由应用层调用。

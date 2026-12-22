@@ -75,6 +75,7 @@ extension RecordingTaskStore: RevisionReporting {
 extension RecordingTaskStore: ListOrganizing {
     public func page(_ view: ViewID, filter: ListFilter) throws -> ListPage { try base.page(view, filter: filter) }
     public func hideLater() throws -> Bool { try base.hideLater() }
+    public func setHideLater(_ hide: Bool) throws { try base.setHideLater(hide) }
     public func tags() throws -> [TagInfo] { try base.tags() }
     public func checklist(of item: TaskID) throws -> [ChecklistItem] { try base.checklist(of: item) }
     @discardableResult
