@@ -741,13 +741,9 @@ fn set_deadline(
     deadline: Option<String>,
 ) -> Result<(), CoreError> {
     for id in ids {
-        let item = ctx.item(id)?;
-        let mut cols = vec![("deadline", opt(deadline.clone()))];
-        // Daybook 边界：仅给收件箱项设截止日时转为随时（§2.2）。
-        if deadline.is_some() && item.row.when == crate::When::Inbox {
-            cols.push(("start_bucket", text("anytime")));
-        }
-        ctx.set(id, &cols)?;
+        ctx.item(id)?;
+        // 收件箱项设截止日仍留在收件箱（Things，§2.2）：只有移进列表或排了日期才离开。
+        ctx.set(id, &[("deadline", opt(deadline.clone()))])?;
     }
     Ok(())
 }

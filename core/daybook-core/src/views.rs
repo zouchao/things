@@ -122,9 +122,11 @@ impl Loaded {
         match &r.when {
             When::Inbox => {
                 push(View::Inbox);
-                // 收件箱项设截止日时命令会转成随时；这里只兜底，到期项不能从今天消失。
+                // 收件箱项可以带截止日（Things）：到期进今天，未到期同时出现在计划里，像随时的行一样。
                 if due {
                     push(View::Today);
+                } else if self.deadline.is_some() {
+                    push(View::Upcoming);
                 }
             }
             When::Anytime => {

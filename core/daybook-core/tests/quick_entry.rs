@@ -121,7 +121,7 @@ fn explicit_fields_list_and_deadline() {
     assert_eq!(row.deadline.as_deref(), Some("2027-01-08"));
     assert_eq!(row.notes, "第 51 周");
 
-    // 只有截止日、没有 When：收件箱项设截止日转为随时（§2.2）。
+    // 只有截止日、没有 When：留在收件箱（Things，§2.2）。
     let id = run(
         &core,
         Command::QuickEntry(EntryInput {
@@ -133,7 +133,7 @@ fn explicit_fields_list_and_deadline() {
     .created_id()
     .unwrap();
     let row = core.item(&id).unwrap();
-    assert_eq!(row.when, When::Anytime);
+    assert_eq!(row.when, When::Inbox);
     assert_eq!(row.deadline.as_deref(), Some("2026-12-31"));
 
     // 列表也可以直接给 ID；没有 When 时取列表默认（随时）。
