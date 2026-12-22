@@ -130,7 +130,8 @@ fn group_sections_carry_the_container_id() {
         SectionKind::Container {
             kind: ContainerKind::Project,
             id: w.rome.clone(),
-            title: "Vacation in Rome".into()
+            title: "Vacation in Rome".into(),
+            evening: false,
         }
     );
     assert_eq!(
@@ -138,7 +139,8 @@ fn group_sections_carry_the_container_id() {
         SectionKind::Container {
             kind: ContainerKind::Area,
             id: w.family.clone(),
-            title: "Family".into()
+            title: "Family".into(),
+            evening: false,
         }
     );
 }

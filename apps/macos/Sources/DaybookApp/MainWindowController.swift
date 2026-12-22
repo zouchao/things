@@ -144,7 +144,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
         list.onMoveHeading = { [weak self] id, button in self?.showMoveHeading(id, from: button) }
-        titleView.onMore = { [weak self] button in self?.showProjectMenu(from: button) }
+        titleView.onMore = { [weak self] button in
+            guard let self else { return }
+            if case .area = self.currentView { self.showAreaMenu(from: button) } else { self.showProjectMenu(from: button) }
+        }
         // 卡片右下角的日期、标签、截止日图标：和菜单、快捷键同一条命令。
         list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
@@ -168,6 +171,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onError = { [weak self] in self?.report($0) }
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
+        sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
         _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
     }
@@ -370,6 +374,22 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if i == 4 || i == 6 { menu.addItem(.separator()) }
             menu.addItem(ClosureMenuItem(title: title, handler: action))
         }
+        return menu
+    }
+
+    /// 领域标题后面的 ···（K4，Things）：标签…。领域是长期的，没有完成和取消。
+    /// 领域的重命名、删除核心还没有命令，留给以后（K4 报告）。
+    func showAreaMenu(from button: NSView) {
+        guard let menu = areaMenu(from: button) else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    }
+
+    /// 领域菜单的内容（测试直接读它）。侧边栏领域的右键菜单也用它。
+    func areaMenu(from button: NSView?, area: String? = nil) -> NSMenu? {
+        let id: String
+        if let area { id = area } else if case .area(let a) = currentView { id = a } else { return nil }
+        let menu = NSMenu()
+        menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.editTags(for: [id]) })
         return menu
     }
 
@@ -626,6 +646,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             let (add, remove) = model.changes
             guard !add.isEmpty || !remove.isEmpty else { return }
             do { try self?.store.editTags(ids, add: add, remove: remove) } catch { self?.report(error) }
+            self?.refreshHeader()
         }
         let editor = TagEditorController(model: TagEditorModel(tags: tags, states: states), localizer: localizer,
                                          onApply: { [weak self] model in
@@ -652,12 +673,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。
     public func showSearchResults(_ query: String) {
-        let results = (try? store.fullSearch(query)) ?? []
         closePopover()
-        let model = SearchPageModel(query: query, results: results, localizer: localizer, today: store.today,
-                                    task: { [store] in try? store.task($0) })
-        let page = SearchResultsController(model: model,
-                                           localizer: localizer) { [weak self] hit in
+        let all = (try? store.tags()) ?? []
+        // 顶上的标签筛选条（K4，Things：继续搜索，再按标签筛选）：标签含从领域、项目继承的。
+        let load: (String?) -> SearchPageModel = { [store, localizer] tag in
+            let page = (try? store.searchPage(query, tag: tag)) ?? (tags: [], results: [])
+            var model = SearchPageModel(query: query, results: page.results, localizer: localizer, today: store.today,
+                                        task: { try? store.task($0) })
+            model.tags = page.tags.compactMap { id in all.first { $0.id == id } }
+            model.selectedTag = tag
+            return model
+        }
+        let page = SearchResultsController(model: load(nil), localizer: localizer, reload: load) { [weak self] hit in
             self?.closePopover()
             self?.open(hit)
         }
@@ -682,11 +709,23 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     func refreshHeader() {
         let title = currentTitle
-        titleView.update(view: currentView, title: title, progress: currentProgress)
+        titleView.update(view: currentView, title: title, progress: currentProgress, tags: currentListTags)
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
         headerBar.update(header: list.header, isTrash: currentView == .trash, tagNames: [:])
+    }
+
+    /// 领域、项目自己的标签名（K4），按标签窗口的顺序；别的视图为空。
+    private var currentListTags: [String] {
+        let ids: [String]
+        switch currentView {
+        case .area(let id): ids = (try? store.sidebar().areas.first { $0.id == id }?.tagIDs) ?? []
+        case .project(let id): ids = (try? store.task(id).tagIDs) ?? []
+        default: return []
+        }
+        let all = (try? store.tags()) ?? []
+        return ids.compactMap { id in all.first { $0.id == id }?.title }
     }
 
     /// 项目标题旁饼图的份额；其他视图为 nil。取项目自己那一行（K3）：某天、以后开始的项目不在侧边栏里，

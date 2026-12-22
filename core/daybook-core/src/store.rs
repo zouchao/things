@@ -126,6 +126,20 @@ impl Store {
             })
             .collect();
         let before = views::membership_map(tx, &item_ids, today)?;
+        // 撤销新加的领域标签会删掉这一行：所属领域在还原前取。
+        let mut tagged_areas: Vec<String> = Vec::new();
+        for (t, id) in &peek {
+            if t == "area_tags" {
+                if let Some(a) = tx
+                    .query_row("SELECT area_id FROM area_tags WHERE id = ?1", [id], |r| {
+                        r.get(0)
+                    })
+                    .optional()?
+                {
+                    tagged_areas.push(a);
+                }
+            }
+        }
         let applied = undo::step(tx, direction, now_ms())?;
         let mut ids = Vec::new();
         for row in applied.iter().filter(|a| a.table == "items") {
@@ -154,7 +168,23 @@ impl Store {
             ids.reverse();
         }
         let after = views::membership_map(tx, &item_ids, today)?;
-        let (mut views, lists) = views::affected([&before, &after], &lists);
+        let (mut views, mut lists) = views::affected([&before, &after], &lists);
+        // 领域的标签（K4）：里面的项继承的标签变了，它们所在的视图都要重查。
+        if !tagged_areas.is_empty() {
+            let (v, l) = views::area_reach(tx, &tagged_areas, today)?;
+            for v in v {
+                if !views.contains(&v) {
+                    views.push(v);
+                }
+            }
+            for l in l {
+                if !lists.contains(&l) {
+                    lists.push(l);
+                }
+            }
+            views.sort_by_key(|v| views::view_rank(*v));
+            lists.sort();
+        }
         // 重复规则和跳过的期次决定计划视图的预测行，成员推导看不出来。
         if peek
             .iter()
@@ -605,6 +635,11 @@ pub(crate) fn log_mode(conn: &Connection) -> Result<LogMode, CoreError> {
         .as_deref()
         .and_then(LogMode::parse)
         .unwrap_or_default())
+}
+
+/// 「在今天列表中分组」（K4），默认关。
+pub(crate) fn group_today(conn: &Connection) -> Result<bool, CoreError> {
+    Ok(setting(conn, "group_today")?.as_deref() == Some("1"))
 }
 
 fn status_of(s: &str) -> Status {

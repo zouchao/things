@@ -19,6 +19,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public var onError: ((Error) -> Void)?
     /// 底栏的按钮和菜单：project.create、area.create、app.settings（和菜单、快捷键同一条命令）。
     public var onCommand: ((String) -> Void)?
+    /// 领域行右键菜单的「标签…」（K4）：窗口打开标签编辑器。
+    public var onEditAreaTags: ((String) -> Void)?
     public private(set) var selectedView: ViewID = .inbox
 
     /// Things：组内一行约 21pt；组之间的空行。
@@ -64,6 +66,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.delegate = self
         table.owner = self
         table.registerForDraggedTypes([.daybookIDs])
+        // 项目行可以拖到别的领域上（K4，Things）。
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.setAccessibilityLabel(L10n["sidebar.lists"])
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -178,8 +182,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         if table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
     }
 
-    public func toggle(area: String) {
-        model.toggle(area: area)
+    /// `flags`：点击时按着的键；⌘ 全部翻转、⌥⌘ 只展开这一个（K4，Things）。
+    public func toggle(area: String, flags: NSEvent.ModifierFlags = []) {
+        let mods = flags.intersection([.command, .option])
+        let scope: SidebarModel.ToggleScope = mods == [.command, .option] ? .only : mods == .command ? .all : .one
+        model.toggle(area: area, modifiers: scope)
         table.reloadData()
         applySelection()
     }
@@ -208,7 +215,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SidebarCellView) ?? SidebarCellView(identifier: id)
         cell.configure(item, isDropTarget: dropRow == row)
         cell.onToggle = { [weak self] in
-            if case .area(let a) = item.view { self?.toggle(area: a) }
+            if case .area(let a) = item.view { self?.toggle(area: a, flags: NSApp.currentEvent?.modifierFlags ?? []) }
         }
         return cell
     }
@@ -234,15 +241,49 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
     }
 
-    // MARK: 拖放目标
+    // MARK: 右键菜单
+
+    /// 领域行的右键菜单（K4）：标签…。别的行没有菜单。
+    func contextMenu(forRow row: Int) -> NSMenu? {
+        guard model.rows.indices.contains(row), case .area(let area)? = model.rows[row].item?.view else { return nil }
+        let menu = NSMenu()
+        let item = NSMenuItem(title: L10n["menu.row.tags"], action: #selector(editAreaTags(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = area
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func editAreaTags(_ sender: NSMenuItem) {
+        if let area = sender.representedObject as? String { onEditAreaTags?(area) }
+    }
+
+    // MARK: 拖放
+
+    /// 只有项目行能拖（K4）：拖到领域上就移到那个领域。
+    public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard model.rows.indices.contains(row), case .project(let id)? = model.rows[row].item?.view else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(id, forType: .daybookIDs)
+        return item
+    }
+
+    /// 拖的里面有项目（侧边栏的项目行，或列表里的项目行）。
+    private func draggingProjects(_ info: NSDraggingInfo) -> Bool {
+        (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+            .contains { id in model.items.contains { $0.view == .project(id) } }
+    }
 
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         // 只能放在某一项"上"，不能插在两项之间
         var target = row
         if op == .above { target = min(row, model.rows.count - 1) }
+        // 项目只能放到领域上（项目不能进项目，也不进收件箱、今天这些系统列表）。
+        let projects = draggingProjects(info)
         guard target >= 0, model.rows.indices.contains(target), let item = model.rows[target].item,
-              model.destination(for: item.view) != nil else {
+              model.destination(for: item.view) != nil,
+              !projects || { if case .area = item.view { true } else { false } }() else {
             setDropRow(nil)
             return []
         }
@@ -290,6 +331,11 @@ final class SidebarTableView: NSTableView {
     override func draggingExited(_ sender: NSDraggingInfo?) {
         super.draggingExited(sender)
         owner?.draggingExited(sender)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        return owner?.contextMenu(forRow: row)
     }
 }
 

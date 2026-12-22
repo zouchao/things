@@ -1,0 +1,61 @@
+{
+  "name": "areas",
+  "description": "K4 领域照 Things（article 6037627、2803581）：领域不能完成或取消（invalid_argument，不写入）；领域可以打标签（`tags.edit` 的 ids 里放领域 ID，撤销能拿掉），侧边栏的领域带 `tag_ids`；领域里的任务、领域的项目里的任务继承领域的标签，项目里的任务也继承项目的标签：行上的 `tag_ids` 只有自己的，继承来的在 `inherited_tag_ids`，列表页的筛选条和筛选都算继承的标签（`list_page` 步骤：`key`、可选 `tag`，比较 `expect_titles` 和 `expect_tags`）。打开「在今天列表中分组」（`set_group_today`）后今天按领域、项目分组（area / project），今晚一组（没有不属于领域、项目的今晚任务时为空，只是标题）之后的分组 `container_evening` 为真，行上的 `container_title` 为空。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "摄影社" }, "save_created_as": "club" },
+    { "do": { "command": "project.create", "title": "学生展览", "area": "$club" }, "save_created_as": "show" },
+    { "do": { "command": "tag.create", "title": "社团" }, "save_created_as": "g" },
+    { "do": { "command": "tag.create", "title": "工作" }, "save_created_as": "w" },
+    { "do": { "command": "todo.create", "title": "倒垃圾", "target": "today" }, "save_created_as": "loose" },
+    { "do": { "command": "todo.create", "title": "订场地", "target": "area:$club" }, "save_created_as": "venue" },
+    { "do": { "command": "todo.create", "title": "写照片说明", "target": "project:$show" }, "save_created_as": "caption" },
+    { "do": { "command": "todo.create", "title": "洗照片", "target": "project:$show" }, "save_created_as": "print" },
+    { "do": { "command": "when.today", "ids": ["$venue", "$caption"] } },
+    { "do": { "command": "when.evening", "ids": ["$print"] } },
+
+    { "do": { "command": "todo.complete", "ids": ["$club"] }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+    { "do": { "command": "todo.cancel", "ids": ["$venue", "$club"] }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+    { "item": "$venue", "expect_item": { "status": "open" } },
+
+    {
+      "do": { "command": "tags.edit", "ids": ["$club"], "add": ["$g"], "remove": [] },
+      "expect_change": { "views": ["today", "anytime"], "lists": ["area:$club", "project:$show"] }
+    },
+    { "sidebar_area": "$club", "expect_tag_ids": ["$g"] },
+    { "item": "$venue", "expect_item": { "tag_ids": [], "inherited_tag_ids": ["$g"] } },
+    { "item": "$caption", "expect_item": { "tag_ids": [], "inherited_tag_ids": ["$g"] } },
+    { "item": "$loose", "expect_item": { "inherited_tag_ids": [] } },
+    { "list_page": { "key": "today" }, "expect_tags": ["$g"], "expect_titles": ["倒垃圾", "订场地", "写照片说明", "洗照片"] },
+    { "list_page": { "key": "today", "tag": "$g" }, "expect_tags": ["$g"], "expect_titles": ["订场地", "写照片说明", "洗照片"] },
+    { "list_page": { "key": "tag:$g" }, "expect_titles": ["学生展览", "订场地", "写照片说明", "洗照片"] },
+
+    { "do": { "command": "tags.edit", "ids": ["$show"], "add": ["$w"], "remove": [] } },
+    { "item": "$caption", "expect_item": { "inherited_tag_ids": ["$g", "$w"] } },
+    { "list_page": { "key": "today", "tag": "$w" }, "expect_titles": ["写照片说明", "洗照片"] },
+    { "do": { "command": "edit.undo" } },
+    { "do": { "command": "edit.undo" }, "expect_change": { "views": ["today", "anytime"], "lists": ["area:$club", "project:$show"] } },
+    { "sidebar_area": "$club", "expect_tag_ids": [] },
+    { "item": "$venue", "expect_item": { "inherited_tag_ids": [] } },
+
+    { "set_group_today": true },
+    {
+      "view": "today",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$loose", "container_title": null }] },
+        { "kind": "area", "container_id": "$club", "container_title": "摄影社", "container_evening": false, "rows": [{ "id": "$venue", "container_title": null }] },
+        { "kind": "project", "container_id": "$show", "container_title": "学生展览", "container_evening": false, "rows": [{ "id": "$caption" }] },
+        { "kind": "evening", "rows": [] },
+        { "kind": "project", "container_id": "$show", "container_evening": true, "rows": [{ "id": "$print", "container_title": null }] }
+      ]
+    },
+    { "set_group_today": false },
+    {
+      "view": "today",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$loose" }, { "id": "$venue", "container_title": "摄影社" }, { "id": "$caption", "container_title": "学生展览" }] },
+        { "kind": "evening", "rows": [{ "id": "$print" }] }
+      ]
+    }
+  ]
+}

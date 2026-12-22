@@ -253,7 +253,19 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
            AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
        CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
          WHERE k.project_id = i.id AND k.status = 'completed' AND k.trashed_at IS NULL
-           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END
+           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
+       -- K4：继承的标签 = 所在领域（直接的，或项目所在的）的标签 + 所在项目的标签，去掉自己已有的。
+       CASE WHEN COALESCE(i.area_id, p.area_id, i.project_id) IS NOT NULL THEN
+         (SELECT group_concat(t.id, ',' ORDER BY COALESCE(tp.sort_order, t.sort_order),
+                              t.parent_id IS NOT NULL, t.sort_order, t.id)
+            FROM tags t LEFT JOIN tags tp ON tp.id = t.parent_id
+           WHERE t.deleted_at IS NULL
+             AND (EXISTS(SELECT 1 FROM area_tags at WHERE at.tag_id = t.id
+                           AND at.area_id = COALESCE(i.area_id, p.area_id) AND at.deleted_at IS NULL)
+                  OR EXISTS(SELECT 1 FROM item_tags pt WHERE pt.tag_id = t.id
+                           AND pt.item_id = i.project_id AND pt.deleted_at IS NULL))
+             AND NOT EXISTS(SELECT 1 FROM item_tags it WHERE it.tag_id = t.id
+                           AND it.item_id = i.id AND it.deleted_at IS NULL)) END
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -314,6 +326,10 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             repeat,
             tag_ids: r
                 .get::<_, Option<String>>(34)?
+                .map(|s| s.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            inherited_tag_ids: r
+                .get::<_, Option<String>>(39)?
                 .map(|s| s.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
             checklist_total: r.get::<_, i64>(35)? as usize,
@@ -499,14 +515,18 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
     let sections = match key {
         ViewKey::System(View::Today) => {
             let (day, evening) = today_split(rows, today);
-            let mut sections = plain(into_rows(day));
-            if !evening.is_empty() {
-                sections.push(Section {
-                    kind: SectionKind::Evening,
-                    rows: into_rows(evening),
-                });
+            if crate::store::group_today(conn)? {
+                today_grouped(conn, into_rows(day), into_rows(evening))?
+            } else {
+                let mut sections = plain(into_rows(day));
+                if !evening.is_empty() {
+                    sections.push(Section {
+                        kind: SectionKind::Evening,
+                        rows: into_rows(evening),
+                    });
+                }
+                sections
             }
-            sections
         }
         ViewKey::System(View::Upcoming) => {
             let mut sections = upcoming(rows, today);
@@ -705,9 +725,50 @@ fn grouped(
             ListKey::Heading(id) => (ContainerKind::Project, id),
         };
         sections.push(Section {
-            kind: SectionKind::Container { kind, id, title },
+            kind: SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening: false,
+            },
             rows,
         });
+    }
+    Ok(sections)
+}
+
+/// 「在今天列表中分组」（K4，Things → 设置 → 常规）：普通组和今晚各自按领域、项目分组，组内保持今天的顺序。
+/// 不属于领域或项目的在最前面；今晚在后面，同样分组。分组标题就是所属，行上不再带所属的名字。
+fn today_grouped(
+    conn: &Connection,
+    day: Vec<ItemRow>,
+    evening: Vec<ItemRow>,
+) -> Result<Vec<Section>, CoreError> {
+    let strip = |rows: Vec<ItemRow>| -> Vec<ItemRow> {
+        rows.into_iter()
+            .map(|r| ItemRow {
+                container_title: None,
+                ..r
+            })
+            .collect()
+    };
+    let mut sections = group_by_container(conn, strip(day))?;
+    if !evening.is_empty() {
+        for mut s in group_by_container(conn, strip(evening))? {
+            s.kind = match s.kind {
+                SectionKind::Plain => SectionKind::Evening,
+                SectionKind::Container {
+                    kind, id, title, ..
+                } => SectionKind::Container {
+                    kind,
+                    id,
+                    title,
+                    evening: true,
+                },
+                other => other,
+            };
+            sections.push(s);
+        }
     }
     Ok(sections)
 }
@@ -744,7 +805,12 @@ pub(crate) fn group_by_container(
             ListKey::Project(id) | ListKey::Heading(id) => (ContainerKind::Project, id),
         };
         sections.push(Section {
-            kind: SectionKind::Container { kind, id, title },
+            kind: SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening: false,
+            },
             rows,
         });
     }
@@ -801,17 +867,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
             }
         }
     }
-    let areas: Vec<AreaRow> = conn
-        .prepare_cached(
-            "SELECT id, title FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
-        )?
-        .query_map([], |r| {
-            Ok(AreaRow {
-                id: r.get(0)?,
-                title: r.get(1)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
+    let areas = sidebar_areas(conn)?;
     let mut projects: Vec<(usize, f64, ProjectRow)> = Vec::new();
     for p in all.iter().filter(|l| l.project) {
         let r = &p.row;
@@ -857,6 +913,31 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         projects: projects.into_iter().map(|p| p.2).collect(),
         today_due,
     })
+}
+
+/// 侧边栏的领域，按 `sort_order`，带领域自己的标签（K4）。
+pub(crate) fn sidebar_areas(conn: &Connection) -> Result<Vec<AreaRow>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT a.id, a.title,
+                    (SELECT group_concat(at.tag_id, ',' ORDER BY COALESCE(tp.sort_order, t.sort_order),
+                                         t.parent_id IS NOT NULL, t.sort_order, t.id)
+                       FROM area_tags at JOIN tags t ON t.id = at.tag_id
+                       LEFT JOIN tags tp ON tp.id = t.parent_id
+                      WHERE at.area_id = a.id AND at.deleted_at IS NULL AND t.deleted_at IS NULL)
+             FROM areas a WHERE a.deleted_at IS NULL ORDER BY a.sort_order, a.id",
+        )?
+        .query_map([], |r| {
+            Ok(AreaRow {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                tag_ids: r
+                    .get::<_, Option<String>>(2)?
+                    .map(|s| s.split(',').map(str::to_owned).collect())
+                    .unwrap_or_default(),
+            })
+        })?
+        .collect::<Result<_, _>>()?)
 }
 
 /// 「所有项目」（K3，all-projects-mac.jpg）：未关闭的项目按侧边栏顺序，不在领域里的在最前面（普通组），
@@ -921,6 +1002,7 @@ pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>
                     kind: ContainerKind::Area,
                     id: id.clone(),
                     title: order[&ListKey::Area(id.clone())].1.clone(),
+                    evening: false,
                 },
                 rows: now,
             }),
@@ -1007,6 +1089,27 @@ pub(crate) fn ordered(
                 .collect()
         }
     })
+}
+
+/// 领域里的全部项（直接的、它的项目和项目里的）此刻所在的视图和列表（K4）：领域的标签变了，
+/// 这些项继承的标签跟着变，筛选结果也变，虽然它们自己的成员没变。
+pub(crate) fn area_reach(
+    conn: &Connection,
+    areas: &[String],
+    today: Day,
+) -> Result<(Vec<View>, Vec<ListKey>), CoreError> {
+    let json = serde_json_array(areas);
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE area_id IN (SELECT value FROM json_each(?1))
+             UNION SELECT c.id FROM items c JOIN items p ON p.id = c.project_id
+              WHERE p.area_id IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map([json], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let map = membership_map(conn, &ids, today)?;
+    let extra: Vec<ListKey> = areas.iter().map(|a| ListKey::Area(a.clone())).collect();
+    Ok(affected([&map], &extra))
 }
 
 /// 全部行此刻所在的视图：跨日前后各取一次（DayClock）。

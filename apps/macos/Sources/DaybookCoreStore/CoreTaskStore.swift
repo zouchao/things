@@ -76,7 +76,7 @@ public final class CoreTaskStore: TaskStore {
             projects: s.projects.map {
                 ProjectSummary(id: $0.id, title: $0.title, areaID: $0.areaId, openCount: Int($0.open), doneCount: Int($0.completed))
             },
-            areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title) },
+            areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
             todayDue: Int(s.todayDue))
     }
 
@@ -134,8 +134,12 @@ public final class CoreTaskStore: TaskStore {
             // ui-design §5.14：拖到月份是该月 1 日，1 日已过则改为明天（由调用方计算，B2 §7）。
             let start = first > today ? first : today.adding(days: 1)
             try execute(.setWhen(ids: ids, when: "on", date: start.description))
-        case (.today, .evening):
-            try execute(.reorder(ids: ids, list: "evening", after: after, before: before))
+        // 今天只给一个邻居（K4）：分组的今天里，组内相邻的两行在今天的整体顺序里不一定相邻；
+        // 「放在它前面 / 后面」在不分组时也一样。拖进别的领域、项目组只改今天的顺序，不改归属。
+        case (.today, .evening), (.today, .eveningGroup):
+            try execute(.reorder(ids: ids, list: "evening", after: before == nil ? after : nil, before: before))
+        case (.today, .plain), (.today, .container):
+            try execute(.reorder(ids: ids, list: "today", after: before == nil ? after : nil, before: before))
         case (.anytime, .plain), (.someday, .plain):
             // 随时、某天按领域和项目分组（F1）：每组单独排序，从别的组拖进来就移到那个领域或项目。
             try execute(.reorder(ids: ids, list: "\(view):none", after: after, before: before))
@@ -267,6 +271,16 @@ public final class CoreTaskStore: TaskStore {
     public func logMode() throws -> LogMode {
         LogMode(rawValue: try Self.wrap { try core.logMode() }) ?? .nextDay
     }
+
+    /// 设置 → 常规「在今天列表中分组」（K4）：偏好存在核心里，改了以后通知订阅者重查今天。
+    public func setGroupToday(_ on: Bool) throws {
+        try Self.wrap { try core.setGroupToday(on: on) }
+        // 偏好不是命令，核心不发通知：同一个 revision 投递一次今天，列表照常重查。
+        let change = StoreChange(revision: revision, ids: [], views: [.today])
+        for (_, listener) in listeners { listener(change) }
+    }
+
+    public func groupToday() throws -> Bool { try Self.wrap { try core.groupToday() } }
 
     /// DayClock（design.md §4.2）：启动、每分钟、唤醒、时区变化时由应用调用。
     @discardableResult
@@ -451,6 +465,8 @@ public final class CoreTaskStore: TaskStore {
         case "month": day.map { .month($0) } ?? .plain
         case "closed_on": day.map { .closedOn($0) } ?? .plain
         case "heading": .heading(id: s.headingId ?? "", title: s.headingTitle ?? "")
+        case "area" where s.containerEvening: .eveningGroup(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
+        case "project" where s.containerEvening: .eveningGroup(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "area": .container(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "project": .container(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "paused": .paused

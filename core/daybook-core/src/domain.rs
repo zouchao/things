@@ -232,6 +232,9 @@ pub struct ItemRow {
     pub repeat: Option<crate::RepeatInfo>,
     /// 标签 ID，按标签窗口的顺序（T16）。
     pub tag_ids: Vec<String>,
+    /// 从所在领域、项目继承的标签（K4，Things）：不显示在行上，筛选和标签视图都算。
+    /// 不含已经在 `tag_ids` 里的；按标签窗口的顺序。
+    pub inherited_tag_ids: Vec<String>,
     /// 任务行的「2/5」：已勾选的清单项 / 全部清单项（T15）。
     pub checklist_done: usize,
     pub checklist_total: usize,
@@ -258,10 +261,12 @@ pub enum SectionKind {
     Heading { id: String, title: String },
     /// 随时、某天里的一个领域或项目（F1，Things 的分组）：领域的组里是它自己的任务和项目行，
     /// 项目的组里是项目的任务。不属于任何领域或项目的项在最前面的 `Plain` 组。
+    /// 打开「在今天列表中分组」时今天也这样分（K4）：`evening` 的组在 `Evening` 之后，属于今晚。
     Container {
         kind: ContainerKind,
         id: String,
         title: String,
+        evening: bool,
     },
     /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
     Paused,
@@ -319,6 +324,8 @@ pub struct Sidebar {
 pub struct AreaRow {
     pub id: String,
     pub title: String,
+    /// 领域自己的标签（K4），按标签窗口的顺序；里面的任务都继承它们。
+    pub tag_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -414,4 +421,12 @@ impl ListPage {
     pub fn rows(&self) -> impl Iterator<Item = &ItemRow> {
         self.sections.iter().flat_map(|s| s.rows.iter())
     }
+}
+
+/// 继续搜索的结果页（T20、K4）：顶部的标签筛选条和筛选后的结果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchPage {
+    /// 筛选前的结果里任务、项目带的标签（含从领域、项目继承的），按标签窗口的顺序。
+    pub tags: Vec<String>,
+    pub hits: Vec<crate::SearchHit>,
 }

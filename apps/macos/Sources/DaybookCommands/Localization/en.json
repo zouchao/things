@@ -594,5 +594,7 @@
   "menu.find_previous": "Find Previous",
   "menu.find_replace_in_text": "Find and Replace in Text…",
   "menu.markdown": "Markdown",
-  "project.notes": "Notes"
+  "project.notes": "Notes",
+  "settings.group_today": "Group to-dos in the Today list",
+  "area.menu": "Area actions"
 }

@@ -161,6 +161,12 @@ public extension CoreTaskStore {
         try Self.wrap { try core.search(query: query, scope: "full") }.map(Self.result)
     }
 
+    /// 继续搜索的结果页（K4）：筛选条里的标签（含从领域、项目继承的）和按 `tag` 筛过的结果。
+    func searchPage(_ query: String, tag: String?) throws -> (tags: [String], results: [SearchResult]) {
+        let page = try Self.wrap { try core.searchPage(query: query, scope: "full", tag: tag) }
+        return (page.tags, page.hits.map(Self.result))
+    }
+
     nonisolated static func ranges(_ r: [FfiTextRange]) -> [NSRange] {
         r.map { NSRange(location: Int($0.start), length: Int($0.len)) }
     }

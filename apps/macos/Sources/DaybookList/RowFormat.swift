@@ -32,7 +32,7 @@ public enum RowFormat {
         case .closedOn(let day) where day == today: L10n["section.today"]
         case .closedOn(let day): monthDay(day)
         case .heading(_, let title): title
-        case .container(_, _, let title): title
+        case .container(_, _, let title), .eveningGroup(_, _, let title): title
         case .paused: L10n["section.paused"]
         case .later, .logged: ""
         }
@@ -50,8 +50,10 @@ public enum RowFormat {
         case .day(let day) where day == today.adding(days: 1):
             L10n.format("section.spoken_pair", L10n["section.tomorrow"], monthDay(day))
         case .day(let day): L10n.format("section.spoken_pair", monthDay(day), weekday(day))
-        case .container(.area, _, let title): L10n.format("section.spoken_pair", title, L10n["section.area"])
-        case .container(.project, _, let title): L10n.format("section.spoken_pair", title, L10n["section.project"])
+        case .container(.area, _, let title), .eveningGroup(.area, _, let title):
+            L10n.format("section.spoken_pair", title, L10n["section.area"])
+        case .container(.project, _, let title), .eveningGroup(.project, _, let title):
+            L10n.format("section.spoken_pair", title, L10n["section.project"])
         default: title(of: section, today: today)
         }
         let rows = count == 0 ? L10n["section.empty"] : L10n.format("section.count", count)

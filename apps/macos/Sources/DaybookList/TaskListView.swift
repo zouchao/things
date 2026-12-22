@@ -118,7 +118,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onRequestCommand: ((String) -> Void)?
     /// 展开的卡片里正在新建（还没入库）的清单项插在哪一项后面；nil 是没有在新建。重载后单元格按它还原，换卡片时清掉。
     var checklistPending: String??
-    /// 「所有项目」里回车、双击一个项目（K3）：窗口打开这个项目。
+    /// 「所有项目」里回车、双击一个项目（K3），分组的今天里点了领域、项目标题（K4）：窗口打开这个列表。
     public var onOpenList: ((ViewID) -> Void)?
     /// 项目分组标题的进度（K3）：每次重查时从侧边栏和这一页里的项目行取，标题的饼图用。
     private var headerProgress: [String: ProjectProgress] = [:]
@@ -332,6 +332,23 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.rows[row].kind == .task || model.rows[row].headingID != nil
     }
 
+    /// 分组的今天里一个领域、项目标题打开哪个列表；别的标题为 nil（随时、某天的分组标题照旧不能点）。
+    static func list(opening section: TaskSection.Kind, in view: ViewID?) -> ViewID? {
+        guard view == .today else { return nil }
+        switch section {
+        case .container(.area, let id, _), .eveningGroup(.area, let id, _): return .area(id)
+        case .container(.project, let id, _), .eveningGroup(.project, let id, _): return .project(id)
+        default: return nil
+        }
+    }
+
+    /// 测试与键盘用：打开第 `row` 行标题对应的列表。
+    public func openHeader(at row: Int) {
+        guard model.rows.indices.contains(row), let list = Self.list(opening: model.rows[row].section, in: currentView),
+              model.rows[row].kind == .header else { return }
+        onOpenList?(list)
+    }
+
     /// 点了「显示另外 N 项」：这个分组在本次会话里一直展开（切走再回来也是）。
     public func showMore(_ section: TaskSection.Kind) {
         expandedGroups.insert(TaskSection(kind: section, rows: []).id)
@@ -355,9 +372,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let id = NSUserInterfaceItemIdentifier("SectionHeader")
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
             let today = store?.today ?? LocalDay.today()
-            cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today),
+            cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section, progress: projectProgress(of: item.section))
+            cell.onClick = Self.list(opening: item.section, in: currentView).map { list in { [weak self] in self?.onOpenList?(list) } }
             return cell
         }
         if item.kind == .notice {
@@ -426,13 +444,22 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     /// 项目分组标题的饼图份额；别的分组 nil。
     func projectProgress(of section: TaskSection.Kind) -> Double? {
-        guard case .container(.project, let id, _) = section else { return nil }
+        let id: String
+        switch section {
+        case .container(.project, let pid, _), .eveningGroup(.project, let pid, _): id = pid
+        default: return nil
+        }
         return (headerProgress[id] ?? ProjectProgress(open: 0, done: 0)).fraction
     }
 
     /// 侧边栏里的项目（随时的分组）加上这一页里的项目行（某天里休眠的项目）：同一个口径（不含已取消）。
     private static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
-        let hasProjectGroups = result.sections.contains { if case .container(.project, _, _) = $0.kind { true } else { false } }
+        let hasProjectGroups = result.sections.contains {
+            switch $0.kind {
+            case .container(.project, _, _), .eveningGroup(.project, _, _): true
+            default: false
+            }
+        }
         var out: [String: ProjectProgress] = [:]
         if hasProjectGroups, let side = try? store.sidebar() {
             for p in side.projects { out[p.id] = ProjectProgress(open: p.openCount, done: p.doneCount) }

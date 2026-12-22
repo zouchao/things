@@ -120,6 +120,18 @@ private final class Replayer {
                 let list = try core.parseDateCandidates(text: input["text"] as! String, mode: input["mode"] as! String,
                                                         dayFirst: input["day_first"] as? Bool ?? false)
                 checkCandidates(list.map(Self.json), step, at)
+            } else if let on = step["set_group_today"] as? Bool {
+                try core.setGroupToday(on: on)
+            } else if let area = step["sidebar_area"] as? String {
+                let got = try core.sidebar().areas.first { $0.id == resolve(area) }?.tagIds
+                XCTAssertEqual(got, strings(step["expect_tag_ids"]), "\(at): area tags")
+            } else if let input = step["list_page"] as? [String: Any] {
+                let page = try core.listPage(key: resolve(input["key"] as! String), tag: (input["tag"] as? String).map(resolve),
+                                             hideLater: false)
+                if let want = step["expect_titles"] as? [String] {
+                    XCTAssertEqual(page.sections.flatMap(\.rows).map(\.title), want, "\(at): page rows")
+                }
+                if step["expect_tags"] != nil { XCTAssertEqual(page.tags, strings(step["expect_tags"]), "\(at): page tags") }
             } else if let mode = step["set_log_mode"] as? String {
                 try core.setLogMode(mode: mode)
             } else if let day = step["set_today"] as? String {
@@ -211,6 +223,7 @@ private final class Replayer {
             // F1：领域、项目分组带 container_id / container_title。
             if let id = want["container_id"] as? String { XCTAssertEqual(section.containerId, resolve(id), "\(at): section \(i) container_id") }
             if let title = want["container_title"] as? String { XCTAssertEqual(section.containerTitle, title, "\(at): section \(i) container_title") }
+            if let evening = want["container_evening"] as? Bool { XCTAssertEqual(section.containerEvening, evening, "\(at): section \(i) container_evening") }
             let rows = want["rows"] as! [[String: Any]]
             XCTAssertEqual(section.rows.count, rows.count, "\(at): section \(i) rows \(section.rows.map(\.id))")
             for (row, fields) in zip(section.rows, rows) {
@@ -248,7 +261,7 @@ private final class Replayer {
             "in_today": r.inToday, "overdue": r.overdue,
             "repeat_kind": opt(r.repeatKind), "repeat_rule_id": opt(r.repeatRuleId),
             "repeat_template_id": opt(r.repeatTemplateId), "occurrence_date": opt(r.occurrenceDate),
-            "tag_ids": r.tagIds,
+            "tag_ids": r.tagIds, "inherited_tag_ids": r.inheritedTagIds,
             "checklist_done": r.checklistDone, "checklist_total": r.checklistTotal,
         ]
     }
@@ -323,6 +336,8 @@ private final class Replayer {
         case "reminder.set": command = .setReminder(ids: ids, time: text("time"))
         case "reminder.clear": command = .clearReminder(ids: ids)
         case "repeat.materialise": command = .materialiseOccurrence(id: text("id"), date: text("date"))
+        case "when.today": command = .setWhen(ids: ids, when: "today", date: nil)
+        case "when.evening": command = .setWhen(ids: ids, when: "evening", date: nil)
         case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
         case "when.someday": command = .setWhen(ids: ids, when: "someday", date: nil)
         case "area.create": command = .createArea(title: text("title"))

@@ -282,6 +282,8 @@ public struct TaskSection: Hashable, Sendable {
         case heading(id: String, title: String)
         /// 随时、某天里的一个领域或项目（F1，Things 的分组）。拖进来 = 移到这个领域或项目。
         case container(ContainerKind, id: String, title: String)
+        /// 分组的今天（K4）里今晚之后的领域或项目组：和白天的同名组分开，拖进来 = 设为今晚。
+        case eveningGroup(ContainerKind, id: String, title: String)
         /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
         case paused
         /// 「所有项目」里一个领域（nil 是不在领域里的）以后的项目，折在「显示另外 N 个以后的项目」后面（K3）。
@@ -312,6 +314,8 @@ public struct TaskSection: Hashable, Sendable {
         case .heading(let id, _): "heading:\(id)"
         case .container(.area, let id, _): "area:\(id)"
         case .container(.project, let id, _): "project:\(id)"
+        case .eveningGroup(.area, let id, _): "evening:area:\(id)"
+        case .eveningGroup(.project, let id, _): "evening:project:\(id)"
         case .paused: "paused"
         case .later(let area): "later:\(area ?? "")"
         case .logged: "logged"
@@ -386,10 +390,13 @@ public struct ProjectSummary: Hashable, Sendable {
 public struct AreaSummary: Hashable, Sendable {
     public let id: String
     public var title: String
+    /// 领域自己的标签（K4）：里面的任务都继承，标题旁显示。
+    public var tagIDs: [String]
 
-    public init(id: String, title: String) {
+    public init(id: String, title: String, tagIDs: [String] = []) {
         self.id = id
         self.title = title
+        self.tagIDs = tagIDs
     }
 }
 

@@ -390,6 +390,9 @@ public struct SearchPageModel: Equatable, Sendable {
 
     public let query: String
     public let rows: [Row]
+    /// 筛选条（K4）：筛选前的结果里出现的标签，含继承的；`selectedTag` 为 nil 是「全部」。
+    public var tags: [TagInfo] = []
+    public var selectedTag: String?
 
     /// `task`：按 ID 读任务（日期块要开始日、关闭日）；读不到时没有日期块。
     public init(query: String, results: [SearchResult], localizer: Localizer, today: LocalDay = .today(),
@@ -428,12 +431,29 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     private let table = NSTableView()
     private let onOpen: (SearchResult) -> Void
     private let localizer: Localizer
+    /// 点筛选条上的标签：按它重查（nil 是「全部」）。
+    private let reload: ((String?) -> SearchPageModel)?
+    let tagBar: TagFilterBar
+    private let empty = NSTextField(labelWithString: "")
 
-    init(model: SearchPageModel, localizer: Localizer, onOpen: @escaping (SearchResult) -> Void) {
+    init(model: SearchPageModel, localizer: Localizer, reload: ((String?) -> SearchPageModel)? = nil,
+         onOpen: @escaping (SearchResult) -> Void) {
         self.model = model
         self.localizer = localizer
+        self.reload = reload
         self.onOpen = onOpen
+        tagBar = TagFilterBar(allTitle: localizer["tags.filter_all"], moreTitle: localizer["tags.filter_more"])
         super.init(nibName: nil, bundle: nil)
+        tagBar.onSelect = { [weak self] tag in self?.filter(tag) }
+    }
+
+    /// 按标签筛选结果（K4）。
+    func filter(_ tag: String?) {
+        guard let reload else { return }
+        model = reload(tag)
+        tagBar.update(tags: model.tags, selected: model.selectedTag)
+        empty.isHidden = !model.rows.isEmpty
+        table.reloadData()
     }
 
     @available(*, unavailable)
@@ -453,9 +473,11 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         scroll.hasVerticalScroller = true
         let title = NSTextField(labelWithString: String(format: localizer["search.results_title"], model.query))
         title.font = Theme.Font.heading
-        let empty = NSTextField(labelWithString: localizer["search.empty"])
+        empty.stringValue = localizer["search.empty"]
         empty.isHidden = !model.rows.isEmpty
-        let stack = NSStackView(views: [title, empty, scroll])
+        tagBar.update(tags: model.tags, selected: model.selectedTag)
+        tagBar.isHidden = model.tags.isEmpty
+        let stack = NSStackView(views: [title, tagBar, empty, scroll])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -518,6 +540,8 @@ final class ListTitleView: NSView {
     var onMore: ((NSView) -> Void)?
     /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
     let repeatIcon = NSImageView()
+    /// 领域、项目自己的标签（K4，Things：标签跟在列表名后面，灰色小字）；没有标签时隐藏。
+    let tagLabel = NSTextField(labelWithString: "")
 
     static let height: CGFloat = 40
 
@@ -537,7 +561,12 @@ final class ListTitleView: NSView {
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
         pie.color = Theme.projectContent
-        for view in [icon, pie, label, more, repeatIcon] as [NSView] {
+        tagLabel.font = Theme.Font.meta
+        tagLabel.textColor = Theme.fg2
+        tagLabel.lineBreakMode = .byTruncatingTail
+        tagLabel.isHidden = true
+        tagLabel.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
+        for view in [icon, pie, label, more, repeatIcon, tagLabel] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -556,6 +585,9 @@ final class ListTitleView: NSView {
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
+            tagLabel.leadingAnchor.constraint(equalTo: more.trailingAnchor, constant: 8),
+            tagLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            tagLabel.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
             repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
             repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
@@ -570,22 +602,27 @@ final class ListTitleView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// progress 只对项目有意义（饼图的份额）。
-    func update(view: ViewID, title: String, progress: Double?) {
+    /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
+    func update(view: ViewID, title: String, progress: Double?, tags: [String] = []) {
         label.stringValue = title
+        tagLabel.stringValue = tags.joined(separator: "  ")
+        tagLabel.isHidden = tags.isEmpty
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject
         pie.fraction = progress ?? 0
-        more.isHidden = !isProject
-        more.setAccessibilityLabel(L10n["project.menu"])
+        let isArea = if case .area = view { true } else { false }
+        // 领域也有 ···（K4）：只有标签、重命名、删除，没有完成（领域是长期的）。
+        more.isHidden = !isProject && !isArea
+        more.setAccessibilityLabel(L10n[isArea ? "area.menu" : "project.menu"])
         repeatIcon.isHidden = view != .repeating
         let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel(title)
+        setAccessibilityLabel(tags.isEmpty ? title : "\(title), \(tags.joined(separator: ", "))")
     }
 
     @objc private func showMore() { onMore?(more) }

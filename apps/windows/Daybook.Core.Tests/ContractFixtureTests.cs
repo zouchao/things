@@ -109,6 +109,23 @@ public class ContractFixtureTests
                         candidateInput.TryGetProperty("day_first", out var dayFirst) && dayFirst.GetBoolean());
                     CheckCandidates(candidates, step, at);
                 }
+                else if (step.TryGetProperty("set_group_today", out var groupToday))
+                    core.SetGroupToday(groupToday.GetBoolean());
+                else if (step.TryGetProperty("sidebar_area", out var areaId))
+                {
+                    var area = core.Sidebar().Areas.First(x => x.Id == Resolve(areaId.GetString()!));
+                    Same(Resolve(step.GetProperty("expect_tag_ids")), area.TagIds, $"{at}: area tags");
+                }
+                else if (step.TryGetProperty("list_page", out var pageInput))
+                {
+                    var tag = pageInput.TryGetProperty("tag", out var t) ? Resolve(t.GetString()!) : null;
+                    var page = core.ListPage(Resolve(Str(pageInput, "key")), tag, false);
+                    if (step.TryGetProperty("expect_titles", out var titles))
+                        Same(titles.EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                            page.Sections.SelectMany(x => x.Rows).Select(r => r.Title).ToArray(), $"{at}: page rows");
+                    if (step.TryGetProperty("expect_tags", out var pageTags))
+                        Same(Resolve(pageTags), page.Tags, $"{at}: page tags");
+                }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
                     core.SetLogMode(mode.GetString()!);
                 else if (step.TryGetProperty("set_today", out var day))
@@ -286,6 +303,8 @@ public class ContractFixtureTests
                 case "reminder.set": command = new FfiCommand.SetReminder(Ids(), Text("time")); break;
                 case "reminder.clear": command = new FfiCommand.ClearReminder(Ids()); break;
                 case "repeat.materialise": command = new FfiCommand.MaterialiseOccurrence(Text("id"), Text("date")); break;
+                case "when.today": command = new FfiCommand.SetWhen(Ids(), "today", null); break;
+                case "when.evening": command = new FfiCommand.SetWhen(Ids(), "evening", null); break;
                 case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
                 case "when.someday": command = new FfiCommand.SetWhen(Ids(), "someday", null); break;
                 case "area.create": command = new FfiCommand.CreateArea(Text("title")); break;
@@ -349,6 +368,8 @@ public class ContractFixtureTests
                     Assert.True(Resolve(cid.GetString()!) == section.ContainerId, $"{where} container_id {section.ContainerId}");
                 if (want.TryGetProperty("container_title", out var ctitle))
                     Assert.True(ctitle.GetString() == section.ContainerTitle, $"{where} container_title {section.ContainerTitle}");
+                if (want.TryGetProperty("container_evening", out var cevening))
+                    Assert.True(cevening.GetBoolean() == section.ContainerEvening, $"{where} container_evening {section.ContainerEvening}");
                 var rows = want.GetProperty("rows");
                 Assert.True(rows.GetArrayLength() == section.Rows.Length,
                     $"{where} rows [{string.Join(", ", section.Rows.Select(r => r.Id))}], expected {rows.GetArrayLength()}");
@@ -417,7 +438,8 @@ public class ContractFixtureTests
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
             "repeat_kind" => r.RepeatKind, "repeat_rule_id" => r.RepeatRuleId,
             "repeat_template_id" => r.RepeatTemplateId, "occurrence_date" => r.OccurrenceDate,
-            "tag_ids" => string.Join(",", r.TagIds), "checklist_done" => r.ChecklistDone.ToString(),
+            "tag_ids" => string.Join(",", r.TagIds), "inherited_tag_ids" => string.Join(",", r.InheritedTagIds),
+            "checklist_done" => r.ChecklistDone.ToString(),
             "checklist_total" => r.ChecklistTotal.ToString(),
             _ => throw new Xunit.Sdk.XunitException($"unknown row field {field}"),
         };

@@ -76,8 +76,28 @@ public struct SidebarModel {
         rebuild()
     }
 
-    public mutating func toggle(area: String) {
-        collapse.set(area, collapsed: !collapse.isCollapsed(area))
+    /// 点折叠箭头时按着的键（K4，Things 的快捷键表「Expand/Collapse all areas ⌘ + click」
+    /// 「Expand single area and collapse all others ⌥⌘ + click」）。
+    public enum ToggleScope: Sendable {
+        /// 只翻转这一个领域（普通点击、← / →）。
+        case one
+        /// ⌘ + 点击：全部领域跟着这个领域一起翻转。
+        case all
+        /// ⌥⌘ + 点击：只展开这一个，别的都折叠。
+        case only
+    }
+
+    public mutating func toggle(area: String, modifiers scope: ToggleScope = .one) {
+        let areas = snapshot.areas.map(\.id)
+        switch scope {
+        case .one:
+            collapse.set(area, collapsed: !collapse.isCollapsed(area))
+        case .all:
+            let collapsed = !collapse.isCollapsed(area)
+            for a in areas { collapse.set(a, collapsed: collapsed) }
+        case .only:
+            for a in areas { collapse.set(a, collapsed: a != area) }
+        }
         rebuild()
     }
 

@@ -78,6 +78,65 @@ final class SidebarControllerTests: XCTestCase {
         XCTAssertEqual(try store.task(a).when, .anytime)
     }
 
+    /// K4：项目在侧边栏里拖到另一个领域上就移过去（Things）；拖到别的项目上不行。
+    func testDraggingAProjectOntoAnAreaMovesTheProject() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let home = try store.createArea("家")
+        let work = try store.createArea("工作")
+        let p = try store.createProject("搬家", area: home)
+        let other = try store.createProject("别的")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        let table = sidebar.tableForTesting
+        let from = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(p)) })
+        let writer = try XCTUnwrap(sidebar.tableView(table, pasteboardWriterForRow: from) as? NSPasteboardItem)
+        XCTAssertEqual(writer.string(forType: .daybookIDs), p, "project rows can be dragged")
+        let areaRow = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(work)) })
+        XCTAssertNil(sidebar.tableView(table, pasteboardWriterForRow: areaRow), "areas themselves are not dragged")
+        let drag = FakeDrag(pasteboard([p]))
+        let onProject = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(other)) })
+        XCTAssertEqual(sidebar.tableView(table, validateDrop: drag, proposedRow: onProject, proposedDropOperation: .on), [],
+                       "a project cannot go into a project")
+        XCTAssertEqual(sidebar.tableView(table, validateDrop: drag, proposedRow: areaRow, proposedDropOperation: .on), .move)
+        XCTAssertTrue(sidebar.tableView(table, acceptDrop: drag, row: areaRow, dropOperation: .on))
+        XCTAssertEqual(try store.sidebar().projects.first { $0.id == p }?.areaID, work)
+    }
+
+    /// K4：点折叠箭头时按着 ⌘ / ⌥⌘ 就是全部翻转 / 只展开这一个（Things）。
+    func testModifierClicksOnTheDisclosureReachTheModel() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.createArea("家")
+        let b = try store.createArea("工作")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        sidebar.toggle(area: a, flags: [.command])
+        XCTAssertEqual(sidebar.items.filter { if case .area = $0.view { $0.isCollapsed } else { false } }.count, 2)
+        sidebar.toggle(area: b, flags: [.command, .option])
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(b) }?.isCollapsed, false)
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(a) }?.isCollapsed, true)
+        sidebar.toggle(area: a, flags: [])
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(a) }?.isCollapsed, false, "a plain click toggles just this one")
+        XCTAssertEqual(sidebar.items.first { $0.view == .area(b) }?.isCollapsed, false)
+    }
+
+    /// K4：领域行的右键菜单有「标签…」（Things 一样给领域打标签）。
+    func testAnAreaRowHasATagsContextMenu() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.createArea("家")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        var asked: [String] = []
+        sidebar.onEditAreaTags = { asked.append($0) }
+        _ = sidebar.view
+        let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(a)) })
+        let menu = try XCTUnwrap(sidebar.contextMenu(forRow: row))
+        XCTAssertEqual(menu.items.map(\.title), ["标签…"])
+        let item = try XCTUnwrap(menu.items.first)
+        _ = item.target?.perform(item.action, with: item)
+        XCTAssertEqual(asked, [a])
+        let inbox = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.inbox) })
+        XCTAssertNil(sidebar.contextMenu(forRow: inbox))
+    }
+
     func testUpcomingAndLogbookAreNotDropTargets() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let sidebar = SidebarController(store: store, defaults: defaults())

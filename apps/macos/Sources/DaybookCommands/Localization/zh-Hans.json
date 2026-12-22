@@ -594,5 +594,7 @@
   "menu.find_previous": "查找上一个",
   "menu.find_replace_in_text": "在文本中查找并替换…",
   "menu.markdown": "Markdown",
-  "project.notes": "备注"
+  "project.notes": "备注",
+  "settings.group_today": "在今天列表中分组待办事项",
+  "area.menu": "领域操作"
 }

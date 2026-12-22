@@ -55,6 +55,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// C5：菜单栏图标开关；改了以后由应用装上或拿掉图标。
     private let statusItemPreference: StatusItemPreference
     let showStatusItem = NSButton()
+    /// 「在今天列表中分组」（K4，Things → 设置 → 常规）：存在核心里。
+    let groupToday = NSButton()
     public var onStatusItemVisible: ((Bool) -> Void)?
 
     /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
@@ -122,6 +124,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let note = NSTextField(wrappingLabelWithString: localizer["settings.log_mode.note"])
         note.textColor = .secondaryLabelColor
         let row = NSStackView(views: [label, logMode])
+        groupToday.setButtonType(.switch)
+        groupToday.title = localizer["settings.group_today"]
+        groupToday.state = (try? store.groupToday()) == true ? .on : .off
+        groupToday.target = self
+        groupToday.action = #selector(groupTodayChanged)
         showStatusItem.setButtonType(.switch)
         showStatusItem.title = localizer["settings.status_item"]
         showStatusItem.state = statusItemPreference.isVisible ? .on : .off
@@ -130,12 +137,16 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let statusNote = NSTextField(wrappingLabelWithString: localizer["settings.status_item.note"])
         statusNote.textColor = .secondaryLabelColor
         for v in [note, statusNote] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
-        let stack = NSStackView(views: [row, note, showStatusItem, statusNote])
+        let stack = NSStackView(views: [row, note, groupToday, showStatusItem, statusNote])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
         stack.frame = NSRect(x: 0, y: 0, width: 560, height: 380)
         return stack
+    }
+
+    @objc func groupTodayChanged() {
+        do { try store.setGroupToday(groupToday.state == .on) } catch { onError?(error) }
     }
 
     @objc func showStatusItemChanged() {
