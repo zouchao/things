@@ -1,5 +1,6 @@
-// 项目的进度饼图（H2，sidebar-project-mac.png、list-someday.jpg）：灰色细圆圈，
-// 已完成的份额从 12 点钟方向顺时针填满。侧边栏的项目行和列表里的项目行共用。
+// 项目的进度饼图（H2，sidebar-project-mac.png、list-someday.jpg）：细圆圈，已完成的份额从 12 点钟方向顺时针填满。
+// 份额是真实进度：已完成 / (已完成 + 未完成) 的任务，不含已取消、回收的（T07；核心的 project_open / project_completed）。
+// 颜色看位置（K3）：侧边栏灰色（Theme.pie），内容区蓝色（Theme.projectContent），某天里休眠的项目行灰色。
 
 import AppKit
 import DaybookStore
@@ -18,9 +19,16 @@ public final class ProgressPie: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         let side = min(bounds.width, bounds.height)
-        let rect = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side).insetBy(dx: 1, dy: 1)
+        let rect = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         var resolved = color
         effectiveAppearance.performAsCurrentDrawingAppearance { resolved = color.usingColorSpace(.sRGB) ?? color }
+        Self.draw(fraction: fraction, color: resolved, in: rect)
+    }
+
+    /// 在 `rect` 里画一个饼（视图和移动菜单这种自己画行的地方共用）。颜色按当前的绘制外观解析。
+    public static func draw(fraction: Double, color: NSColor, in square: NSRect) {
+        let rect = square.insetBy(dx: 1, dy: 1)
+        let resolved = color.usingColorSpace(.sRGB) ?? color
         resolved.setStroke()
         let ring = NSBezierPath(ovalIn: rect)
         ring.lineWidth = 1.2

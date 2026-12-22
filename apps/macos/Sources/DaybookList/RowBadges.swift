@@ -341,3 +341,54 @@ public final class DateChipLabel: NSTextField {
         needsDisplay = true
     }
 }
+
+/// 项目行标题后面的未完成数（K3，all-projects-mac.jpg、list-someday.jpg 的「21」）：浅灰描边的小方框、灰字。
+final class CountBoxLabel: NSView {
+    static let font = NSFont.systemFont(ofSize: 11)
+    static let hPadding: CGFloat = 3.5
+    static let height: CGFloat = 15
+
+    var stringValue = "" {
+        didSet {
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var intrinsicContentSize: NSSize {
+        let w = ceil((stringValue as NSString).size(withAttributes: [.font: Self.font]).width)
+        return NSSize(width: max(w + 2 * Self.hPadding, Self.height), height: Self.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        var stroke = Theme.countBox, text = Theme.fg2
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            stroke = Theme.countBox.usingColorSpace(.sRGB) ?? stroke
+            text = Theme.fg2.usingColorSpace(.sRGB) ?? text
+        }
+        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5)
+        border.lineWidth = 1
+        stroke.setStroke()
+        border.stroke()
+        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: text]
+        let size = (stringValue as NSString).size(withAttributes: attrs)
+        (stringValue as NSString).draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2),
+                                       withAttributes: attrs)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}

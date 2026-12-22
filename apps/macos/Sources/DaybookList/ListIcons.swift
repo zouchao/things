@@ -2,6 +2,9 @@
 // 快速查找、菜单栏菜单都从这里取，同一个视图同一个图标。J1 起用 Things 官方符号（ThingsSymbol）画；
 // 垃圾箱 Things 没有符号，项目在侧边栏和标题上是实时的进度饼（ProgressPie），这两个仍是自己画的。
 //
+// K3：领域和项目的颜色看位置（`Place`）：侧边栏里灰色，内容区（列表标题、分组标题、所有项目、移动菜单）
+// 领域是绿色立方体、项目是蓝色进度饼。「所有项目」的两个叠着的蓝圈 Things 没有公开符号，按截图自己画。
+//
 // 颜色是 Theme 里的动态 token。图片用 drawingHandler：每次画的时候按当时的外观取色，
 // 切深色 / 浅色后同一个 NSImage 重画即可，不缓存固定颜色。
 
@@ -12,6 +15,11 @@ import DaybookStore
 public enum ListIcon: String, CaseIterable, Sendable {
     // 原始值和 ListKind 一致，快速查找按它对应。
     case inbox, today, upcoming, anytime, someday, logbook, trash, area, project
+    /// 「所有项目」（K3）：两个叠着的蓝色圆圈。
+    case allProjects = "all_projects"
+
+    /// 图标画在哪里：侧边栏里领域、项目是灰色，内容区里是绿色、蓝色（K3）。
+    public enum Place: Sendable { case sidebar, content }
 
     public init?(_ view: ViewID) {
         switch view {
@@ -24,7 +32,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .trash: self = .trash
         case .area: self = .area
         case .project: self = .project
-        case .heading, .tag, .repeating: return nil
+        case .allProjects: self = .allProjects
+        case .heading, .tag, .repeating, .loggedProjects: return nil
         }
     }
 
@@ -44,7 +53,16 @@ public enum ListIcon: String, CaseIterable, Sendable {
         self.init(rawValue: kind.rawValue)
     }
 
-    /// 主色 token。
+    /// 在某个位置的颜色：内容区里领域是绿色、项目是蓝色，别的图标在哪里都一样。
+    public func color(in place: Place) -> NSColor {
+        switch (self, place) {
+        case (.area, .content): Theme.areaContent
+        case (.project, .content), (.allProjects, _): Theme.projectContent
+        default: color
+        }
+    }
+
+    /// 主色 token（侧边栏里的颜色）。
     public var color: NSColor {
         switch self {
         case .inbox: Theme.listInbox
@@ -56,6 +74,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .trash: Theme.listTrash
         case .area: Theme.listArea
         case .project: Theme.pie
+        case .allProjects: Theme.projectContent
         }
     }
 
@@ -69,7 +88,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .someday: .someday
         case .logbook: .logbook
         case .area: .area
-        case .trash, .project: nil
+        case .trash, .project, .allProjects: nil
         }
     }
 
@@ -77,11 +96,11 @@ public enum ListIcon: String, CaseIterable, Sendable {
     public static let sidebarSize: CGFloat = 16
     public static let titleSize: CGFloat = 24
 
-    /// 彩色（非模板）图片；画的时候按当前外观取色。
-    public func image(size: CGFloat) -> NSImage {
+    /// 彩色（非模板）图片；画的时候按当前外观取色。默认是侧边栏的颜色。
+    public func image(size: CGFloat, place: Place = .sidebar) -> NSImage {
         let icon = self
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            icon.draw(in: rect)
+            icon.draw(in: rect, place: place)
             return true
         }
         image.accessibilityDescription = Self.descriptionPrefix + rawValue
@@ -102,8 +121,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
 
     // MARK: 画法
 
-    func draw(in rect: NSRect) {
-        let color = Self.resolve(self.color)
+    func draw(in rect: NSRect, place: Place = .sidebar) {
+        let color = Self.resolve(self.color(in: place))
         if let symbol {
             symbol.draw(in: rect, color: color)
             return
@@ -113,7 +132,11 @@ public enum ListIcon: String, CaseIterable, Sendable {
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: rect.width / 16, y: rect.height / 16)
-        if self == .trash { drawBin(color) } else { drawPie(color) }
+        switch self {
+        case .trash: drawBin(color)
+        case .allProjects: drawStack(color)
+        default: drawPie(color)
+        }
         context.restoreGState()
     }
 
@@ -147,6 +170,23 @@ public enum ListIcon: String, CaseIterable, Sendable {
         }
     }
 
+    /// 所有项目（all-projects-mac.jpg）：左下一个完整的圆圈，右上两道露出来的弧，像一叠项目。
+    private func drawStack(_ color: NSColor) {
+        color.setStroke()
+        let front = NSBezierPath(ovalIn: NSRect(x: 1.2, y: 1.2, width: 10, height: 10))
+        front.lineWidth = 1.5
+        front.stroke()
+        for (n, offset) in [CGFloat(2.2), 4.4].enumerated() {
+            let center = NSPoint(x: 6.2 + offset, y: 6.2 + offset)
+            let arc = NSBezierPath()
+            // 只画后面那一圈露在前一个圆外面的右上部分。
+            arc.appendArc(withCenter: center, radius: 5, startAngle: n == 0 ? -10 : -5, endAngle: n == 0 ? 100 : 95)
+            arc.lineWidth = 1.4
+            arc.lineCapStyle = .round
+            arc.stroke()
+        }
+    }
+
     /// 项目：灰色细圆圈（进度在 ProgressPie 里画；这里是没有进度时的样子）。
     private func drawPie(_ color: NSColor) {
         let ring = NSBezierPath(ovalIn: NSRect(x: 1.6, y: 1.6, width: 12.8, height: 12.8))
@@ -160,17 +200,20 @@ public enum ListIcon: String, CaseIterable, Sendable {
 /// 外观变化时重画，颜色跟着变。
 public final class ListIconView: NSImageView {
     public let side: CGFloat
+    /// 侧边栏里领域、项目是灰色；列表标题、快速查找等内容区里是绿色、蓝色（K3）。
+    public let place: ListIcon.Place
 
     public var icon: ListIcon? {
         didSet {
             guard icon != oldValue || image == nil else { return }
-            image = icon?.image(size: side)
+            image = icon?.image(size: side, place: place)
             setAccessibilityElement(false)
         }
     }
 
-    public init(size: CGFloat) {
+    public init(size: CGFloat, place: ListIcon.Place = .sidebar) {
         side = size
+        self.place = place
         super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
         imageScaling = .scaleProportionallyUpOrDown
         setAccessibilityElement(false)

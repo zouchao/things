@@ -215,6 +215,8 @@
   "list.separator": "，",
   "list.show_more": "显示另外 %d 项",
   "list.show_more_spoken": "%@：显示另外 %d 项",
+  "list.show_later_projects": "显示另外 %d 个以后的项目",
+  "list.show_logged_projects": "显示已归档项目",
   "list.tasks": "任务",
   "menu.app.about": "关于",
   "menu.project.complete": "完成项目",

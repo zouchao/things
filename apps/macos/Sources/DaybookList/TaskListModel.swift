@@ -90,7 +90,7 @@ public struct TaskListModel: Sendable {
             deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
             switch view {
             // 随时、某天按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
-            case .project, .area, .anytime, .someday, .repeating: containerTitle = nil
+            case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
@@ -130,7 +130,12 @@ public struct TaskListModel: Sendable {
         }
 
         static func more(_ kind: TaskSection.Kind, hidden: Int) -> Row {
-            var row = Row(id: "more:\(TaskSection(kind: kind, rows: []).id)", title: L10n.format("list.show_more", hidden))
+            let title = switch kind {
+            case .later: L10n.format("list.show_later_projects", hidden)
+            case .logged: L10n["list.show_logged_projects"]
+            default: L10n.format("list.show_more", hidden)
+            }
+            var row = Row(id: "more:\(TaskSection(kind: kind, rows: []).id)", title: title)
             row.kind = .more
             row.section = kind
             row.hiddenCount = hidden
@@ -216,6 +221,11 @@ public struct TaskListModel: Sendable {
                 return row
             }
             guard section.kind != .plain else { return tasks }
+            // 「所有项目」（K3）：以后的、已归档的项目没有标题，先折在灰色的「显示…」一行后面，点了就地展开。
+            if Self.foldsWhole(section.kind) {
+                guard !expandedGroups.contains(section.id) else { return tasks }
+                return [Row.more(section.kind, hidden: tasks.count)]
+            }
             var header = Row.header(section.kind, today: today)
             header.sectionCount = tasks.count
             if Self.folds(section, in: result.view), !expandedGroups.contains(section.id) {
@@ -223,6 +233,14 @@ public struct TaskListModel: Sendable {
                 tasks = Array(tasks.prefix(Self.collapsedGroupLimit)) + [Row.more(section.kind, hidden: hidden)]
             }
             return [header] + tasks
+        }
+    }
+
+    /// 整组折起来、只留「显示…」一行的分组（所有项目里以后的、已归档的项目）。
+    static func foldsWhole(_ kind: TaskSection.Kind) -> Bool {
+        switch kind {
+        case .later, .logged: true
+        default: false
         }
     }
 

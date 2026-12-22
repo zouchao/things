@@ -164,6 +164,8 @@ final class MoveMenuListView: NSView {
     static let text = NSColor(white: 0.96, alpha: 1)
     static let dimText = NSColor(white: 0.62, alpha: 1)
     static let separator = NSColor(white: 1, alpha: 0.12)
+    /// 菜单在内容区上面：领域是绿色立方体、项目是蓝色进度饼（K3，move-mac-basics-sheet.jpg）。
+    static let iconPlace: ListIcon.Place = .content
     private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
     private static let smallFont = NSFont.systemFont(ofSize: 12)
 
@@ -212,7 +214,12 @@ final class MoveMenuListView: NSView {
             }
             let twoLines = r.height == Self.twoLineHeight
             let titleY = twoLines ? r.minY + 12 : r.midY
-            icon(for: row)?.draw(in: NSRect(x: x, y: titleY - 7, width: 14, height: 14))
+            let iconRect = NSRect(x: x, y: titleY - 7, width: 14, height: 14)
+            if let progress = row.progress {
+                ProgressPie.draw(fraction: progress, color: ListIcon.project.color(in: Self.iconPlace), in: iconRect)
+            } else {
+                icon(for: row)?.draw(in: iconRect)
+            }
             let maxX = r.maxX - (row.isCurrent ? 24 : 8)
             draw(row.title, at: NSPoint(x: x + 22, y: titleY), font: Self.font, color: Self.text, maxX: maxX)
             if twoLines, let context = row.context {
@@ -229,8 +236,8 @@ final class MoveMenuListView: NSView {
     private func icon(for row: MoveMenuModel.Row) -> NSImage? {
         switch row.target {
         case .inbox: ListIcon.inbox.image(size: 14)
-        case .area: ListIcon.area.image(size: 14)
-        case .project: ListIcon.project.image(size: 14)
+        case .area: ListIcon.area.image(size: 14, place: Self.iconPlace)
+        case .project: ListIcon.project.image(size: 14, place: Self.iconPlace)
         case .noProject: Self.symbol("xmark", color: Self.dimText)
         case .heading: Self.symbol("text.alignleft", color: Self.dimText)
         case .newProject: Self.symbol("plus", color: Self.dimText)

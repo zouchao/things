@@ -150,6 +150,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onError = { [weak self] in self?.report($0) }
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
+        list.onOpenList = { [weak self] view in self?.show(view) }
         list.onRevealCopy = { [weak self] id in self?.handlerReveal(id) }
         // I2 的行菜单：每一项和菜单栏用同一套可用条件（I4：副本、重复项目里的任务的「重复…」置灰）。
         list.isCommandEnabled = { [weak self] id in
@@ -213,7 +214,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
-        case .tag, .repeating: .filtered
+        case .tag, .repeating, .allProjects, .loggedProjects: .filtered
         }
     }
 
@@ -612,6 +613,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .logbook: .project("\u{0}logbook")
         case .heading(let id), .tag(let id): .project("\u{0}\(id)")
         case .repeating: .project("\u{0}repeating")
+        case .allProjects: .project("\u{0}all_projects")
+        case .loggedProjects: .project("\u{0}logged_projects")
         }
     }
 
@@ -686,16 +689,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         headerBar.update(header: list.header, isTrash: currentView == .trash, tagNames: [:])
     }
 
-    /// 项目标题旁饼图的份额；其他视图为 nil。
+    /// 项目标题旁饼图的份额；其他视图为 nil。取项目自己那一行（K3）：某天、以后开始的项目不在侧边栏里，
+    /// 以前从侧边栏找不到就是空饼。
     private var currentProgress: Double? {
-        guard case .project(let id) = currentView,
-              let p = try? store.sidebar().projects.first(where: { $0.id == id }) else { return nil }
-        return ProjectProgress(open: p.openCount, done: p.doneCount).fraction
+        guard case .project(let id) = currentView else { return nil }
+        return (try? store.task(id))?.projectProgress?.fraction ?? 0
     }
 
     private var currentTitle: String {
         if ViewID.system.contains(currentView) { return localizer["view.\(currentView.description)"] }
         if currentView == .repeating { return localizer["jump.repeating"] }
+        if currentView == .allProjects { return localizer["jump.all_projects"] }
+        if currentView == .loggedProjects { return localizer["jump.logged_projects"] }
         return (try? store.query(currentView).title) ?? ""
     }
 
@@ -769,8 +774,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             switch jump {
             case .settings: showSettings()
             case .tomorrow: show(.upcoming)
-            case .allProjects: show(.anytime)
-            case .loggedProjects: show(.logbook)
+            case .allProjects: show(.allProjects)
+            case .loggedProjects: show(.loggedProjects)
             case .deadlines: show(.upcoming) // 过滤视图随 C3
             case .repeating: show(.repeating)
             }
