@@ -30,6 +30,8 @@ public struct MoveMenuModel: Sendable {
         public var context: String?
         public var depth = 0
         public var isCurrent = false
+        /// 项目行的进度饼份额（K3：移动菜单里是蓝色的真实进度，move-mac-basics-sheet.jpg）；别的行 nil。
+        public var progress: Double?
 
         public var target: MoveTarget? { if case .target(let t) = kind { t } else { nil } }
         public var isSelectable: Bool { kind != .separator }
@@ -118,7 +120,11 @@ public struct MoveMenuModel: Sendable {
     private var takesProjects: Bool { subject != .project }
 
     private func row(_ target: MoveTarget, _ title: String, depth: Int = 0, context: String? = nil) -> Row {
-        Row(kind: .target(target), title: title, context: context, depth: depth, isCurrent: target == current)
+        var row = Row(kind: .target(target), title: title, context: context, depth: depth, isCurrent: target == current)
+        if case .project(let id) = target, let p = snapshot.projects.first(where: { $0.id == id }) {
+            row.progress = ProjectProgress(open: p.openCount, done: p.doneCount).fraction
+        }
+        return row
     }
 
     private mutating func rebuild() {

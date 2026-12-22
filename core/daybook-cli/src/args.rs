@@ -10,7 +10,7 @@ use daybook_core::quick_entry::encode;
 use crate::Request;
 
 pub const USAGE: &str = "usage: daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
-       daybook show <inbox|today|upcoming|anytime|someday|logbook|trash> | daybook show --id <uuid>";
+       daybook show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | daybook show --id <uuid>";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
 pub fn parse(args: &[String]) -> Result<Request, String> {

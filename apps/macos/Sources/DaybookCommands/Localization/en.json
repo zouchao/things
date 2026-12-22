@@ -215,6 +215,8 @@
   "list.separator": ", ",
   "list.show_more": "Show %d more",
   "list.show_more_spoken": "%@: show %d more",
+  "list.show_later_projects": "Show %d later projects",
+  "list.show_logged_projects": "Show logged projects",
   "list.tasks": "To-Dos",
   "menu.app.about": "About",
   "menu.project.complete": "Complete Project",

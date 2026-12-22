@@ -118,9 +118,11 @@ final class ThingsSymbolWiringTests: XCTestCase {
         let c = controller(store, .anytime)
         let area = try header(c, .container(.area, id: family, title: "家庭"))
         XCTAssertEqual(ThingsSymbol.symbol(of: area.icon.image), .area)
-        XCTAssertEqual(area.icon.contentTintColor, Theme.listArea)
+        // K3：内容区里领域是绿色立方体；项目是蓝色的真实进度饼（不是固定的符号）。
+        XCTAssertEqual(area.icon.contentTintColor, Theme.areaContent)
         let project = try header(c, .container(.project, id: rome, title: "罗马度假"))
-        XCTAssertEqual(ThingsSymbol.symbol(of: project.icon.image), .project)
-        XCTAssertEqual(project.icon.contentTintColor, Theme.pie)
+        XCTAssertTrue(project.icon.isHidden)
+        XCTAssertFalse(project.pie.isHidden)
+        XCTAssertEqual(project.pie.color, Theme.projectContent)
     }
 }

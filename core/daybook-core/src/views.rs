@@ -859,6 +859,93 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     })
 }
 
+/// 「所有项目」（K3，all-projects-mac.jpg）：未关闭的项目按侧边栏顺序，不在领域里的在最前面（普通组），
+/// 再每个领域一组（`Container`，标题是领域名）；每组后面跟着它以后的项目（`Later`，某天、开始日在以后）。
+/// 只有以后的项目的领域也有标题；没有项目的领域不出现。最后是已关闭的项目（`Logged`，按关闭时间倒序）。
+/// 回收的、重复模板不在里面。行的 `project_open` / `project_completed` 和侧边栏同一个口径（不含已取消）。
+pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let all = load_all(conn, today)?;
+    let order = group_order(conn)?;
+    let mut projects: Vec<&Loaded> = all
+        .iter()
+        .filter(|l| l.project && !l.row.trashed && !l.template)
+        .collect();
+    projects.sort_by(|a, b| {
+        let rank = |l: &Loaded| match &l.row.area_id {
+            Some(a) => order
+                .get(&ListKey::Area(a.clone()))
+                .map_or(usize::MAX, |r| r.0 .0),
+            None => 0,
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then(a.sort_order.total_cmp(&b.sort_order))
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+    let mut sections: Vec<Section> = Vec::new();
+    let mut logged: Vec<&Loaded> = Vec::new();
+    // (领域, 现在的, 以后的)，按上面排好的顺序逐个领域收。
+    let mut groups: Vec<(Option<String>, Vec<ItemRow>, Vec<ItemRow>)> = Vec::new();
+    for p in projects {
+        if p.row.status != ItemStatus::Open {
+            logged.push(p);
+            continue;
+        }
+        let area = p
+            .row
+            .area_id
+            .clone()
+            .filter(|a| order.contains_key(&ListKey::Area(a.clone())));
+        if groups.last().is_none_or(|g| g.0 != area) {
+            groups.push((area.clone(), Vec::new(), Vec::new()));
+        }
+        let group = groups.last_mut().expect("just pushed");
+        if Loaded::dormant(bucket_of(&p.row.when), p.start_date, today) {
+            group.2.push(p.row.clone());
+        } else {
+            group.1.push(p.row.clone());
+        }
+    }
+    for (area, now, later) in groups {
+        match &area {
+            None => {
+                if !now.is_empty() {
+                    sections.push(Section {
+                        kind: SectionKind::Plain,
+                        rows: now,
+                    })
+                }
+            }
+            Some(id) => sections.push(Section {
+                kind: SectionKind::Container {
+                    kind: ContainerKind::Area,
+                    id: id.clone(),
+                    title: order[&ListKey::Area(id.clone())].1.clone(),
+                },
+                rows: now,
+            }),
+        }
+        if !later.is_empty() {
+            sections.push(Section {
+                kind: SectionKind::Later { area },
+                rows: later,
+            });
+        }
+    }
+    if !logged.is_empty() {
+        logged.sort_by(|a, b| {
+            b.closed_at
+                .cmp(&a.closed_at)
+                .then_with(|| b.row.id.cmp(&a.row.id))
+        });
+        sections.push(Section {
+            kind: SectionKind::Logged,
+            rows: logged.into_iter().map(|l| l.row.clone()).collect(),
+        });
+    }
+    Ok(sections)
+}
+
 fn bucket_of(when: &When) -> &'static str {
     match when {
         When::Inbox => "inbox",

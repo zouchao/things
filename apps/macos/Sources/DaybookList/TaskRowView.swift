@@ -131,9 +131,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let deadlineFlag = NSImageView()
     private let reminderIcon = NSImageView()
     private let reminderLabel = NSTextField(labelWithString: "")
-    /// 项目行（H2，list-someday.jpg）：复选框的位置画灰色饼图，最右边是灰色的未完成数。
+    /// 项目行（H2、K3，list-someday.jpg、all-projects-mac.jpg）：复选框的位置画进度饼（蓝色，休眠的项目灰色），
+    /// 粗体标题后面是描边小框里的未完成数。
     let projectPie = ProgressPie()
-    let remainingLabel = NSTextField(labelWithString: "")
+    let countBox = CountBoxLabel()
     /// 清单项（T15）：每项一个圆形复选框和输入框。没有常驻的新建一格：回车在当前项后面新建一项（Things 一样），
     /// 新建的那一项在输入之前只在界面上（pendingChecklist），有了文字才入库。
     let checklistStack = NSStackView()
@@ -252,7 +253,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         icon(repeatIcon, .repeat, Theme.repeatArrow, size: 14)
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
         icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
-        for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [notesIcon, checklistIcon, tagPills])] {
+        for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [countBox, notesIcon, checklistIcon, tagPills])] {
             stack.orientation = .horizontal
             stack.spacing = 4
             stack.detachesHiddenViews = true
@@ -261,6 +262,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             stack.setContentCompressionResistancePriority(.required, for: .horizontal)
         }
         trailingIcons.setCustomSpacing(6, after: checklistIcon)
+        trailingIcons.setCustomSpacing(8, after: countBox)
         tagPills.orientation = .horizontal
         tagPills.spacing = 4
         deadlineFlag.image = ThingsSymbol.deadline.image(size: Self.iconSize)
@@ -290,10 +292,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         meta.setCustomSpacing(12, after: reminderLabel)
         meta.addArrangedSubview(deadlineFlag)
         meta.addArrangedSubview(deadlineLabel)
-        remainingLabel.font = Theme.Font.meta
-        remainingLabel.textColor = Theme.fg2
-        meta.setCustomSpacing(12, after: deadlineLabel)
-        meta.addArrangedSubview(remainingLabel)
         meta.setContentHuggingPriority(.required, for: .horizontal)
         meta.setContentCompressionResistancePriority(.required, for: .horizontal)
 
@@ -563,7 +561,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         let title = row.title.isEmpty ? L10n["row.untitled"] : row.title
         // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色
         let color = done ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
-        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: Theme.Font.body]
+        // 项目行的标题是粗体（Things 的某天、所有项目）。
+        let font = row.projectProgress == nil ? Theme.Font.body : NSFont.systemFont(ofSize: Theme.Font.body.pointSize, weight: .semibold)
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: font]
         if done { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
 
@@ -577,13 +577,15 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
         checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
         checkbox.setAccessibilityLabel(L10n.format("row.complete_checkbox", title))
-        // 项目行：饼图代替复选框，右边灰色的未完成数（Things 的某天）。
+        // 项目行：饼图代替复选框，标题后面描边小框里的未完成数（Things 的某天、所有项目）。
+        // 内容区的饼是蓝色；某天里休眠的项目是灰色（list-someday.jpg）。
         let progress = row.projectProgress
         checkbox.isHidden = progress != nil
         projectPie.isHidden = progress == nil
         projectPie.fraction = progress?.fraction ?? 0
-        remainingLabel.isHidden = (progress?.open ?? 0) == 0
-        remainingLabel.stringValue = progress.map { String($0.open) } ?? ""
+        projectPie.color = row.isSomeday ? Theme.pie : Theme.projectContent
+        countBox.isHidden = (progress?.open ?? 0) == 0
+        countBox.stringValue = progress.map { String($0.open) } ?? ""
 
         // 标题前：「重复」列表的日期块、⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、
         // 蓝色循环箭头（只有模板，Things；副本是普通的一行）。
@@ -604,7 +606,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         tagPills.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for tag in row.tagTitles { tagPills.addArrangedSubview(TagPillView(title: tag)) }
         tagPills.isHidden = row.tagTitles.isEmpty
-        trailingIcons.isHidden = notesIcon.isHidden && checklistIcon.isHidden && tagPills.isHidden
+        trailingIcons.isHidden = countBox.isHidden && notesIcon.isHidden && checklistIcon.isHidden && tagPills.isHidden
 
         // 聚合列表：标题下面一行灰字的项目 / 领域名，行变高（44pt）。
         containerLabel.isHidden = row.containerTitle == nil
@@ -1342,6 +1344,8 @@ final class SectionHeaderView: NSTableCellView {
     let number = NSTextField(labelWithString: "")
     let label = NSTextField(labelWithString: "")
     let icon = NSImageView()
+    /// 项目分组标题前的蓝色进度饼（K3）：真实进度，和侧边栏同一个口径。
+    let pie = ProgressPie()
     let rule = NSBox()
     private(set) var style: Style = .plain("")
     private var ruleBesideLabel: [NSLayoutConstraint] = []
@@ -1361,7 +1365,9 @@ final class SectionHeaderView: NSTableCellView {
         rule.boxType = .custom
         rule.borderWidth = 0
         rule.fillColor = Theme.line
-        for view in [number, label, icon, rule] as [NSView] {
+        pie.color = Theme.projectContent
+        pie.isHidden = true
+        for view in [number, label, icon, pie, rule] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -1386,6 +1392,10 @@ final class SectionHeaderView: NSTableCellView {
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
+            pie.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
+            pie.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
+            pie.widthAnchor.constraint(equalToConstant: 15),
+            pie.heightAnchor.constraint(equalToConstant: 15),
             rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.heightAnchor.constraint(equalToConstant: 1),
         ])
@@ -1409,11 +1419,13 @@ final class SectionHeaderView: NSTableCellView {
         }
     }
 
-    func configure(_ style: Style, spoken: String, isDropTarget: Bool) {
+    /// `progress`：项目分组标题的饼图份额（K3，真实进度）；别的标题不用。
+    func configure(_ style: Style, spoken: String, isDropTarget: Bool, progress: Double? = nil) {
         self.style = style
         NSLayoutConstraint.deactivate(ruleBesideLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
         number.isHidden = true
         icon.isHidden = true
+        pie.isHidden = true
         let tint = isDropTarget ? Theme.accent : Theme.fg
         switch style {
         case .day(let n, let detail):
@@ -1432,10 +1444,16 @@ final class SectionHeaderView: NSTableCellView {
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
         case .container(let kind, let title):
-            // Things 的领域立方体、项目饼（J1），和侧边栏一样的灰色。
-            icon.isHidden = false
-            icon.image = (kind == .area ? ThingsSymbol.area : .project).image(size: 16)
-            icon.contentTintColor = kind == .area ? Theme.listArea : Theme.pie
+            // 内容区（K3，list-anytime.jpg）：领域是绿色立方体，项目是蓝色的真实进度饼。
+            if kind == .area {
+                icon.isHidden = false
+                icon.image = ThingsSymbol.area.image(size: 16)
+                icon.contentTintColor = ListIcon.area.color(in: .content)
+            } else {
+                pie.isHidden = false
+                pie.fraction = progress ?? 0
+            }
+            // 标签在图标列后面：两种都用同一个约束（饼和图标同一个位置）。
             number.stringValue = ""
             label.stringValue = title
             label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
