@@ -43,6 +43,8 @@ public struct SidebarModel {
         public let icon: ListIcon
         /// 今天：截止日期是今天或已过期的数，红色小块（H2，Things）；其余为 nil。
         public var dueCount: Int? = nil
+        /// 项目的截止日（L3，sidebar-deadlines-mac.png），右边的「今天」「还剩 4 天」「5/16」；没有截止日为 nil。
+        public var deadline: RowFormat.Deadline? = nil
     }
 
     /// 表格里的一行：一项，或组与组之间的空行（H2，Things 的分组间距）。
@@ -64,15 +66,19 @@ public struct SidebarModel {
     public private(set) var rows: [Row] = []
     private var snapshot: SidebarSnapshot
     private let collapse: SidebarCollapseState
+    /// 项目截止日「还剩 N 天」从哪天算（L3）。
+    private var today: LocalDay
 
-    public init(snapshot: SidebarSnapshot, collapse: SidebarCollapseState) {
+    public init(snapshot: SidebarSnapshot, collapse: SidebarCollapseState, today: LocalDay = .today()) {
         self.snapshot = snapshot
         self.collapse = collapse
+        self.today = today
         rebuild()
     }
 
-    public mutating func update(_ snapshot: SidebarSnapshot) {
+    public mutating func update(_ snapshot: SidebarSnapshot, today: LocalDay? = nil) {
         self.snapshot = snapshot
+        if let today { self.today = today }
         rebuild()
     }
 
@@ -135,9 +141,11 @@ public struct SidebarModel {
             return item
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
-            Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
-                 progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
-                 icon: .project)
+            var item = Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
+                            progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
+                            icon: .project)
+            item.deadline = p.deadline.map { RowFormat.sidebarDeadline($0, today: today) }
+            return item
         }
         var groups: [[Item]] = [
             [system(.inbox)],

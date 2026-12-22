@@ -573,5 +573,5 @@
   "sidebar.deadline_today": "today",
   "sidebar.deadline_days_left": "%dd left",
   "sidebar.deadline_days_ago": "%dd ago",
-  "sidebar.deadline_spoken": "deadline %@"
+  "sidebar.deadline_spoken": ", deadline %@"
 }

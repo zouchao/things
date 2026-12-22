@@ -309,3 +309,61 @@ final class FakeDrag: NSObject, @MainActor NSDraggingInfo {
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
     func resetSpringLoading() {}
 }
+
+// L3：有截止日的项目在侧边栏右边显示（sidebar-deadlines-mac.png）：今天到期或已过期红字，一周内灰字「还剩 N 天」，
+// 再往后灰色的短日期。
+@MainActor
+final class SidebarDeadlineTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+
+    func testTheTextFollowsThings() {
+        func f(_ day: LocalDay) -> String {
+            let t = RowFormat.sidebarDeadline(day, today: d)
+            return t.isDue ? "red:\(t.text)" : t.text
+        }
+        XCTAssertEqual(f(d), "red:今天")
+        XCTAssertEqual(f(d.adding(days: -2)), "red:已过 2 天")
+        XCTAssertEqual(f(d.adding(days: 4)), "还剩 4 天")
+        XCTAssertEqual(f(d.adding(days: 7)), "还剩 7 天")
+        XCTAssertEqual(f(d.adding(days: 8)), "12月26日")
+        L10n.current = Localizer(languages: ["en"])
+        XCTAssertEqual(RowFormat.sidebarDeadline(d, today: d).text, "today")
+        XCTAssertEqual(RowFormat.sidebarDeadline(d.adding(days: 4), today: d).text, "4d left")
+        XCTAssertEqual(RowFormat.sidebarDeadline(d.adding(days: -1), today: d).text, "1d ago")
+        XCTAssertEqual(RowFormat.sidebarDeadline(LocalDay(year: 2027, month: 5, day: 16), today: d).text, "5/16")
+    }
+
+    func testAProjectRowShowsItsDeadlineAtTheRight() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.createArea("SWM")
+        let gtd = try store.createProject("Things: GTD", area: a)
+        let roam = try store.createProject("RoamCN", area: a)
+        _ = try store.createProject("Logo Design", area: a)
+        try store.setDeadline([gtd], d)
+        try store.setDeadline([roam], d.adding(days: 4))
+        let name = "daybook.test.\(UUID())"
+        let sidebar = SidebarController(store: store, defaults: UserDefaults(suiteName: name)!)
+        _ = sidebar.view
+        func cell(_ id: String) throws -> SidebarCellView {
+            let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(id)) })
+            return try XCTUnwrap(sidebar.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView)
+        }
+        let due = try cell(gtd)
+        XCTAssertFalse(due.deadline.isHidden)
+        XCTAssertEqual(due.deadline.stringValue, "今天")
+        XCTAssertEqual(due.deadline.textColor, Theme.deadlineIcon, "due today is red, the flag's red")
+        XCTAssertTrue(due.accessibilityLabel()?.contains("截止 今天") ?? false, due.accessibilityLabel() ?? "")
+        let soon = try cell(roam)
+        XCTAssertEqual(soon.deadline.stringValue, "还剩 4 天")
+        XCTAssertEqual(soon.deadline.textColor, Theme.fg2, "a coming deadline is grey")
+        let none = try sidebar.rowsForTesting.firstIndex { $0.item?.title == "Logo Design" }.map {
+            try XCTUnwrap(sidebar.tableForTesting.view(atColumn: 0, row: $0, makeIfNecessary: true) as? SidebarCellView)
+        }
+        XCTAssertTrue(try XCTUnwrap(none).deadline.isHidden)
+    }
+}

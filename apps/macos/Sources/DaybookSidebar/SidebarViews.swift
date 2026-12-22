@@ -37,7 +37,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         self.store = store
         self.keymap = keymap
         model = SidebarModel(snapshot: (try? store.sidebar()) ?? SidebarSnapshot(counts: [:], projects: [], areas: []),
-                             collapse: SidebarCollapseState(defaults: defaults))
+                             collapse: SidebarCollapseState(defaults: defaults), today: store.today)
         super.init(nibName: nil, bundle: nil)
         // 计数在命令提交后同步刷新，满足 T02 的 100ms
         token = store.subscribe { [weak self] _ in self?.reload() }
@@ -161,7 +161,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     private func reload() {
         guard let snapshot = try? store.sidebar() else { return }
-        model.update(snapshot)
+        model.update(snapshot, today: store.today)
         guard isViewLoaded else { return }
         table.reloadData()
         applySelection()
@@ -366,6 +366,8 @@ final class SidebarCellView: NSTableCellView {
     let pie = ProgressPie()
     private let label = NSTextField(labelWithString: "")
     let duePill = DuePillLabel()
+    /// 项目的截止日（L3，sidebar-deadlines-mac.png）：右对齐的小字，到期红色、否则灰色。
+    let deadline = NSTextField(labelWithString: "")
     private let badge = NSTextField(labelWithString: "")
     private let disclosure = NSButton()
     private var hovering = false { didSet { updateDisclosure() } }
@@ -384,12 +386,15 @@ final class SidebarCellView: NSTableCellView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         badge.font = Theme.Font.sidebar
         badge.textColor = Theme.fg2
+        deadline.font = NSFont.systemFont(ofSize: 12)
+        deadline.alignment = .right
+        deadline.setContentCompressionResistancePriority(.required, for: .horizontal)
         disclosure.isBordered = false
         disclosure.imagePosition = .imageOnly
         disclosure.target = self
         disclosure.action = #selector(toggle)
         disclosure.contentTintColor = Theme.fg2
-        for view in [icon, pie, label, duePill, badge, disclosure] as [NSView] {
+        for view in [icon, pie, label, duePill, badge, deadline, disclosure] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -411,6 +416,9 @@ final class SidebarCellView: NSTableCellView {
             badge.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
             badge.trailingAnchor.constraint(equalTo: disclosure.leadingAnchor, constant: -2),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
+            deadline.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
+            deadline.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            deadline.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
             disclosure.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             disclosure.centerYAnchor.constraint(equalTo: centerYAnchor),
             disclosure.widthAnchor.constraint(equalToConstant: 12),
@@ -455,6 +463,9 @@ final class SidebarCellView: NSTableCellView {
         duePill.stringValue = String(due)
         badge.isHidden = (item.count ?? 0) == 0
         badge.stringValue = item.count.map(String.init) ?? ""
+        deadline.isHidden = item.deadline == nil
+        deadline.stringValue = item.deadline?.text ?? ""
+        deadline.textColor = item.deadline?.isDue == true ? Theme.deadlineIcon : Theme.fg2
         disclosureCollapsed = item.isCollapsed
         updateDisclosure()
         disclosure.image = NSImage(systemSymbolName: item.isCollapsed ? "chevron.right" : "chevron.down",
@@ -467,6 +478,7 @@ final class SidebarCellView: NSTableCellView {
         if let count = item.count, count > 0 { spoken += L10n.format("sidebar.count", count) }
         if due > 0 { spoken += L10n.format("sidebar.due", due) }
         if let progress = item.progress { spoken += L10n.format("sidebar.progress", Int((progress * 100).rounded())) }
+        if let d = item.deadline { spoken += L10n.format("sidebar.deadline_spoken", d.text) }
         if isArea { spoken += L10n[item.isCollapsed ? "sidebar.collapsed" : "sidebar.expanded"] }
         setAccessibilityLabel(spoken)
         if isArea { setAccessibilityExpanded(!item.isCollapsed) }
