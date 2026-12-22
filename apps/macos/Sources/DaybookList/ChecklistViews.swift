@@ -185,8 +185,23 @@ final class ChecklistRowView: NSView {
         needsDisplay = true
     }
 
+    /// 点在复选框、文字、把手之间的空隙：落在这一行上，按下不做什么（不让表格当成选中或拖动整行）。
+    override func mouseDown(with event: NSEvent) {}
+
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         needsDisplay = true
+    }
+}
+
+extension NSView {
+    /// 这个视图所在的清单行（自己或祖先），不在清单里是 nil。
+    var enclosingChecklistRow: ChecklistRowView? {
+        var view: NSView? = self
+        while let v = view {
+            if let row = v as? ChecklistRowView { return row }
+            view = v.superview
+        }
+        return nil
     }
 }
