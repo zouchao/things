@@ -149,7 +149,8 @@ public struct TagEditorModel: Equatable, Sendable {
 }
 
 @MainActor
-final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate,
+    AnchoredPanelContent {
     private(set) var model: TagEditorModel
     private let localizer: Localizer
     private let table = NSTableView()
@@ -195,13 +196,16 @@ final class TagEditorController: NSViewController, NSTableViewDataSource, NSTabl
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 260, height: 300)
+        preferredContentSize = view.frame.size
         refreshEmpty()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(field)
+        focusInitialResponder()
     }
+
+    func focusInitialResponder() { view.window?.makeFirstResponder(field) }
 
     private func refreshEmpty() {
         emptyLabel.isHidden = !model.visibleRows.isEmpty
@@ -483,6 +487,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 420)
+        preferredContentSize = view.frame.size
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
