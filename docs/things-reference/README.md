@@ -66,3 +66,17 @@ In the open card the calendar icon turns, in place, into a "When" field with the
 - Template: blue circle-arrow in front of the title. Copies show "This is a copy of a repeating to-do" which jumps to the template. Clicking the rule on the template: Edit Rule…, Create Next Copy, Show Previous Copy, Pause / Resume, Stop (turns the template into a normal to-do). Batch pause/resume/stop on a multi-selection (not rule edit).
 - Repeating list (Quick Find "repeat"): grouped by area/project like Anytime, loose ones first; ordered by next occurrence; paused/waiting at the bottom; each row: grey date chip ("Sep 2", "Thu") + blue circle-arrow + title.
 - Rules: checklist items can't be ticked in a template; a copy can't be made repeating; a to-do inside a repeating project can't repeat on its own; completing the template or a scheduled copy in Upcoming completes early.
+
+## Official Things symbols (`symbols/*.svg`, from culturedcode.com/global/shared/2024-02-20/images/symbols-things3-*.svg)
+- 32×32 single-path SVGs. Colours: inbox #1badf8, today #ffd400, upcoming #ff3370, anytime #39a89d, someday #ccbf7e, logbook #4cbf60, evening #80a4d6; area/project/deadline/repeat/when are #414750 (monochrome, tint them per appearance).
+- Downloaded at the user's request for this personal clone; don't ship them anywhere public.
+
+## Project notes (`project-notes-poster-mac.jpg`)
+- A project shows its notes right under the title (regular body text, grey-ish), above the tag filter bar and the first heading. Click to edit in place; empty shows a "Notes" placeholder.
+
+## Notes (articles 4438545 "Writing Notes in Things", 4651820 "Markdown Guide")
+- Bullets: typing `- ` (also `*`, `+`, `•`, `1.`) starts a list; Return continues it; Space in front of the bullet or ⌘] indents, ⌘[ outdents.
+- Markdown is styled live and the syntax stays visible (no hiding): `#`–`###` headings (⌃⌘1–6), `*italic*`/`_` (⌘I), `**bold**`/`__` (⌘B), `::highlight::` (⇧⌘U), `~~strike~~` (⌥⌘U), `> quote` (⌘'), `- list` (⇧⌘L), `1. list` (⌥⌘L), `- [ ] task` / `- [x]` done (⌘K) / `- [~]` canceled (⌥⌘K), task list (⌃⌘L), `` `code` `` (⇧⌘J), ``` fences (⌥⇧⌘J, smart punctuation off inside), `[Link](url)` (⇧⌘K, bare links auto-detected), `---`/`***` rule.
+- Edit → Markdown menu and the same submenu in the notes context menu. Spelling and Grammar / Substitutions in the context menu.
+- Find in Text (Edit → Find in Text, ⌥ turns it into Find and Replace) scoped to the open note.
+- Titles never show styling. No images, no text colour, links shown at full length.
