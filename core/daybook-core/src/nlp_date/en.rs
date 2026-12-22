@@ -190,6 +190,17 @@ pub(crate) fn time(text: &str, pos: usize) -> Option<Hit> {
     if !digit_end(text, at) {
         return None;
     }
+    // 「15pm」：24 小时制后面多写了 pm，意思还是 15 点（K2，和 Things 一样宽容）。「15am」不是时间。
+    if pm && (13..24).contains(&hour) {
+        return Some(Hit {
+            len: at - pos,
+            token: Token::Time {
+                hour,
+                minute,
+                bare: false,
+            },
+        });
+    }
     if !(1..=12).contains(&hour) {
         return Some(Hit {
             len: at - pos,

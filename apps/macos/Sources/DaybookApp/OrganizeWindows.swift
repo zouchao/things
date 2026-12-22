@@ -572,7 +572,7 @@ final class ListTitleView: NSView {
         }
         let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18 + ListMetrics.leadingInset),
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: ListIcon.titleSize),
             icon.heightAnchor.constraint(equalToConstant: ListIcon.titleSize),
@@ -591,7 +591,7 @@ final class ListTitleView: NSView {
             repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
             repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
-        noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18)
+        noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18 + ListMetrics.leadingInset)
         withIconLeading = labelAfterIcon
     }
 
@@ -710,7 +710,7 @@ final class ListHeaderBar: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
             // 贴着上边：下面留出和 Things 一样的空隙，再到第一行。
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
@@ -793,7 +793,7 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     private var timer: Task<Void, Never>?
     private var token: UInt64?
     /// 文字左边和标题行的图标对齐（Things）。
-    static let leading: CGFloat = 18
+    static let leading: CGFloat = 18 + ListMetrics.leadingInset
     static let trailing: CGFloat = 40
 
     init(store: CoreTaskStore) {

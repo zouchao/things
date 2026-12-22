@@ -1,0 +1,388 @@
+{
+  "name": "time_candidates",
+  "description": "K2 契约样例：When 输入框里只有时间（3pm、15:00、15pm、下午3点、15点、9）时给三天：今天（那个时刻还没过）、明天、后天，都带提醒；现在是 16:00，所以 3 点的今天不给，没说上下午的「9」今天给晚上 9 点。「15pm」按 15:00（Things 也接受）；「15am」不是时间。截止日模式丢掉时间。",
+  "clock": {
+    "day": "2026-12-18",
+    "time": "16:00"
+  },
+  "steps": [
+    {
+      "date_candidates": {
+        "text": "5pm",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "17:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "17:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "17:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17:00",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "17:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "17:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "17:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17pm",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "17:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "17:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "17:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "下午5点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "17:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "17:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "17:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "17点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "17:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "17:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "17:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3pm",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "15:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "15:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "15:00",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "15:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "15:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "15pm",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "15:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "15:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "下午3点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "15:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "15:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "15点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "15:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "15:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "9",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2027-01-09",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-27",
+          "time": null,
+          "label": "date"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "21:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "09:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "09:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "9点",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-18",
+          "time": "21:00",
+          "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "09:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "09:00",
+          "label": "date"
+        }
+      ]
+    },
+    {
+      "date_candidates": {
+        "text": "3pm",
+        "mode": "deadline",
+        "day_first": false
+      },
+      "expect": [
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": null,
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": null,
+          "label": "date"
+        }
+      ],
+      "expect_first": {
+        "time_ignored": true
+      }
+    },
+    {
+      "date_candidates": {
+        "text": "15am",
+        "mode": "when",
+        "day_first": false
+      },
+      "expect": []
+    },
+    {
+      "do": {
+        "command": "todo.create",
+        "title": "开会"
+      },
+      "save_created_as": "meet"
+    },
+    {
+      "do": {
+        "command": "when.jump_start",
+        "ids": [
+          "$meet"
+        ],
+        "text": "2026-12-19 15:00"
+      },
+      "expect_change": {
+        "ids": [
+          "$meet"
+        ],
+        "views": [
+          "inbox",
+          "upcoming"
+        ]
+      }
+    },
+    {
+      "item": "$meet",
+      "expect_item": {
+        "start_date": "2026-12-19",
+        "reminder_time": "15:00"
+      }
+    },
+    {
+      "expect_history": {
+        "can_undo": true,
+        "can_redo": false,
+        "undo_label": "when.jump_start",
+        "redo_label": null
+      }
+    }
+  ]
+}

@@ -350,13 +350,13 @@ final class HeadingHeaderView: NSTableCellView {
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             label.bottomAnchor.constraint(equalTo: rule.topAnchor, constant: -4),
             archive.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -6),
             archive.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             more.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             rule.heightAnchor.constraint(equalToConstant: 1),

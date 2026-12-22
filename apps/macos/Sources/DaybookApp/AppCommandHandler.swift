@@ -26,8 +26,8 @@ public protocol AppWindowActions: AnyObject {
     /// 选日期（Jump Start 的 M1 简化版：今天/今晚/明天/某天/随时与日期选择器）。
     func pickWhen(for ids: [TaskID])
     func pickDeadline(for ids: [TaskID])
-    /// ⇧⌘A：ReminderPicker（§5.8）。
-    func pickReminder(for ids: [TaskID])
+    /// ⇧⌘A（K2）：Jump Start 停在「添加提醒」那一步，打时间设日期 + 提醒（Things 没有单独的提醒对话框）。
+    func pickWhen(for ids: [TaskID], reminder: Bool)
     /// 删除项目前显示影响数量（UX07）；返回 true 表示用户确认。
     func confirmDelete(items: Int, headings: Int) -> Bool
     /// 原归属不存在：让用户选新归属（UX08）；nil 表示取消。
@@ -64,7 +64,7 @@ public protocol AppWindowActions: AnyObject {
 
 public extension AppWindowActions {
     func pickRepeat(for id: TaskID) {}
-    func pickReminder(for ids: [TaskID]) {}
+    func pickWhen(for ids: [TaskID], reminder: Bool) { pickWhen(for: ids) }
     func confirmStopRepeat() -> Bool { true }
     func newRepeatingToDo() {}
     func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
@@ -210,8 +210,10 @@ public final class AppCommandHandler {
             if !selection.isEmpty { window?.pickDeadline(for: selection) }
         case "reminder.set":
             // 预测行没有任务：提醒随规则（RepeatPicker），这里只对真实的项。
+            // K2：打开的卡片在卡片里的日期输入框编辑，收起的行在行下面弹 Jump Start，都停在「添加提醒」那一步。
             let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
-            if !ids.isEmpty { window?.pickReminder(for: ids) }
+            if ids == selection, list()?.editDateInOpenCard(.when, addingReminder: true) == true { break }
+            if !ids.isEmpty { window?.pickWhen(for: ids, reminder: true) }
         case "reminder.clear":
             let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
             if !ids.isEmpty { try store.clearReminder(ids) }

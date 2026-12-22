@@ -106,6 +106,11 @@ pub(crate) fn is_clock_time(s: &str) -> bool {
     parse_clock(s).is_some()
 }
 
+/// `HH:MM` → 一天里的分钟数。
+pub(crate) fn clock_minutes(s: &str) -> Option<i64> {
+    parse_clock(s)
+}
+
 fn parse_clock(s: &str) -> Option<Minute> {
     let b = s.as_bytes();
     if b.len() != 5

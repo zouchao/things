@@ -71,7 +71,12 @@ fn every_contract_fixture_replays() {
 type Aliases = HashMap<String, String>;
 
 fn replay(fixture: &Value) -> Result<(), String> {
-    let clock = ManualClock::new(str_of(&fixture["clock"]["day"]));
+    let day = str_of(&fixture["clock"]["day"]);
+    // 样例的 `clock.time`：只有时间的 When 候选按它判断今天还来不来得及（K2）。
+    let clock = match fixture["clock"]["time"].as_str() {
+        Some(time) => ManualClock::at(day, time),
+        None => ManualClock::new(day),
+    };
     let core = Core::open_in_memory(clock.clone()).map_err(|e| e.to_string())?;
     let changes: Arc<Mutex<Vec<ChangeSet>>> = Arc::default();
     let sink = changes.clone();

@@ -1029,11 +1029,13 @@ pub struct DaybookCore {
 
 #[uniffi::export]
 impl DaybookCore {
-    /// 内存库 + 可推进的时钟：测试与契约样例使用。`time` 为 `HH:MM`，提醒排期接入后使用。
+    /// 内存库 + 可推进的时钟：测试与契约样例使用。`time` 为 `HH:MM`：只有时间的 When 候选按它判断今天还来不来得及（K2）。
     #[uniffi::constructor]
     pub fn open_in_memory(day: String, time: String) -> Result<Arc<Self>, FfiError> {
-        let _ = time;
-        let clock = HandleClock::Manual(ManualClock::new(&day));
+        if crate::clock::parse_hhmm(&time).is_none() {
+            return Err(invalid_argument(format!("`{time}` is not HH:MM")));
+        }
+        let clock = HandleClock::Manual(ManualClock::at(&day, &time));
         let core = Core::open_in_memory(clock.clone())?;
         Ok(Self::wrap(core, clock))
     }

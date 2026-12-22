@@ -15,7 +15,9 @@
 //! - 某月的星期：wed jul、7月周三（这个月的每一个）；3rd wed jul [2026]、[2026年]7月第三个周三；
 //!   last fri jul、7月最后一个周五
 //! - 时间：放在最前或最后（2p、8am、20:00、下午2点、9点）；日期后面的单独数字是钟点，1–11 点给上午、下午两个。
-//!   只有时间时是今天。截止日模式丢掉时间，在候选上标明（`time_ignored`）。
+//!   只有时间时给三天（K2）：今天（那个时刻还没过）、明天、后天；没说上下午的 1–11 点今天上午已过时给今天晚上的那个点。
+//!   单独一个数字先是日子，后面也给这三天的钟点（When 模式）。截止日模式丢掉时间，在候选上标明（`time_ignored`）。
+//! - 「15pm」：13–23 点后面的 pm 不改意思，就是 15 点（Things 也接受）；「15am」不是时间。
 
 use super::{common, en, zh, ParsedWhen, Token};
 use crate::date::Day;
@@ -65,10 +67,38 @@ const LIMIT: usize = 8;
 /// 一段输入最多试这么多种切法。
 const MAX_PARSES: usize = 64;
 
+/// 只有时间时给几天：今天（还来得及时）、明天、后天。
+const TIME_DAYS: i64 = 3;
+
 /// 整段输入的候选，按建议的先后。`today` 为 `YYYY-MM-DD`；`day_first`：区域设置里日在月前（「10-3」是 3 月 10 日）。
+/// 不知道现在几点：只有时间的输入总给今天（见 `candidates_at`）。
 pub fn candidates(
     text: &str,
     today: &str,
+    mode: CandidateMode,
+    day_first: bool,
+) -> Result<Vec<DateCandidate>, CoreError> {
+    run(text, today, None, mode, day_first)
+}
+
+/// 同 `candidates`，`now` 是现在的本地时刻 `HH:MM`：只有时间的输入（「3pm」）那个时刻今天已过（或正是现在）就不给今天（K2）。
+pub fn candidates_at(
+    text: &str,
+    today: &str,
+    now: &str,
+    mode: CandidateMode,
+    day_first: bool,
+) -> Result<Vec<DateCandidate>, CoreError> {
+    let now = crate::reminder::clock_minutes(now).ok_or_else(|| CoreError::Invalid {
+        reason: format!("`{now}` is not HH:MM"),
+    })?;
+    run(text, today, Some(now), mode, day_first)
+}
+
+fn run(
+    text: &str,
+    today: &str,
+    now: Option<i64>,
     mode: CandidateMode,
     day_first: bool,
 ) -> Result<Vec<DateCandidate>, CoreError> {
@@ -78,6 +108,8 @@ pub fn candidates(
     split(&lower, 0, &mut Vec::new(), &mut parses);
     let ctx = Ctx {
         today,
+        now,
+        when_mode: mode == CandidateMode::When,
         day_first,
         alone: parses.len() == 1,
     };
@@ -233,6 +265,10 @@ fn split(text: &str, pos: usize, acc: &mut Vec<Tok>, out: &mut Vec<Vec<Tok>>) {
 
 struct Ctx {
     today: Day,
+    /// 现在的本地时刻（一天里的分钟）；不知道时为 None。
+    now: Option<i64>,
+    /// When 输入框（单独的数字也读成钟点）；截止日没有提醒，不读。
+    when_mode: bool,
     day_first: bool,
     /// 整段只有一种读法（单独的「周三」给接下来的几个）。
     alone: bool,
@@ -271,15 +307,10 @@ fn interpret(toks: &[Tok], ctx: &Ctx) -> Vec<DateCandidate> {
         if rest.iter().any(|t| matches!(t, Tok::Time { .. })) {
             return out;
         }
-        let dates = if rest.is_empty() {
-            vec![Dated {
-                when: W::Day(ctx.today),
-                label: CandidateLabel::Today,
-            }]
-        } else {
-            date_alts(rest, ctx)
-        };
-        for d in dates {
+        if rest.is_empty() {
+            return time_alone(h, m, bare, ctx);
+        }
+        for d in date_alts(rest, ctx) {
             let h = if bare && h < 12 && d.when == W::Evening {
                 h + 12
             } else {
@@ -294,6 +325,12 @@ fn interpret(toks: &[Tok], ctx: &Ctx) -> Vec<DateCandidate> {
             .into_iter()
             .flat_map(|d| finish(d, None, ctx)),
     );
+    // 单独一个数字也是钟点（「9」：今天还来得及的 9 点、明天、后天）。
+    if let [Tok::Num { value: h, len }] = toks {
+        if ctx.when_mode && *len <= 2 && (0..24).contains(h) {
+            out.extend(time_alone(*h, 0, true, ctx));
+        }
+    }
     // 日期后面的单独数字是钟点：1–11 点上午、下午都给（今晚只给晚上）。
     if let [rest @ .., Tok::Num { value: h, len }] = toks {
         if !rest.is_empty() && *len <= 2 && (0..24).contains(h) {
@@ -310,6 +347,34 @@ fn interpret(toks: &[Tok], ctx: &Ctx) -> Vec<DateCandidate> {
         }
     }
     out
+}
+
+/// 只有时间：今天（那个时刻还没过）、明天、后天（K2）。没说上下午的 1–11 点（`bare`），今天上午的已过时给今天晚上的那个点；
+/// 明天、后天按写的点。
+fn time_alone(h: i64, m: i64, bare: bool, ctx: &Ctx) -> Vec<DateCandidate> {
+    let ahead = |h: i64| ctx.now.is_none_or(|now| h * 60 + m > now);
+    let today_hour = if ahead(h) {
+        Some(h)
+    } else if bare && (1..12).contains(&h) && ahead(h + 12) {
+        Some(h + 12)
+    } else {
+        None
+    };
+    (0..TIME_DAYS)
+        .filter_map(|k| {
+            let hour = if k == 0 { today_hour? } else { h };
+            let label = match k {
+                0 => CandidateLabel::Today,
+                1 => CandidateLabel::Tomorrow,
+                _ => CandidateLabel::Date,
+            };
+            let d = Dated {
+                when: W::Day(ctx.today.add_days(k)),
+                label,
+            };
+            finish(d, Some((hour, m)), ctx)
+        })
+        .collect()
 }
 
 fn finish(d: Dated, time: Option<(i64, i64)>, ctx: &Ctx) -> Option<DateCandidate> {

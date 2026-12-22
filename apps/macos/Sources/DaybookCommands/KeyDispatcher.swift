@@ -26,7 +26,7 @@ public enum ListKind: String, Sendable, CaseIterable {
 }
 
 public enum PopoverKind: String, Sendable {
-    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker, reminder
+    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker
 }
 
 public struct FocusContext: Equatable, Sendable, CustomStringConvertible {

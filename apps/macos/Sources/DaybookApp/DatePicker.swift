@@ -1,7 +1,10 @@
 // Jump Start（⌘S、卡片的日历图标）与截止日弹窗（⇧⌘D），D2 照 Things 3 重做：紧凑的一列。
 // When 模式：自然语言输入框（边输入边显示核心的识别结果，回车交给核心的 JumpStart 命令）、
 // ⭐ 今天、🌙 今晚、自绘月历（星期一开头，今天画成 ★，今天以前空着，`>` 翻月）、🗄 某天、＋ 添加提醒、
-// 已有日期时的「清除」（回到随时）。截止日模式是输入框、月历和「清除」。
+// 已有日期时的「清除」（回到随时，提醒一起清掉）。截止日模式是输入框、月历和「清除」。
+// K2（Things：→ + Add Reminder → 输入时间）：「添加提醒」不关弹窗，换成输入时间的那一步：选项收起，只列带时间的建议行
+// （「3pm」→ 今天还来得及就是今天、明天、后天）；项已有日期时时间落在那一天。⇧⌘A 直接打开在这一步。
+// 已有提醒时那一行写「提醒 09:00」。
 // I3（Things）：一输入，选项就换成建议行（核心的 parse_date_candidates）：左边识别出的结果、右边灰字，
 // ↑↓ 选，回车把那一行的规范文字交给 Jump Start（截止日直接写日子，不带时间）。清空输入框后选项回来。
 // 嵌入模式（`embedded`）没有自己的输入框：卡片里的日期输入框（DateInputBox）把文字和按键转进来，
@@ -24,8 +27,6 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         case deadline(LocalDay?)
         /// Jump Start 输入框里的文字，交给核心解析。
         case text(String)
-        /// Jump Start 的「添加提醒」（ui-design §5.3）：关掉日期弹窗，打开 ReminderPicker。
-        case reminder
         /// 建议行（I3）：When 模式交给 Jump Start 的规范文字；截止日模式是 `.deadline(day)`。
         case suggestion(DateCandidate)
     }
@@ -39,6 +40,14 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     private let preview: (String) -> DatePreview?
     private let suggest: (String) -> [DateCandidate]
     private let embedded: Bool
+    /// 已有的提醒（`HH:MM`）：「添加提醒」那一行写成「提醒 09:00」。
+    private let reminder: String?
+    /// 项已有的计划日（今晚是「tonight」）：输入时间那一步把它写在时间前面，提醒落在那一天。
+    private let reminderDay: String?
+    /// 正在「添加提醒」那一步（输入时间）。
+    private(set) var isAddingReminder = false
+    /// 打开时就在这一步（⇧⌘A）：Esc 关弹窗；从「添加提醒」那一行进来的，Esc 回到选项。
+    private let opensOnReminder: Bool
     private let done: (Choice?) -> Void
     let input = NSTextField()
     private let previewLabel = NSTextField(labelWithString: "")
@@ -64,9 +73,11 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     /// `hasDate`：选中项已有计划日期（截止日模式：已有截止日期），多一行「清除」。
     /// `suggest`：输入的文字 → 建议行（核心的 parse_date_candidates）；没给时只有 D2 的预览。
     /// `embedded`：放进卡片日期输入框的下拉列表，没有自己的输入框，深色。
+    /// `reminder`、`reminderDay`：已有的提醒和计划日（K2）；`addingReminder`：打开时就在输入时间那一步（⇧⌘A）。
     init(localizer: Localizer, mode: Mode, today: LocalDay, hasDate: Bool = false,
          preview: @escaping (String) -> DatePreview? = { _ in nil },
          suggest: ((String) -> [DateCandidate])? = nil, embedded: Bool = false,
+         reminder: String? = nil, reminderDay: String? = nil, addingReminder: Bool = false,
          done: @escaping (Choice?) -> Void) {
         self.localizer = localizer
         self.mode = mode
@@ -75,6 +86,9 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         self.suggest = suggest ?? { _ in [] }
         self.hasSuggestions = suggest != nil
         self.embedded = embedded
+        self.reminder = reminder
+        self.reminderDay = reminderDay
+        self.opensOnReminder = addingReminder && mode == .when
         self.done = done
         model = JumpStartModel(mode: mode == .when ? .when : .deadline, today: today, hasDate: hasDate)
         super.init(nibName: nil, bundle: nil)
@@ -167,8 +181,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         choices.addArrangedSubview(calendar)
         if mode == .when {
             choices.addArrangedSubview(row(.someday, "jump_start.someday", "archivebox.fill", Theme.someday, id: "jumpstart.someday"))
-            choices.addArrangedSubview(row(.addReminder, "jump_start.add_reminder", "plus", Theme.fg2, id: "jumpstart.reminder",
-                                           grey: true))
+            let b = row(.addReminder, "jump_start.add_reminder", reminder == nil ? "plus" : "bell", Theme.fg2, id: "jumpstart.reminder",
+                        grey: reminder == nil)
+            if let reminder { b.title = String(format: localizer["jump_start.reminder"], reminder) }
+            choices.addArrangedSubview(b)
         }
         if model.items.contains(.clear) {
             choices.addArrangedSubview(row(.clear, "jump_start.clear", nil, nil, id: "jumpstart.clear"))
@@ -176,6 +192,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         view = root
         buildCalendar()
         showSelection()
+        if opensOnReminder { beginReminder() }
     }
 
     override func viewDidAppear() {
@@ -282,8 +299,39 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         switch model.outcome(selection) {
         case .when(let when): done(.when(when))
         case .deadline(let day): done(.deadline(day))
-        case .reminder: done(.reminder)
+        case .addReminder: beginReminder()
         }
+    }
+
+    // MARK: 添加提醒（K2）
+
+    /// 换成输入时间的那一步：选项收起，输入框换提示，焦点在输入框。
+    private func beginReminder() {
+        guard mode == .when else { return }
+        isAddingReminder = true
+        input.placeholderString = localizer["jump_start.reminder_placeholder"]
+        input.stringValue = ""
+        setText("")
+        // 嵌入模式的输入框在卡片里，焦点留在那里。
+        if !embedded { view.window?.makeFirstResponder(input.superview != nil ? input : view) }
+    }
+
+    /// 从「添加提醒」那一行进来的，Esc 回到选项。
+    private func endReminder() {
+        isAddingReminder = false
+        input.placeholderString = localizer["jump_start.placeholder"]
+        input.stringValue = ""
+        setText("")
+    }
+
+    /// 输入时间那一步的建议行：只要带时间的；项已有日期时先按那一天找（「2027-01-05 3pm」）。
+    private func reminderSuggestions(_ text: String) -> [DateCandidate] {
+        let timed = { (t: String) in self.suggest(t).filter { $0.time != nil } }
+        if let day = reminderDay {
+            let onDay = timed("\(day) \(text)")
+            if !onDay.isEmpty { return onDay }
+        }
+        return timed(text)
     }
 
     // MARK: 建议行（I3）
@@ -294,13 +342,20 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     func setText(_ text: String) {
         self.text = text
         let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if isAddingReminder, trimmed.isEmpty {
+            // 还没打字：一行灰字说怎么写（嵌入模式里卡片的输入框不换提示）。
+            suggestions = []
+            highlightedSuggestion = nil
+            showSuggestions()
+            return
+        }
         guard hasSuggestions, !trimmed.isEmpty else {
             suggestions = nil
             highlightedSuggestion = nil
             showSuggestions()
             return
         }
-        let list = suggest(trimmed)
+        let list = isAddingReminder ? reminderSuggestions(trimmed) : suggest(trimmed)
         suggestions = list
         highlightedSuggestion = list.isEmpty ? nil : 0
         showSuggestions()
@@ -320,8 +375,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
             }
         }
         if hasSuggestions { previewLabel.isHidden = true }
+        let empty = isAddingReminder && text.trimmingCharacters(in: .whitespaces).isEmpty
+            ? localizer["jump_start.reminder_placeholder"] : localizer["date_field.none"]
         let rows: [SuggestionRowsView.Row] = suggestions.map { list in
-            list.isEmpty ? [.init(title: localizer["date_field.none"], detail: "", icon: nil)]
+            list.isEmpty ? [.init(title: empty, detail: "", icon: nil)]
                 : list.map { c in
                     let t = DateSuggestionText(c, today: today)
                     return .init(title: t.title, detail: t.detail, icon: Self.icon(c, mode: mode))
@@ -372,6 +429,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
 
     /// 输入框和根视图收到的编辑命令（↑↓←→、回车、Esc）。处理了返回 true。
     private func handle(_ selector: Selector) -> Bool {
+        if isAddingReminder, !opensOnReminder, selector == #selector(NSResponder.cancelOperation(_:)) {
+            endReminder()
+            return true
+        }
         if suggestions != nil {
             switch selector {
             case #selector(NSResponder.moveDown(_:)): moveSuggestion(1)
@@ -579,6 +640,9 @@ extension DatePickerController {
     }
 
     var suggestionTexts: [(title: String, detail: String)] { suggestionList.rows.map { ($0.title, $0.detail) } }
+    var reminderRowTitle: String? { buttons[.addReminder]?.title }
+    func pickHighlightedForTesting() { _ = handle(#selector(NSResponder.insertNewline(_:))) }
+    func pickClearForTesting() { confirm(.clear) }
     var isChoicesHidden: Bool { choices.isHidden }
     var hasClearRow: Bool { buttons[.clear] != nil && !choices.isHidden }
 

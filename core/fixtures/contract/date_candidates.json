@@ -98,6 +98,18 @@
           "day": "2026-12-18",
           "time": "14:00",
           "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "14:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "14:00",
+          "label": "date"
         }
       ]
     },
@@ -371,6 +383,18 @@
           "day": "2026-12-18",
           "time": "14:00",
           "label": "today"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-19",
+          "time": "14:00",
+          "label": "tomorrow"
+        },
+        {
+          "when": "on",
+          "day": "2026-12-20",
+          "time": "14:00",
+          "label": "date"
         }
       ]
     },

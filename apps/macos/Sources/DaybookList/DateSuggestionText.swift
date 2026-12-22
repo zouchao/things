@@ -14,7 +14,9 @@ public struct DateSuggestionText: Equatable, Sendable {
     public init(_ c: DateCandidate, today: LocalDay) {
         let day: LocalDay? = if case .on(let d, _) = c.when { d } else { nil }
         var title: String
-        var detail = day.map { Self.longDate($0, key: "date_field.date_detail") } ?? ""
+        // 年份只在不是今年时写（Things 的「Tue, Mar 17」「Tue, Jan 5, 2027」）。
+        let key = { (base: String, d: LocalDay) in d.year == today.year ? "\(base)_this_year" : base }
+        var detail = day.map { Self.longDate($0, key: key("date_field.date_detail", $0)) } ?? ""
         switch c.label {
         case .today: title = L10n["when.label.today"]
         case .tomorrow: title = L10n["section.tomorrow"]
@@ -24,7 +26,7 @@ public struct DateSuggestionText: Equatable, Sendable {
         case .offset(let count, let unit):
             title = count == 1 ? L10n["date_field.offset.\(unit)_one"] : L10n.format("date_field.offset.\(unit)", count)
         case .date:
-            title = day.map { Self.longDate($0, key: "date_field.date_title") } ?? ""
+            title = day.map { Self.longDate($0, key: key("date_field.date_title", $0)) } ?? ""
             detail = day.map { Self.inDays(today.days(until: $0)) } ?? ""
         }
         if let time = c.time { title = L10n.format("date_field.at_time", title, time) }

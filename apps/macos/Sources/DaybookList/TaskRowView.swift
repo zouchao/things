@@ -91,6 +91,10 @@ protocol TaskCardDelegate: AnyObject {
     func card(_ id: TaskID, didRemoveTag tag: String)
     /// I3：日历图标、旗子、日期行：在卡片里原地编辑日期。返回 false 时（没有内嵌的日期选择）退回原来的命令。
     func card(_ id: TaskID, didRequestDateEditing mode: DateFieldMode, from source: NSView) -> Bool
+    /// K2：收起的行左边悬停出现的日历、读屏的「计划…」：选中这一行，打开它的 Jump Start（和 ⌘S 一样）。
+    func rowDidRequestWhen(_ id: TaskID, from source: NSView)
+    /// 这一行现在能不能显示悬停的日历（拖动时、日志和垃圾箱里不能）。
+    func rowCanShowHoverDate(_ id: TaskID) -> Bool
 }
 
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
@@ -103,6 +107,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     var rowID: TaskID = ""
 
     let checkbox = NSButton()
+    /// K2：鼠标在收起的行上时，复选框左边出现的灰色小日历（Things），点了打开这一行的 Jump Start。
+    let hoverDateButton = NSButton()
     /// 标题前面的图标：只放适用的那几个（Things：标题紧挨复选框，不为图标留位置）。
     let leadingIcons = NSStackView()
     let starIcon = NSImageView()
@@ -247,6 +253,19 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         checkbox.action = #selector(toggleStatus)
         checkbox.setAccessibilityRole(.checkBox)
 
+        hoverDateButton.isBordered = false
+        hoverDateButton.bezelStyle = .regularSquare
+        hoverDateButton.imagePosition = .imageOnly
+        hoverDateButton.image = ThingsSymbol.when.image(size: 13)
+        hoverDateButton.contentTintColor = Theme.fg2
+        hoverDateButton.toolTip = "\(L10n["menu.row.when"])  ⌘S"
+        hoverDateButton.setAccessibilityLabel(L10n["menu.row.when"])
+        // 读屏用这一行的「计划…」操作；这个按钮只给鼠标。
+        hoverDateButton.setAccessibilityElement(false)
+        hoverDateButton.target = self
+        hoverDateButton.action = #selector(hoverDatePressed)
+        hoverDateButton.isHidden = true
+
         icon(starIcon, .today)
         icon(eveningIcon, .evening)
         // Things：模板标题前是蓝色的循环箭头。
@@ -267,7 +286,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         tagPills.spacing = 4
         deadlineFlag.image = ThingsSymbol.deadline.image(size: Self.iconSize)
         deadlineFlag.contentTintColor = Theme.deadlineIcon
-        reminderIcon.image = symbol("bell", L10n["reminder.picker.title"])
+        reminderIcon.image = symbol("bell", L10n["reminder.title"])
         reminderIcon.contentTintColor = Theme.fg2
 
         titleLabel.font = Theme.Font.body
@@ -398,7 +417,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         iconBar.detachesHiddenViews = true
         dockTagInput()
 
-        for view in [checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
+        for view in [hoverDateButton, checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -427,10 +446,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleCenter = titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor)
         titleTop = titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6)
         NSLayoutConstraint.activate([
-            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6 + ListMetrics.leadingInset),
             checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             checkbox.widthAnchor.constraint(equalToConstant: 28),
             checkbox.heightAnchor.constraint(equalToConstant: 28),
+            // 离方框约 6pt（方框本身在热区里左边还有 6pt 空白），和方框在同一行上；在 ListMetrics.leadingInset 挪出来的那一段里，
+            // 离单元格左边也有空。
+            hoverDateButton.trailingAnchor.constraint(equalTo: checkbox.leadingAnchor),
+            hoverDateButton.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 6),
+            hoverDateButton.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
+            hoverDateButton.widthAnchor.constraint(equalToConstant: 13),
+            hoverDateButton.heightAnchor.constraint(equalToConstant: 13),
             // 标题紧挨复选框（Things 约 8pt，从方框的右边算）；前面的图标插在中间，没有图标时不占位置。
             leadingIcons.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
             leadingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
@@ -444,7 +470,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             meta.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
 
-            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset),
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset + ListMetrics.leadingInset),
             card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.cardInset),
             card.topAnchor.constraint(equalTo: topAnchor, constant: 0),
             card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
@@ -502,7 +528,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 最多 maxNotesLines 行，再多就在框里滚动。行高由 TaskListModel 按这个高度算。
     static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
         let line = TaskListModel.notesLineHeight
-        let width = cellWidth - 2 * cardInset - textLeading - textTrailing
+        let width = cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing
         // 按渲染后的文字排（标题更大、代码等宽），和编辑器里看到的一样高：单元格高度 == 行高。
         let used = MarkdownNotesView.height(of: notes, width: width, style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
         return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
@@ -644,6 +670,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             .compactMap { $0 }
         setAccessibilityLabel(parts.joined(separator: L10n["list.separator"]))
         setAccessibilityExpanded(expanded)
+        isExpandedRow = expanded
+        setHovered(isHovered)
+        let canPlan = delegate?.rowCanShowHoverDate(row.id) ?? false
+        setAccessibilityCustomActions(canPlan && !expanded ? [NSAccessibilityCustomAction(name: L10n["menu.row.when"]) { [weak self] in
+            guard let self else { return false }
+            delegate?.rowDidRequestWhen(rowID, from: self)
+            return true
+        }] : [])
 
         // 折叠行的元素在展开时让位给卡片
         for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
@@ -802,7 +836,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
     static func tagRowWidth(cellWidth: CGFloat) -> CGFloat {
-        cellWidth - 2 * cardInset - textLeading - textTrailing + 1
+        cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing + 1
     }
 
     /// 卡片里的标签行排成几行：编辑时（且已有标签）输入框跟在最后一个胶囊后面，也占位置。
@@ -1141,6 +1175,29 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
     }
 
+    // MARK: 悬停的日历（K2）
+
+    private var isExpandedRow = false
+    private(set) var isHovered = false
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    /// 鼠标进出这一行：收起的任务行、不在拖动、不在日志 / 垃圾箱里时显示日历。
+    func setHovered(_ hovered: Bool) {
+        isHovered = hovered
+        hoverDateButton.isHidden = !(hovered && !isExpandedRow && (delegate?.rowCanShowHoverDate(rowID) ?? false))
+    }
+
+    @objc private func hoverDatePressed() { delegate?.rowDidRequestWhen(rowID, from: hoverDateButton) }
+
     @objc private func toggleStatus() {
         // 按住 ⌥ 点复选框 = 取消（§7）
         let alternate = NSApp.currentEvent?.modifierFlags.contains(.option) ?? false
@@ -1383,7 +1440,7 @@ final class SectionHeaderView: NSTableCellView {
         }
         labelAfterNumber = label.leadingAnchor.constraint(equalTo: number.trailingAnchor, constant: 6)
         labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
-        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset)
         // 日、月：线在文字右边，和数字的中线对齐（Things 的线从「Tomorrow」后面接出去）。
         ruleBesideLabel = [
             rule.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
@@ -1391,14 +1448,14 @@ final class SectionHeaderView: NSTableCellView {
         ]
         // 领域、项目、其他：线在文字下面，从左边到右边。
         ruleBelowLabel = [
-            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
         ]
         NSLayoutConstraint.activate([
-            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             number.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
             label.firstBaselineAnchor.constraint(equalTo: number.firstBaselineAnchor),
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
@@ -1522,7 +1579,7 @@ final class ShowMoreView: NSTableCellView {
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
         NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
             button.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }

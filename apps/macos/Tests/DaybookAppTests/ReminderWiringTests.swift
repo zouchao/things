@@ -1,5 +1,6 @@
-// C4：提醒的应用层接线（design.md §4.6、ui-design §5.8）。真实核心（内存库）+ 假的通知中心：
-// ⇧⌘A 打开 ReminderPicker、设置后行上显示铃铛、撤销后对账回到原预约、关闭停止预约、
+// C4：提醒的应用层接线（design.md §4.6）。真实核心（内存库）+ 假的通知中心：
+// K2：⇧⌘A（添加提醒）打开 Jump Start，焦点在输入框，打时间设日期 + 提醒（Things 没有单独的提醒对话框）；
+// 设置后行上显示铃铛、撤销后对账回到原预约、关闭停止预约、
 // 点击通知（普通项与预测期次）定位、启动对账不弹权限请求、权限被拒时提示未覆盖。
 
 import AppKit
@@ -10,6 +11,7 @@ import DaybookPlatform
 import DaybookStore
 import XCTest
 @testable import DaybookApp
+@testable import DaybookList
 
 /// 假的通知中心：权限、待触发的预约和上限都可控。
 @MainActor
@@ -47,7 +49,7 @@ final class FakeCenter: NotificationCenterClient {
 @MainActor
 private final class PickerWindow: AppWindowActions {
     var currentView: ViewID = .today
-    var reminderPicks: [[TaskID]] = []
+    var whenPicks: [(ids: [TaskID], reminder: Bool)] = []
     func show(_ view: ViewID) {}
     func moveSidebarSelection(by delta: Int) {}
     func openQuickFind(typing: String?) {}
@@ -55,9 +57,9 @@ private final class PickerWindow: AppWindowActions {
     func showSettings() {}
     func toggleToolbar() {}
     func showMove(_ ids: [TaskID]) {}
-    func pickWhen(for ids: [TaskID]) {}
+    func pickWhen(for ids: [TaskID]) { whenPicks.append((ids, false)) }
+    func pickWhen(for ids: [TaskID], reminder: Bool) { whenPicks.append((ids, reminder)) }
     func pickDeadline(for ids: [TaskID]) {}
-    func pickReminder(for ids: [TaskID]) { reminderPicks.append(ids) }
     func confirmDelete(items: Int, headings: Int) -> Bool { true }
     func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? { nil }
     func warnDateConflict(_ conflict: DateConflict, title: String) {}
@@ -68,6 +70,18 @@ private final class PickerWindow: AppWindowActions {
 @MainActor
 final class ReminderWiringTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
+    private var savedL10n = L10n.current
+
+    override func setUp() {
+        super.setUp()
+        savedL10n = L10n.current
+    }
+
+    /// 有的测试换了界面语言：还原，后面的测试不受影响。
+    override func tearDown() {
+        L10n.current = savedL10n
+        super.tearDown()
+    }
 
     /// 等对账跑完：对账在 Task 里异步执行。
     private func settle(_ service: ReminderService, _ center: FakeCenter, until done: () -> Bool = { false }) async {
@@ -99,7 +113,7 @@ final class ReminderWiringTests: XCTestCase {
         XCTAssertEqual(MacKeymap.standard.binding(for: "reminder.set")?.chords.first?.display, "⇧⌘A")
     }
 
-    func testShiftCommandAOpensThePickerForRealRowsOnly() throws {
+    func testShiftCommandAOpensJumpStartForRealRowsOnly() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let list = TaskListController(store: store, view: .today)
         _ = list.view
@@ -108,26 +122,115 @@ final class ReminderWiringTests: XCTestCase {
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         list.selectIDs([a])
         handler.perform("reminder.set")
-        XCTAssertEqual(window.reminderPicks, [[a]])
+        XCTAssertEqual(window.whenPicks.map(\.ids), [[a]])
+        XCTAssertEqual(window.whenPicks.map(\.reminder), [true], "Jump Start in its reminder step")
         try store.setReminder([a], time: "18:00")
         handler.perform("reminder.clear")
         XCTAssertNil(try store.task(a).reminderTime)
     }
 
-    func testPickerSetsTheTimeAndSchedulesAnUndatedItemForToday() throws {
+    /// 没有单独的提醒对话框了（K2）。
+    func testThereIsNoReminderPickerLeft() {
+        XCTAssertNil(NSClassFromString("DaybookApp.ReminderPickerController"))
+        XCTAssertNil(PopoverKind(rawValue: "reminder"), "no reminder popover kind")
+    }
+
+    /// ⇧⌘A 在主窗口里：Jump Start 挂在选中的行下面，焦点在输入框，打「3pm」只列带时间的三天，回车设日期 + 提醒、一次撤销；
+    /// 第一次设提醒时请求通知权限（用户操作之后）。
+    func testShiftCommandAInTheWindowSetsDateAndReminderThroughJumpStart() async throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
-        var result: ReminderPickerController.Result?
-        let picker = ReminderPickerController(localizer: Localizer(languages: ["zh-Hans"]),
-                                              model: ReminderPickerModel(rows: [try store.task(a)])) { result = $0 }
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let center = FakeCenter()
+        center.status = .notDetermined
+        let s = service(store, center)
+        main.reminders = s
+        main.show(.anytime)
+        main.list.selectIDs([a])
+        main.handler.perform("reminder.set")
+        XCTAssertEqual(main.isPopoverOpenForTesting, .jumpStart)
+        let picker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
+        XCTAssertTrue(picker.isAddingReminder, "opens on the reminder step")
+        XCTAssertEqual(picker.input.placeholderString, "输入时间：3pm、20:00、下午3点")
+        picker.typeForTesting("3pm")
+        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["今天 15:00", "明天 15:00", "周日 12月20日 15:00"])
+        picker.pickHighlightedForTesting()
+        let row = try store.task(a)
+        XCTAssertEqual(row.when, .on(d, evening: false))
+        XCTAssertEqual(row.reminderTime, "15:00")
+        await settle(s, center) { center.requested > 0 }
+        XCTAssertEqual(center.requested, 1, "first reminder asks for permission")
+        try store.undo()
+        XCTAssertNil(try store.task(a).reminderTime, "one undo")
+        XCTAssertEqual(try store.task(a).when, .anytime)
+        s.stop()
+        main.window?.close()
+    }
+
+    /// 已有日期的项：提醒落在那一天（打「9」是那天的 9 点和 21 点），不改日期。Clear 清掉日期，提醒一起没了。
+    func testAReminderOnADatedItemKeepsItsDay() throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
+        let later = LocalDay(year: 2027, month: 1, day: 5)
+        try store.setWhen([a], .on(later, evening: false))
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let picker = main.makeWhenPicker(for: [a], reminder: true)
         _ = picker.view
-        picker.input.stringValue = "25:00"
-        picker.confirm()
-        XCTAssertNil(result, "invalid time keeps the picker open")
-        XCTAssertNotNil(picker.hintText)
-        picker.input.stringValue = "930"
-        picker.confirm()
-        XCTAssertEqual(result, .set("09:30"))
+        picker.typeForTesting("9")
+        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["周二 1月5日 2027 09:00", "周二 1月5日 2027 21:00"])
+        picker.pickHighlightedForTesting()
+        XCTAssertEqual(try store.task(a).when, .on(later, evening: false))
+        XCTAssertEqual(try store.task(a).reminderTime, "09:00")
+
+        // 再打开：这一行显示提醒的时刻，清除只去掉日期和提醒。
+        let again = main.makeWhenPicker(for: [a])
+        _ = again.view
+        XCTAssertEqual(again.reminderRowTitle, "提醒 09:00")
+        again.pickClearForTesting()
+        XCTAssertEqual(try store.task(a).when, .anytime)
+        XCTAssertNil(try store.task(a).reminderTime)
+        main.window?.close()
+    }
+
+    /// 今天的项：时间照常给今天、明天、后天（不锁在今天）。
+    func testAReminderOnATodayItemStillOffersThreeDays() throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let picker = main.makeWhenPicker(for: [a], reminder: true)
+        _ = picker.view
+        picker.typeForTesting("3pm")
+        XCTAssertEqual(picker.suggestionTexts.count, 3)
+        main.window?.close()
+    }
+
+    /// 只打时间（不经过「添加提醒」）也一样：Jump Start 的输入框里「15pm」→ 今天还来得及就是今天 15:00（K2）。
+    func testTypingATimeInJumpStartSetsTheReminderToo() throws {
+        L10n.current = Localizer(languages: ["en"])
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["en"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let picker = main.makeWhenPicker(for: [a])
+        _ = picker.view
+        XCTAssertFalse(picker.isAddingReminder)
+        picker.typeForTesting("15pm")
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "Today at 15:00")
+        picker.pickHighlightedForTesting()
+        XCTAssertEqual(try store.task(a).reminderTime, "15:00")
+        XCTAssertEqual(try store.task(a).when, .on(d, evening: false))
+        main.window?.close()
+    }
+
+    func testAnUndatedReminderSchedulesForTodayAndShowsTheBell() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         try store.setReminder([a], time: "09:30")
         let row = try store.task(a)
         XCTAssertEqual(row.reminderTime, "09:30")
@@ -138,12 +241,14 @@ final class ReminderWiringTests: XCTestCase {
         XCTAssertNil(TaskListModel.Row(try store.task(a), view: .today, today: d).reminderTime, "closed rows show no bell")
     }
 
-    func testJumpStartHasTheAddReminderRow() {
+    /// Jump Start 的「＋ 添加提醒」不关弹窗：留在原地，换成输入时间（Things：→ + Add Reminder → Type a time）。
+    func testJumpStartsAddReminderRowSwitchesToTheTimeStep() {
         var choice: DatePickerController.Choice?
         let picker = DatePickerController(localizer: Localizer(languages: ["zh-Hans"]), mode: .when, today: d) { choice = $0 }
         _ = picker.view
         picker.pickReminder()
-        XCTAssertEqual(choice, .reminder)
+        XCTAssertNil(choice, "the panel stays open")
+        XCTAssertTrue(picker.isAddingReminder)
     }
 
     func testStoreChangesAndUndoAreReconciledWithoutAskingForPermission() async throws {
@@ -303,5 +408,75 @@ final class ReminderWiringTests: XCTestCase {
         await settle(s, center)
         XCTAssertNil(coordinator.status.lastError, "no planner call on the closed library")
         XCTAssertEqual(coordinator.status.covered, 0, "the read-back plan never ran")
+    }
+}
+
+/// K2 复查：悬停的日历不贴着内容区的左边（Things 留了空），离复选框约 6pt；今天、项目列表、收起侧边栏都一样。
+@MainActor
+final class HoverDateMarginTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18)
+
+    func testTheHoverIconHasRoomInsideTheContentPane() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("罗马度假")
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        let b = try store.create(title: "B", notes: "", in: .project(p), after: nil)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let window = try XCTUnwrap(main.window)
+        window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
+        defer { window.close() }
+        func check(_ view: ViewID, _ id: TaskID, _ note: String) throws {
+            main.show(view)
+            window.layoutIfNeeded()
+            let cell = try XCTUnwrap(main.list.cellView(id), note)
+            cell.setHovered(true)
+            cell.layoutSubtreeIfNeeded()
+            let pane = try XCTUnwrap(main.list.view.superview, note)
+            let icon = cell.hoverDateButton.convert(cell.hoverDateButton.bounds, to: pane)
+            let box = cell.checkbox.convert(cell.checkbox.bounds, to: pane)
+            XCTAssertGreaterThanOrEqual(icon.minX - pane.bounds.minX, 6, "\(note): not touching the pane edge")
+            // 画得出来：整个图标在单元格里（行在滚动区域里，伸到外面会被裁掉）。
+            XCTAssertGreaterThanOrEqual(cell.hoverDateButton.frame.minX, 0, "\(note): inside the cell")
+            XCTAssertEqual((box.minX + 6) - icon.maxX, 6, accuracy: 1.5, "\(note): ~6pt to the checkbox's box")
+            cell.setHovered(false)
+        }
+        try check(.today, a, "Today")
+        try check(.project(p), b, "project")
+        main.toggleSidebar()
+        window.layoutIfNeeded()
+        try check(.today, a, "collapsed sidebar")
+    }
+}
+
+/// K2 复查：行、卡片、分组标题和列表上方的标题、项目备注、标签栏共用 ListMetrics.leadingInset，一起往右挪，彼此仍然对齐。
+@MainActor
+final class ListLeadingAlignmentTests: XCTestCase {
+    func testTitleTagBarNotesAndCheckboxesMoveTogether() throws {
+        let d = LocalDay(year: 2026, month: 12, day: 18)
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("罗马度假")
+        let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
+        _ = try store.createTag("跑腿", on: [a])
+        try store.edit(p, title: nil, notes: "去看 Antonia")
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let window = try XCTUnwrap(main.window)
+        window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
+        defer { window.close() }
+        main.show(.project(p))
+        window.layoutIfNeeded()
+        let list = main.list.view
+        func x(_ v: NSView) -> CGFloat { v.convert(v.bounds, to: list).minX }
+        let cell = try XCTUnwrap(main.list.cellView(a))
+        cell.layoutSubtreeIfNeeded()
+        let inset = ListMetrics.leadingInset
+        // 方框在 28pt 热区里左边还有 6pt 空白。
+        XCTAssertEqual(x(cell.checkbox) + 6, 12 + inset, accuracy: 0.5, "checkbox box")
+        XCTAssertEqual(x(main.titleView.icon), 18 + inset, accuracy: 0.5, "list title icon")
+        XCTAssertEqual(x(main.headerBar.tagBar), 12 + inset, accuracy: 0.5, "tag bar")
+        XCTAssertEqual(x(main.projectNotes.editor), 18 + inset, accuracy: 0.5, "project notes")
+        XCTAssertEqual(x(main.titleView.icon), x(main.projectNotes.editor), accuracy: 0.5, "title and notes line up")
+        XCTAssertEqual(x(main.headerBar.tagBar), x(cell.checkbox) + 6, accuracy: 0.5, "tag bar and checkbox box line up")
     }
 }

@@ -90,7 +90,7 @@ final class PopoverAnchorTests: XCTestCase {
         let (main, _, ids, table) = try open()
         main.list.selectIDs([ids[2]])
         let rowRect = table.rect(ofRow: try row(of: ids[2], in: main))
-        for (command, kind) in [("deadline.set", PopoverKind.deadline), ("reminder.set", .reminder), ("repeat.set", .repeatPicker),
+        for (command, kind) in [("deadline.set", PopoverKind.deadline), ("reminder.set", .jumpStart), ("repeat.set", .repeatPicker),
                                 ("tags.edit", .tags), ("todo.move", .move)] {
             main.handler.perform(command)
             XCTAssertEqual(main.isPopoverOpenForTesting, kind, command)
@@ -160,8 +160,8 @@ final class PopoverAnchorTests: XCTestCase {
         assertRect(main.lastPopoverAnchorForTesting?.rect, live.moveButton.convert(live.moveButton.bounds, to: table), "move")
     }
 
-    /// 打开的卡片上的提醒、重复弹窗仍挂在日期行上（E2）。
-    func testReminderAndRepeatOnTheOpenCardHangBelowItsDate() throws {
+    /// 打开的卡片上的提醒在卡片里的日期输入框编辑（K2，经 Jump Start）。
+    func testReminderOnTheOpenCardEditsTheCardsDateField() throws {
         let (main, store, ids, table) = try open(in: .anytime)
         try store.setWhen([ids[1]], .on(LocalDay(year: 2026, month: 12, day: 18), evening: false))
         main.list.expandCard(ids[1])
@@ -170,8 +170,10 @@ final class PopoverAnchorTests: XCTestCase {
         let card = try cell(ids[1], main, table)
         XCTAssertFalse(card.whenRow.isHidden, "precondition: the card shows its date row")
         main.handler.perform("reminder.set")
-        XCTAssertEqual(main.isPopoverOpenForTesting, .reminder)
-        assertRect(main.lastPopoverAnchorForTesting?.rect, card.whenRow.convert(card.whenRow.bounds, to: table), "the date row")
+        // K2：打开的卡片里是卡片自己的日期输入框（和 ⌘S 一样），下拉列表停在「添加提醒」那一步。
+        XCTAssertNil(main.isPopoverOpenForTesting)
+        XCTAssertEqual(try cell(ids[1], main, table).dateInput.mode, .when)
+        XCTAssertEqual((main.list.dateDropdownForTesting as? DatePickerController)?.isAddingReminder, true)
     }
 
     // MARK: 屏幕上

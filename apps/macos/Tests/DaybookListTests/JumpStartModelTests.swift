@@ -175,7 +175,7 @@ final class JumpStartModelTests: XCTestCase {
         XCTAssertEqual(when.outcome(.evening), .when(.on(today, evening: true)))
         XCTAssertEqual(when.outcome(.day(day(2026, 12, 19))), .when(.on(day(2026, 12, 19), evening: false)))
         XCTAssertEqual(when.outcome(.someday), .when(.someday))
-        XCTAssertEqual(when.outcome(.addReminder), .reminder)
+        XCTAssertEqual(when.outcome(.addReminder), .addReminder, "the time step of the same panel")
         XCTAssertEqual(when.outcome(.clear), .when(.anytime), "Things: Clear sends the item to Anytime")
         let deadline = JumpStartModel(mode: .deadline, today: today, hasDate: true)
         XCTAssertEqual(deadline.outcome(.day(today)), .deadline(today))
