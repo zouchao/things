@@ -468,6 +468,7 @@ public final class CoreTaskStore: TaskStore {
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime
         row.nextAppear = r.nextAppear.flatMap(LocalDay.init)
+        row.closedDay = r.closedDay.flatMap(LocalDay.init)
         if r.kind == "project" {
             row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
         }

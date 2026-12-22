@@ -299,9 +299,9 @@ final class ChecklistDragHandle: NSImageView {
     }
 }
 
-/// 「重复」列表行首的日期块（I4，repeating-list-mac.jpg）：灰色圆角底、灰字，「Sep 2」「Thu」。
-final class DateChipLabel: NSTextField {
-    init() {
+/// 标题前的日期块（I4 repeating-list-mac.jpg、J3 sidebar-project-mac.png）：灰色圆角底、灰字，「Sep 2」「Thu」。
+public final class DateChipLabel: NSTextField {
+    public init() {
         super.init(frame: .zero)
         isEditable = false
         isSelectable = false
@@ -319,21 +319,21 @@ final class DateChipLabel: NSTextField {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not used") }
+    public required init?(coder: NSCoder) { fatalError("not used") }
 
-    override var intrinsicContentSize: NSSize {
+    override public var intrinsicContentSize: NSSize {
         let size = super.intrinsicContentSize
         return NSSize(width: size.width + 10, height: 17)
     }
 
-    override func updateLayer() {
+    override public func updateLayer() {
         super.updateLayer()
         layer?.backgroundColor = Theme.dateChip.cgColor
     }
 
-    override var wantsUpdateLayer: Bool { true }
+    override public var wantsUpdateLayer: Bool { true }
 
-    override func viewDidChangeEffectiveAppearance() {
+    override public func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
     }

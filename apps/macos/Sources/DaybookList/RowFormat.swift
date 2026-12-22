@@ -57,7 +57,7 @@ public enum RowFormat {
         return L10n.format("section.spoken_pair", name, rows)
     }
 
-    /// 「重复」列表的日期块（Things：「Thu」「Sep 2」）：一周内（明天起 6 天）写星期，今天写「今天」，其余月日。
+    /// 标题前的日期块（Things：「Thu」「Sep 2」）：一周内（明天起 6 天）写星期，今天写「今天」，其余（含已经过去的日子）月日。
     public static func dateChip(_ day: LocalDay, today: LocalDay) -> String {
         if day == today { return L10n["section.today"] }
         if day > today, day <= today.adding(days: 6) { return weekday(day) }
