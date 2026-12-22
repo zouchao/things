@@ -47,7 +47,7 @@ final class ThingsRowTests: XCTestCase {
 
     // MARK: 某天里的项目行（H2，list-someday.jpg）
 
-    func testASomedayProjectRowShowsAGreyPieAndItsRemainingCount() throws {
+    func testASomedayProjectRowShowsAGreyPieAndItsOpenCountInABox() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("建树屋")
         let a = try store.create(title: "a", notes: "", in: .project(p), after: nil)
@@ -61,12 +61,14 @@ final class ThingsRowTests: XCTestCase {
         XCTAssertTrue(visible(row.projectPie), "the project row shows a pie instead of a checkbox")
         XCTAssertFalse(visible(row.checkbox))
         XCTAssertEqual(row.projectPie.fraction, 1.0 / 3, accuracy: 0.001)
-        XCTAssertTrue(visible(row.remainingLabel))
-        XCTAssertEqual(row.remainingLabel.stringValue, "2")
+        // K3：未完成数在标题后面的描边小框里；某天里休眠的项目饼是灰色（list-someday.jpg）。
+        XCTAssertTrue(visible(row.countBox))
+        XCTAssertEqual(row.countBox.stringValue, "2")
+        XCTAssertEqual(row.projectPie.color, Theme.pie)
         XCTAssertTrue(row.accessibilityLabel()?.contains("2 项未完成") == true, row.accessibilityLabel() ?? "")
         let task = try cell(c, plain)
         XCTAssertFalse(visible(task.projectPie))
-        XCTAssertFalse(visible(task.remainingLabel))
+        XCTAssertFalse(visible(task.countBox))
         XCTAssertTrue(visible(task.checkbox))
     }
 

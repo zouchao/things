@@ -110,6 +110,37 @@ final class AreasThingsTests: XCTestCase {
         XCTAssertEqual(main.currentView, .project(p))
     }
 
+    /// K3 的内容区颜色也用在分组的今天（today-grouped-ios.jpg）：领域是绿色立方体，项目是蓝色的真实进度饼（含今晚的组）。
+    func testGroupedTodayHeadersUseTheContentColoursAndRealPies() throws {
+        let (store, _, p, _) = try club()
+        let done = try store.create(title: "选照片", notes: "", in: .project(p), after: nil)
+        try store.setStatus([done], .completed)
+        let night = try store.create(title: "洗照片", notes: "", in: .project(p), after: nil)
+        try store.setWhen([night], .on(d, evening: true))
+        try store.setGroupToday(true)
+        let main = window(store)
+        main.show(.today)
+        let rows = main.list.modelForTesting.rows
+        let table = main.list.tableForTesting
+        func header(_ i: Int) throws -> SectionHeaderView {
+            try XCTUnwrap(main.list.tableView(table, viewFor: nil, row: i) as? SectionHeaderView)
+        }
+        let areaRow = try XCTUnwrap(rows.firstIndex { $0.kind == .header && $0.title == "摄影社" })
+        let area = try header(areaRow)
+        XCTAssertFalse(area.icon.isHidden)
+        XCTAssertEqual(area.icon.contentTintColor, ListIcon.area.color(in: .content), "green cube")
+        let projectRows = rows.indices.filter { rows[$0].kind == .header && rows[$0].title == "学生展览" }
+        XCTAssertEqual(projectRows.count, 2, "day and evening groups")
+        for i in projectRows {
+            let cell = try header(i)
+            XCTAssertFalse(cell.pie.isHidden, "a real pie, not the grey symbol")
+            XCTAssertEqual(cell.pie.color, Theme.projectContent)
+            // 1 已完成、2 未完成（写照片说明、洗照片）。
+            XCTAssertEqual(cell.pie.fraction, 1.0 / 3, accuracy: 0.001)
+            XCTAssertFalse(cell.chevron.isHidden)
+        }
+    }
+
     func testDraggingInsideATodayGroupReordersToday() throws {
         let (store, a, _, _) = try club()
         let second = try store.create(title: "印海报", notes: "", in: .area(a), after: nil)

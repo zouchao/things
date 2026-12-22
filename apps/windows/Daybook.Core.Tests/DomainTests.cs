@@ -27,6 +27,27 @@ public class DomainTests
         Assert.Equal([("day", "2026-12-19")], upcoming.Select(s => (s.Kind, s.Date)));
     }
 
+    /// K3：「所有项目」按领域分组，以后的项目在 later 组，已关闭的在最后的 logged 组；行带进度。
+    [Fact]
+    public void AllProjectsGroupsByAreaWithLaterAndLogged()
+    {
+        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var area = core.Execute(new FfiCommand.CreateArea("Family"), []).CreatedId!;
+        var rome = core.Execute(new FfiCommand.CreateProject("Rome", "", area), []).CreatedId!;
+        var photo = core.Execute(new FfiCommand.CreateProject("Photo", "", area), []).CreatedId!;
+        var done = core.Execute(new FfiCommand.CreateProject("Done", "", null), []).CreatedId!;
+        var t = Create(core, "t", $"project:{rome}");
+        Create(core, "u", $"project:{rome}");
+        core.Execute(new FfiCommand.Complete([t]), []);
+        core.Execute(new FfiCommand.SetWhen([photo], "someday", null), []);
+        core.Execute(new FfiCommand.Complete([done]), []);
+        var sections = core.AllProjects();
+        Assert.Equal([("area", area), ("later", area), ("logged", null)],
+                     sections.Select(s => (s.Kind, s.ContainerId)));
+        var row = sections[0].Rows.Single();
+        Assert.Equal((rome, 1UL, 1UL), (row.Id, row.ProjectOpen, row.ProjectCompleted));
+    }
+
     [Fact]
     public void ChangeCarriesLists()
     {

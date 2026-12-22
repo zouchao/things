@@ -102,6 +102,10 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case tag(String)
     /// 「重复」列表（Quick Find 的 repeating，I4）：全部重复模板，按领域、项目分组，暂停的在最后。只读。
     case repeating
+    /// 「所有项目」（Quick Find 的 All Projects，K3）：项目按领域分组，以后的、已归档的折在后面。只读。
+    case allProjects
+    /// 「已归档项目」（Quick Find 的 Logged Projects，K3）：只有已关闭的项目。只读。
+    case loggedProjects
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -120,6 +124,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .heading(let id): "heading:\(id)"
         case .tag(let id): "tag:\(id)"
         case .repeating: "repeating"
+        case .allProjects: "all_projects"
+        case .loggedProjects: "logged_projects"
         }
     }
 
@@ -129,8 +135,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
             self = system
             return
         }
-        if key == "repeating" {
-            self = .repeating
+        if let list = [ViewID.repeating, .allProjects, .loggedProjects].first(where: { $0.description == key }) {
+            self = list
             return
         }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
@@ -147,14 +153,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .allProjects, .loggedProjects: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating: false
+        case .logbook, .trash, .tag, .repeating, .allProjects, .loggedProjects: false
         default: true
         }
     }
@@ -280,6 +286,10 @@ public struct TaskSection: Hashable, Sendable {
         case eveningGroup(ContainerKind, id: String, title: String)
         /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
         case paused
+        /// 「所有项目」里一个领域（nil 是不在领域里的）以后的项目，折在「显示另外 N 个以后的项目」后面（K3）。
+        case later(area: String?)
+        /// 「所有项目」最后的已归档项目，折在「显示已归档项目」后面（K3）。
+        case logged
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -307,6 +317,8 @@ public struct TaskSection: Hashable, Sendable {
         case .eveningGroup(.area, let id, _): "evening:area:\(id)"
         case .eveningGroup(.project, let id, _): "evening:project:\(id)"
         case .paused: "paused"
+        case .later(let area): "later:\(area ?? "")"
+        case .logged: "logged"
         }
     }
 }
@@ -342,7 +354,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating: return nil
+        case .upcoming, .logbook, .heading, .tag, .repeating, .allProjects, .loggedProjects: return nil
         }
     }
 }

@@ -118,10 +118,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onRequestCommand: ((String) -> Void)?
     /// 展开的卡片里正在新建（还没入库）的清单项插在哪一项后面；nil 是没有在新建。重载后单元格按它还原，换卡片时清掉。
     var checklistPending: String??
+    /// 「所有项目」里回车、双击一个项目（K3），分组的今天里点了领域、项目标题（K4）：窗口打开这个列表。
+    public var onOpenList: ((ViewID) -> Void)?
+    /// 项目分组标题的进度（K3）：每次重查时从侧边栏和这一页里的项目行取，标题的饼图用。
+    private var headerProgress: [String: ProjectProgress] = [:]
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
     public var onOpenTemplate: ((TaskID) -> Void)?
-    /// 分组的今天里点了领域、项目标题（K4）：打开那个列表。
-    public var onOpenList: ((ViewID) -> Void)?
     /// 模板规则菜单的「显示上一份」：在所属列表里选中这份副本（I4）。
     public var onRevealCopy: ((TaskID) -> Void)?
     /// 行菜单项能不能用（窗口按命令目录和焦点上下文算，和菜单栏一致）；没设时都能用。
@@ -259,6 +261,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         do {
             let (result, tagTitles) = try loadPage(currentView, store: store)
             tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            headerProgress = Self.progress(store: store, result: result)
             // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去。
             // 正在编辑标签时（H3）还回标签输入框，光标在末尾，下拉列表跟着新的标签走。
             let editingTags = tagEditingID != nil && tagEditingID == model.expandedID && isEditingInCard
@@ -371,7 +374,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let today = store?.today ?? LocalDay.today()
             cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
-                           isDropTarget: dropSection == item.section)
+                           isDropTarget: dropSection == item.section, progress: projectProgress(of: item.section))
             cell.onClick = Self.list(opening: item.section, in: currentView).map { list in { [weak self] in self?.onOpenList?(list) } }
             return cell
         }
@@ -439,6 +442,35 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         isEditingInCard && ((view.window?.firstResponder as? NSTextView)?.hasMarkedText() ?? false)
     }
 
+    /// 项目分组标题的饼图份额；别的分组 nil。
+    func projectProgress(of section: TaskSection.Kind) -> Double? {
+        let id: String
+        switch section {
+        case .container(.project, let pid, _), .eveningGroup(.project, let pid, _): id = pid
+        default: return nil
+        }
+        return (headerProgress[id] ?? ProjectProgress(open: 0, done: 0)).fraction
+    }
+
+    /// 侧边栏里的项目（随时的分组）加上这一页里的项目行（某天里休眠的项目）：同一个口径（不含已取消）。
+    private static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
+        let hasProjectGroups = result.sections.contains {
+            switch $0.kind {
+            case .container(.project, _, _), .eveningGroup(.project, _, _): true
+            default: false
+            }
+        }
+        var out: [String: ProjectProgress] = [:]
+        if hasProjectGroups, let side = try? store.sidebar() {
+            for p in side.projects { out[p.id] = ProjectProgress(open: p.openCount, done: p.doneCount) }
+        }
+        for row in result.rows { if let p = row.projectProgress { out[row.id] = p } }
+        return out
+    }
+
+    /// 只列项目的列表（所有项目、已归档项目，K3）：回车、双击打开项目，不展开卡片。
+    private var listsProjects: Bool { currentView == .allProjects || currentView == .loggedProjects }
+
     /// 双击或回车展开；再次触发时收起（ui-design.md §5.2）。
     @objc func toggleExpanded() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
@@ -446,6 +478,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 用户遇到的崩溃（Index out of range）就是这里。行号必须在当前模型的范围内。
         guard row >= 0, row < model.rows.count, model.rows[row].kind == .task else { return }
         let id = model.rows[row].id
+        if listsProjects {
+            onOpenList?(.project(id))
+            return
+        }
         if model.expandedID == id {
             collapseCard()
         } else {
@@ -454,7 +490,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     public func expandCard(_ id: TaskID) {
-        guard let row = model.rows.firstIndex(where: { $0.id == id }) else { return }
+        guard !listsProjects, let row = model.rows.firstIndex(where: { $0.id == id }) else { return }
         let previous = model.expandedID
         if let edit = model.expand(id) { submit(edit) }
         reloadCardChecklist()

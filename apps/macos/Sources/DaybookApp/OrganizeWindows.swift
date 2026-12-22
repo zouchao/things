@@ -531,7 +531,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
 /// 项目用进度饼图（和侧边栏同一个），标签等没有图标的视图只显示名字。
 @MainActor
 final class ListTitleView: NSView {
-    let icon = ListIconView(size: ListIcon.titleSize)
+    /// 内容区的颜色（K3）：领域是绿色立方体，项目是蓝色进度饼。
+    let icon = ListIconView(size: ListIcon.titleSize, place: .content)
     let pie = ProgressPie()
     let label = NSTextField(labelWithString: "")
     /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
@@ -559,6 +560,7 @@ final class ListTitleView: NSView {
         repeatIcon.image = ThingsSymbol.repeat.image(size: ListIcon.titleSize - 2)
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
+        pie.color = Theme.projectContent
         tagLabel.font = Theme.Font.meta
         tagLabel.textColor = Theme.fg2
         tagLabel.lineBreakMode = .byTruncatingTail

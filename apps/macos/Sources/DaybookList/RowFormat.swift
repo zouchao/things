@@ -34,6 +34,7 @@ public enum RowFormat {
         case .heading(_, let title): title
         case .container(_, _, let title), .eveningGroup(_, _, let title): title
         case .paused: L10n["section.paused"]
+        case .later, .logged: ""
         }
     }
 
