@@ -1,4 +1,4 @@
-//! 读系统时间的时钟（design.md §4.2）。核心只要「今天是哪个本地日」，所以这里只取本地日历日。
+//! 读系统时间的时钟（design.md §4.2）。核心要「今天是哪个本地日」和现在的本地时刻（K2：只有时间的 When 候选）。
 //! 每次都重新读时区，系统改时区后下一次调用就是新时区的今天；DayClock 由界面层的
 //! TimeZoneChanged 事件触发重算。
 
@@ -10,9 +10,24 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn today(&self) -> String {
-        let (year, month, day) = local_date(now_secs());
+        let (year, month, day, _, _) = local_time(now_secs());
         format!("{year:04}-{month:02}-{day:02}")
     }
+
+    fn now(&self) -> Option<String> {
+        let (_, _, _, hour, minute) = local_time(now_secs());
+        Some(format!("{hour:02}:{minute:02}"))
+    }
+}
+
+/// `HH:MM`（00:00–23:59）→ (时, 分)。
+pub(crate) fn parse_hhmm(s: &str) -> Option<(u32, u32)> {
+    let (h, m) = s.split_once(':')?;
+    if h.len() != 2 || m.len() != 2 {
+        return None;
+    }
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
 }
 
 fn now_secs() -> i64 {
@@ -22,8 +37,9 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// 本地的年、月、日、时、分。
 #[cfg(unix)]
-fn local_date(secs: i64) -> (i32, u32, u32) {
+fn local_time(secs: i64) -> (i32, u32, u32, u32, u32) {
     // tzset 重新读取 TZ 和 /etc/localtime；localtime_r 不保证自己去读。
     extern "C" {
         fn tzset();
@@ -33,14 +49,24 @@ fn local_date(secs: i64) -> (i32, u32, u32) {
     unsafe {
         tzset();
         if libc::localtime_r(&t, &mut tm).is_null() {
-            return utc_date(secs);
+            return utc_time(secs);
         }
     }
-    (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
+    local_fields(&tm)
+}
+
+fn local_fields(tm: &libc::tm) -> (i32, u32, u32, u32, u32) {
+    (
+        tm.tm_year + 1900,
+        (tm.tm_mon + 1) as u32,
+        tm.tm_mday as u32,
+        tm.tm_hour as u32,
+        tm.tm_min as u32,
+    )
 }
 
 #[cfg(windows)]
-fn local_date(secs: i64) -> (i32, u32, u32) {
+fn local_time(secs: i64) -> (i32, u32, u32, u32, u32) {
     extern "C" {
         fn _tzset();
     }
@@ -49,10 +75,17 @@ fn local_date(secs: i64) -> (i32, u32, u32) {
     unsafe {
         _tzset();
         if libc::localtime_s(&mut tm, &t) != 0 {
-            return utc_date(secs);
+            return utc_time(secs);
         }
     }
-    (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
+    local_fields(&tm)
+}
+
+/// 取不到本地时间时退回 UTC。
+fn utc_time(secs: i64) -> (i32, u32, u32, u32, u32) {
+    let (y, m, d) = utc_date(secs);
+    let in_day = secs.rem_euclid(86_400);
+    (y, m, d, (in_day / 3600) as u32, (in_day % 3600 / 60) as u32)
 }
 
 /// 取不到本地时间时退回 UTC 日历日（Howard Hinnant 的 civil_from_days）。
@@ -83,6 +116,13 @@ impl Clock for HandleClock {
             HandleClock::Manual(c) => c.today(),
         }
     }
+
+    fn now(&self) -> Option<String> {
+        match self {
+            HandleClock::System => SystemClock.now(),
+            HandleClock::Manual(c) => c.now(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +134,22 @@ mod tests {
         assert_eq!(utc_date(0), (1970, 1, 1));
         assert_eq!(utc_date(1_797_552_000), (2026, 12, 18));
         assert_eq!(utc_date(951_782_400), (2000, 2, 29));
+    }
+
+    #[test]
+    fn utc_fallback_has_the_clock_time() {
+        assert_eq!(
+            utc_time(1_797_552_000 + 15 * 3600 + 7 * 60),
+            (2026, 12, 18, 15, 7)
+        );
+    }
+
+    #[test]
+    fn system_clock_knows_the_time_of_day() {
+        let now = SystemClock.now().unwrap();
+        assert!(parse_hhmm(&now).is_some(), "{now}");
+        assert_eq!(parse_hhmm("24:00"), None);
+        assert_eq!(parse_hhmm("9:00"), None);
     }
 
     #[test]

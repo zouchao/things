@@ -124,8 +124,17 @@ fn ambiguous_inputs_give_several_suggestions() {
         days(&when("tom 10")),
         ["2026-12-19 10:00", "2026-12-19 22:00"]
     );
-    // 一个数字：这个月（或下个月）的那一天，和 N 天后（Things 的「10」）。
-    assert_eq!(days(&when("10")), ["2027-01-10", "2026-12-28"]);
+    // 一个数字：这个月（或下个月）的那一天，和 N 天后（Things 的「10」）；后面是三天的 10 点（K2）。
+    assert_eq!(
+        days(&when("10")),
+        [
+            "2027-01-10",
+            "2026-12-28",
+            "2026-12-18 10:00",
+            "2026-12-19 10:00",
+            "2026-12-20 10:00"
+        ]
+    );
 }
 
 /// 边输入边给：前缀就有建议（「to」→ 今天、明天、今晚；「t」还有星期二、星期四）。
@@ -298,4 +307,132 @@ fn the_old_parsers_are_unchanged() {
     assert_eq!(p.when, Some(ParsedWhen::On("2026-12-25".into())));
     assert_eq!(p.title, "写周报");
     assert!(nlp_date::parse_when("wed jul", D).is_err());
+}
+
+fn at(text: &str, now: &str) -> Vec<DateCandidate> {
+    nlp_date::candidates_at(text, D, now, CandidateMode::When, false).unwrap()
+}
+
+/// K2：只有时间（「3pm」「15:00」「下午3点」「15点」）给三天：今天（那个时刻还没过）、明天、后天，都带提醒。
+/// 右边一列和别的建议一样（今天、明天写日期，后天写「2 天后」）：标签是今天、明天、日期。
+#[test]
+fn a_time_alone_offers_today_tomorrow_and_the_day_after() {
+    for text in ["3pm", "15:00", "下午3点", "15点", "3 pm", "at 3pm"] {
+        assert_eq!(
+            days(&at(text, "09:00")),
+            ["2026-12-18 15:00", "2026-12-19 15:00", "2026-12-20 15:00"],
+            "{text}"
+        );
+    }
+    let list = at("3pm", "09:00");
+    let labels: Vec<CandidateLabel> = list.iter().map(|c| c.label).collect();
+    assert_eq!(
+        labels,
+        [
+            CandidateLabel::Today,
+            CandidateLabel::Tomorrow,
+            CandidateLabel::Date
+        ]
+    );
+}
+
+/// 那个时刻今天已经过了（或正是现在）：不给今天，只有明天、后天。
+#[test]
+fn a_time_already_past_skips_today() {
+    assert_eq!(
+        days(&at("8am", "09:00")),
+        ["2026-12-19 08:00", "2026-12-20 08:00"]
+    );
+    assert_eq!(
+        days(&at("下午3点", "15:00")),
+        ["2026-12-19 15:00", "2026-12-20 15:00"]
+    );
+    assert_eq!(
+        days(&at("15:00", "14:59")),
+        ["2026-12-18 15:00", "2026-12-19 15:00", "2026-12-20 15:00"]
+    );
+    assert_eq!(at("3pm", "09:00")[0].label, CandidateLabel::Today);
+    assert_eq!(at("8am", "09:00")[0].label, CandidateLabel::Tomorrow);
+}
+
+/// 「15pm」不是合法的 12 小时制；Things 宽容地接受，这里也一样：13–23 点后面的 pm 不改意思，就是 15:00。
+/// 「15am」仍然不是时间。
+#[test]
+fn fifteen_pm_is_fifteen_hundred() {
+    assert_eq!(days(&at("15pm", "09:00")), days(&at("15:00", "09:00")));
+    assert_eq!(first("tom 15pm"), "2026-12-19 15:00");
+    assert!(at("15am", "09:00").is_empty());
+    let p = nlp_date::parse("开会 15pm", D).unwrap();
+    assert_eq!(p.reminder_time.as_deref(), Some("15:00"));
+    assert_eq!(p.title, "开会");
+}
+
+/// 单独一个数字：先是日子（这个月的那一天、N 天后），后面是钟点。没说上下午的 1–11 点，
+/// 今天上午已过就给今天晚上的那个点，明天、后天按上午。
+#[test]
+fn a_bare_number_also_reads_as_a_time() {
+    assert_eq!(
+        days(&at("9", "08:00")),
+        [
+            "2027-01-09",
+            "2026-12-27",
+            "2026-12-18 09:00",
+            "2026-12-19 09:00",
+            "2026-12-20 09:00"
+        ]
+    );
+    assert_eq!(
+        days(&at("9", "09:00")),
+        [
+            "2027-01-09",
+            "2026-12-27",
+            "2026-12-18 21:00",
+            "2026-12-19 09:00",
+            "2026-12-20 09:00"
+        ]
+    );
+    // 「9点」也一样；「上午9点」说了上午，今天过了就是明天。
+    assert_eq!(days(&at("9点", "10:00"))[0], "2026-12-18 21:00");
+    assert_eq!(
+        days(&at("上午9点", "10:00")),
+        ["2026-12-19 09:00", "2026-12-20 09:00"]
+    );
+    // 晚上 10 点以后连晚上的点也过了。
+    assert_eq!(
+        days(&at("9", "22:00"))[2..],
+        ["2026-12-19 09:00", "2026-12-20 09:00"]
+    );
+}
+
+/// 截止日没有提醒：只有时间时给三天（今天是否还来得及不影响截止日），时间丢掉并标明。
+#[test]
+fn a_time_alone_in_a_deadline_gives_days_without_time() {
+    let d = nlp_date::candidates_at("3pm", D, "16:00", CandidateMode::Deadline, false).unwrap();
+    assert_eq!(days(&d), ["2026-12-19", "2026-12-20"]);
+    assert!(d.iter().all(|c| c.time_ignored));
+}
+
+/// 不知道现在几点（旧的 `candidates`）：今天总在。
+#[test]
+fn without_a_clock_time_today_is_kept() {
+    assert_eq!(
+        days(&when("8am")),
+        ["2026-12-18 08:00", "2026-12-19 08:00", "2026-12-20 08:00"]
+    );
+}
+
+/// 时间候选的规范文字也交给 Jump Start（同一个日子和提醒，一次撤销）。
+#[test]
+fn time_candidates_round_trip_through_jump_start() {
+    for text in ["3pm", "15pm", "15:00", "下午3点", "15点", "9", "8am"] {
+        for c in at(text, "09:00") {
+            let (w, t) = nlp_date::parse_when(&c.text, D).unwrap();
+            assert_eq!(
+                (w, t),
+                (c.when.clone(), c.time.clone()),
+                "{text} → `{}`",
+                c.text
+            );
+        }
+    }
 }

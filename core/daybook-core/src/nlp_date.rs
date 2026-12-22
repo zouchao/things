@@ -14,7 +14,9 @@ mod common;
 mod en;
 mod zh;
 
-pub use candidates::{candidates, CandidateLabel, CandidateMode, DateCandidate, OffsetUnit};
+pub use candidates::{
+    candidates, candidates_at, CandidateLabel, CandidateMode, DateCandidate, OffsetUnit,
+};
 
 use crate::date::Day;
 use crate::CoreError;
@@ -64,7 +66,7 @@ pub(crate) enum Token {
         minute: i64,
         bare: bool,
     },
-    /// 写法完整但数值不可能（"13 月"、"13pm"）。
+    /// 写法完整但数值不可能（"13 月"、"13am"）。
     Invalid,
 }
 
