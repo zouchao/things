@@ -47,6 +47,25 @@ final class TaskTableView: NSTableView {
         owner?.collapseCard()
     }
 
+    /// 打开的卡片里的清单行（L1）：按下交给这一行（把手自己跟踪拖动排序、复选框、文字），
+    /// 表格不把它当成选中或拖动整行的开始。
+    override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        if let view = responder as? NSView, view.enclosingChecklistRow != nil { return true }
+        return super.validateProposedFirstResponder(responder, for: event)
+    }
+
+    override func canDragRows(with rowIndexes: IndexSet, at mouseDownPoint: NSPoint) -> Bool {
+        if let hit = hitTestSubviews(mouseDownPoint), hit.enclosingChecklistRow != nil { return false }
+        return super.canDragRows(with: rowIndexes, at: mouseDownPoint)
+    }
+
+    /// 表格坐标里的点落在哪个子视图上（NSTableView 自己的 hitTest 返回表格）。
+    private func hitTestSubviews(_ point: NSPoint) -> NSView? {
+        let row = row(at: point)
+        guard row >= 0, let rowView = rowView(atRow: row, makeIfNecessary: false) else { return nil }
+        return rowView.hitTest(rowView.superview.map { convert(point, to: $0) } ?? point)
+    }
+
     /// 右键、⌃-点按一行（I2）：先选中它（点在已选中的多行里就保留多选），再弹出 Things 的行菜单。
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = self.row(at: convert(event.locationInWindow, from: nil))
