@@ -960,7 +960,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             row.box.isEnabled = !isTemplateRow
             row.box.toolTip = isTemplateRow ? L10n["repeat.template_checklist"] : nil
             row.box.setAccessibilityLabel(item.title)
-            if row.field.currentEditor() == nil { row.field.attributedStringValue = checklistText(item) }
+            styleChecklistItem(row.field, item)
         }
         layoutChecklist()
     }
@@ -1146,11 +1146,17 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         onChecklistMove?(id, after, before)
     }
 
-    /// 勾掉的项：`--text-completed` + 删除线（和任务一样，§5.1）。
-    private func checklistText(_ item: ChecklistItem) -> NSAttributedString {
-        var attributes: [NSAttributedString.Key: Any] = [.font: Theme.Font.meta, .foregroundColor: item.isDone ? Theme.textCompleted : Theme.fg]
-        if item.isDone { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-        return NSAttributedString(string: item.title, attributes: attributes)
+    /// 勾掉的项：`--text-completed`，没有删除线（Things 的 checklist-done-mac.png）。颜色放在输入框的 textColor 上：
+    /// 点进去编辑时编辑器沿用它，离开编辑时 AppKit 用它重画文字，不会变回黑色。
+    private func styleChecklistItem(_ field: NSTextField, _ item: ChecklistItem) {
+        let color = item.isDone ? Theme.textCompleted : Theme.fg
+        field.textColor = color
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.textColor = color
+            editor.typingAttributes[.foregroundColor] = color
+        } else {
+            field.stringValue = item.title
+        }
     }
 
     private func styleChecklistField(_ field: NSTextField) {

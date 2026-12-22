@@ -68,7 +68,6 @@ final class ChecklistDesignTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(box.height, 24)
             let field = row.field.convert(row.field.bounds, to: cell)
             XCTAssertEqual(box.midY, field.midY, accuracy: 1, "checkbox centred on its text line")
-            if i == 1 { continue }  // 划掉的项：删除线比字形的墨早一点
             let x = try XCTUnwrap(inkX(row.field, in: cell), "item \(i) drawn")
             XCTAssertGreaterThan(x, circle.maxX + 4, "item \(i): text right after the circle")
             XCTAssertLessThan(x, circle.maxX + 12, "item \(i): and not far from it")
@@ -97,17 +96,6 @@ final class ChecklistDesignTests: XCTestCase {
         XCTAssertEqual(done.accessibilityValue() as? Int, 1)
         XCTAssertFalse(open.isOn)
         XCTAssertTrue(done.isOn)
-    }
-
-    func testDoneItemsAreStruckThroughInTheCompletedColour() throws {
-        let (_, _, cell) = try expandedCard()
-        let done = cell.checklistRows[1].field.attributedStringValue
-        XCTAssertEqual(done.string, "清点鞋")
-        XCTAssertEqual(done.attribute(.strikethroughStyle, at: 0, effectiveRange: nil) as? Int, NSUnderlineStyle.single.rawValue)
-        XCTAssertEqual(done.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, Theme.textCompleted)
-        let open = cell.checklistRows[0].field.attributedStringValue
-        XCTAssertNil(open.attribute(.strikethroughStyle, at: 0, effectiveRange: nil))
-        XCTAssertEqual(open.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, Theme.fg)
     }
 
     // MARK: 画出来的样子
@@ -139,7 +127,8 @@ final class ChecklistDesignTests: XCTestCase {
         XCTAssertLessThan(d, 0.12, "\(note): \(a) vs \(b)", file: file, line: line)
     }
 
-    func testOpenIsAnAccentRingAndDoneIsAFilledAccentCircleWithAWhiteCheckInLightAndDark() {
+    /// L1（checklist-done-mac.png）：没勾的是强调色圆环；勾掉的只有一个灰色的 ✓，没有圆、没有填充。
+    func testOpenIsAnAccentRingAndDoneIsAGreyCheckWithoutACircleInLightAndDark() {
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let box = ChecklistCheckbox()
             box.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
@@ -156,28 +145,30 @@ final class ChecklistDesignTests: XCTestCase {
 
             box.isOn = true
             rep = render(box, appearance)
-            // 圆内、勾的左上方（离圆环和勾都远）
-            let inside = NSPoint(x: circle.midX - 2.5, y: circle.midY + 3)
-            let fill = pixel(rep, inside, in: box)
-            XCTAssertGreaterThan(fill.alphaComponent, 0.9, "\(appearance) filled, not a ring")
-            assertClose(fill, accent, "\(appearance) filled")
-            // 勾里有白色像素
-            var white = false
-            for x in stride(from: circle.minX + 3, to: circle.maxX - 3, by: 0.5) {
-                for y in stride(from: circle.minY + 3, to: circle.maxY - 3, by: 0.5) {
+            // 没有圆环（左右边缘）、没有填充（勾的左上方）
+            for (name, p) in [("top of the ring", NSPoint(x: circle.midX, y: circle.minY + 0.75)),
+                              ("bottom of the ring", NSPoint(x: circle.midX, y: circle.maxY - 0.75)),
+                              ("inside", NSPoint(x: circle.midX - 2.5, y: circle.midY + (box.isFlipped ? -3 : 3)))] {
+                XCTAssertLessThan(pixel(rep, p, in: box).alphaComponent, 0.15, "\(appearance) \(name): no circle")
+            }
+            // 勾的颜色是完成色（灰），不是强调色
+            let grey = resolved(Theme.textCompleted, appearance)
+            var ink: [NSColor] = []
+            for x in stride(from: circle.minX, to: circle.maxX, by: 0.5) {
+                for y in stride(from: circle.minY, to: circle.maxY, by: 0.5) {
                     let c = pixel(rep, NSPoint(x: x, y: y), in: box)
-                    if c.alphaComponent > 0.9, c.redComponent > 0.9, c.greenComponent > 0.9, c.blueComponent > 0.9 { white = true }
+                    if c.alphaComponent > 0.9 { ink.append(c) }
                 }
             }
-            XCTAssertTrue(white, "\(appearance) white check mark")
+            XCTAssertGreaterThan(ink.count, 10, "\(appearance) a check is drawn")
+            for c in ink.prefix(5) { assertClose(c, grey, "\(appearance) grey check") }
         }
     }
 
     func testTheCheckboxFollowsAnAppearanceChange() {
         let box = ChecklistCheckbox()
         box.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
-        box.isOn = true
-        let point = NSPoint(x: box.circleRect.midX - 2.5, y: box.circleRect.midY + 3)
+        let point = NSPoint(x: box.circleRect.minX + 0.75, y: box.circleRect.midY)
         let light = pixel(render(box, .aqua), point, in: box)
         let dark = pixel(render(box, .darkAqua), point, in: box)
         assertClose(light, resolved(Theme.accent, .aqua), "light")

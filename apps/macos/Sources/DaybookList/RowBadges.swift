@@ -278,6 +278,9 @@ final class ChecklistDragHandle: NSImageView {
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 
+    /// 窗口不在前台时按住把手也直接开始拖（不先吃掉一下去激活窗口）。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         NSCursor.closedHand.push()
         defer { NSCursor.pop() }
