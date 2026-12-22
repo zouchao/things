@@ -23,10 +23,6 @@ final class NewTaskUserPathTests: XCTestCase {
         super.tearDown()
     }
 
-    private func spin(_ seconds: TimeInterval = 0.4) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-    }
-
     private func key(_ window: NSWindow, code: UInt16, chars: String) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -66,12 +62,13 @@ final class NewTaskUserPathTests: XCTestCase {
 
         for (i, title) in ["aaa", "bbb", "ccc"].enumerated() {
             main.handler.perform("todo.create")   // 底部 +
-            spin(0.1)
+            RunLoopWait.rowsSettled(table)         // 展开动画走完
             for ch in title { key(window, code: 0, chars: String(ch)) }
-            spin()                                 // 停顿：自动保存入库
+            // 停顿：等自动保存入库（不固定睡，存进去就继续）
+            RunLoopWait.until { (try? store.query(.inbox))?.sections.flatMap(\.rows).contains { $0.title == title } ?? false }
             for ch in title { key(window, code: 0, chars: String(ch)) }
             if i == 1 { key(window, code: 36, chars: "\r") } else { click(window, at: sidebarPoint) }
-            spin()                                 // 等收起动画走完
+            RunLoopWait.rowsSettled(table)         // 等收起动画走完
 
             let rows = main.list.modelForApp.rows
             for r in rows.indices where rows[r].id != main.list.modelForApp.expandedID {

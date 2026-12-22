@@ -121,8 +121,8 @@ final class TagEditorTests: XCTestCase {
         try store.editTags([ids[0]], add: [home], remove: [])
         main.list.expandCard(ids[0])
         main.window?.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         let table = try XCTUnwrap(main.list.tableForFocus as? NSTableView)
+        RunLoopWait.rowsSettled(table)
         func card() throws -> TaskCellView {
             let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == ids[0] })
             let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)

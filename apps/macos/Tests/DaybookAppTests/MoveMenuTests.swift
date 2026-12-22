@@ -115,7 +115,7 @@ final class MoveMenuTests: XCTestCase {
         main.list.movedOutDuration = .milliseconds(50)
         main.list.move([a], toTarget: .project(p))
         XCTAssertNotNil(main.list.movedOutTitle)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoopWait.until { main.list.movedOutTitle == nil }
         XCTAssertNil(main.list.movedOutTitle, "it goes away by itself after a few seconds")
 
         let x = try store.create(title: "x", notes: "", in: .project(p), after: nil)
@@ -177,7 +177,7 @@ final class MoveMenuTests: XCTestCase {
         let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
         let main = open(store, .inbox)
         main.list.expandCard(a)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        RunLoopWait.until { main.focusContext.isTextEditing }
         XCTAssertTrue(main.focusContext.isTextEditing, "the caret is in the card's title")
         XCTAssertEqual(shiftCommandM(main), .perform("todo.move", layer: .list))
         main.handler.perform("todo.move")

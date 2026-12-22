@@ -102,7 +102,7 @@ final class CardTagFieldTests: XCTestCase {
     private func click(_ view: NSView, in f: Fixture) throws {
         // 展开的行高动画（0.18 秒）跑完，行视图才有卡片那么高；之前点下去会被行视图裁掉。
         // 锁屏时动画不跑，行视图停在折叠的高度：重载一次，表格直接按模型取行高（H1 的截图探针一样）。
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        RunLoopWait.rowsSettled(f.table, timeout: 0.4)
         if let cell = view.enclosingTableCell, let rowView = cell.superview, rowView.frame.height < cell.frame.height - 0.5 {
             f.table.reloadData()
             f.window.layoutIfNeeded()
