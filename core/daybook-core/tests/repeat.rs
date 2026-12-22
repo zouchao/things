@@ -1252,7 +1252,10 @@ fn copies_take_the_reminder_from_the_template_and_edits_apply_to_later_copies() 
     );
     let first = wake(&core, &clock, "2026-12-21");
     assert_eq!(first.len(), 1);
-    assert_eq!(row(&core, &first[0]).reminder_time.as_deref(), Some("08:30"));
+    assert_eq!(
+        row(&core, &first[0]).reminder_time.as_deref(),
+        Some("08:30")
+    );
     run(
         &core,
         Command::EditRepeat {
@@ -1290,5 +1293,8 @@ fn a_copy_cannot_be_made_to_repeat() {
         ),
         ErrorCode::InvalidArgument
     );
-    assert_eq!(row(&core, &copy.id).repeat.as_ref().unwrap().kind, RepeatKind::Copy);
+    assert_eq!(
+        row(&core, &copy.id).repeat.as_ref().unwrap().kind,
+        RepeatKind::Copy
+    );
 }
