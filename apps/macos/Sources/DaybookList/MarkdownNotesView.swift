@@ -10,8 +10,10 @@ import DaybookCommands
 
 public class MarkdownNotesView: NSTextView, TextShortcutHandling {
     public var onCommandReturn: (() -> Void)?
-    /// 粘贴带列表符号的多行文本时转为清单项（ui-design §5.19），返回 true 表示已处理。
+    /// 粘贴带列表符号的多行文本时转为清单项（ui-design §5.19），返回 true 表示已处理。代码块里不转。
     public var onPaste: ((String) -> Bool)?
+    /// 粘贴读的剪贴板（测试换成私有的）。
+    public var pasteboard = NSPasteboard.general
     /// 空的时候显示的灰色提示（Things 的「Notes」）。
     public var placeholderText = "" { didSet { needsDisplay = true } }
     /// 渲染的基础字体和颜色。
@@ -32,9 +34,22 @@ public class MarkdownNotesView: NSTextView, TextShortcutHandling {
     }
 
     public override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
+        let storage = NSTextStorage()
+        let layout = MarkdownLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: frameRect.width, height: .greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        ownedStorage = storage
+        super.init(frame: frameRect, textContainer: container)
+        // 和 init(frame:) 自己建的一样能长高（这个初始化方法把最大尺寸定成初始框）
+        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         setUp()
     }
+
+    /// TextKit 1 的一套，排版器换成画整块代码底的 MarkdownLayoutManager（K1）。自己建的文本视图不持有
+    /// 文字存储（存储持有排版器、排版器持有容器），所以这里留着它。
+    private var ownedStorage: NSTextStorage?
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -147,9 +162,15 @@ public class MarkdownNotesView: NSTextView, TextShortcutHandling {
         super.insertText(string, replacementRange: replacementRange)
     }
 
+    /// 代码里粘贴的是代码：不转清单项，引号、破折号原样（Things）。备注是纯文本：插入剪贴板的文字，撤销是一步。
     public override func paste(_ sender: Any?) {
-        if let text = NSPasteboard.general.string(forType: .string), onPaste?(text) == true { return }
-        super.paste(sender)
+        guard let text = pasteboard.string(forType: .string) else { return }
+        if !MarkdownStyler.isInCode(string, at: selectedRange().location), onPaste?(text) == true { return }
+        let range = selectedRange()
+        guard shouldChangeText(in: range, replacementString: text) else { return }
+        textStorage?.replaceCharacters(in: range, with: text)
+        setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
+        didChangeText()
     }
 
     public override func keyDown(with event: NSEvent) {
@@ -222,7 +243,7 @@ public class MarkdownNotesView: NSTextView, TextShortcutHandling {
     public static func height(of text: String, width: CGFloat, style: MarkdownStyle) -> CGFloat {
         guard !text.isEmpty, width > 0 else { return 0 }
         let storage = NSTextStorage(attributedString: MarkdownStyler.attributed(text, style: style))
-        let layout = NSLayoutManager()
+        let layout = MarkdownLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0

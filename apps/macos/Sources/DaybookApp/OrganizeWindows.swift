@@ -589,10 +589,68 @@ final class ListTitleView: NSView {
     @objc private func showMore() { onMore?(more) }
 }
 
-/// 列表标题下方的一行：Slim Mode 的 ▾、标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
+/// Slim Mode（侧边栏收起）时窗口标题栏正中的「列表名 ⌃⌄」（K1，Things：文章 3238254 的视频）：灰色小字，
+/// 悬停时浅灰圆角底，点它打开导航弹窗。侧边栏看得见时不显示。挂在标题栏所在的视图上，点击不会变成拖窗口。
+@MainActor
+final class SlimTitleButton: NSButton {
+    private(set) var isHovered = false { didSet { updateLayer() } }
+    private var tracking: NSTrackingArea?
+
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        wantsLayer = true
+        imagePosition = .imageTrailing
+        imageHugsTitle = true
+        image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
+        contentTintColor = Theme.fg2
+        setAccessibilityRole(.popUpButton)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func update(title: String) {
+        self.title = title
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Theme.fg2,
+        ])
+        setAccessibilityLabel(title)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let size = super.intrinsicContentSize
+        return NSSize(width: size.width + 14, height: 22)
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        var color = NSColor.clear.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = (isHovered ? Theme.sidebarSelection : .clear).cgColor }
+        layer?.backgroundColor = color
+        layer?.cornerRadius = 5
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+}
+
+/// 列表标题下方的一行：标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
 @MainActor
 final class ListHeaderBar: NSView {
-    var onNavigate: (() -> Void)?
     var onFilter: ((String?) -> Void)?
     var onToggleLater: (() -> Void)?
     var onRestoreHeading: ((String) -> Void)?
@@ -626,7 +684,7 @@ final class ListHeaderBar: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func update(header: ListHeader, title: String, slim: Bool, isTrash: Bool, tagNames: [String: String]) {
+    func update(header: ListHeader, isTrash: Bool, tagNames: [String: String]) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buttons = []
         var hasTags = false
@@ -638,8 +696,6 @@ final class ListHeaderBar: NSView {
             stack.addArrangedSubview(b)
             buttons.append(b)
         }
-        // Slim Mode：侧边栏收起时，列表标题右侧的 ▾ 打开导航弹窗（§5.17）。
-        if slim { button("\(title) ▾") { [weak self] in self?.onNavigate?() } }
         if !header.tags.isEmpty {
             tagBar.update(tags: header.tags, selected: header.selectedTag)
             stack.addArrangedSubview(tagBar)
