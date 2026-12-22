@@ -48,6 +48,28 @@ public enum MarkdownStyler {
         return out
     }
 
+    /// 每个代码块的整个范围：从开头的 ``` 到结尾的 ```（含中间的换行），没关上的到全文末尾。
+    /// 编辑器按它画一整块圆角底（K1，Things）。
+    public static func codeBlocks(in text: String) -> [NSRange] {
+        var out: [NSRange] = []
+        var start: Int?
+        let ns = text as NSString
+        for line in lines(ns) {
+            guard ns.substring(with: line).trimmingCharacters(in: .whitespaces).hasPrefix("```") else { continue }
+            if let s = start {
+                out.append(NSRange(location: s, length: line.upperBound - s))
+                start = nil
+            } else {
+                start = line.location
+            }
+        }
+        if let s = start { out.append(NSRange(location: s, length: ns.length - s)) }
+        return out
+    }
+
+    /// 代码块的范围带这个属性（值是 true）；底色由 MarkdownLayoutManager 按整块画，不是 `.backgroundColor`。
+    public static let codeBlockKey = NSAttributedString.Key("daybook.codeBlock")
+
     /// `at` 处的字在代码里（行内代码或代码块）：智能引号、破折号在那里关掉（Things 一样）。
     public static func isInCode(_ text: String, at location: Int) -> Bool {
         runs(in: text).contains { run in
@@ -184,7 +206,7 @@ public enum MarkdownStyler {
         storage.beginEditing()
         defer { storage.endEditing() }
         func set(_ attrs: [NSAttributedString.Key: Any], _ range: NSRange) { storage.addAttributes(attrs, range: range) }
-        for key in [NSAttributedString.Key.link, .backgroundColor, .strikethroughStyle] {
+        for key in [NSAttributedString.Key.link, .backgroundColor, .strikethroughStyle, codeBlockKey] {
             storage.removeAttribute(key, range: whole)
         }
         set(style.base, whole)
@@ -220,9 +242,13 @@ public enum MarkdownStyler {
                 set([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: Theme.markdownSyntax], r)
             case .quote: set([.foregroundColor: Theme.markdownQuote], r)
             case .listMarker: set([.foregroundColor: Theme.markdownSyntax], r)
-            case .code, .codeBlock:
+            case .code:
                 mono.append(r)
                 set([.backgroundColor: Theme.markdownCode], r)
+            case .codeBlock:
+                // 整块的底由排版器画；这里只让字在底里缩进一点
+                mono.append(r)
+                set([.paragraphStyle: style.codeBlock], r)
             case .rule: break // 整行都是语法字符，已经变淡
             case .link(let target):
                 let url = URL(string: target.contains(":") ? target : "https://\(target)")
@@ -230,6 +256,7 @@ public enum MarkdownStyler {
             case .syntax: set([.foregroundColor: Theme.markdownSyntax], r)
             }
         }
+        for block in codeBlocks(in: text) { set([codeBlockKey: true], block) }
         // 字体最后合成：字号（标题）+ 粗斜体 + 等宽（代码），各自叠加
         let base = style.font
         var i = 0
@@ -292,6 +319,15 @@ public struct MarkdownStyle {
                          size: size) ?? f
         }
         return f
+    }
+
+    /// 代码块里的行：左右各缩进一点，字不贴着底的边（Things）。
+    var codeBlock: NSParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.firstLineHeadIndent = MarkdownLayoutManager.blockInset
+        p.headIndent = MarkdownLayoutManager.blockInset
+        p.tailIndent = -MarkdownLayoutManager.blockInset
+        return p
     }
 
     /// 折行和列表符号后面的文字对齐。
