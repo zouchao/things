@@ -4,7 +4,7 @@
 //   菜单 显示 ▸ 显示边栏 随时找回）。以前四套机制同时决定尺寸、互相打架，窗口总以最小尺寸打开、侧边栏丢失；
 // - 主列表最大 720 居中，但不限制窗口本身能拉多宽；
 // - 点到列表外（侧边栏、工具栏、空白处）时收起卡片并提交（B3 §7 第 8 条）；
-// - 弹窗：快速查找、移动、Jump Start（M1 简化版）、确认框。
+// - 弹窗：快速查找、移动、确认框；收起的行上的 Jump Start、截止日是没有箭头的面板（J3，DatePanel）。
 
 import AppKit
 import DaybookCommands
@@ -240,6 +240,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public var currentView: ViewID { list.currentView ?? .today }
 
     public func show(_ view: ViewID) {
+        // 换列表时日期面板挂着的那一行不在了（J3）。
+        if popoverKind == .jumpStart || popoverKind == .deadline { closePopover() }
         sidebar.select(view)
         if list.currentView != view { list.show(view) }
         window?.makeFirstResponder(list.tableForFocus)
@@ -623,7 +625,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public func showSearchResults(_ query: String) {
         let results = (try? store.fullSearch(query)) ?? []
         closePopover()
-        let page = SearchResultsController(model: SearchPageModel(query: query, results: results, localizer: localizer),
+        let model = SearchPageModel(query: query, results: results, localizer: localizer, today: store.today,
+                                    task: { [store] in try? store.task($0) })
+        let page = SearchResultsController(model: model,
                                            localizer: localizer) { [weak self] hit in
             self?.closePopover()
             self?.open(hit)
@@ -813,19 +817,28 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     private func present(_ controller: NSViewController, kind: PopoverKind, size: NSSize, anchor fixed: PopoverAnchor? = nil) {
         closePopover()
+        let anchor = fixed ?? popoverAnchor(for: kind)
+        lastPopoverAnchor = anchor
+        // 收起的行上的 Jump Start、截止日（J3，Things）：没有箭头的深色小面板，挂在行的正下方。
+        if kind == .jumpStart || kind == .deadline, let window {
+            let underRow = anchor.view === list.tableForFocus
+            datePanel.show(controller, in: window, underRow: underRow) { [weak view = anchor.view] in
+                guard let view, let window = view.window else { return nil }
+                return window.convertToScreen(view.convert(anchor.rect, to: nil))
+            }
+            datePanel.onResignKey = { [weak self] in self?.closePopover() }
+            popoverKind = kind
+            return
+        }
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = controller
         popover.contentSize = size
-        // Jump Start、截止日在 Things 里是深色的（浅色外观下也是，I3）。
-        if kind == .jumpStart || kind == .deadline { popover.appearance = NSAppearance(named: .darkAqua) }
         popover.delegate = PopoverCloser.shared
         PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
             if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
         }
-        let anchor = fixed ?? popoverAnchor(for: kind)
         popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
-        lastPopoverAnchor = anchor
         self.popover = popover
         popoverKind = kind
     }
@@ -863,11 +876,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private func closePopover() {
         popover?.close()
         popover = nil
+        datePanel.hide()
         popoverKind = nil
     }
 
+    /// 收起的行上的日期面板（J3）。
+    private let datePanel = DatePanel()
+
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
-    var popoverControllerForTesting: NSViewController? { popover?.contentViewController }
+    var datePanelForTesting: NSPanel? { datePanel.controller == nil ? nil : datePanel }
+    var popoverControllerForTesting: NSViewController? { popover?.contentViewController ?? datePanel.controller }
     var tagEditorForTesting: TagEditorController? { popover?.contentViewController as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）
