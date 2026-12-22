@@ -33,30 +33,6 @@ public struct TaskListView: NSViewControllerRepresentable {
     }
 }
 
-/// 在 SwiftUI 里使用的、接数据源的任务列表。
-public struct StoreTaskListView: NSViewControllerRepresentable {
-    let store: TaskStore
-    let view: ViewID
-    var onRequestMove: ([TaskID]) -> Void
-
-    public init(store: TaskStore, view: ViewID, onRequestMove: @escaping ([TaskID]) -> Void = { _ in }) {
-        self.store = store
-        self.view = view
-        self.onRequestMove = onRequestMove
-    }
-
-    public func makeNSViewController(context: Context) -> TaskListController {
-        let controller = TaskListController(store: store, view: view)
-        controller.onRequestMove = onRequestMove
-        return controller
-    }
-
-    public func updateNSViewController(_ controller: TaskListController, context: Context) {
-        controller.onRequestMove = onRequestMove
-        if controller.currentView != view { controller.show(view) }
-    }
-}
-
 /// 列表用的 NSTableView。快捷键不在这里处理：主菜单的 CommandRouter 按焦点上下文分派
 /// （ui-design §7 规则 1），再以命令 ID 调 `TaskListController.perform(commandID:)`，一个键只有一处处理。
 /// 路由器不认领的键（↑↓ 移动选中、Esc）照常走 AppKit 的响应链：Esc 是标准的 cancelOperation，收起卡片。
@@ -1443,11 +1419,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
 /// 卡片里弹窗可以挂的地方（E2）。只读卡片已有的视图，不改卡片本身。
 extension TaskCellView {
-    /// 右下角按命令 ID 标识的图标（when.jump_start、tags.edit、deadline.set）。有标签时标签图标藏起来，入口是标签行。
-    func iconButton(_ command: String) -> NSButton? {
-        [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton].first { $0.identifier?.rawValue == command }
-    }
-
     /// 从键盘或菜单对打开的卡片发命令：日期类挂在日期行上（还没有日期时挂在日历图标上），其余挂在各自的图标上。
     func anchorView(for command: String) -> NSView? {
         let when: NSView = whenRow.isHidden ? addWhenButton : whenRow

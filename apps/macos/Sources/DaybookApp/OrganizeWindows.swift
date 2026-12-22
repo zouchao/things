@@ -518,11 +518,6 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         guard model.rows.indices.contains(table.clickedRow) else { return }
         onOpen(model.rows[table.clickedRow].result)
     }
-
-    func openSelected() {
-        guard model.rows.indices.contains(table.selectedRow) else { return }
-        onOpen(model.rows[table.selectedRow].result)
-    }
 }
 
 // MARK: - 列表头部

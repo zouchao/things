@@ -57,8 +57,6 @@ struct TagSuggestions: Equatable {
         }
         highlighted = min(max(current + delta, 0), items.count - 1)
     }
-
-    var highlightedItem: Item? { highlighted.map { items[$0] } }
 }
 
 /// 卡片里的标签胶囊（Things：实心浅绿底、深绿字）；选中时蓝底白字（tags-remove-mac-frames.jpg）。
