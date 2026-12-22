@@ -21,6 +21,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public var onCommand: ((String) -> Void)?
     /// 领域行右键菜单的「标签…」（K4）：窗口打开标签编辑器。
     public var onEditAreaTags: ((String) -> Void)?
+    /// 领域行右键菜单的「重命名」「删除领域…」（L2）：窗口打开领域、开始编辑标题，或确认后删除。
+    public var onRenameArea: ((String) -> Void)?
+    public var onDeleteArea: ((String) -> Void)?
     public private(set) var selectedView: ViewID = .inbox
 
     /// Things：组内一行约 21pt；组之间的空行。
@@ -243,19 +246,30 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     // MARK: 右键菜单
 
-    /// 领域行的右键菜单（K4）：标签…。别的行没有菜单。
+    /// 领域行的右键菜单（K4、L2）：标签…、重命名、删除领域…（和领域标题的 ··· 一样）。别的行没有菜单。
     func contextMenu(forRow row: Int) -> NSMenu? {
         guard model.rows.indices.contains(row), case .area(let area)? = model.rows[row].item?.view else { return nil }
         let menu = NSMenu()
-        let item = NSMenuItem(title: L10n["menu.row.tags"], action: #selector(editAreaTags(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = area
-        menu.addItem(item)
+        for (key, action) in [("menu.row.tags", #selector(editAreaTags(_:))), ("menu.area.rename", #selector(renameArea(_:))),
+                              ("menu.area.delete", #selector(deleteArea(_:)))] {
+            let item = NSMenuItem(title: L10n[key], action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = area
+            menu.addItem(item)
+        }
         return menu
     }
 
     @objc private func editAreaTags(_ sender: NSMenuItem) {
         if let area = sender.representedObject as? String { onEditAreaTags?(area) }
+    }
+
+    @objc private func renameArea(_ sender: NSMenuItem) {
+        if let area = sender.representedObject as? String { onRenameArea?(area) }
+    }
+
+    @objc private func deleteArea(_ sender: NSMenuItem) {
+        if let area = sender.representedObject as? String { onDeleteArea?(area) }
     }
 
     // MARK: 拖放
@@ -449,6 +463,7 @@ final class SidebarCellView: NSTableCellView {
         icon.isHidden = isProject
         pie.isHidden = !isProject
         pie.fraction = item.progress ?? 0
+        pie.isClosed = item.isClosed
         icon.icon = item.icon
         let due = item.dueCount ?? 0
         duePill.isHidden = due == 0

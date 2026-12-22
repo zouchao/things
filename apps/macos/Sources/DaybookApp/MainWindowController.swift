@@ -100,10 +100,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self.reminderBanner.show(nil)
         }
         list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
-        list.onConfirmRemaining = { [weak self] n in
-            guard let self else { return .none }
-            return OrganizeAlerts.confirmClose(remaining: n, localizer: self.localizer)
-        }
+        list.onConfirmRemaining = { [weak self] n in self?.confirmClose(remaining: n) ?? .none }
         list.onAskHeadingTitle = { [weak self] current in self?.askText(prompt: "command.heading.rename", value: current) }
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
         slimTitle.target = self
@@ -148,6 +145,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let self else { return }
             if case .area = self.currentView { self.showAreaMenu(from: button) } else { self.showProjectMenu(from: button) }
         }
+        titleView.onTogglePie = { [weak self] in self?.toggleProject() }
+        titleView.onRename = { [weak self] title in self?.renameCurrentList(title) }
         // 卡片右下角的日期、标签、截止日图标：和菜单、快捷键同一条命令。
         list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
@@ -172,6 +171,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
+        sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
+        sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
         _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
     }
@@ -350,7 +351,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds, edge: .minY) })
     }
 
-    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、删除项目。
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
     /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
     func showProjectMenu(from button: NSView) {
         guard let menu = projectMenu(from: button) else { return }
@@ -368,6 +369,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             (localizer["menu.row.deadline"], { [weak self] in self?.pickDeadline(for: [id]) }),
             (localizer["project.menu.move"], { [weak self] in self?.showMoveProject(id, from: button) }),
             (localizer["menu.row.repeat"], { [weak self] in self?.pickRepeat(for: id) }),
+            (localizer["menu.project.duplicate"], { [weak self] in self?.duplicateProject(id) }),
             (localizer["menu.project.delete"], { [weak self] in self?.deleteProject(id) }),
         ]
         for (i, (title, action)) in entries.enumerated() {
@@ -377,8 +379,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return menu
     }
 
-    /// 领域标题后面的 ···（K4，Things）：标签…。领域是长期的，没有完成和取消。
-    /// 领域的重命名、删除核心还没有命令，留给以后（K4 报告）。
+    /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…。领域是长期的，没有完成和取消。
     func showAreaMenu(from button: NSView) {
         guard let menu = areaMenu(from: button) else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
@@ -390,7 +391,64 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if let area { id = area } else if case .area(let a) = currentView { id = a } else { return nil }
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.editTags(for: [id]) })
+        menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
+        menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
         return menu
+    }
+
+    /// 「重命名」：打开这个领域，光标放进标题（和项目标题一样原地改）。
+    public func renameArea(_ id: String) {
+        if currentView != .area(id) { show(.area(id)) }
+        titleView.beginRenaming()
+    }
+
+    /// 删除领域（L2）：先确认里面有多少项进垃圾箱，取消什么都不改；删除后回到随时。一次撤销全部回来。
+    public func deleteArea(_ id: String) {
+        do {
+            let title = (try store.sidebar()).areas.first { $0.id == id }?.title ?? ""
+            let preview = try store.deletePreview([id])
+            guard confirmDeleteArea(title: title, items: preview.items) else { return }
+            try store.deleteArea(id)
+            if currentView == .area(id) { show(.anytime) }
+        } catch { report(error) }
+    }
+
+    private func confirmDeleteArea(title: String, items: Int) -> Bool {
+        if let confirmDeleteOverride { return confirmDeleteOverride(items, 0) }
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["alert.delete_area"], title)
+        alert.informativeText = String(format: localizer["alert.delete_area_info"], items)
+        alert.addButton(withTitle: localizer["command.todo.delete"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// 标题原地改名（L2）：领域走 area.rename，项目改自己的标题。
+    private func renameCurrentList(_ title: String) {
+        do {
+            switch currentView {
+            case .area(let id): try store.renameArea(id, to: title)
+            case .project(let id): try store.edit(id, title: title, notes: nil)
+            default: return
+            }
+        } catch { report(error) }
+        refreshHeader()
+    }
+
+    /// 项目标题前的圆环（L2，Things）：打开的项目走和复选框一样的完成（有未完成的任务先问），已完成的重开。
+    private func toggleProject() {
+        guard case .project(let id) = currentView, let row = try? store.task(id) else { return }
+        if row.status == .open {
+            handler.confirmClose([id], .completed)
+        } else {
+            do { try store.setStatus([id], .open) } catch { report(error) }
+        }
+        refreshHeader()
+    }
+
+    /// 「复制项目」（L2，Things 的模板做法）：打开副本。副本的日期照旧（模板在某天，副本也在某天）。
+    private func duplicateProject(_ id: String) {
+        do { show(.project(try store.duplicateProject(id))) } catch { report(error) }
     }
 
     /// 项目的「移动」：无领域和各个领域（Things 一样），当前领域打勾。
@@ -561,6 +619,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func confirmDelete(items: Int, headings: Int) -> Bool {
+        if let confirmDeleteOverride { return confirmDeleteOverride(items, headings) }
         let alert = NSAlert()
         alert.messageText = String(format: localizer["alert.delete_project"], items, headings)
         alert.addButton(withTitle: localizer["command.todo.delete"])
@@ -577,7 +636,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     // MARK: C3
 
     public func confirmClose(remaining: Int) -> RemainingChoice?? {
-        OrganizeAlerts.confirmClose(remaining: remaining, localizer: localizer)
+        if let confirmCloseOverride { return confirmCloseOverride(remaining) }
+        return OrganizeAlerts.confirmClose(remaining: remaining, localizer: localizer)
     }
 
     public func confirmEmptyTrash(items: Int, headings: Int) -> Bool {
@@ -706,7 +766,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     func refreshHeader() {
         let title = currentTitle
-        titleView.update(view: currentView, title: title, progress: currentProgress, tags: currentListTags)
+        titleView.update(view: currentView, title: title, progress: currentProgress, closed: currentProjectClosed,
+                         tags: currentListTags)
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
@@ -730,6 +791,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private var currentProgress: Double? {
         guard case .project(let id) = currentView else { return nil }
         return (try? store.task(id))?.projectProgress?.fraction ?? 0
+    }
+
+    /// 当前项目已完成或取消（L2）：标题前是实心勾。
+    private var currentProjectClosed: Bool {
+        guard case .project(let id) = currentView else { return false }
+        return (try? store.task(id))?.status != .open
     }
 
     private var currentTitle: String {
@@ -867,6 +934,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 测试：停止重复的确认框直接给答案。
     var confirmStopOverride: (() -> Bool)?
+    /// 测试用：代替删除、关闭项目的询问框（L2）。
+    var confirmDeleteOverride: ((Int, Int) -> Bool)?
+    var confirmCloseOverride: ((Int) -> RemainingChoice??)?
 
     /// 在所属列表里选中一个任务（快速查找、`daybook://show?id=`、外部新建之后）。
     public func reveal(_ id: TaskID) { handlerReveal(id) }

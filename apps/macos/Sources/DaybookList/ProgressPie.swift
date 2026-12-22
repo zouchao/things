@@ -9,6 +9,8 @@ public final class ProgressPie: NSView {
     /// 0…1，已完成 / (已完成 + 未完成)。
     public var fraction: Double = 0 { didSet { needsDisplay = true } }
     public var color: NSColor = Theme.pie { didSet { needsDisplay = true } }
+    /// 项目已完成（L2，project-completed-mac-dark.png）：实心圆里一个白勾，颜色同 `color`。
+    public var isClosed = false { didSet { needsDisplay = true } }
 
     public static func fraction(open: Int, done: Int) -> Double {
         ProjectProgress(open: open, done: done).fraction
@@ -16,13 +18,32 @@ public final class ProgressPie: NSView {
 
     public override var intrinsicContentSize: NSSize { NSSize(width: 14, height: 14) }
     public override var isFlipped: Bool { false }
+    /// 只画不接点击：项目行和标题上的点击由下面的复选框、按钮接（L2）。
+    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     public override func draw(_ dirtyRect: NSRect) {
         let side = min(bounds.width, bounds.height)
         let rect = NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2, width: side, height: side)
         var resolved = color
         effectiveAppearance.performAsCurrentDrawingAppearance { resolved = color.usingColorSpace(.sRGB) ?? color }
-        Self.draw(fraction: fraction, color: resolved, in: rect)
+        if isClosed { Self.drawClosed(color: resolved, in: rect) } else { Self.draw(fraction: fraction, color: resolved, in: rect) }
+    }
+
+    /// 已完成的项目：实心圆 + 白色对勾。
+    public static func drawClosed(color: NSColor, in square: NSRect) {
+        let rect = square.insetBy(dx: 0.5, dy: 0.5)
+        (color.usingColorSpace(.sRGB) ?? color).setFill()
+        NSBezierPath(ovalIn: rect).fill()
+        let tick = NSBezierPath()
+        let w = rect.width
+        tick.move(to: NSPoint(x: rect.minX + w * 0.28, y: rect.minY + w * 0.52))
+        tick.line(to: NSPoint(x: rect.minX + w * 0.44, y: rect.minY + w * 0.34))
+        tick.line(to: NSPoint(x: rect.minX + w * 0.73, y: rect.minY + w * 0.67))
+        tick.lineWidth = max(1.4, w * 0.11)
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        NSColor.white.setStroke()
+        tick.stroke()
     }
 
     /// 在 `rect` 里画一个饼（视图和移动菜单这种自己画行的地方共用）。颜色按当前的绘制外观解析。

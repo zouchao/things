@@ -43,6 +43,9 @@ public protocol AppWindowActions: AnyObject {
     func confirmStopRepeat() -> Bool
     /// 文件 › 新建重复任务（I4）：新建一项并打开重复对话框。
     func newRepeatingToDo()
+    /// 领域的重命名（光标放进标题）、删除（先确认），L2。
+    func renameArea(_ id: String)
+    func deleteArea(_ id: String)
 
     // MARK: C3
 
@@ -67,6 +70,8 @@ public extension AppWindowActions {
     func pickWhen(for ids: [TaskID], reminder: Bool) { pickWhen(for: ids) }
     func confirmStopRepeat() -> Bool { true }
     func newRepeatingToDo() {}
+    func renameArea(_ id: String) {}
+    func deleteArea(_ id: String) {}
     func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
     func confirmEmptyTrash(items: Int, headings: Int) -> Bool { false }
     func toggleSidebar() {}
@@ -134,6 +139,7 @@ public final class AppCommandHandler {
         "trash.empty", "window.toggle_sidebar", "nav.popover", "view.toggle_later", "tags.edit", "tags.window",
         "tags.toggle", "tags.clear", "tags.filter", "tags.clear_filter", "checklist.add", "search.continue",
         "project.create", "area.create", "heading.create", "heading.create_from_selection",
+        "area.rename", "area.delete", "project.duplicate",
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
@@ -180,11 +186,20 @@ public final class AppCommandHandler {
         case "todo.reopen": try store.setStatus(selection, .open)
         case "todo.restore": try restore(selection)
         case "todo.duplicate":
-            // M1：复制标题和备注，放在原行下面；清单和标签随 M2。
-            for row in try selection.map(store.task) {
-                let view = window?.currentView ?? .inbox
-                _ = try store.create(title: row.title, notes: row.notes, in: view.allowsCreate ? view : .inbox, after: row.id)
-            }
+            // ⌘D（L2，Things）：每项复制一份放在下面，带清单、备注、标签和日期，一个撤销组；副本被选中。
+            let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
+            guard !ids.isEmpty, let first = try store.duplicate(ids) else { return }
+            if ids.count == 1 { list()?.selectIDs([first]) }
+        case "area.rename", "area.delete":
+            // 领域标题的 ···、侧边栏领域的右键菜单（L2）：作用于当前打开的领域。
+            guard case .area(let a) = window?.currentView else { return }
+            if id == "area.rename" { window?.renameArea(a) } else { window?.deleteArea(a) }
+        case "project.duplicate":
+            // 项目 ··· 的「复制项目」（L2）：当前打开的项目，或选中的那个项目行。
+            let target: String? = if case .project(let p) = window?.currentView { p }
+                else { selection.first.flatMap { (try? store.task($0))?.isProject == true ? $0 : nil } }
+            guard let target else { return }
+            window?.show(.project(try store.duplicateProject(target)))
         case "project.create":
             guard let title = window?.askTitle(prompt: "project.create") else { return }
             let area: String? = if case .area(let a) = window?.currentView { a } else { nil }

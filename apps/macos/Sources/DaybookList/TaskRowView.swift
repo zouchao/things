@@ -606,9 +606,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 项目行：饼图代替复选框，标题后面描边小框里的未完成数（Things 的某天、所有项目）。
         // 内容区的饼是蓝色；某天里休眠的项目是灰色（list-someday.jpg）。
         let progress = row.projectProgress
-        checkbox.isHidden = progress != nil
+        // 项目行的复选框仍在饼的下面接点击（L2，Things：点圆环完成项目），只是不画；完成后饼变成实心勾。
+        if progress != nil { checkbox.image = nil }
         projectPie.isHidden = progress == nil
         projectPie.fraction = progress?.fraction ?? 0
+        projectPie.isClosed = progress != nil && row.status != .open
         projectPie.color = row.isSomeday ? Theme.pie : Theme.projectContent
         countBox.isHidden = (progress?.open ?? 0) == 0
         countBox.stringValue = progress.map { String($0.open) } ?? ""
