@@ -207,6 +207,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         }
         // 路由器按主窗口的焦点上下文分派，只管主窗口的按键；快速添加面板、设置、帮助窗口各自处理。
         router.routesWindow = { [weak main] window in window == nil || window === main?.window }
+        // 备注有焦点时 Markdown 键归备注（J2）：只看主窗口的第一响应者。
+        router.responder = { [weak main] in main?.window?.firstResponder }
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)

@@ -163,7 +163,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 当前画的是展开的卡片（而不是一行）。
     var isShowingCard: Bool { !card.isHidden }
     let titleField = NSTextField()
-    let notesView = CardNotesView()
+    let notesView = MarkdownNotesView()
     private let notesScroll = NotesScrollView()
     /// 有日期时底部单独一行（list-inbox.jpg）：「📅 周二 11月11日 🔔 19:00」「⚑ 截止：周五 11月14日  还剩 17 天」。
     let whenRow = CardDateRow(command: "when.jump_start")
@@ -315,16 +315,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         titleField.delegate = self
         titleField.setAccessibilityLabel(L10n["card.title"])
 
-        notesView.isRichText = false
-        notesView.font = Theme.Font.meta
         // 备注比标题淡一档（次要文字色），一眼分得出标题和备注；空备注的「备注」提示再淡一档。
-        // 网址和邮箱识别成链接（强调色），点了打开。
-        notesView.textColor = Theme.fg2
+        // Markdown 边写边渲染（J2）：网址、邮箱、[文字](网址) 是强调色的链接，点了打开。
+        notesView.markdownStyle = MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2)
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
-        notesView.isAutomaticLinkDetectionEnabled = true
-        notesView.linkTextAttributes = [.foregroundColor: Theme.accent, .cursor: NSCursor.pointingHand]
         notesView.setAccessibilityLabel(L10n["card.notes"])
         notesView.placeholderText = L10n["card.notes"]
         // 备注文字和标题文字左对齐（Things 一样）：备注框和标题输入框的文字区左边重合，行片段不再缩进。
@@ -509,15 +505,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
         let line = TaskListModel.notesLineHeight
         let width = cellWidth - 2 * cardInset - textLeading - textTrailing
-        guard !notes.isEmpty, width > 0 else { return line }
-        let storage = NSTextStorage(string: notes, attributes: [.font: Theme.Font.meta])
-        let layout = NSLayoutManager()
-        storage.addLayoutManager(layout)
-        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        layout.addTextContainer(container)
-        layout.ensureLayout(for: container)
-        let used = ceil(layout.usedRect(for: container).height)
+        // 按渲染后的文字排（标题更大、代码等宽），和编辑器里看到的一样高：单元格高度 == 行高。
+        let used = MarkdownNotesView.height(of: notes, width: width, style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
         return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
     }
 
@@ -661,10 +650,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             let text = draft?.title ?? row.title
             if titleField.stringValue != text { titleField.stringValue = text }
             let notes = draft?.notes ?? row.notes
-            if notesView.string != notes {
-                notesView.string = notes
-                detectLinks()
-            }
+            notesView.setMarkdown(notes)
             configureDates(task, today: today)
             configureRepeatChip(row.repeatStyle)
             configureTags(row.tagTitles, ids: task?.tagIDs)
@@ -672,21 +658,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     private var titleLeading: NSLayoutConstraint?
-
-    /// 备注里的网址和邮箱标成链接（强调色，点了打开）。只做链接，Markdown 是 V1.1。
-    func detectLinks() {
-        guard let storage = notesView.textStorage else { return }
-        let whole = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.removeAttribute(.link, range: whole)
-        storage.addAttributes([.foregroundColor: Theme.fg2, .font: Theme.Font.meta], range: whole)
-        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        detector?.enumerateMatches(in: storage.string, range: whole) { match, _, _ in
-            guard let match, let url = match.url else { return }
-            storage.addAttribute(.link, value: url, range: match.range)
-        }
-        storage.endEditing()
-    }
 
     private func configureRepeatChip(_ style: RepeatStyle?) {
         // 模板：规则行，点了弹出规则菜单；副本、预测行：「这是重复任务的一份副本」，点了跳到模板（Things）。
@@ -1252,11 +1223,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         delegate?.card(rowID, didChangeNotes: notesView.string)
     }
 
-    /// 备注停止编辑（离开备注）时重新识别链接；打字时 isAutomaticLinkDetectionEnabled 已经在识别。
-    func textDidEndEditing(_ notification: Notification) {
-        detectLinks()
-    }
-
     /// 点链接：用默认程序打开网址、发邮件（Things 一样）。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
@@ -1278,43 +1244,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         default:
             return false
         }
-    }
-}
-
-/// 备注编辑器。⌘Return 保存并关闭（§7），其余按普通多行文本。
-final class CardNotesView: NSTextView {
-    var onCommandReturn: (() -> Void)?
-    /// 粘贴带列表符号的多行文本时转为清单项（ui-design §5.19），返回 true 表示已处理。
-    var onPaste: ((String) -> Bool)?
-    /// 空的时候显示的灰色提示（Things 的「Notes」）：没有它，空备注框在卡片里看不出来，也不知道该点哪儿。
-    var placeholderText = "" { didSet { needsDisplay = true } }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard string.isEmpty, !hasMarkedText(), !placeholderText.isEmpty else { return }
-        let origin = NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0),
-                             y: textContainerInset.height)
-        (placeholderText as NSString).draw(at: origin, withAttributes: [
-            .font: font ?? Theme.Font.meta, .foregroundColor: Theme.textPlaceholder,
-        ])
-    }
-
-    override func didChangeText() {
-        super.didChangeText()
-        needsDisplay = true
-    }
-
-    override func paste(_ sender: Any?) {
-        if let text = NSPasteboard.general.string(forType: .string), onPaste?(text) == true { return }
-        super.paste(sender)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.command), event.keyCode == 36 || event.keyCode == 76, !hasMarkedText() {
-            onCommandReturn?()
-            return
-        }
-        super.keyDown(with: event)
     }
 }
 
