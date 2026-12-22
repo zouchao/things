@@ -421,7 +421,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let single = rows.count == 1 ? rows.first : nil
         let day: String? = switch single?.when {
         case .on(let d, true)? where d <= store.today: "tonight"
-        case .on(let d, _)?: d < store.today ? nil : d.description
+        // 今天（或更早）的项：时间照常给今天、明天、后天；以后的项落在那一天。
+        case .on(let d, _)?: d > store.today ? d.description : nil
         default: nil
         }
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,

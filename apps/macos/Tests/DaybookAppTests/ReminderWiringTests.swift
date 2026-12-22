@@ -195,6 +195,20 @@ final class ReminderWiringTests: XCTestCase {
         main.window?.close()
     }
 
+    /// 今天的项：时间照常给今天、明天、后天（不锁在今天）。
+    func testAReminderOnATodayItemStillOffersThreeDays() throws {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        let picker = main.makeWhenPicker(for: [a], reminder: true)
+        _ = picker.view
+        picker.typeForTesting("3pm")
+        XCTAssertEqual(picker.suggestionTexts.count, 3)
+        main.window?.close()
+    }
+
     /// 只打时间（不经过「添加提醒」）也一样：Jump Start 的输入框里「15pm」→ 今天还来得及就是今天 15:00（K2）。
     func testTypingATimeInJumpStartSetsTheReminderToo() throws {
         L10n.current = Localizer(languages: ["en"])
