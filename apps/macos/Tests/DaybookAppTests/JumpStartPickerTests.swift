@@ -139,7 +139,7 @@ final class JumpStartPickerTests: XCTestCase {
         let w = host(picker)
         picker.typeForTesting("wed 8pm")
         // I3：D2 的预览一行换成了建议行。
-        XCTAssertEqual(picker.suggestionTexts.first?.title, "周三 12月23日 2026 20:00")
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "周三 12月23日 20:00")
         key(#selector(NSResponder.insertNewline(_:)), in: w)
         XCTAssertEqual(try store.task(a).when, .on(LocalDay(year: 2026, month: 12, day: 23), evening: false))
         XCTAssertEqual(try store.reminderTime(of: a), "20:00")
@@ -429,7 +429,7 @@ final class DateSuggestionPickerTests: XCTestCase {
         let picker = main.makeDeadlinePicker(for: [a])
         let w = host(picker)
         try type("tues 8am", in: w)
-        XCTAssertEqual(picker.suggestionTexts.first?.title, "周二 12月22日 2026")
+        XCTAssertEqual(picker.suggestionTexts.first?.title, "周二 12月22日")
         XCTAssertEqual(picker.suggestionTexts.first?.detail, "4 天后 · 截止日期不带时间")
         key(#selector(NSResponder.insertNewline(_:)), in: w)
         XCTAssertEqual(try store.task(a).deadline, LocalDay(year: 2026, month: 12, day: 22))

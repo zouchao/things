@@ -35,7 +35,7 @@ final class DateSuggestionTextTests: XCTestCase {
         XCTAssertEqual(weeks[1], "2027年2月26日 周五")
         XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 18), time: nil, label: .today, text: "", timeIgnored: false))[0], "今天")
         XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 18), time: nil, label: .today, text: "", timeIgnored: false))[1],
-                       "2026年12月18日 周五")
+                       "12月18日 周五")
         XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 19), time: nil, label: .tomorrow, text: "", timeIgnored: false))[0], "明天")
         XCTAssertEqual(text(DateCandidate(when: .on(d, evening: true), time: nil, label: .evening, text: "", timeIgnored: false))[0], "今晚")
         XCTAssertEqual(text(DateCandidate(when: .someday, time: nil, label: .someday, text: "", timeIgnored: false)), ["某天", ""])
@@ -52,7 +52,7 @@ final class DateSuggestionTextTests: XCTestCase {
     func testEnglishLikeThings() {
         L10n.current = Localizer(languages: ["en"])
         let t = text(DateCandidate(when: on(2026, 3, 17), time: nil, label: .date, text: "", timeIgnored: false))
-        XCTAssertEqual(t[0], "Tue, Mar 17, 2026")
+        XCTAssertEqual(t[0], "Tue, Mar 17")
         let weeks = text(DateCandidate(when: on(2027, 2, 26), time: nil, label: .offset(count: 10, unit: "week"), text: "",
                                        timeIgnored: false))
         XCTAssertEqual(weeks, ["in 10 weeks", "Fri, Feb 26, 2027"])
@@ -65,6 +65,26 @@ final class DateSuggestionTextTests: XCTestCase {
                                           timeIgnored: false))[0], "in 1 week")
         XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 22), time: nil, label: .date, text: "", timeIgnored: true))[1],
                        "in 4 days · Deadlines have no time")
+    }
+
+    /// 年份只在不是今年时写（K2 复查）：今年的「周日 12月20日 15:00」，明年的「周二 1月5日 2027」；右边一列也一样。
+    func testTheYearOnlyWhenItIsNotThisYear() {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 20), time: "15:00", label: .date, text: "", timeIgnored: false)),
+                       ["周日 12月20日 15:00", "2 天后"])
+        XCTAssertEqual(text(DateCandidate(when: on(2027, 1, 5), time: nil, label: .date, text: "", timeIgnored: false))[0],
+                       "周二 1月5日 2027")
+        XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 25), time: nil, label: .offset(count: 1, unit: "week"), text: "",
+                                          timeIgnored: false))[1], "12月25日 周五")
+        XCTAssertEqual(text(DateCandidate(when: on(2027, 2, 26), time: nil, label: .offset(count: 10, unit: "week"), text: "",
+                                          timeIgnored: false))[1], "2027年2月26日 周五")
+        L10n.current = Localizer(languages: ["en"])
+        XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 20), time: "15:00", label: .date, text: "", timeIgnored: false))[0],
+                       "Sun, Dec 20 at 15:00")
+        XCTAssertEqual(text(DateCandidate(when: on(2027, 1, 5), time: nil, label: .date, text: "", timeIgnored: false))[0],
+                       "Tue, Jan 5, 2027")
+        XCTAssertEqual(text(DateCandidate(when: on(2026, 12, 25), time: nil, label: .offset(count: 1, unit: "week"), text: "",
+                                          timeIgnored: false))[1], "Fri, Dec 25")
     }
 
     /// 卡片的截止日期行（Things「Deadline: Jan 19, 2026  70 days left」）：带年份的日期。

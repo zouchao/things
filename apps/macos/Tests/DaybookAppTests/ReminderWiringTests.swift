@@ -154,7 +154,7 @@ final class ReminderWiringTests: XCTestCase {
         XCTAssertTrue(picker.isAddingReminder, "opens on the reminder step")
         XCTAssertEqual(picker.input.placeholderString, "输入时间：3pm、20:00、下午3点")
         picker.typeForTesting("3pm")
-        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["今天 15:00", "明天 15:00", "周日 12月20日 2026 15:00"])
+        XCTAssertEqual(picker.suggestionTexts.map(\.title), ["今天 15:00", "明天 15:00", "周日 12月20日 15:00"])
         picker.pickHighlightedForTesting()
         let row = try store.task(a)
         XCTAssertEqual(row.when, .on(d, evening: false))
