@@ -23,7 +23,7 @@ final class ListIconsShotProbe: XCTestCase {
         let rome = try store.createProject("罗马度假", area: family)
         let party = try store.createProject("给 Eve 办派对", area: family)
         let work = try store.createArea("工作")
-        let talk = try store.createProject("准备演示", area: work)
+        _ = try store.createProject("准备演示", area: work)
         var after: TaskID?
         for title in ["借 Emma 的旅行指南", "订机票", "订酒店"] { after = try store.create(title: title, notes: "", in: .project(rome), after: after) }
         try store.setStatus([after!], .completed)
