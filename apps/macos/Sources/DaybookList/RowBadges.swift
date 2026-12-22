@@ -326,6 +326,9 @@ public final class DateChipLabel: NSTextField {
         return NSSize(width: size.width + 10, height: 17)
     }
 
+    // 文字框默认的对齐边距左右各 2pt：灰底画满整个 frame，会比排版用的宽度两边各多出 2pt，贴上后面的标题。
+    override public var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+
     override public func updateLayer() {
         super.updateLayer()
         layer?.backgroundColor = Theme.dateChip.cgColor

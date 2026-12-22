@@ -72,6 +72,9 @@ final class DateChipRowTests: XCTestCase {
         let a = try store.create(title: "打印讲义", notes: "", in: .project(p), after: nil)
         try store.setWhen([a], .on(LocalDay(year: 2027, month: 1, day: 13), evening: false))
         let c = TaskListController(store: store, view: .project(p))
+        // 放进窗口：不在窗口里时文字框量不出宽度，日期块会被压窄。
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentView = c.view
         c.view.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
         c.tableForTesting.layoutSubtreeIfNeeded()
         let row = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == a })
@@ -82,7 +85,8 @@ final class DateChipRowTests: XCTestCase {
         XCTAssertEqual(cell.dateChip.stringValue, "1月13日")
         let chip = cell.dateChip.convert(cell.dateChip.bounds, to: cell)
         XCTAssertGreaterThanOrEqual(chip.minX, cell.checkbox.convert(cell.checkbox.bounds, to: cell).maxX)
-        XCTAssertLessThanOrEqual(chip.maxX, cell.titleLabel.convert(cell.titleLabel.bounds, to: cell).minX)
+        // 日期块和标题之间留出和复选框后一样的空隙，不贴着标题（Things 的「Nov 13 Print handouts」）。
+        XCTAssertGreaterThanOrEqual(cell.titleLabel.convert(cell.titleLabel.bounds, to: cell).minX - chip.maxX, TaskCellView.titleGap)
         XCTAssertTrue(cell.accessibilityLabel()?.hasPrefix("1月13日") ?? false, "VoiceOver reads the date first")
     }
 }
