@@ -123,5 +123,6 @@
   `testModifierClicksOnTheDisclosureReachTheModel`（先写，编不过 = 失败，再实现）。
 - 领域的重命名、删除仍不在范围内（核心没有命令），见上面「没做的」。
 - 重新截了 `daybook-areas-*`（探针里给项目完成一项，饼有份额）。
-- 检查：`cargo test --no-fail-fast`、clippy、fmt、`swift test` 两次、C# 冒烟、`app-smoke.sh`，结果见下一节。
+- 检查（合并后）：`cargo test --no-fail-fast` 全部通过，clippy `-D warnings`、`fmt --check` 干净；`swift test` 两次都是 0 失败，
+  跳过 19 个截图探针（K3 多了 `AllProjectsShotProbe`，都要设环境变量才跑）；`csharp-binding-smoke.sh` 37 个全部通过；`app-smoke.sh`：`app smoke: ok`。
 
