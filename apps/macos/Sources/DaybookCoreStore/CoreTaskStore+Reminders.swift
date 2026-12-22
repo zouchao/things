@@ -6,6 +6,7 @@ import DaybookStore
 import Foundation
 
 extension CoreTaskStore: RepeatReading {}
+extension CoreTaskStore: LogModeReading {}
 
 extension CoreTaskStore: ReminderEditing {
     public func setReminder(_ ids: [TaskID], time: String) throws {
