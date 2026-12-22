@@ -256,7 +256,12 @@ fn a_deadline_on_an_inbox_item_keeps_it_in_the_inbox_like_things() {
     assert_eq!(views_of(&core, &id), vec![Inbox, Upcoming]);
     deadline(&core, &[&id], D);
     assert_eq!(views_of(&core, &id), vec![Inbox, Today], "due: Today too");
-    run(&core, Command::ClearDeadline { ids: vec![id.clone()] });
+    run(
+        &core,
+        Command::ClearDeadline {
+            ids: vec![id.clone()],
+        },
+    );
     assert_eq!(views_of(&core, &id), vec![Inbox]);
 }
 
