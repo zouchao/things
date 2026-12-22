@@ -701,7 +701,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     func refreshHeader() {
         let title = currentTitle
-        titleView.update(view: currentView, title: title, progress: currentProgress, tags: currentListTags)
+        titleView.update(view: currentView, title: title, progress: currentProgress, tags: currentListTags,
+                         repeating: isRepeatingProject)
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
@@ -722,6 +723,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 项目标题旁饼图的份额；其他视图为 nil。取项目自己那一行（K3）：某天、以后开始的项目不在侧边栏里，
     /// 以前从侧边栏找不到就是空饼。
+    /// 当前列表是重复项目的模板（L4：标题用蓝色循环箭头）。
+    private var isRepeatingProject: Bool {
+        guard case .project(let id) = currentView else { return false }
+        return (try? store.task(id))?.repeatBadge?.isTemplate == true
+    }
+
     private var currentProgress: Double? {
         guard case .project(let id) = currentView else { return nil }
         return (try? store.task(id))?.projectProgress?.fraction ?? 0
