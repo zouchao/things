@@ -123,8 +123,19 @@ final class ArrowlessPanelTests: XCTestCase {
         let main = open(store, .anytime)
         main.list.selectIDs([a])
         main.handler.perform("repeat.set")
-        let (panel, picker) = try assertPanel(main, RepeatPickerController.self, "repeat")
-        XCTAssertNil(panel.contentView?.appearance, "the dialog follows light / dark, not forced dark")
+        let (first, _) = try assertPanel(main, RepeatPickerController.self, "repeat")
+        XCTAssertNil(first.contentView?.appearance, "the dialog follows light / dark, not forced dark")
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            main.window?.appearance = NSAppearance(named: name)
+            main.handler.perform("repeat.set")
+            let shown = try XCTUnwrap(main.panelForTesting)
+            XCTAssertEqual(shown.contentView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), name,
+                           "the panel follows its window's appearance")
+        }
+        main.window?.appearance = nil
+        main.handler.perform("repeat.set")
+        let picker = try XCTUnwrap(main.panelForTesting?.controller as? RepeatPickerController)
+        let panel = try XCTUnwrap(main.panelForTesting)
         let before = panel.frame
         picker.ruleRows[0].plus.performClick(nil)
         XCTAssertGreaterThan(panel.frame.height, before.height, "one more rule row: the panel grows")

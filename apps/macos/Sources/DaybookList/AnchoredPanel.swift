@@ -79,6 +79,8 @@ public final class AnchoredPanel: NSPanel {
         self.placement = placement
         self.style = style
         self.bounds = bounds
+        // 子窗口不继承父窗口的外观：跟着发起它的窗口（窗口外观设成浅色、深色时也对）。
+        appearance = parent.appearance
         container.appearance = style == .dark ? NSAppearance(named: .darkAqua) : nil
         material.isHidden = style == .dark
         container.layer?.backgroundColor = style == .dark ? Self.darkBackground.cgColor : nil

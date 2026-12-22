@@ -1154,20 +1154,23 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
         // 命令提交后列表立刻重查，预测行会被副本替换：先记下第一行。
         let firstRow = ids.first.flatMap { tasks[$0] }
+        // 立即移入日志：勾上的行先留在原处（显示勾和划线），等一会儿再淡出收起（L4，Things）。
+        // 等的时候再点一下（重开）：重查结果里又有它，restoreLeaving 就不再让它离开。
+        if !allDone, (try? (store as? LogModeReading)?.logMode()) == .immediate {
+            model.beginLeaving(ids, as: target)
+        }
         if !allDone, let onConfirmClose {
             let revision = (store as? RevisionReporting)?.revision
             onConfirmClose(ids, target)
-            // 询问框里选了「取消操作」：什么都没写，也不播报。
-            if let revision, revision == (store as? RevisionReporting)?.revision { return }
-        } else {
-            // 立即移入日志：勾上的行先留在原处（显示勾和划线），等一会儿再淡出收起（L4，Things）。
-            // 等的时候再点一下（重开）：重查结果里又有它，restoreLeaving 就不再让它离开。
-            if !allDone, (try? (store as? LogModeReading)?.logMode()) == .immediate {
-                model.beginLeaving(ids, as: target)
+            // 询问框里选了「取消操作」：什么都没写，也不播报，也不离开。
+            if let revision, revision == (store as? RevisionReporting)?.revision {
+                _ = model.finishLeaving()
+                return
             }
+        } else {
             run { try store.setStatus(ids, allDone ? .open : target) }
-            if !model.leaving.isEmpty { scheduleLeaving() }
         }
+        if !model.leaving.isEmpty { scheduleLeaving() }
         if let firstRow {
             let title = firstRow.title
             // 计划里勾选副本、预测行：提示提前完成了哪一期（§5.1），可撤销。

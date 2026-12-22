@@ -131,4 +131,21 @@ final class CompletionDelayTests: XCTestCase {
         XCTAssertEqual(cell.checkbox.contentTintColor, Theme.accent, "a blue tick, like Things")
         XCTAssertTrue(cell.titleLabel.attributedStringValue.attribute(.strikethroughStyle, at: 0, effectiveRange: nil) != nil)
     }
+
+    /// 应用里完成走 onConfirmClose（查剩余子项、必要时询问，再发命令）：同样要等。询问框里取消的不离开。
+    func testTheAppsConfirmClosePathWaitsToo() throws {
+        let (store, ids) = try immediateStore()
+        let c = controller(store, .anytime, delay: .milliseconds(200))
+        var answer = true
+        c.onConfirmClose = { ids, status in if answer { try? store.setStatus(ids, status) } }
+        c.toggleStatus([ids[0]], cancel: false)
+        XCTAssertEqual(try store.task(ids[0]).status, .completed)
+        XCTAssertEqual(titles(c), ["a", "b", "c"], "still there, ticked")
+        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["b", "c"] })
+
+        answer = false
+        c.toggleStatus([ids[1]], cancel: false)
+        XCTAssertFalse(c.isLeavingForTesting(ids[1]), "the question was cancelled: nothing written, nothing leaves")
+        XCTAssertEqual(c.modelForTesting.taskRows.first?.status, .open)
+    }
 }
