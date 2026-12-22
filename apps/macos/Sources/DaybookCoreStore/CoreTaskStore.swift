@@ -55,6 +55,13 @@ public final class CoreTaskStore: TaskStore {
             let sections = try Self.wrap { try core.repeatingList() }
             return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
+        if view == .allProjects || view == .loggedProjects {
+            let today = self.today
+            var sections = try Self.wrap { try core.allProjects() }.map { Self.section($0, today: today) }
+            // 已归档项目（Logged Projects）只要最后那一组，标题不要：一个普通的列表。
+            if view == .loggedProjects { sections = sections.filter { $0.kind == .logged }.map { TaskSection(kind: .plain, rows: $0.rows) } }
+            return ViewResult(view: view, title: "", sections: sections)
+        }
         let sections = try Self.wrap { try core.view(key: view.description) }
         let today = self.today
         return ViewResult(view: view, title: try title(of: view), sections: sections.map { Self.section($0, today: today) })
@@ -397,6 +404,10 @@ public final class CoreTaskStore: TaskStore {
         views.formUnion(change.lists.compactMap(ViewID.init(key:)))
         // 「重复」列表没有自己的视图键：重复命令和跨日（DayClock 生成副本）都会通知计划视图。
         if views.contains(.upcoming) { views.insert(.repeating) }
+        // 「所有项目」也没有视图键（K3）：改动项目或它的任务（进度、未完成数）、领域的提交都带上那个项目或领域列表。
+        if views.contains(where: { if case .project = $0 { true } else if case .area = $0 { true } else { false } }) {
+            views.formUnion([.allProjects, .loggedProjects])
+        }
         let storeChange = StoreChange(revision: change.revision, ids: Set(change.ids), views: views)
         for (_, listener) in listeners { listener(storeChange) }
     }
@@ -443,6 +454,8 @@ public final class CoreTaskStore: TaskStore {
         case "area": .container(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "project": .container(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
         case "paused": .paused
+        case "later": .later(area: s.containerId)
+        case "logged": .logged
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })

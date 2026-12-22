@@ -336,3 +336,70 @@ fn default_tags_are_seeded_once() {
     assert!(core.seed_default_tags(names).unwrap().is_empty());
     assert!(!core.history().can_undo);
 }
+
+#[test]
+fn all_projects_through_the_binding() {
+    // K3：分组的 kind 是 plain / area / later / logged，later 的 container_id 是领域。
+    let core = core();
+    let area = run(
+        &core,
+        FfiCommand::CreateArea {
+            title: "Family".into(),
+        },
+    )
+    .unwrap();
+    let project = |title: &str, area: Option<&String>| {
+        run(
+            &core,
+            FfiCommand::CreateProject {
+                title: title.into(),
+                notes: String::new(),
+                area: area.cloned(),
+            },
+        )
+        .unwrap()
+    };
+    let rome = project("Vacation in Rome", Some(&area));
+    let photo = project("Photo Book", Some(&area));
+    let loose = project("Side Quest", None);
+    let done = project("Old Launch", None);
+    let t = todo(&core, "Book flights", &format!("project:{rome}"));
+    todo(&core, "Pack", &format!("project:{rome}"));
+    run(&core, FfiCommand::Complete { ids: vec![t] });
+    run(
+        &core,
+        FfiCommand::SetWhen {
+            ids: vec![photo.clone()],
+            when: "someday".into(),
+            date: None,
+        },
+    );
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![done.clone()],
+        },
+    );
+    let sections = core.all_projects().unwrap();
+    let shape: Vec<(String, Option<String>, Vec<String>)> = sections
+        .iter()
+        .map(|s| {
+            (
+                s.kind.clone(),
+                s.container_id.clone(),
+                s.rows.iter().map(|r| r.id.clone()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            ("plain".into(), None, vec![loose]),
+            ("area".into(), Some(area.clone()), vec![rome.clone()]),
+            ("later".into(), Some(area), vec![photo]),
+            ("logged".into(), None, vec![done]),
+        ]
+    );
+    let row = &sections[1].rows[0];
+    assert_eq!((row.project_open, row.project_completed), (1, 1));
+}

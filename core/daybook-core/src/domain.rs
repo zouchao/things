@@ -265,6 +265,11 @@ pub enum SectionKind {
     },
     /// 「重复」列表最后的灰色「已暂停」组：暂停的和等待中的模板（I4）。
     Paused,
+    /// 「所有项目」（K3）：一个领域（`None` 是不在领域里的）以后的项目（某天、开始日在以后），
+    /// 收在「显示另外 N 个以后的项目」后面，紧跟在这个领域现在的项目之后。
+    Later { area: Option<String> },
+    /// 「所有项目」最后的「显示已归档项目」：已完成、已取消的项目（Quick Find 的 Logged Projects）。
+    Logged,
 }
 
 /// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。

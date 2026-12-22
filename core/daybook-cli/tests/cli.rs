@@ -29,6 +29,10 @@ fn add_arguments_become_the_same_url_the_scheme_uses() {
         Request::Url("daybook://show?view=today".into())
     );
     assert_eq!(
+        to_url(&["show", "all_projects"]).unwrap(),
+        Request::Url("daybook://show?view=all_projects".into())
+    );
+    assert_eq!(
         to_url(&["show", "--id", "0193"]).unwrap(),
         Request::Url("daybook://show?id=0193".into())
     );

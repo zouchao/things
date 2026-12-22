@@ -641,6 +641,8 @@ fn section_kind(kind: &SectionKind) -> (&'static str, Option<&str>) {
         SectionKind::ClosedOn(d) => ("closed_on", Some(d)),
         SectionKind::Heading { .. } => ("heading", None),
         SectionKind::Paused => ("paused", None),
+        SectionKind::Later { .. } => ("later", None),
+        SectionKind::Logged => ("logged", None),
         SectionKind::Container { kind, .. } => match kind {
             ContainerKind::Area => ("area", None),
             ContainerKind::Project => ("project", None),
