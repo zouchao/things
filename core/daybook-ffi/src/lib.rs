@@ -222,6 +222,8 @@ impl From<Section> for FfiSection {
                 ("later", None, None, None)
             }
             SectionKind::Logged => ("logged", None, None, None),
+            // 某天里「活动项目里的项」的标记（L3），没有行。
+            SectionKind::ActiveProjects => ("active_projects", None, None, None),
             SectionKind::Container {
                 kind,
                 id,
@@ -282,6 +284,10 @@ pub struct FfiProject {
     pub open: u64,
     /// 已完成，不含已取消（进度环）。
     pub completed: u64,
+    /// 截止日 YYYY-MM-DD（L3，只追加）：侧边栏右边的「today」「4d left」「5/16」。
+    pub deadline: Option<String>,
+    /// 放在某天（L3，只追加）：项目图标画虚线圈。
+    pub someday: bool,
 }
 
 impl From<ProjectRow> for FfiProject {
@@ -292,6 +298,8 @@ impl From<ProjectRow> for FfiProject {
             area_id: p.area_id,
             open: p.open as u64,
             completed: p.completed as u64,
+            deadline: p.deadline,
+            someday: p.someday,
         }
     }
 }
@@ -304,6 +312,8 @@ pub struct FfiSidebar {
     pub projects: Vec<FfiProject>,
     /// 今天里截止日期是今天或已过期的未完成任务数（H2，只追加）。
     pub today_due: u64,
+    /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3，只追加）：移动菜单的「显示另外 N 个以后的项目」。
+    pub later_projects: Vec<FfiProject>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -1140,6 +1150,7 @@ impl DaybookCore {
             areas: sidebar.areas.into_iter().map(Into::into).collect(),
             projects: sidebar.projects.into_iter().map(Into::into).collect(),
             today_due: sidebar.today_due as u64,
+            later_projects: sidebar.later_projects.into_iter().map(Into::into).collect(),
         })
     }
 

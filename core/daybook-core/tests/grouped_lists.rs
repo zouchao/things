@@ -29,6 +29,8 @@ fn shape(core: &daybook_core::Core, view: View) -> Vec<(String, Vec<String>)> {
                     title,
                     ..
                 } => format!("project:{title}"),
+                // L3：某天里活动项目的组前面的标记（Things 的「Hide items from active projects」）。
+                SectionKind::ActiveProjects => "active".into(),
                 other => panic!("unexpected section {other:?}"),
             };
             (name, s.rows.into_iter().map(|r| r.title).collect())
@@ -162,6 +164,7 @@ fn someday_groups_the_same_way() {
         vec![
             group("", &["Learn Italian"]),
             group("area:Family", &["Call the plumber"]),
+            group("active", &[]),
             group("project:Vacation in Rome", &["Book flights"]),
         ]
     );
@@ -385,6 +388,7 @@ fn a_dormant_someday_project_is_a_row_in_its_area_like_things() {
         shape(&w.core, View::Someday),
         vec![
             group("", &[]),
+            group("active", &[]),
             group("project:Vacation in Rome", &["Book flights"])
         ]
     );
