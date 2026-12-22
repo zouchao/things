@@ -610,6 +610,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         projectPie.isHidden = progress == nil
         projectPie.fraction = progress?.fraction ?? 0
         projectPie.color = row.isSomeday ? Theme.pie : Theme.projectContent
+        projectPie.isDashed = row.isSomeday
         countBox.isHidden = (progress?.open ?? 0) == 0
         countBox.stringValue = progress.map { String($0.open) } ?? ""
 

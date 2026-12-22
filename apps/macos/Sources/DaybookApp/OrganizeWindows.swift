@@ -598,7 +598,8 @@ final class ListTitleView: NSView {
 
     /// progress 只对项目有意义（饼图的份额）。
     /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
-    func update(view: ViewID, title: String, progress: Double?, tags: [String] = []) {
+    /// `dashed`：打开的是某天的项目（L3）：标题的饼画虚线。
+    func update(view: ViewID, title: String, progress: Double?, tags: [String] = [], dashed: Bool = false) {
         label.stringValue = title
         tagLabel.stringValue = tags.joined(separator: "  ")
         tagLabel.isHidden = tags.isEmpty
@@ -607,6 +608,7 @@ final class ListTitleView: NSView {
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject
         pie.fraction = progress ?? 0
+        pie.isDashed = isProject && dashed
         let isArea = if case .area = view { true } else { false }
         // 领域也有 ···（K4）：只有标签、重命名、删除，没有完成（领域是长期的）。
         more.isHidden = !isProject && !isArea

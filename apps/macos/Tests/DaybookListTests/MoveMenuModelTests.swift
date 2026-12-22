@@ -13,7 +13,7 @@ final class MoveMenuModelTests: XCTestCase {
         L10n.current = Localizer(languages: ["zh-Hans"])
     }
 
-    /// 侧边栏：一个不属于领域的项目；家庭（5 个项目）；工作（1 个项目）。
+    /// 侧边栏：一个不属于领域的项目；家庭（3 个项目，另有 2 个以后的）；工作（1 个项目）。
     private let snapshot = SidebarSnapshot(
         counts: [:],
         projects: [
@@ -21,11 +21,14 @@ final class MoveMenuModelTests: XCTestCase {
             ProjectSummary(id: "rome", title: "Vacation in Rome", areaID: "fam", openCount: 0, doneCount: 0),
             ProjectSummary(id: "bike", title: "Buy a New Bike", areaID: "fam", openCount: 0, doneCount: 0),
             ProjectSummary(id: "eve", title: "Throw Party for Eve", areaID: "fam", openCount: 0, doneCount: 0),
-            ProjectSummary(id: "roof", title: "Fix the roof", areaID: "fam", openCount: 0, doneCount: 0),
-            ProjectSummary(id: "dog", title: "Adopt a dog", areaID: "fam", openCount: 0, doneCount: 0),
             ProjectSummary(id: "talk", title: "Prepare Presentation", areaID: "work", openCount: 0, doneCount: 0),
         ],
-        areas: [AreaSummary(id: "fam", title: "Family"), AreaSummary(id: "work", title: "Work")])
+        areas: [AreaSummary(id: "fam", title: "Family"), AreaSummary(id: "work", title: "Work")],
+        // L3：以后的项目（某天、开始日在以后）折在「显示另外 N 个以后的项目」后面，不是按个数折。
+        laterProjects: [
+            ProjectSummary(id: "roof", title: "Fix the roof", areaID: "fam", openCount: 0, doneCount: 0),
+            ProjectSummary(id: "dog", title: "Adopt a dog", areaID: "fam", openCount: 0, doneCount: 0, isSomeday: true),
+        ])
 
     private let headings = [
         MoveMenuModel.Heading(id: "prep", projectID: "faroe", title: "Preparation"),
@@ -35,7 +38,7 @@ final class MoveMenuModelTests: XCTestCase {
     func testRowsComeInThingsOrderWithTheCurrentDestinationTicked() {
         let m = MoveMenuModel(snapshot: snapshot, headings: headings, current: .project("rome"))
         XCTAssertEqual(m.titles, ["收件箱", "无项目", "", "Travel to Faroe Islands", "",
-                                  "Family", "Vacation in Rome", "Buy a New Bike", "Throw Party for Eve", "显示另外 2 个项目",
+                                  "Family", "Vacation in Rome", "Buy a New Bike", "Throw Party for Eve", "显示另外 2 个以后的项目",
                                   "", "Work", "Prepare Presentation"])
         XCTAssertEqual(m.rows.filter(\.isCurrent).map(\.target), [.project("rome")])
         XCTAssertEqual(m.highlighted?.target, .project("rome"), "the highlight starts on the current destination")
@@ -49,8 +52,8 @@ final class MoveMenuModelTests: XCTestCase {
         m.moveHighlight(by: 1)
         m.moveHighlight(by: 1)
         XCTAssertEqual(m.highlighted?.target, .project("faroe"), "the separator is skipped")
-        for _ in 0..<m.rows.count where m.highlighted?.title != "显示另外 2 个项目" { m.moveHighlight(by: 1) }
-        XCTAssertEqual(m.highlighted?.title, "显示另外 2 个项目", "a long area ends with Show N later projects")
+        for _ in 0..<m.rows.count where m.highlighted?.title != "显示另外 2 个以后的项目" { m.moveHighlight(by: 1) }
+        XCTAssertEqual(m.highlighted?.title, "显示另外 2 个以后的项目", "a long area ends with Show N later projects")
         XCTAssertNil(m.confirm(composing: false), "Show more expands, it does not move")
         XCTAssertTrue(m.titles.contains("Fix the roof"))
         XCTAssertTrue(m.titles.contains("Adopt a dog"))
