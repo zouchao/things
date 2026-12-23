@@ -82,9 +82,10 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.owner = self
         table.target = self
         table.doubleAction = #selector(doubleClicked)
-        table.registerForDraggedTypes([.errandIDs])
-        // 项目行可以拖到别的领域上（K4，Things）。
+        table.registerForDraggedTypes([.errandIDs, .errandArea])
+        // 项目行可以拖到别的领域上（K4，Things），领域、项目可以拖动排序（N6）：和列表一样拉开空隙。
         table.setDraggingSourceOperationMask(.move, forLocal: true)
+        table.draggingDestinationFeedbackStyle = .gap
         table.setAccessibilityLabel(L10n["sidebar.lists"])
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -408,11 +409,17 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     // MARK: 拖放
 
-    /// 只有项目行能拖（K4）：拖到领域上就移到那个领域。
+    /// 项目行、领域行都能拖（K4、N6）。项目用任务同一种类型（拖到领域上就移过去，列表也认得）；
+    /// 领域用自己的类型，列表不接。
     public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        guard model.rows.indices.contains(row), case .project(let id)? = model.rows[row].item?.view else { return nil }
+        guard model.rows.indices.contains(row), let view = model.rows[row].item?.view, !Self.isDraft(view),
+              editing == nil else { return nil }
         let item = NSPasteboardItem()
-        item.setString(id, forType: .errandIDs)
+        switch view {
+        case .project(let id): item.setString(id, forType: .errandIDs)
+        case .area(let id): item.setString(id, forType: .errandArea)
+        default: return nil
+        }
         return item
     }
 
@@ -422,9 +429,30 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             .contains { id in model.items.contains { $0.view == .project(id) } }
     }
 
+    /// 拖的是不是侧边栏里的一个领域或一个项目（N6，可以插在两行之间排序）；几项、任务返回 nil。
+    private func reordering(_ info: NSDraggingInfo) -> ViewID? {
+        let items = info.draggingPasteboard.pasteboardItems ?? []
+        guard items.count == 1 else { return nil }
+        if let area = items[0].string(forType: .errandArea) { return .area(area) }
+        guard let id = items[0].string(forType: .errandIDs), model.items.contains(where: { $0.view == .project(id) })
+        else { return nil }
+        return .project(id)
+    }
+
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
-        // 只能放在某一项"上"，不能插在两项之间
+        let dragged = reordering(info)
+        // 领域、项目插在两行之间（N6）：只在能放的地方出现插入线。
+        if op == .above, let dragged, store is SidebarOrdering, model.insertion(of: dragged, above: row) != nil {
+            setDropRow(nil)
+            return .move
+        }
+        // 领域只能插在领域之间，不能放在任何一项"上"。
+        if case .area? = dragged {
+            setDropRow(nil)
+            return []
+        }
+        // 任务、项目只能放在某一项"上"，不能插在两项之间
         var target = row
         if op == .above { target = min(row, model.rows.count - 1) }
         // 项目只能放到领域上（项目不能进项目，也不进收件箱、今天这些系统列表）。
@@ -443,6 +471,21 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                           dropOperation: NSTableView.DropOperation) -> Bool {
         setDropRow(nil)
+        if dropOperation == .above, let dragged = reordering(info), let ordering = store as? SidebarOrdering,
+           let insertion = model.insertion(of: dragged, above: row) {
+            do {
+                switch insertion {
+                case .area(let id, let after, let before):
+                    try ordering.reorderArea(id, after: after, before: before)
+                case .project(let id, let area, let after, let before):
+                    try ordering.reorderProject(id, area: area, after: after, before: before)
+                }
+                return true
+            } catch {
+                onError?(error)
+                return false
+            }
+        }
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
         guard model.rows.indices.contains(row), let item = model.rows[row].item else { return false }
         do {
@@ -487,6 +530,11 @@ extension SidebarController: NSTextFieldDelegate {
             return false
         }
     }
+}
+
+extension NSPasteboard.PasteboardType {
+    /// 侧边栏里拖的领域（N6）：只有侧边栏认它，列表不接。
+    static let errandArea = NSPasteboard.PasteboardType("app.errand.area")
 }
 
 final class SidebarTableView: NSTableView {

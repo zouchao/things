@@ -148,6 +148,82 @@ public struct SidebarModel {
         return true
     }
 
+    /// 侧边栏里拖动排序（N6）：放下之后发哪条命令。`after` / `before` 是同一组里放下处上下相邻的那两项。
+    public enum Insertion: Equatable, Sendable {
+        case area(String, after: String?, before: String?)
+        /// `area` 为 nil 是不属于领域的那一组。
+        case project(String, area: String?, after: String?, before: String?)
+    }
+
+    /// 把领域或项目 `dragged` 插在第 `row` 行前面（`row == rows.count` 是最后）时放到哪里；不能放的位置返回 nil。
+    /// - 领域：只能在领域和领域之间（某个领域行前面、它前面的空行、最后），项目跟着走。
+    /// - 项目：在某个项目下面、展开的领域行下面（那个领域的第一个），或不属于领域的那一组里；
+    ///   折叠的领域下面、系统列表之间不行。
+    public func insertion(of dragged: ViewID, above row: Int) -> Insertion? {
+        guard row >= 0, row <= rows.count else { return nil }
+        let above = row > 0 ? rows[row - 1].item : nil
+        let below = row < rows.count ? rows[row].item : nil
+        switch dragged {
+        case .area(let id):
+            let next: Item?
+            if row == rows.count {
+                next = nil
+            } else if let below {
+                next = below
+            } else if row + 1 < rows.count, let item = rows[row + 1].item {
+                next = item
+            } else {
+                return nil
+            }
+            let before: String?
+            switch next?.view {
+            case nil: before = nil
+            case .area(let b)? where b != Self.draftArea.areaID: before = b
+            default: return nil
+            }
+            // 末尾：前面得是领域那一组（不能接在系统列表或不属于领域的项目后面，除非一个领域都没有）。
+            if before == nil, snapshot.areas.isEmpty { return nil }
+            return .area(id, after: nil, before: before).placed(in: snapshot.areas.map(\.id))
+        case .project(let id):
+            let group: String?
+            var after: String?
+            var before: String?
+            switch (above?.view, below?.view) {
+            case (.project(let a)?, _) where !Self.isDraftView(.project(a)):
+                group = areaOf(project: a)
+                after = a
+            case (.area(let a)?, _) where above?.isCollapsed == false && a != Self.draftArea.areaID:
+                group = a
+                before = projects(in: a).first
+            case (_, .project(let b)?) where !Self.isDraftView(.project(b)):
+                group = areaOf(project: b)
+                before = b
+            case (.trash?, _) where projects(in: nil).allSatisfy { $0 == id }:
+                group = nil
+            default:
+                return nil
+            }
+            let full = projects(in: group)
+            let line: Int
+            if let after { line = (full.firstIndex(of: after) ?? -1) + 1 } else if let before {
+                line = full.firstIndex(of: before) ?? full.count
+            } else { line = full.count }
+            return Insertion.at(line, of: full, moving: id) { .project(id, area: group, after: $0, before: $1) }
+        default:
+            return nil
+        }
+    }
+
+    private func areaOf(project id: String) -> String? {
+        snapshot.projects.first { $0.id == id }?.areaID
+    }
+
+    private func projects(in area: String?) -> [String] {
+        snapshot.projects.filter { $0.areaID == area }.map(\.id)
+    }
+
+    private static func isDraftView(_ view: ViewID) -> Bool { view == draftProject || view == draftArea }
+
     /// Things 的分组（sidebar-project-mac.png）：[收件箱] · [今天、计划、随时、某天] · [日志、垃圾箱] ·
     /// 不属于领域的项目 · 每个领域和它的项目各一组。组之间空一行，组里紧挨着。
     private mutating func rebuild() {
@@ -198,6 +274,28 @@ public struct SidebarModel {
             (i == 0 ? [] : [Row.gap]) + group.map { Row(item: $0) }
         }
     }
+}
+
+extension SidebarModel.Insertion {
+    /// 线在 `full`（显示顺序，可能含被拖的那一项）第 `line` 项前面：换成去掉被拖那一项之后的上下邻居。
+    static func at(_ line: Int, of full: [String], moving id: String,
+                   _ make: (String?, String?) -> Self) -> Self {
+        let rest = full.filter { $0 != id }
+        let shift = full.firstIndex(of: id).map { $0 < line ? 1 : 0 } ?? 0
+        let j = min(max(line - shift, 0), rest.count)
+        return make(j > 0 ? rest[j - 1] : nil, j < rest.count ? rest[j] : nil)
+    }
+
+    /// 领域：`before` 是线下面的领域（nil 是最后），换成去掉被拖的领域之后的上下邻居。
+    func placed(in areas: [String]) -> Self {
+        guard case .area(let id, _, let before) = self else { return self }
+        let line = before.flatMap { areas.firstIndex(of: $0) } ?? areas.count
+        return Self.at(line, of: areas, moving: id) { .area(id, after: $0, before: $1) }
+    }
+}
+
+private extension ViewID {
+    var areaID: String? { if case .area(let id) = self { id } else { nil } }
 }
 
 /// 移动弹窗（ui-design.md §5.15）：输入过滤，↑↓ 选择，Return 确认。

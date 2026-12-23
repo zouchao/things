@@ -176,6 +176,8 @@ public struct MacKeymap: Sendable {
         "search.continue": "the last row of Quick Find (ui-design.md §5.13); no key in §7",
         "area.rename": "the area title (edit in place), its ··· menu and the sidebar context menu (L2, Things); no key",
         "area.delete": "the area's ··· menu and the sidebar context menu, after confirming (L2, Things); no key",
+        "area.reorder": "dragging an area row in the sidebar (N6, Things); Things has no key for it",
+        "project.reorder": "dragging a project row in the sidebar (N6, Things); Things has no key for it",
         "project.duplicate": "the project's ··· menu (L2, Things: More → Duplicate Project); ⌘D on a selected project row",
     ]
 
