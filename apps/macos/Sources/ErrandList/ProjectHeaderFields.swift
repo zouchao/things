@@ -26,9 +26,11 @@ public final class ProjectHeaderFields: NSView {
     private let stack = NSStackView()
     private var notesFollow = false
 
-    /// 日期行的高度；标签行是胶囊的高度加上下各 `tagPadding`。
-    static let rowHeight: CGFloat = 30
-    static let tagPadding: CGFloat = 6
+    /// 日期行的高度（Things 截图里一行约是正文字高的 2.2 倍）；标签行是胶囊的高度加上下各 `tagPadding`。
+    static let rowHeight: CGFloat = 26
+    static let tagPadding: CGFloat = 4
+    /// 最后一条线到备注文字的空隙。
+    static let notesGap: CGFloat = 6
 
     public init() {
         super.init(frame: .zero)
@@ -119,7 +121,7 @@ public final class ProjectHeaderFields: NSView {
             let lines = CardTagRow.lines(titles: tagRow.titles, caret: false, width: width)
             h += CardTagRow.height(lines: max(lines, 1)) + 2 * Self.tagPadding
         }
-        return h + CGFloat(ruleCount)
+        return h + CGFloat(ruleCount) + (rules[3].isHidden ? 0 : Self.notesGap)
     }
 
     var ruleCount: Int { rules.filter { !$0.isHidden }.count }
