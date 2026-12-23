@@ -4,9 +4,9 @@
 
 using System.Reflection;
 using System.Text.Json;
-using Daybook.Core;
+using Errand.Core;
 
-namespace Daybook.Core.Tests;
+namespace Errand.Core.Tests;
 
 public class ContractFixtureTests
 {
@@ -40,7 +40,7 @@ public class ContractFixtureTests
         public void Run()
         {
             var clock = fixture.GetProperty("clock");
-            using var core = DaybookCore.OpenInMemory(Str(clock, "day"), Str(clock, "time"));
+            using var core = ErrandCore.OpenInMemory(Str(clock, "day"), Str(clock, "time"));
             var recorder = new Recorder();
             core.Subscribe(recorder);
 
@@ -156,7 +156,7 @@ public class ContractFixtureTests
         }
 
         /// 执行一条命令；返回是否按预期失败。
-        private bool Do(DaybookCore core, JsonElement step, JsonElement action, string at)
+        private bool Do(ErrandCore core, JsonElement step, JsonElement action, string at)
         {
             FfiOutcome outcome;
             try
@@ -262,7 +262,7 @@ public class ContractFixtureTests
         }
 
         /// 按稳定命令 ID 分派到 `Execute`。
-        private FfiOutcome Perform(DaybookCore core, JsonElement a, string at)
+        private FfiOutcome Perform(ErrandCore core, JsonElement a, string at)
         {
             string Text(string key) => Opt(key) ?? "";
             string? Opt(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? Resolve(v.GetString()!) : null;
@@ -336,7 +336,7 @@ public class ContractFixtureTests
                 case "edit.redo": command = new FfiCommand.Redo(); break;
                 default: throw new Xunit.Sdk.XunitException($"{at}: unknown command id `{id}`");
             }
-            Assert.True(DaybookFfiMethods.CommandId(command) == id, $"{at}: command id");
+            Assert.True(ErrandFfiMethods.CommandId(command) == id, $"{at}: command id");
             return core.Execute(command, []);
         }
 

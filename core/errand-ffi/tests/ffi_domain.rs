@@ -1,10 +1,10 @@
 //! B5 导出的领域接口：从绑定层的视角跑一遍 B2 的命令和查询、B1 的撤销与快照、B4 的目录与搜索。
-//! 这里只验证类型转换和通知投递，业务规则由 daybook-core 的测试负责。
+//! 这里只验证类型转换和通知投递，业务规则由 errand-core 的测试负责。
 
 use std::sync::{Arc, Mutex};
 
-use daybook_ffi::{
-    command_catalog, command_id, error_codes, ChangeListener, DaybookCore, FfiChange, FfiCommand,
+use errand_ffi::{
+    command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
     FfiError, FfiExpected,
 };
 
@@ -28,11 +28,11 @@ impl ChangeListener for Recorder {
     }
 }
 
-fn core() -> Arc<DaybookCore> {
-    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
-fn create(core: &DaybookCore, title: &str, target: &str) -> String {
+fn create(core: &ErrandCore, title: &str, target: &str) -> String {
     core.execute(
         FfiCommand::Create {
             title: title.into(),
@@ -53,7 +53,7 @@ fn code(err: FfiError) -> String {
     }
 }
 
-fn ids(core: &DaybookCore, key: &str) -> Vec<String> {
+fn ids(core: &ErrandCore, key: &str) -> Vec<String> {
     core.view(key.into())
         .unwrap()
         .into_iter()
@@ -430,7 +430,7 @@ fn log_mode_and_day_clock_tick_notify() {
 
 #[test]
 fn listener_can_reenter_the_core_from_a_day_change() {
-    struct Reentrant(Arc<DaybookCore>, Mutex<usize>);
+    struct Reentrant(Arc<ErrandCore>, Mutex<usize>);
     impl ChangeListener for Reentrant {
         fn on_change(&self, _: FfiChange) {
             *self.1.lock().unwrap() += self.0.view("today".into()).unwrap().len();
@@ -448,9 +448,9 @@ fn listener_can_reenter_the_core_from_a_day_change() {
 #[test]
 fn disk_library_snapshots_and_restores() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let path_str = path.to_string_lossy().into_owned();
-    let core = DaybookCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
+    let core = ErrandCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
     let a = create(&core, "留着", "inbox");
     let report = core.notify_system_event("launch".into()).unwrap();
     let snap = report.snapshot.expect("daily snapshot on launch");
@@ -483,7 +483,7 @@ fn disk_library_snapshots_and_restores() {
     );
     drop(core);
 
-    let reopened = DaybookCore::open(path_str, None).unwrap();
+    let reopened = ErrandCore::open(path_str, None).unwrap();
     assert_eq!(ids(&reopened, "inbox"), [a]);
     assert_eq!(reopened.today().len(), 10, "system clock gives YYYY-MM-DD");
     assert_eq!(

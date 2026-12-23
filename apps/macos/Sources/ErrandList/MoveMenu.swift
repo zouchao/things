@@ -3,7 +3,7 @@
 // 纯 Swift 模型：行的顺序、当前目标打勾、长领域折起、搜索（含分组标题和跨词匹配）、「新建项目“…”」。
 // 视图在 MoveMenuView.swift。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 /// 菜单里要移动的是什么：任务、项目（只能去领域或无领域）、分组标题（只能去项目）、快速添加的草稿。

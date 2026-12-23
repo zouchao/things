@@ -6,12 +6,12 @@
 // - B3：接一个 TaskStore，显示其中一个列表；命令写进数据源，收到变更通知后重查当前列表。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 import SwiftUI
 
 /// 拖拽时放进剪贴板的自定义类型（design.md §4.10）。
 public extension NSPasteboard.PasteboardType {
-    static let daybookIDs = NSPasteboard.PasteboardType("app.daybook.ids")
+    static let errandIDs = NSPasteboard.PasteboardType("app.errand.ids")
 }
 
 /// 在 SwiftUI 里使用的任务列表（A1 用法）。
@@ -117,7 +117,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onOpenList: ((ViewID) -> Void)?
     /// 同上但在新窗口（M2，Things）：⌘ 点分组标题、⌘ 双击项目行。
     public var onOpenInNewWindow: ((ViewID) -> Void)?
-    /// 卡片备注里点了链接：返回 true 表示窗口处理了（`daybook://`），否则交给默认程序（M2）。
+    /// 卡片备注里点了链接：返回 true 表示窗口处理了（`errand://`），否则交给默认程序（M2）。
     public var onOpenLink: ((URL, NSEvent.ModifierFlags) -> Bool)?
     /// 行菜单里按着 ⌥ 点「在项目中显示」（文章 2803580）：在新窗口里打开它的项目或领域并选中它。
     public var onRevealInNewWindow: ((TaskID) -> Void)?
@@ -223,7 +223,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         table.dataSource = self
         table.delegate = self
         table.owner = self
-        table.registerForDraggedTypes([.daybookIDs, .daybookHeading])
+        table.registerForDraggedTypes([.errandIDs, .errandHeading])
         table.draggingDestinationFeedbackStyle = .gap
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.doubleAction = #selector(toggleExpanded)
@@ -1423,7 +1423,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if let writer = headingPasteboardWriter(row: row) { return writer }
         guard row < model.rows.count, model.rows[row].kind == .task else { return nil }
         let item = NSPasteboardItem()
-        item.setString(model.rows[row].id, forType: .daybookIDs)
+        item.setString(model.rows[row].id, forType: .errandIDs)
         return item
     }
 
@@ -1476,10 +1476,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                           dropOperation: NSTableView.DropOperation) -> Bool {
         highlightDropSection(nil)
-        if let heading = info.draggingPasteboard.pasteboardItems?.first?.string(forType: .daybookHeading) {
+        if let heading = info.draggingPasteboard.pasteboardItems?.first?.string(forType: .errandHeading) {
             return dropHeading(heading, atRow: row)
         }
-        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
         // 只接受这个列表里的行；别的窗口拖来的任务属于跨窗口拖动（V1.1）
         let known = Set(model.taskRows.map(\.id))
         let movable = ids.filter(known.contains)

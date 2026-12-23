@@ -1,11 +1,11 @@
 // I2：移动菜单的模型（Things 文章 9651894，move-mac-basics-sheet.jpg / move-mac-advanced-sheet.jpg）。
 // 行的顺序和打勾、长领域折起来、搜索（不分大小写、分组标题、跨项目和分组的多个词）、没有匹配时新建项目。
 
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 final class MoveMenuModelTests: XCTestCase {
     override func setUp() {

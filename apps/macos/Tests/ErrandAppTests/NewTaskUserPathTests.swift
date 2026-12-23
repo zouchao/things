@@ -5,12 +5,12 @@
 
 import AppKit
 import CoreGraphics
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class NewTaskUserPathTests: XCTestCase {
@@ -51,7 +51,7 @@ final class NewTaskUserPathTests: XCTestCase {
         _ = try store.create(title: "读苏轼传", notes: "", in: .inbox, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         self.main = main
         let window = try XCTUnwrap(main.window)
         window.makeKeyAndOrderFront(nil)

@@ -1,15 +1,15 @@
-// 截图探针（不是测试）：设置 DAYBOOK_SLIM_SHOTS=<目录> 才跑。K1：
+// 截图探针（不是测试）：设置 ERRAND_SLIM_SHOTS=<目录> 才跑。K1：
 // 1. Slim Mode：标题栏正中的「列表名 ⌃⌄」，标题下面没有重复的小按钮；项目备注和卡片里的代码块是一整块圆角底；
 // 2. 点了列表名：没有箭头的深色导航面板挂在它正下方、左边对齐（子面板单独画，再贴到窗口图上）。
 // 浅色、深色各一张。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class SlimModeShotProbe: XCTestCase {
@@ -21,8 +21,8 @@ final class SlimModeShotProbe: XCTestCase {
     }
 
     func testCaptureSlimMode() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_SLIM_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_SLIM_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_SLIM_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_SLIM_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 22))
         let p = try store.createProject("WDP 项目")
@@ -47,7 +47,7 @@ final class SlimModeShotProbe: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             let frame = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
             try XCTUnwrap(image(of: frame).representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-slim-1-title-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-slim-1-title-\(name).png"))
 
             main.list.collapseCard()
             RunLoop.main.run(until: Date().addingTimeInterval(0.4))
@@ -74,7 +74,7 @@ final class SlimModeShotProbe: XCTestCase {
             out.unlockFocus()
             let rep = try XCTUnwrap(out.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-slim-2-navigation-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-slim-2-navigation-\(name).png"))
             window.close()
         }
     }

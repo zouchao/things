@@ -4,9 +4,9 @@
 // 规则文本每条日期规则一行（核心取并集），预览由核心算，这里只排版。
 
 import XCTest
-import DaybookCommands
-import DaybookStore
-@testable import DaybookList
+import ErrandCommands
+import ErrandStore
+@testable import ErrandList
 
 final class RepeatPickerModelTests: XCTestCase {
     /// 2026-12-18 是周五。

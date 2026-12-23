@@ -1,20 +1,20 @@
-// 截图探针（不是测试）：设置 DAYBOOK_ALLPROJECTS_SHOTS=<目录> 才跑。种一份和 Things 的 all-projects-mac.jpg 差不多的数据：
+// 截图探针（不是测试）：设置 ERRAND_ALLPROJECTS_SHOTS=<目录> 才跑。种一份和 Things 的 all-projects-mac.jpg 差不多的数据：
 // 不在领域里的项目、领域「家庭」「工作」「爱好」和它们的项目（有进度、有备注、以后的、某天的）、一个已完成的项目。
 // 截「所有项目」和随时（彩色分组标题），浅色、深色各一张。窗口放在最后面（orderBack），不抢前台。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class AllProjectsShotProbe: XCTestCase {
     func testCaptureAllProjects() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_ALLPROJECTS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_ALLPROJECTS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_ALLPROJECTS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_ALLPROJECTS_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
@@ -63,7 +63,7 @@ final class AllProjectsShotProbe: XCTestCase {
                 window.orderBack(nil)
                 main.show(view)
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-                let out = "\(dir)/daybook-\(shot)-\(name).png"
+                let out = "\(dir)/errand-\(shot)-\(name).png"
                 try? FileManager.default.removeItem(atPath: out)
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

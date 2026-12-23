@@ -1,5 +1,5 @@
-// 数据位置（design.md §5）：~/Library/Application Support/Daybook/daybook.sqlite，
-// 快照在旁边的 daybook.sqlite.backups/（B1）。DAYBOOK_DATA_DIR 可以改到别处（测试、并排试用）。
+// 数据位置（design.md §5）：~/Library/Application Support/Errand/errand.sqlite，
+// 快照在旁边的 errand.sqlite.backups/（B1）。ERRAND_DATA_DIR 可以改到别处（测试、并排试用）。
 
 import Foundation
 
@@ -10,18 +10,18 @@ public struct AppPaths: Sendable {
         self.directory = directory
     }
 
-    /// 环境变量 `DAYBOOK_DATA_DIR` 优先，否则 Application Support/Daybook。
+    /// 环境变量 `ERRAND_DATA_DIR` 优先，否则 Application Support/Errand。
     public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment,
                                 fileManager: FileManager = .default) -> AppPaths {
-        if let custom = environment["DAYBOOK_DATA_DIR"], !custom.isEmpty {
+        if let custom = environment["ERRAND_DATA_DIR"], !custom.isEmpty {
             return AppPaths(directory: URL(fileURLWithPath: custom, isDirectory: true))
         }
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return AppPaths(directory: support.appendingPathComponent("Daybook", isDirectory: true))
+        return AppPaths(directory: support.appendingPathComponent("Errand", isDirectory: true))
     }
 
-    public var library: URL { directory.appendingPathComponent("daybook.sqlite") }
-    public var backups: URL { directory.appendingPathComponent("daybook.sqlite.backups", isDirectory: true) }
+    public var library: URL { directory.appendingPathComponent("errand.sqlite") }
+    public var backups: URL { directory.appendingPathComponent("errand.sqlite.backups", isDirectory: true) }
 
     /// 建目录（只给本用户读写）。
     public func prepare(fileManager: FileManager = .default) throws {

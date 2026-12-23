@@ -2,12 +2,12 @@
 // 停止前确认（§5.7：说明将转普通项）；创建下一份、跳过、改规则只作用于一项。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 private final class FakeWindow: AppWindowActions {

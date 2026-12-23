@@ -6,7 +6,7 @@
 // - 领域、项目、分组标题、标签、任务：核心 `Core::search(query, QuickFind)`，经 `TaskSearching` 注入，
 //   按 `kind` 分组（C3 换掉了 B4 的 StaticQuickFindSources 占位）。
 
-import DaybookCommands
+import ErrandCommands
 import Foundation
 
 public enum QuickJump: String, Sendable, CaseIterable {

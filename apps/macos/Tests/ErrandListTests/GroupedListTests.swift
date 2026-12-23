@@ -2,11 +2,11 @@
 // list-someday.jpg、list-upcoming.jpg）。真实核心 + 真实 NSTableView，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class GroupedListTests: XCTestCase {
@@ -61,7 +61,7 @@ final class GroupedListTests: XCTestCase {
     }
 
     private func drag(_ c: TaskListController, ids: [TaskID], to row: Int) -> Bool {
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         pasteboard.clearContents()
         let rows = ids.compactMap { id in c.modelForTesting.rows.firstIndex { $0.id == id } }
         pasteboard.writeObjects(rows.compactMap { c.tableView(c.tableForTesting, pasteboardWriterForRow: $0) })
@@ -206,7 +206,7 @@ final class GroupedListTests: XCTestCase {
         try store.setWhen([b], .on(d.adding(days: 4), evening: false))
         let c = controller(store, .upcoming)
         let day4 = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == "header:day:\(d.adding(days: 4))" })
-        let op = c.tableView(c.tableForTesting, validateDrop: FakeDrag(NSPasteboard(name: .init("daybook.test.\(UUID())"))),
+        let op = c.tableView(c.tableForTesting, validateDrop: FakeDrag(NSPasteboard(name: .init("errand.test.\(UUID())"))),
                              proposedRow: day4, proposedDropOperation: .on)
         XCTAssertEqual(op, .move)
         XCTAssertTrue(drag(c, ids: [a], to: day4 + 1))

@@ -1,7 +1,7 @@
 //! 自然语言日期（T19、UX10、design.md §4.7 最后一段）：纯函数，注入的"今天"。
 //! D = 2026-12-18 是星期五；需要周一的用例用 2026-12-14。
 
-use daybook_core::nlp_date::{self, DateParse, ParsedWhen};
+use errand_core::nlp_date::{self, DateParse, ParsedWhen};
 
 const D: &str = "2026-12-18";
 const MONDAY: &str = "2026-12-14";

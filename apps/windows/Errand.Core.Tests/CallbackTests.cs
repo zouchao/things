@@ -1,6 +1,6 @@
-using Daybook.Core;
+using Errand.Core;
 
-namespace Daybook.Core.Tests;
+namespace Errand.Core.Tests;
 
 /// 变更通知：核心在发出命令的线程上、释放锁之后同步回调。
 public class CallbackTests
@@ -8,7 +8,7 @@ public class CallbackTests
     [Fact]
     public void RevisionIncreasesWithEachCommittedCommand()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
 
@@ -26,7 +26,7 @@ public class CallbackTests
     [Fact]
     public void EverySubscriberIsNotified()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var first = new Recorder();
         var second = new Recorder();
         core.Subscribe(first);
@@ -39,7 +39,7 @@ public class CallbackTests
     [Fact]
     public async Task CallbacksFromWorkerThreadsAreDeliveredOncePerRevision()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
         var mainThread = Environment.CurrentManagedThreadId;
@@ -67,7 +67,7 @@ public class CallbackTests
     [Fact]
     public void ListenerCanCallBackIntoCoreWithoutDeadlock()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var reentrant = new ReentrantListener(core);
         core.Subscribe(reentrant);
         core.CreateTodo("a");
@@ -78,7 +78,7 @@ public class CallbackTests
     [Fact]
     public void ThrowingListenerDoesNotFailTheCommittedCommand()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var later = new Recorder();
         core.Subscribe(new ThrowingListener());
         core.Subscribe(later);
@@ -92,7 +92,7 @@ public class CallbackTests
     [Fact]
     public void UnsubscribedListenerStopsHearingChanges()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var kept = new Recorder();
         var dropped = new Recorder();
         core.Subscribe(kept);
@@ -107,7 +107,7 @@ public class CallbackTests
         Assert.Equal(1UL, dropped.Last()?.Revision);
     }
 
-    private sealed class ReentrantListener(DaybookCore core) : ChangeListener
+    private sealed class ReentrantListener(ErrandCore core) : ChangeListener
     {
         public List<int> RowCounts { get; } = [];
         public void OnChange(FfiChange change) => RowCounts.Add(core.Query("inbox").Length);

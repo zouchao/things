@@ -1,7 +1,7 @@
 // 行与分组标题上的文字。规则（今天到期、已过期、明天、按月）在这里集中，便于测试；
 // 文案按资源键查 B4 的 Localizer（L10n）。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 public enum RowFormat {

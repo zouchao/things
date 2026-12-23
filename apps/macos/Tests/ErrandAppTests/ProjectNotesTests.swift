@@ -2,12 +2,12 @@
 // 点进去原地编辑，用同一个 Markdown 编辑器，经 todo.save_close（store.edit）保存成纯文本。新建项目马上就有空的备注区。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class ProjectNotesTests: XCTestCase {
@@ -29,7 +29,7 @@ final class ProjectNotesTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         main.projectNotes.saveDelay = .milliseconds(30)
         mains.append(main)
         return main

@@ -4,7 +4,7 @@
 // 某天的项目圈是虚线（L3，someday-dashed-mac-dark.png、list-someday.jpg），和某天任务的虚线复选框一样。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 public final class ProgressPie: NSView {
     /// 0…1，已完成 / (已完成 + 未完成)。

@@ -1,4 +1,4 @@
-//! 服务端：应用启动时在数据目录里监听 `daybook.sock`，每个连接一行请求、一行回复。
+//! 服务端：应用启动时在数据目录里监听 `errand.sock`，每个连接一行请求、一行回复。
 //!
 //! 同一时刻只能有一个应用服务这个 socket：已经能连上时 `start` 返回 `AddrInUse`，
 //! 连不上的旧文件（上次崩溃留下）删掉重建。socket 文件权限 0600，只有本用户能连。
@@ -16,7 +16,7 @@ use crate::Reply;
 
 /// 数据目录里的 socket 路径。
 pub fn socket_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("daybook.sock")
+    data_dir.join("errand.sock")
 }
 
 #[derive(Debug)]
@@ -36,7 +36,7 @@ impl Server {
             if UnixStream::connect(path).is_ok() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::AddrInUse,
-                    format!("another Daybook is already serving {}", path.display()),
+                    format!("another Errand is already serving {}", path.display()),
                 ));
             }
             std::fs::remove_file(path)?;
@@ -46,7 +46,7 @@ impl Server {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let thread = std::thread::Builder::new()
-            .name("daybook-ipc".into())
+            .name("errand-ipc".into())
             .spawn(move || {
                 for stream in listener.incoming() {
                     if flag.load(Ordering::SeqCst) {

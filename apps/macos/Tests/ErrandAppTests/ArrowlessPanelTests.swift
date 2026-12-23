@@ -7,14 +7,14 @@
 // - 不再有 NSPopover。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+import ErrandSidebar
 
 @MainActor
 final class ArrowlessPanelTests: XCTestCase {
@@ -223,7 +223,7 @@ final class ArrowlessPanelTests: XCTestCase {
 
     func testQuickEntryDestinationMenuIsAnArrowlessPanelUnderTheButton() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)

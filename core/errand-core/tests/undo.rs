@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{
+use errand_core::{
     ChangeSet, Command, Core, CoreError, ErrorCode, FixedClock, SearchScope, Status, View,
     UNDO_LIMIT,
 };
@@ -36,11 +36,11 @@ fn inbox(core: &Core) -> Vec<(String, Status)> {
         .collect()
 }
 
-fn undo(core: &Core) -> Result<daybook_core::Outcome, CoreError> {
+fn undo(core: &Core) -> Result<errand_core::Outcome, CoreError> {
     core.execute(Command::Undo)
 }
 
-fn redo(core: &Core) -> Result<daybook_core::Outcome, CoreError> {
+fn redo(core: &Core) -> Result<errand_core::Outcome, CoreError> {
     core.execute(Command::Redo)
 }
 
@@ -223,7 +223,7 @@ fn redo_keeps_history_within_the_limit() {
 #[test]
 fn restart_clears_both_stacks() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let open = |p: &Path| Core::open(p, FixedClock::at("2026-12-19", "09:00")).unwrap();
     {
         let core = open(&path);
@@ -242,7 +242,7 @@ fn restart_clears_both_stacks() {
 #[test]
 fn undo_refuses_to_overwrite_a_change_from_another_window() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let a = Core::open(&path, FixedClock::at("2026-12-19", "09:00")).unwrap();
     let b = Core::open(&path, FixedClock::at("2026-12-19", "09:00")).unwrap();
     let id = create(&a, "共享");
@@ -264,7 +264,7 @@ fn undo_refuses_to_overwrite_a_change_from_another_window() {
 #[test]
 fn undo_create_conflicts_when_another_window_attached_children() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let core = Core::open(&path, FixedClock::at("2026-12-19", "09:00")).unwrap();
     let id = create(&core, "有清单");
     rusqlite::Connection::open(&path)

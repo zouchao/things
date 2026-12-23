@@ -4,7 +4,7 @@
 // - 相对的（10w、2个月后）：左「10 周后」，右「2027年2月26日 周五」；今天、明天、今晚的右边也是日期；
 // - 带时间：左边跟着时间；截止日丢掉的时间在右边说明。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 public struct DateSuggestionText: Equatable, Sendable {

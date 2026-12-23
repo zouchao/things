@@ -41,10 +41,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use daybook_core::nlp_date::{CandidateLabel, CandidateMode, DateCandidate, ParsedWhen};
-use daybook_core::quick_entry::EntryInput;
-use daybook_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
-use daybook_core::{
+use errand_core::nlp_date::{CandidateLabel, CandidateMode, DateCandidate, ParsedWhen};
+use errand_core::quick_entry::EntryInput;
+use errand_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
+use errand_core::{
     ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey,
     ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey, Remaining,
     RepeatMode, RepeatSpec, Section, SectionKind, Status, SystemEvent, TodoRow, View, ViewKey,

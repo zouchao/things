@@ -1,9 +1,9 @@
 // 开发包的端到端冒烟（B5 完成标准：新建 → 排期 → 完成 → 撤销 → 退出重开数据仍在 → 恢复快照）。
 // 分两次启动跑：`--smoke=write` 写入后退出，`--smoke=verify` 重新打开同一个库检查并恢复快照。
-// 只该对 DAYBOOK_DATA_DIR 指向的临时目录用，脚本 scripts/app-smoke.sh 负责这一点。
+// 只该对 ERRAND_DATA_DIR 指向的临时目录用，脚本 scripts/app-smoke.sh 负责这一点。
 
-import DaybookCoreStore
-import DaybookStore
+import ErrandCoreStore
+import ErrandStore
 import Foundation
 
 @MainActor
@@ -16,7 +16,7 @@ struct SmokeRun {
     }
 
     private func check(_ ok: Bool, _ what: String) throws {
-        DaybookApplication.log("smoke \(ok ? "ok  " : "FAIL") \(what)")
+        ErrandApplication.log("smoke \(ok ? "ok  " : "FAIL") \(what)")
         if !ok { throw Failure(description: what) }
     }
 
@@ -43,7 +43,7 @@ struct SmokeRun {
         try organize()
         try reminders()
         try "\(id)\n".write(to: marker, atomically: true, encoding: .utf8)
-        DaybookApplication.log("smoke write done id=\(id)")
+        ErrandApplication.log("smoke write done id=\(id)")
     }
 
     /// C3：在磁盘库（已跑第 5 版 heading_versions 迁移）上走一遍清单、标签、分组标题、关闭项目时的剩余子项、搜索。
@@ -99,11 +99,11 @@ struct SmokeRun {
         try check((try? store.task(id)) == nil, "restored snapshot predates the to-do")
         try check((try? store.task(extra)) == nil, "restore replaced later changes")
         try check(try store.snapshots().contains { $0.kind == .preRestore }, "a pre-restore snapshot was kept")
-        DaybookApplication.log("smoke verify done")
+        ErrandApplication.log("smoke verify done")
     }
 
     private var marker: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["DAYBOOK_DATA_DIR"] ?? NSTemporaryDirectory())
+        URL(fileURLWithPath: ProcessInfo.processInfo.environment["ERRAND_DATA_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("smoke-id.txt")
     }
 }

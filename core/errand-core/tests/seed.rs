@@ -1,6 +1,6 @@
 //! 基准种子：固定随机种子可复现；形状满足 design.md §7 第 5 条（1 万任务、50 项目、多语言）。
 
-use daybook_core::seed::{generate, SeedSpec};
+use errand_core::seed::{generate, SeedSpec};
 
 #[test]
 fn same_seed_gives_identical_batch() {

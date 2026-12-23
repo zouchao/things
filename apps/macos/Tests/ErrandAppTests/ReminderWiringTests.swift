@@ -4,14 +4,14 @@
 // 点击通知（普通项与预测期次）定位、启动对账不弹权限请求、权限被拒时提示未覆盖。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 /// 假的通知中心：权限、待触发的预约和上限都可控。
 @MainActor
@@ -131,7 +131,7 @@ final class ReminderWiringTests: XCTestCase {
 
     /// 没有单独的提醒对话框了（K2）。
     func testThereIsNoReminderPickerLeft() {
-        XCTAssertNil(NSClassFromString("DaybookApp.ReminderPickerController"))
+        XCTAssertNil(NSClassFromString("ErrandApp.ReminderPickerController"))
         XCTAssertNil(PopoverKind(rawValue: "reminder"), "no reminder popover kind")
     }
 
@@ -260,7 +260,7 @@ final class ReminderWiringTests: XCTestCase {
         try store.setReminder([a], time: "23:30")
         await settle(s, center) { center.pending.count == 1 }
         XCTAssertEqual(center.pending.map(\.identifier), ["item:\(a)"])
-        XCTAssertEqual(center.pending.first?.userInfo["url"], "daybook://show?id=\(a)")
+        XCTAssertEqual(center.pending.first?.userInfo["url"], "errand://show?id=\(a)")
 
         try store.setStatus([a], .completed)
         await settle(s, center) { center.pending.isEmpty }
@@ -317,7 +317,7 @@ final class ReminderWiringTests: XCTestCase {
         var revealed: [TaskID] = []
         s.reveal = { revealed.append($0) }
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
-        s.clicked(["key": "item:\(a)", "url": "daybook://show?id=\(a)"])
+        s.clicked(["key": "item:\(a)", "url": "errand://show?id=\(a)"])
         XCTAssertEqual(revealed, [a])
 
         let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
@@ -371,7 +371,7 @@ final class ReminderWiringTests: XCTestCase {
         XCTAssertEqual(center.pending.count, before, "nothing booked or removed after stop")
     }
 
-    /// 试用库（DAYBOOK_DATA_DIR）不取消正式库已交给系统的预约。
+    /// 试用库（ERRAND_DATA_DIR）不取消正式库已交给系统的预约。
     func testATrialLibraryLeavesTheDefaultLibrarysBookingsAlone() async throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let center = FakeCenter()
@@ -380,7 +380,7 @@ final class ReminderWiringTests: XCTestCase {
                                          userInfo: ["key": "item:users-real-task"])
         center.pending = [real]
         let morning = self.morning
-        let s = ReminderService(center: center, library: URL(fileURLWithPath: "/tmp/daybook-trial/daybook.sqlite"),
+        let s = ReminderService(center: center, library: URL(fileURLWithPath: "/tmp/errand-trial/errand.sqlite"),
                                 clock: { morning })
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         try store.setReminder([a], time: "23:30")

@@ -2,7 +2,7 @@
 // 颜色全部来自 Theme 的语义 token。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 /// 行背景：悬停 `--line` 30%、选中 `--select`。展开的卡片自己画背景，这里不画选中色。
 final class TaskTableRowView: NSTableRowView {
@@ -1302,7 +1302,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         delegate?.card(rowID, didChangeNotes: notesView.string)
     }
 
-    /// 点链接：用默认程序打开网址、发邮件（Things 一样）；`daybook://` 先交给窗口（⌘ 点在新窗口打开，M2）。
+    /// 点链接：用默认程序打开网址、发邮件（Things 一样）；`errand://` 先交给窗口（⌘ 点在新窗口打开，M2）。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
         guard let url else { return false }

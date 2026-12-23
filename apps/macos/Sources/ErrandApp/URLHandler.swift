@@ -1,11 +1,11 @@
-// `daybook://` 外部入口（T25、design.md §9.1）。解析和「允许外部添加」的检查都在核心的 open_url，
+// `errand://` 外部入口（T25、design.md §9.1）。解析和「允许外部添加」的检查都在核心的 open_url，
 // 这里只负责定位：新建后和 show 一样在所属列表里选中它。参数非法、写操作未开启时提示错误码文案。
-// 系统经 Apple Event（kAEGetURL）把链接交给应用（DaybookApplication 在启动前装好处理者）；
+// 系统经 Apple Event（kAEGetURL）把链接交给应用（ErrandApplication 在启动前装好处理者）；
 // 通知点击的 userInfo 里也是同样的链接（design.md §4.6）。
 
 import AppKit
-import DaybookCoreStore
-import DaybookStore
+import ErrandCoreStore
+import ErrandStore
 
 @MainActor
 public final class URLHandler {
@@ -21,7 +21,7 @@ public final class URLHandler {
     }
 
     public func open(_ url: String) {
-        DaybookApplication.log("open url \(url.prefix(200))")
+        ErrandApplication.log("open url \(url.prefix(200))")
         do {
             switch try store.openURL(url) {
             case .created(let id), .showItem(let id): window()?.reveal(id)

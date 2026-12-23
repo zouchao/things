@@ -2,11 +2,11 @@
 // （崩溃报告：TaskListModel.height(ofRowAt:) 与 tableView(_:shouldSelectRow:) 的 Index out of range）。
 
 import AppKit
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class EntryCrashReproTests: XCTestCase {

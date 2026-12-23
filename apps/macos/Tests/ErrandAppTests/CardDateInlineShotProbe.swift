@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_WHENINLINE_SHOTS=<目录> 才跑。I3：卡片里改日期的每一步，浅色、深色各一张，
+// 截图探针（不是测试）：设置 ERRAND_WHENINLINE_SHOTS=<目录> 才跑。I3：卡片里改日期的每一步，浅色、深色各一张，
 // 对照 Things 的 natural-language-mac-sheet.jpg、move-and-dates-mac-detail.jpg、scheduling-mac-sheet.jpg：
 // 1-field：点了日历图标，图标变成「计划」输入框，下面深色的 Jump Start；
 // 2-typed：输入「1 week after mar 10」，换成建议行「周三 3月17日 2027  89 天后」；
@@ -9,18 +9,18 @@
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），下拉列表是子窗口，另外画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class CardDateInlineShotProbe: XCTestCase {
     func testCaptureInlineDateEditing() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_WHENINLINE_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_WHENINLINE_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_WHENINLINE_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_WHENINLINE_SHOTS=<dir>")
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let today = LocalDay(year: 2026, month: 12, day: 18)
             let store = try CoreTaskStore.inMemory(today: today)
@@ -77,7 +77,7 @@ final class CardDateInlineShotProbe: XCTestCase {
                 }
                 let tiff = try XCTUnwrap(out.tiffRepresentation)
                 let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-when-inline-\(step)-\(name).png"))
+                try png.write(to: URL(fileURLWithPath: "\(dir)/errand-when-inline-\(step)-\(name).png"))
             }
             settle()
             try cell().addWhenButton.performClick(nil)

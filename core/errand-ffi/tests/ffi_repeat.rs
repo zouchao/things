@@ -1,12 +1,12 @@
 //! C1 导出的重复接口：命令、行的重复身份、规则、预览与期次（C4 用）。只验证类型转换，
-//! 业务规则由 daybook-core/tests/repeat.rs 负责。
+//! 业务规则由 errand-core/tests/repeat.rs 负责。
 
 use std::sync::Arc;
 
-use daybook_ffi::{command_id, DaybookCore, FfiCommand, FfiError, FfiRepeatSpec};
+use errand_ffi::{command_id, ErrandCore, FfiCommand, FfiError, FfiRepeatSpec};
 
-fn core() -> Arc<DaybookCore> {
-    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
 fn spec(mode: &str, rrule: &str, lead_days: Option<i64>) -> FfiRepeatSpec {
@@ -19,7 +19,7 @@ fn spec(mode: &str, rrule: &str, lead_days: Option<i64>) -> FfiRepeatSpec {
     }
 }
 
-fn anytime(core: &DaybookCore, title: &str) -> String {
+fn anytime(core: &ErrandCore, title: &str) -> String {
     core.execute(
         FfiCommand::Create {
             title: title.into(),

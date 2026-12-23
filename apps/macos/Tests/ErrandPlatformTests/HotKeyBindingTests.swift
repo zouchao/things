@@ -2,7 +2,7 @@
 
 import Carbon.HIToolbox
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 @MainActor
 final class HotKeyBindingTests: XCTestCase {

@@ -1,17 +1,17 @@
-using Daybook.Core;
+using Errand.Core;
 
-namespace Daybook.Core.Tests;
+namespace Errand.Core.Tests;
 
 /// B5 导出的领域接口：带分组的视图、完整行、期望版本、撤销、垃圾箱恢复和新错误码都原样到达 C#。
 public class DomainTests
 {
-    private static string Create(DaybookCore core, string title, string target) =>
+    private static string Create(ErrandCore core, string title, string target) =>
         core.Execute(new FfiCommand.Create(title, "", target, null), []).CreatedId!;
 
     [Fact]
     public void ViewReturnsSectionsAndFullRows()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "a", "today");
         var b = Create(core, "b", "evening");
         var today = core.View("today");
@@ -31,7 +31,7 @@ public class DomainTests
     [Fact]
     public void AllProjectsGroupsByAreaWithLaterAndLogged()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var area = core.Execute(new FfiCommand.CreateArea("Family"), []).CreatedId!;
         var rome = core.Execute(new FfiCommand.CreateProject("Rome", "", area), []).CreatedId!;
         var photo = core.Execute(new FfiCommand.CreateProject("Photo", "", area), []).CreatedId!;
@@ -51,7 +51,7 @@ public class DomainTests
     [Fact]
     public void ChangeCarriesLists()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
         var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
@@ -64,7 +64,7 @@ public class DomainTests
     [Fact]
     public void StaleExpectedVersionIsAConflictAndCanceledIsReported()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "a", "inbox");
         var version = core.Item(a).Version;
         core.Execute(new FfiCommand.Edit(a, "b", null), [new FfiExpected(a, version)]);
@@ -78,7 +78,7 @@ public class DomainTests
     [Fact]
     public void UndoRedoAndEmptyHistoryCodes()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         Assert.Equal("nothing_to_undo", Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Undo(), [])).code);
         var a = Create(core, "a", "inbox");
         core.Execute(new FfiCommand.Complete([a]), []);
@@ -92,7 +92,7 @@ public class DomainTests
     [Fact]
     public void RestoreTargetMissingThenNoList()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
         var a = Create(core, "a", $"project:{p}");
         core.Execute(new FfiCommand.Delete([a]), []);
@@ -106,7 +106,7 @@ public class DomainTests
     [Fact]
     public void DayClockTickArchivesAndNotifies()
     {
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
         var a = Create(core, "a", "today");
@@ -122,7 +122,7 @@ public class DomainTests
     [Fact]
     public void EveryErrorCodeHasTextInBothLanguages()
     {
-        foreach (var code in DaybookFfiMethods.ErrorCodes())
+        foreach (var code in ErrandFfiMethods.ErrorCodes())
         {
             Assert.True(ErrorText.Has(code, "en"), $"en is missing {code}");
             Assert.True(ErrorText.Has(code, "zh-Hans"), $"zh-Hans is missing {code}");
@@ -134,10 +134,10 @@ public class DomainTests
     [Fact]
     public void CatalogAndSearchAreExported()
     {
-        var catalog = DaybookFfiMethods.CommandCatalog();
+        var catalog = ErrandFfiMethods.CommandCatalog();
         Assert.Equal("m2", catalog.CurrentMilestone);
         Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
-        using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "Buy milk", "inbox");
         Assert.Equal([a], core.Search("milk", "quick_find").Select(h => h.Id));
     }

@@ -14,8 +14,8 @@ import re
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "apps", "macos")
-LOC = os.path.join(ROOT, "Sources", "DaybookCommands", "Localization")
-CATALOG = os.path.join(ROOT, "Sources", "DaybookCommands", "Catalog", "catalog.json")
+LOC = os.path.join(ROOT, "Sources", "ErrandCommands", "Localization")
+CATALOG = os.path.join(ROOT, "Sources", "ErrandCommands", "Catalog", "catalog.json")
 
 
 def swift_sources():

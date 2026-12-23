@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{ChangeSet, Command, Core, ErrorCode, FixedClock, Status, View};
+use errand_core::{ChangeSet, Command, Core, ErrorCode, FixedClock, Status, View};
 
 fn core_on(day: &str) -> Core {
     Core::open_in_memory(FixedClock::at(day, "09:00")).expect("open core")

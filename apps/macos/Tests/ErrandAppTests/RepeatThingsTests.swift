@@ -8,12 +8,12 @@
 // - 「重复」列表：快速查找的「重复任务」打开它。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class RepeatThingsTests: XCTestCase {
@@ -27,7 +27,7 @@ final class RepeatThingsTests: XCTestCase {
     }
 
     private func window(_ store: CoreTaskStore, stopAnswer: Bool = true) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults,
                                         frameAutosaveName: nil)
@@ -168,7 +168,7 @@ final class RepeatThingsTests: XCTestCase {
         main.show(.anytime)
         XCTAssertTrue(enabled(main, "repeat.new_todo"), "needs no selection")
         let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: Localizer(languages: ["zh-Hans"]))
-            .buildMainMenu(appName: "Daybook")
+            .buildMainMenu(appName: "Errand")
         let file = try XCTUnwrap(menu.items.first { $0.title == "文件" }?.submenu)
         XCTAssertTrue(file.items.contains { $0.identifier?.rawValue == "repeat.new_todo" && $0.title == "新建重复任务" })
         let items = try XCTUnwrap(menu.items.first { $0.title == "项目" }?.submenu)

@@ -3,7 +3,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 @MainActor
 final class TagShortcutRoutingTests: XCTestCase {

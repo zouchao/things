@@ -2,20 +2,20 @@
 // 焦点上下文、点到列表外收起卡片、DayClock 事件来源、错误码文案。
 
 import AppKit
-import DaybookCommands
-import DaybookCore
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCore
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class AppCommandTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         return MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }
@@ -155,7 +155,7 @@ final class AppCommandTests: XCTestCase {
         let router = CommandRouter(dispatcher: dispatcher, context: { main.focusContext },
                                    perform: { performed.append($0) }, typeTravel: { _ in })
         let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: Localizer(languages: ["en"]))
-            .buildMainMenu(appName: "Daybook", router: router)
+            .buildMainMenu(appName: "Errand", router: router)
         let items = menu.items.flatMap { $0.submenu?.items ?? [] }
         let settings = try XCTUnwrap(items.first { $0.identifier?.rawValue == "app.settings" })
         router.performMenuCommand(settings)

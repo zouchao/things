@@ -9,8 +9,8 @@
 // 切深色 / 浅色后同一个 NSImage 重画即可，不缓存固定颜色。
 
 import AppKit
-import DaybookCommands
-import DaybookStore
+import ErrandCommands
+import ErrandStore
 
 public enum ListIcon: String, CaseIterable, Sendable {
     // 原始值和 ListKind 一致，快速查找按它对应。
@@ -117,7 +117,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
     }
 
     /// 图片的读屏描述记下图标名；用图标的控件自己有文字标签，图片本身不朗读。
-    private static let descriptionPrefix = "daybook.list-icon."
+    private static let descriptionPrefix = "errand.list-icon."
 
     // MARK: 画法
 

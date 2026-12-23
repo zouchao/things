@@ -1,11 +1,11 @@
 // requirements.md §2.2 视图决策表，一行一个测试。D = 2026-12-18。
 // 原来断言 B3 的 ViewRules.swift（界面自己的一份规则）；B5 删掉了那份实现，规则只在核心里
-// （daybook-core 的 views.rs，B2 的 tests/views.rs 逐行覆盖）。这里用同样的行断言核心经 FFI
+// （errand-core 的 views.rs，B2 的 tests/views.rs 逐行覆盖）。这里用同样的行断言核心经 FFI
 // 返回的结果，保证界面看到的与表一致。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class ViewRulesTests: XCTestCase {

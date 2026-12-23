@@ -3,12 +3,12 @@
 // 弹窗由测试替身回答；真实 NSAlert 的外观要人工验证（C3-REPORT §人工验证）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 /// 记录窗口层收到的询问，并按测试设定回答。
 @MainActor

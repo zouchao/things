@@ -16,14 +16,14 @@ trap 'rm -rf "$OUT"' EXIT
 
 # uniffi-bindgen 用 cargo metadata 找 crate，必须在 workspace 目录里运行
 cd "$CORE"
-cargo build -q -p daybook-ffi
-cargo run -q -p daybook-ffi --bin uniffi-bindgen -- \
-  generate --library "$LIB/libdaybook_ffi.dylib" --language swift --out-dir "$OUT"
+cargo build -q -p errand-ffi
+cargo run -q -p errand-ffi --bin uniffi-bindgen -- \
+  generate --library "$LIB/liberrand_ffi.dylib" --language swift --out-dir "$OUT"
 
 cp "$ROOT/apps/macos/BindingSmoke/main.swift" "$OUT/"
 cd "$OUT"
-swiftc -module-name DaybookSmoke \
-  -Xcc -fmodule-map-file=daybook_ffiFFI.modulemap -I . \
-  daybook_ffi.swift main.swift \
-  -L "$LIB" -ldaybook_ffi -o smoke
+swiftc -module-name ErrandSmoke \
+  -Xcc -fmodule-map-file=errand_ffiFFI.modulemap -I . \
+  errand_ffi.swift main.swift \
+  -L "$LIB" -lerrand_ffi -o smoke
 DYLD_LIBRARY_PATH="$LIB" ./smoke

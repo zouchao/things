@@ -5,11 +5,11 @@
 // 三个都发生在"新建 → 第一次自动保存入库"这一步。
 
 import AppKit
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class NewTaskEditingTests: XCTestCase {

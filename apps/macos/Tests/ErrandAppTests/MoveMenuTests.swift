@@ -8,13 +8,13 @@
 // - 快速添加的「收件箱」按钮打开同一个菜单，新任务存进选中的项目。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class MoveMenuTests: XCTestCase {
@@ -287,7 +287,7 @@ final class MoveMenuTests: XCTestCase {
     func testQuickEntryDestinationButtonOpensTheMenuAndSavesIntoTheProject() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("Build a treehouse")
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)

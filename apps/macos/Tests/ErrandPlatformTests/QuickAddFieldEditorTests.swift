@@ -4,9 +4,9 @@
 // 输入框就收不到这些命令；只调 control(...) 的单测走不到这一步。所以这里放进真实窗口、用字段编辑器打字和发命令。
 
 import AppKit
-import DaybookCore
+import ErrandCore
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 @MainActor
 final class QuickAddFieldEditorTests: XCTestCase {
@@ -14,7 +14,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
     private var hidden = 0
 
     private func controller() throws -> QuickAddPanelController {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = QuickAddPanelController(
             create: { [unowned self] draft in self.created.append(draft) },
             preview: { text, ignored in

@@ -9,13 +9,13 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, ContainerKind, CreateTarget, ListKey, ListQuery, LogMode, PageKey, SectionKind, View,
     ViewKey, WhenInput,
 };
 use support::*;
 
-fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> String {
+fn project_in(core: &errand_core::Core, title: &str, area: Option<&String>) -> String {
     run(
         core,
         Command::CreateProject {
@@ -28,7 +28,7 @@ fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> 
     .unwrap()
 }
 
-fn page(core: &daybook_core::Core, list: ListKey, hide: bool) -> daybook_core::ListPage {
+fn page(core: &errand_core::Core, list: ListKey, hide: bool) -> errand_core::ListPage {
     core.list_page(&ListQuery {
         key: PageKey::View(ViewKey::List(list)),
         tag: None,

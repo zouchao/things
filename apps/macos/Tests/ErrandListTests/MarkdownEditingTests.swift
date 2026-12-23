@@ -1,10 +1,10 @@
 // J2（T30）：备注里的列表和 Markdown 快捷键（Things 的「Writing Notes」「Markdown Guide」）。纯函数：
 // 输入全文和选区，返回一次替换（范围、新文字、之后的选区），编辑器照着改，撤销是一步。
 
-import DaybookCommands
+import ErrandCommands
 import Foundation
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 final class MarkdownEditingTests: XCTestCase {
     /// 应用一次编辑，返回新文字和光标（`|` 标光标，`[…]` 标选区）。

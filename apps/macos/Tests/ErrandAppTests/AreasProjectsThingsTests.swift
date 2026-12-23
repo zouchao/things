@@ -6,13 +6,13 @@
 // - 模板（article 2693493）：项目 ··· 的「复制项目」，副本留在某天；⌘D 复制任务带清单、备注、标签。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class AreasProjectsThingsTests: XCTestCase {
@@ -34,7 +34,7 @@ final class AreasProjectsThingsTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         mains.append(main)
         return main
     }

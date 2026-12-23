@@ -9,15 +9,15 @@
 // ↑↓ 选，回车把那一行的规范文字交给 Jump Start（截止日直接写日子，不带时间）。清空输入框后选项回来。
 // 嵌入模式（`embedded`）没有自己的输入框：卡片里的日期输入框（DateInputBox）把文字和按键转进来，
 // 整列画成 Things 的深色下拉列表，浅色外观下也是深色。
-// 月历排法与键盘选择在 DaybookList 的 JumpStartModel，这里只做界面。
+// 月历排法与键盘选择在 ErrandList 的 JumpStartModel，这里只做界面。
 // 键盘：打开时焦点在输入框；↑↓ 在各行和月历之间走（有建议行时在建议行里走），月历里 ←→↑↓ 按天 / 周；
 // 回车确认；Esc 关闭不写；输入法组字时的拼音不算输入，回车和 Esc 归输入法。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 
 @MainActor
 final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineDatePicker, AnchoredPanelContent {

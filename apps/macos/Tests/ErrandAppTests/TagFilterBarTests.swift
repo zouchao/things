@@ -6,12 +6,12 @@
 // 在真实视图上测，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class TagFilterBarTests: XCTestCase {
@@ -122,7 +122,7 @@ final class TagFilterBarTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                              dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                             defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                             defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
     }
 
     func testClickingAPillFiltersAndEscClearsAndTheBarFollows() throws {

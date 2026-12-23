@@ -1,21 +1,21 @@
-// 截图探针（不是测试）：设置 DAYBOOK_ANCHOR_SHOTS=<目录> 才跑。真实窗口里：
+// 截图探针（不是测试）：设置 ERRAND_ANCHOR_SHOTS=<目录> 才跑。真实窗口里：
 // 1. 选中一行按 ⌘S（when.jump_start），Jump Start 挂在那一行下面；
 // 2. 展开一张收件箱的卡片，点右下角的日历图标，Jump Start 挂在图标下面。
 // 浅色、深色各一张。弹窗是另一个窗口，所以截屏幕上主窗口加弹窗的区域（screencapture -R），平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class AnchoredPopoverShotProbe: XCTestCase {
     func testCaptureAnchoredJumpStart() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_ANCHOR_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_ANCHOR_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_ANCHOR_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_ANCHOR_SHOTS=<dir>")
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         var ids: [TaskID] = []
         for title in ["读苏轼传", "打包行李", "给妈妈打电话", "交房租", "订周末的火车票"] {
@@ -49,7 +49,7 @@ final class AnchoredPopoverShotProbe: XCTestCase {
                 // screencapture -R 用左上角为原点的全局坐标。
                 let screenTop = NSScreen.screens.first?.frame.maxY ?? 0
                 let r = area.insetBy(dx: -8, dy: -8)
-                let out = "\(dir)/daybook-when-anchored-\(shot)-\(name).png"
+                let out = "\(dir)/errand-when-anchored-\(shot)-\(name).png"
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 task.arguments = ["-x", "-R", "\(Int(r.minX)),\(Int(screenTop - r.maxY)),\(Int(r.width)),\(Int(r.height))", out]

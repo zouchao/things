@@ -1,15 +1,15 @@
 //! C4 导出的提醒接口：命令、`plan_reminders` 与计划结构。只验证类型转换，
-//! 业务规则由 daybook-core/tests/reminders.rs 负责。
+//! 业务规则由 errand-core/tests/reminders.rs 负责。
 
 use std::sync::Arc;
 
-use daybook_ffi::{
-    command_id, DaybookCore, FfiCommand, FfiError, FfiPendingReminder, FfiRepeatSpec, FfiTimeZone,
+use errand_ffi::{
+    command_id, ErrandCore, FfiCommand, FfiError, FfiPendingReminder, FfiRepeatSpec, FfiTimeZone,
     FfiTzTransition,
 };
 
-fn core() -> Arc<DaybookCore> {
-    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
 fn utc() -> FfiTimeZone {
@@ -19,7 +19,7 @@ fn utc() -> FfiTimeZone {
     }
 }
 
-fn today(core: &DaybookCore, title: &str) -> String {
+fn today(core: &ErrandCore, title: &str) -> String {
     core.execute(
         FfiCommand::Create {
             title: title.into(),

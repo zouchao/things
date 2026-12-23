@@ -5,12 +5,12 @@
 // - 文件 → 新建领域在菜单里，没有快捷键（Things 的快捷键表里也没有）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class AreasThingsTests: XCTestCase {
@@ -32,7 +32,7 @@ final class AreasThingsTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         mains.append(main)
         return main
     }
@@ -176,7 +176,7 @@ final class AreasThingsTests: XCTestCase {
         XCTAssertNil(MacKeymap.standard.binding(for: "area.create"), "Things has no shortcut for New Area")
         XCTAssertEqual(CommandCatalog.shared["area.create"]?.group, "create", "in File (the create group)")
         let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: Localizer(languages: ["zh-Hans"]))
-            .buildMainMenu(appName: "Daybook")
+            .buildMainMenu(appName: "Errand")
         let file = try XCTUnwrap(menu.items.first { $0.title == "文件" }?.submenu)
         XCTAssertTrue(file.items.contains { $0.title == "新建领域" }, "\(file.items.map(\.title))")
     }

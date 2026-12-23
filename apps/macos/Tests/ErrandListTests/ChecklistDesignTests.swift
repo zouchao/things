@@ -4,11 +4,11 @@
 // 位置按实际画出来的字形量（渲染成位图找第一列有墨的像素），不按控件的 frame 猜。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ChecklistDesignTests: XCTestCase {

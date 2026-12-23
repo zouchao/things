@@ -6,13 +6,13 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, ContainerKind, CoreError, CreateTarget, ItemStatus, ListKey, ListQuery, ListTarget,
     PageKey, SearchScope, SectionKind, View, ViewKey, WhenInput,
 };
 use support::*;
 
-fn tag(core: &daybook_core::Core, title: &str) -> String {
+fn tag(core: &errand_core::Core, title: &str) -> String {
     run(
         core,
         Command::CreateTag {
@@ -24,7 +24,7 @@ fn tag(core: &daybook_core::Core, title: &str) -> String {
     .unwrap()
 }
 
-fn tag_under(core: &daybook_core::Core, title: &str, parent: &str) -> String {
+fn tag_under(core: &errand_core::Core, title: &str, parent: &str) -> String {
     run(
         core,
         Command::CreateTag {
@@ -36,7 +36,7 @@ fn tag_under(core: &daybook_core::Core, title: &str, parent: &str) -> String {
     .unwrap()
 }
 
-fn set_tags(core: &daybook_core::Core, list: &[&String], add: &[&String], remove: &[&String]) {
+fn set_tags(core: &errand_core::Core, list: &[&String], add: &[&String], remove: &[&String]) {
     run(
         core,
         Command::SetTags {
@@ -47,7 +47,7 @@ fn set_tags(core: &daybook_core::Core, list: &[&String], add: &[&String], remove
     );
 }
 
-fn project_in(core: &daybook_core::Core, title: &str, area: &str) -> String {
+fn project_in(core: &errand_core::Core, title: &str, area: &str) -> String {
     run(
         core,
         Command::CreateProject {
@@ -61,7 +61,7 @@ fn project_in(core: &daybook_core::Core, title: &str, area: &str) -> String {
 }
 
 /// 列表页里（筛选后）的行标题。
-fn page(core: &daybook_core::Core, key: PageKey, tag: Option<&String>) -> Vec<String> {
+fn page(core: &errand_core::Core, key: PageKey, tag: Option<&String>) -> Vec<String> {
     core.list_page(&ListQuery {
         key,
         tag: tag.cloned(),
@@ -77,7 +77,7 @@ fn system(v: View) -> PageKey {
     PageKey::View(ViewKey::System(v))
 }
 
-fn area_tags(core: &daybook_core::Core, area: &str) -> Vec<String> {
+fn area_tags(core: &errand_core::Core, area: &str) -> Vec<String> {
     core.sidebar()
         .unwrap()
         .areas
@@ -193,7 +193,7 @@ fn tagging_an_area_with_a_missing_tag_writes_nothing() {
 
 /// Things 的摄影社例子：领域打上「社团」，它的任务、它的项目里的任务（含分组标题下的）都算有这个标签。
 struct Club {
-    core: daybook_core::Core,
+    core: errand_core::Core,
     area: String,
     project: String,
     club: String,
@@ -384,7 +384,7 @@ fn search_results_filter_by_inherited_tags() {
 // MARK: 今天按领域和项目分组
 
 /// (分组, 行标题)：分组写成 "" / "evening" / "area:名字" / "project:名字"，今晚的分组前面加 "evening/"。
-fn today_shape(core: &daybook_core::Core) -> Vec<(String, Vec<String>)> {
+fn today_shape(core: &errand_core::Core) -> Vec<(String, Vec<String>)> {
     core.view(&ViewKey::System(View::Today))
         .unwrap()
         .sections
@@ -487,7 +487,7 @@ fn grouped_today_keeps_the_today_order_inside_each_group() {
         &c.core,
         Command::Reorder {
             ids: vec![second.clone()],
-            list: daybook_core::OrderList::Today,
+            list: errand_core::OrderList::Today,
             after: None,
             before: Some(c.in_area.clone()),
         },
@@ -503,9 +503,9 @@ fn the_grouping_setting_survives_reopening_the_library() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("lib.sqlite");
     {
-        let core = daybook_core::Core::open(&path, daybook_core::ManualClock::new(D)).unwrap();
+        let core = errand_core::Core::open(&path, errand_core::ManualClock::new(D)).unwrap();
         core.set_group_today(true).unwrap();
     }
-    let core = daybook_core::Core::open(&path, daybook_core::ManualClock::new(D)).unwrap();
+    let core = errand_core::Core::open(&path, errand_core::ManualClock::new(D)).unwrap();
     assert!(core.group_today().unwrap());
 }

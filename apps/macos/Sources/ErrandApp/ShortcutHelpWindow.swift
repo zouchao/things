@@ -1,7 +1,7 @@
 // 快捷键帮助面板（⌘?，UI14）：行来自 B4 的 ShortcutHelp，与菜单同一份目录、键位表和文案。
 
 import AppKit
-import DaybookCommands
+import ErrandCommands
 
 @MainActor
 public final class ShortcutHelpWindowController: NSWindowController {

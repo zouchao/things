@@ -1,6 +1,6 @@
 // 列表上方的未覆盖 / 错过提醒的提示文案（design.md §4.6：显示未覆盖数量与最早未覆盖时间）。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 /// 「N 个提醒未能交给系统，最早 X」与错过汇总。时刻是本地墙钟 `YYYY-MM-DDTHH:MM`。

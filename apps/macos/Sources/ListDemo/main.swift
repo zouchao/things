@@ -2,10 +2,10 @@
 // 运行：swift run ListDemo（在 apps/macos 下）。窗口不抢前台，到 Dock 里点它。示例数据不是用户数据。
 
 import AppKit
-import DaybookCoreStore
-import DaybookList
-import DaybookSidebar
-import DaybookStore
+import ErrandCoreStore
+import ErrandList
+import ErrandSidebar
+import ErrandStore
 
 @MainActor
 final class DemoWindowController: NSWindowController, NSWindowDelegate {
@@ -21,7 +21,7 @@ final class DemoWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.title = "Daybook · B3 列表"
+        window.title = "Errand · B3 列表"
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 560, height: 420) // ui-design.md §3
         super.init(window: window)
@@ -39,7 +39,7 @@ final class DemoWindowController: NSWindowController, NSWindowDelegate {
         sidebar.select(.today)
         sidebar.onSelect = { [weak self] view in self?.list.show(view) }
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
-        list.onError = { NSSound.beep(); print("daybook: \($0)") }
+        list.onError = { NSSound.beep(); print("errand: \($0)") }
     }
 
     @available(*, unavailable)

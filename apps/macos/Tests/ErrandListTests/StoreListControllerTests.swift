@@ -4,11 +4,11 @@
 // - 切列表和多选不丢编辑：testTitleEditCommitsOnceToTheOriginalTaskWhenSwitchingListsWithin100ms 等
 
 import AppKit
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class StoreListControllerTests: XCTestCase {
@@ -61,7 +61,7 @@ final class StoreListControllerTests: XCTestCase {
     }
 
     private func drag(_ f: Fixture, rows: [Int], to row: Int) -> Bool {
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         pasteboard.clearContents()
         pasteboard.writeObjects(rows.compactMap { f.controller.tableView(f.table, pasteboardWriterForRow: $0) })
         return f.controller.tableView(f.table, acceptDrop: FakeDrag(pasteboard), row: row, dropOperation: .above)
@@ -149,14 +149,14 @@ final class StoreListControllerTests: XCTestCase {
     func testDropOnAHeaderGoesToTheTopOfThatGroup() throws {
         let f = try fixture(view: .today)
         try f.store.setWhen([f.ids[4]], .on(d, evening: true))
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         let op = f.controller.tableView(f.table, validateDrop: FakeDrag(pasteboard), proposedRow: 4, proposedDropOperation: .on)
         XCTAssertEqual(op, .move)
     }
 
     func testReadOnlyListsRefuseDrops() throws {
         let f = try fixture(view: .trash)
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         let op = f.controller.tableView(f.table, validateDrop: FakeDrag(pasteboard), proposedRow: 0, proposedDropOperation: .above)
         XCTAssertEqual(op, [])
     }

@@ -1,7 +1,7 @@
 // 列表与侧边栏的界面文案（B3 §7 第 6 条）：按资源键查 B4 的 Localizer，回退规则同菜单。
 // 默认跟随系统语言；测试固定成某种语言后再断言读屏文案。
 
-import DaybookCommands
+import ErrandCommands
 import Foundation
 
 public enum L10n {

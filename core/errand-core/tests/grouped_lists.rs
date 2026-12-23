@@ -4,14 +4,14 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, ContainerKind, CreateTarget, ListKey, NewTodo, Nudge, OrderList, SectionKind, View,
     ViewKey, WhenInput,
 };
 use support::*;
 
 /// (分组, 行标题)。分组写成 "" / "area:名字" / "project:名字"。
-fn shape(core: &daybook_core::Core, view: View) -> Vec<(String, Vec<String>)> {
+fn shape(core: &errand_core::Core, view: View) -> Vec<(String, Vec<String>)> {
     core.view(&ViewKey::System(view))
         .unwrap()
         .sections
@@ -42,7 +42,7 @@ fn group(name: &str, rows: &[&str]) -> (String, Vec<String>) {
     (name.into(), rows.iter().map(|s| s.to_string()).collect())
 }
 
-fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> String {
+fn project_in(core: &errand_core::Core, title: &str, area: Option<&String>) -> String {
     run(
         core,
         Command::CreateProject {
@@ -57,7 +57,7 @@ fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> 
 
 /// Things 的样子：Family 领域、它的项目 Vacation in Rome，再是 Work 领域……
 struct World {
-    core: daybook_core::Core,
+    core: errand_core::Core,
     family: String,
     rome: String,
     haircut: String,

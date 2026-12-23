@@ -2,12 +2,12 @@
 // 这里走整个主窗口、发真实的按键事件（窗口 → 字段编辑器 → 输入框的代理），不直接调 doCommand。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class EmptyNewTaskKeyTests: XCTestCase {
@@ -34,7 +34,7 @@ final class EmptyNewTaskKeyTests: XCTestCase {
         _ = try store.create(title: "读苏轼传", notes: "", in: .inbox, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         self.main = main
         let window = try XCTUnwrap(main.window)
         window.makeKeyAndOrderFront(nil)

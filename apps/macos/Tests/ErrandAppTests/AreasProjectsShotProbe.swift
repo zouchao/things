@@ -1,16 +1,16 @@
-// 截图探针（不是测试）：设置 DAYBOOK_L2_SHOTS=<目录> 才跑。L2，对照 project-completed-mac-dark.png：
+// 截图探针（不是测试）：设置 ERRAND_L2_SHOTS=<目录> 才跑。L2，对照 project-completed-mac-dark.png：
 // 1. 完成的项目：标题前蓝色实心勾，它的任务都打了勾，侧边栏那一行是灰色的勾（还没入日志）；
 // 2. 领域标题 ··· 的菜单内容（标签…、重命名、删除领域…）旁边的领域页面；
 // 3. 复制出来的模板项目（留在某天，带分组和任务）。
 // 浅色、深色各一张。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class AreasProjectsShotProbe: XCTestCase {
@@ -22,8 +22,8 @@ final class AreasProjectsShotProbe: XCTestCase {
     }
 
     func testCaptureAreasAndProjects() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_L2_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_L2_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_L2_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_L2_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 22)
         let store = try CoreTaskStore.inMemory(today: today)
@@ -58,7 +58,7 @@ final class AreasProjectsShotProbe: XCTestCase {
                 main.show(view)
                 RunLoop.main.run(until: Date().addingTimeInterval(0.6))
                 try XCTUnwrap(image(of: frame).representation(using: .png, properties: [:]))
-                    .write(to: URL(fileURLWithPath: "\(dir)/daybook-l2-\(n)-\(name).png"))
+                    .write(to: URL(fileURLWithPath: "\(dir)/errand-l2-\(n)-\(name).png"))
             }
             window.close()
         }

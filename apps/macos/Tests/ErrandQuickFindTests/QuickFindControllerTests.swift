@@ -1,8 +1,8 @@
 // 控制器：Type Travel 打开、真异步搜索、旧查询的结果晚到（UX21）。
 
 import XCTest
-import DaybookCommands
-@testable import DaybookQuickFind
+import ErrandCommands
+@testable import ErrandQuickFind
 
 /// 可以控制每次搜索何时返回的假搜索：模拟旧查询最后返回。
 private actor GatedSearch {

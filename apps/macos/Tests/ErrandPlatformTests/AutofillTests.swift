@@ -2,7 +2,7 @@
 // 权限失败退回空面板加一行提示。读系统的部分是替身：测试从不发 Apple Event、不读辅助功能。
 
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 @MainActor
 final class AutofillTests: XCTestCase {
@@ -20,15 +20,15 @@ final class AutofillTests: XCTestCase {
     }
 
     private func resolve(_ reader: FakeReader) -> AutofillContent {
-        AutofillResolver(reader: reader, ownBundleID: "app.daybook.dev").resolve()
+        AutofillResolver(reader: reader, ownBundleID: "app.errand.dev").resolve()
     }
 
     func testBrowsersGiveThePageTitleAndURL() {
         for (id, name) in [("com.apple.Safari", "Safari"), ("com.google.Chrome", "Google Chrome"), ("com.microsoft.edgemac", "Microsoft Edge")] {
             let r = FakeReader()
             r.app = FrontmostApp(bundleID: id, name: name)
-            r.page = .success(("Daybook 设计", "https://example.com/daybook"))
-            XCTAssertEqual(resolve(r), AutofillContent(title: "Daybook 设计", notes: "https://example.com/daybook"), id)
+            r.page = .success(("Errand 设计", "https://example.com/errand"))
+            XCTAssertEqual(resolve(r), AutofillContent(title: "Errand 设计", notes: "https://example.com/errand"), id)
             XCTAssertEqual(r.pageRequests, [id])
         }
     }
@@ -47,7 +47,7 @@ final class AutofillTests: XCTestCase {
         let c = resolve(r)
         XCTAssertEqual(c.title, "")
         XCTAssertEqual(c.notes, "")
-        XCTAssertEqual(c.hint, "没有权限读取 Google Chrome 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Daybook")
+        XCTAssertEqual(c.hint, "没有权限读取 Google Chrome 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Errand")
         r.page = .failure(.unavailable)
         XCTAssertEqual(resolve(r).hint, "没有读到 Google Chrome 的当前网页")
     }
@@ -71,10 +71,10 @@ final class AutofillTests: XCTestCase {
         }
     }
 
-    func testNothingFromDaybookItselfOrWithNoFrontmostApp() {
+    func testNothingFromErrandItselfOrWithNoFrontmostApp() {
         let r = FakeReader()
         XCTAssertEqual(resolve(r), AutofillContent())
-        r.app = FrontmostApp(bundleID: "app.daybook.dev", name: "Daybook")
+        r.app = FrontmostApp(bundleID: "app.errand.dev", name: "Errand")
         r.selection = .success("自己")
         XCTAssertEqual(resolve(r), AutofillContent())
     }

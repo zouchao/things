@@ -1,9 +1,9 @@
 // 侧边栏视图（UI02）和移动弹窗（UI19）。规则在 SidebarModel / QuickMoveModel，这里只做 AppKit 接线。
 
 import AppKit
-import DaybookCommands
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandList
+import ErrandStore
 
 /// 侧边栏：一个单列 NSTableView，底部固定一条「+ 新建列表 / 设置」栏（H2，Things）。
 /// 选中即切换列表；任务拖到某一项即移动（T08）。组与组之间是不能选的空行。
@@ -70,7 +70,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.dataSource = self
         table.delegate = self
         table.owner = self
-        table.registerForDraggedTypes([.daybookIDs])
+        table.registerForDraggedTypes([.errandIDs])
         // 项目行可以拖到别的领域上（K4，Things）。
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.setAccessibilityLabel(L10n["sidebar.lists"])
@@ -299,13 +299,13 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         guard model.rows.indices.contains(row), case .project(let id)? = model.rows[row].item?.view else { return nil }
         let item = NSPasteboardItem()
-        item.setString(id, forType: .daybookIDs)
+        item.setString(id, forType: .errandIDs)
         return item
     }
 
     /// 拖的里面有项目（侧边栏的项目行，或列表里的项目行）。
     private func draggingProjects(_ info: NSDraggingInfo) -> Bool {
-        (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+        (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
             .contains { id in model.items.contains { $0.view == .project(id) } }
     }
 
@@ -330,7 +330,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                           dropOperation: NSTableView.DropOperation) -> Bool {
         setDropRow(nil)
-        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
         guard model.rows.indices.contains(row), let item = model.rows[row].item else { return false }
         do {
             return try model.drop(ids, on: item.view, store: store)

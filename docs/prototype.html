@@ -1,4 +1,4 @@
-<title>Daybook 原型</title>
+<title>Errand 原型</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* 布局：画布中央一扇桌面窗口（侧边栏 + 居中列表），外层工具条切换平台与主题。token 与 docs/ui-design.md §4.1 一致 */
@@ -302,7 +302,7 @@ kbd { font-family: var(--font); font-size: 11px; border: 1px solid var(--line); 
 </style>
 
 <div class="top">
-  <div class="brand"><b>Daybook</b><span>可交互原型 · 数据仅在本页内存中</span></div>
+  <div class="brand"><b>Errand</b><span>可交互原型 · 数据仅在本页内存中</span></div>
   <div class="controls">
     <div class="seg" role="group" aria-label="平台">
       <button data-act="platform" data-v="mac" class="on">macOS</button>
@@ -576,7 +576,7 @@ function toggleNav(anchor) {
 function renderSidebar() {
   const on = (v, id) => state.view === v && (id === undefined || state.vid === id) ? ' on' : '';
   const cnt = { inbox: Q.inbox().filter(isOpen).length, today: tasks.filter(inToday).length };
-  let h = `<div class="sb-top">${isMac() ? '<div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>' : '<span class="appname">Daybook</span>'}</div><div class="sb-list">`;
+  let h = `<div class="sb-top">${isMac() ? '<div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>' : '<span class="appname">Errand</span>'}</div><div class="sb-list">`;
   VIEWS.forEach(([v, name], i) => {
     if (v === 'upcoming' || v === 'logbook') h += '<div class="sb-gap"></div>';
     h += `<button class="si${on(v)}" data-act="view" data-v="${v}" data-drop="${v}" title="${name}（${kb('⌘', 'Ctrl+')}${i + 1}）"><span style="color:${VIEW_COLOR[v]}">${I[v]}</span><span class="lbl">${name}</span>${cnt[v] ? `<span class="cnt">${cnt[v]}</span>` : ''}</button>`;
@@ -1329,8 +1329,8 @@ function renderSettings() {
     reminders: sw('notify', '启用提醒通知') + sw('sound', '提醒时播放声音') + sw('autostart', '开机自动启动', '提醒由系统预约，关闭应用也会弹出；开启后可更快打开快速添加') + val('通知权限', isMac() ? '已允许（系统设置 › 通知）' : '已允许（设置 › 系统 › 通知）'),
     calendar: sw('showCal', '在“今天”和“计划”中显示日历事件', '事件只显示，不会变成任务') + `<div class="set-h">${isMac() ? '系统日历（包含已登录的 Exchange / Outlook 账号）' : '已连接的日历'}</div>` + sw('cal_work', '工作 · Outlook') + sw('cal_teams', 'Teams 会议') + sw('cal_personal', '个人') + (isMac() ? '' : `<div class="set-row"><div><div>添加日历</div><div class="set-sub">Microsoft 账户（Graph）或 ICS 订阅链接</div></div><button class="btn" data-act="todo-proto">添加…</button></div>`),
     quick: val('快速添加快捷键', kb('⌃Space', 'Alt+Shift+Space')) + val('带入选中内容', kb('⌃⌥Space', 'Alt+Shift+A'), '在其他应用中选中文字或网址后唤起，自动填入备注') + val('默认放入', '收件箱'),
-    integrations: sw('jira', 'Jira · acme.atlassian.net', 'JQL：assignee = currentUser() AND statusCategory != Done · 每 10 分钟同步 · 放入收件箱') + `<div class="set-row"><div><div>添加连接</div><div class="set-sub">V1.1：Jira；更多来源通过插件提供（V2）</div></div><button class="btn" data-act="todo-proto">添加…</button></div>` + sw('allowUrl', '允许其他应用通过 daybook:// 添加任务', '关闭时外部链接只能打开任务，不能写入'),
-    advanced: val('数据位置', isMac() ? '~/Library/Application Support/Daybook' : '%APPDATA%\\Daybook') + val('自动备份', '每天 · 保留 7 份') + `<div class="set-row"><div><div>导入 / 导出</div><div class="set-sub">JSON，含全部任务、项目、领域与标签</div></div><button class="btn" data-act="todo-proto">导出…</button></div>` + val('检查更新', '自动'),
+    integrations: sw('jira', 'Jira · acme.atlassian.net', 'JQL：assignee = currentUser() AND statusCategory != Done · 每 10 分钟同步 · 放入收件箱') + `<div class="set-row"><div><div>添加连接</div><div class="set-sub">V1.1：Jira；更多来源通过插件提供（V2）</div></div><button class="btn" data-act="todo-proto">添加…</button></div>` + sw('allowUrl', '允许其他应用通过 errand:// 添加任务', '关闭时外部链接只能打开任务，不能写入'),
+    advanced: val('数据位置', isMac() ? '~/Library/Application Support/Errand' : '%APPDATA%\\Errand') + val('自动备份', '每天 · 保留 7 份') + `<div class="set-row"><div><div>导入 / 导出</div><div class="set-sub">JSON，含全部任务、项目、领域与标签</div></div><button class="btn" data-act="todo-proto">导出…</button></div>` + val('检查更新', '自动'),
   }[tab];
   el.innerHTML = `<div class="help-back" data-act="set-close"><div class="help set" role="dialog" aria-label="设置">
     <div class="help-h"><h2>设置</h2><p>${kb('⌘,', 'Ctrl+,')} · Esc 关闭</p></div>
@@ -1343,7 +1343,7 @@ function renderHelp() {
   const k = x => x ? x.split(' / ').map(v => `<kbd>${esc(v)}</kbd>`).join(' / ') : '<span class="na">—</span>';
   el.innerHTML = `<div class="help-back" data-act="help-close"><div class="help" role="dialog" aria-label="快捷键">
     <div class="help-h"><h2>快捷键对照</h2><p>Things 列取自 Cultured Code 官方“Keyboard Shortcuts for Mac”（2026-12-15 核对）· Esc 关闭</p></div>
-    <div class="tbl-wrap"><table><thead><tr><th>操作</th><th>Things 3</th><th>Daybook · macOS</th><th>Daybook · Windows</th><th>原型中</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table><thead><tr><th>操作</th><th>Things 3</th><th>Errand · macOS</th><th>Errand · Windows</th><th>原型中</th></tr></thead><tbody>
     ${SC.map(r => r.length === 1 ? `<tr class="sec"><td colspan="5">${r[0]}</td></tr>` : `<tr><td>${r[0]}</td><td>${k(r[1])}</td><td>${k(r[2])}</td><td>${k(r[3])}</td><td>${k(r[4])}</td></tr>`).join('')}
     </tbody></table></div></div></div>`;
 }

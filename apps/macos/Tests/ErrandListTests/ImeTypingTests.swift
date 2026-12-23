@@ -8,11 +8,11 @@
 // 这里放进真实窗口，经字段编辑器 setMarkedText / insertText / doCommand(by:)，和真实输入法走同一条路。
 
 import AppKit
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ImeTypingTests: XCTestCase {

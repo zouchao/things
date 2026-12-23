@@ -1,19 +1,19 @@
 [package]
-name = "daybook-cli"
+name = "errand-cli"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "daybook_cli"
+name = "errand_cli"
 
 [[bin]]
-name = "daybook"
+name = "errand"
 path = "src/main.rs"
 
 [dependencies]
-daybook-core = { path = "../daybook-core" }
+errand-core = { path = "../errand-core" }
 serde_json = "1"
 
 [dev-dependencies]

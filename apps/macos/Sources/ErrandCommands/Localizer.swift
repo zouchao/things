@@ -57,7 +57,7 @@ public struct Localizer: Sendable {
             guard let url = Bundle.module.url(forResource: tag, withExtension: "json", subdirectory: "Localization"),
                   let data = try? Data(contentsOf: url),
                   let table = try? JSONDecoder().decode([String: String].self, from: data)
-            else { fatalError("Localization/\(tag).json missing from the DaybookCommands bundle") }
+            else { fatalError("Localization/\(tag).json missing from the ErrandCommands bundle") }
             tables[tag] = table
         }
         return tables

@@ -1,7 +1,7 @@
 // 备注里的列表和格式快捷键（J2、T30，Things 的「Writing Notes」「Markdown Guide」）：纯函数，输入全文和选区，
 // 返回一次替换。编辑器用 shouldChangeText / replaceCharacters 应用它，撤销是一步，输入法、拼写检查照常。
 
-import DaybookCommands
+import ErrandCommands
 import Foundation
 
 public struct MarkdownEdit: Equatable, Sendable {

@@ -3,7 +3,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 @MainActor
 final class MarkdownMenuTests: XCTestCase {
@@ -22,7 +22,7 @@ final class MarkdownMenuTests: XCTestCase {
 
     func testEditMenuHasFindInTextAndTheMarkdownSubmenuWithThingsKeys() throws {
         let zh = Localizer(languages: ["zh-Hans"])
-        let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: zh).buildMainMenu(appName: "Daybook")
+        let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: zh).buildMainMenu(appName: "Errand")
         let edit = try XCTUnwrap(menu.items.first { $0.title == zh["menu.edit"] }?.submenu)
         let markdown = try XCTUnwrap(edit.items.first { $0.identifier?.rawValue == "menu.markdown" }?.submenu)
         let all = markdown.items.filter { !$0.isSeparatorItem }

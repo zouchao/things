@@ -1,23 +1,23 @@
-// 截图探针（不是测试）：设置 DAYBOOK_REPEAT_SHOTS=<目录> 才跑。I4：重复任务，浅色、深色各一张，对照 Things：
-// - daybook-repeat-dialog：重复对话框，每月第三个周二 + 每月最后一个工作日，添加截止日期、提前 5 天和说明行；
-// - daybook-repeat-list：「重复」列表（repeating-list-mac.jpg）：不属于领域的在最前，领域、项目分组，
+// 截图探针（不是测试）：设置 ERRAND_REPEAT_SHOTS=<目录> 才跑。I4：重复任务，浅色、深色各一张，对照 Things：
+// - errand-repeat-dialog：重复对话框，每月第三个周二 + 每月最后一个工作日，添加截止日期、提前 5 天和说明行；
+// - errand-repeat-list：「重复」列表（repeating-list-mac.jpg）：不属于领域的在最前，领域、项目分组，
 //   每行灰色日期块 + 蓝箭头 + 标题，最后是灰色的「已暂停」；
-// - daybook-repeat-template-card：打开的模板卡片，规则行「每月第三个周二」，旁边是弹出的规则菜单。
+// - errand-repeat-template-card：打开的模板卡片，规则行「每月第三个周二」，旁边是弹出的规则菜单。
 // 用 cacheDisplay 画（锁屏时也画得出来）；对话框是弹窗，直接画它的视图；规则菜单画成同样的列表。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class RepeatShotProbe: XCTestCase {
     func testCaptureRepeating() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_REPEAT_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_REPEAT_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_REPEAT_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_REPEAT_SHOTS=<dir>")
         let saved = L10n.current
         L10n.current = Localizer(languages: ["zh-Hans"])
         defer { L10n.current = saved }
@@ -74,7 +74,7 @@ final class RepeatShotProbe: XCTestCase {
             // 1. 「重复」列表。
             main.show(.repeating)
             settle()
-            try png(content, "daybook-repeat-list")
+            try png(content, "errand-repeat-list")
 
             // 2. 模板卡片 + 规则菜单。
             main.list.selectIDs([recap])
@@ -84,7 +84,7 @@ final class RepeatShotProbe: XCTestCase {
             let menuView = RuleMenuPicture(menu: cell.ruleMenu())
             menuView.appearance = NSAppearance(named: appearance)
             let anchor = cell.ruleButton.convert(cell.ruleButton.bounds, to: content)
-            try png(content, "daybook-repeat-template-card") { _ in
+            try png(content, "errand-repeat-template-card") { _ in
                 let rep = menuView.bitmapImageRepForCachingDisplay(in: menuView.bounds)!
                 menuView.cacheDisplay(in: menuView.bounds, to: rep)
                 let image = NSImage(size: menuView.bounds.size)
@@ -117,7 +117,7 @@ final class RepeatShotProbe: XCTestCase {
             backdrop.addSubview(picker.view)
             host.contentView = backdrop
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            try png(backdrop, "daybook-repeat-dialog")
+            try png(backdrop, "errand-repeat-dialog")
             host.close()
             window.close()
         }

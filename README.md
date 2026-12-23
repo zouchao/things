@@ -1,8 +1,8 @@
-# Daybook（暂定名）
+# Errand（暂定名）
 
 一款复刻 [Things 3](https://culturedcode.com/things/) 交互模型的桌面任务管理应用，macOS 优先，同一套代码兼容 Windows。
 
-> 名字还没定，"Daybook" 只是工作代号。正式发布前会改名（Mac App Store 上已有同名应用）。
+> 名字还没定，"Errand" 只是工作代号。正式发布前会改名（Mac App Store 上已有同名应用）。
 
 ## 与 Things 3 的关系
 

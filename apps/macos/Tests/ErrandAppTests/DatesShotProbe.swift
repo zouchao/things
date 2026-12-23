@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_DATES_SHOTS=<目录> 才跑。J3，浅色、深色各一张，对照 Things：
+// 截图探针（不是测试）：设置 ERRAND_DATES_SHOTS=<目录> 才跑。J3，浅色、深色各一张，对照 Things：
 // 1-project：项目里以后开始的任务，标题前灰色的日期块（sidebar-project-mac.png「Nov 13」）；
 // 2-logbook：日志里每行前面的完成日；
 // 3-panel：收起的行上 ⌘S，行正下方没有箭头的深色面板，输入「tom」；
@@ -6,12 +6,12 @@
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），子窗口按屏幕位置另外画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class DatesShotProbe: XCTestCase {
@@ -43,8 +43,8 @@ final class DatesShotProbe: XCTestCase {
     }
 
     func testCaptureDates() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_DATES_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_DATES_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_DATES_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_DATES_SHOTS=<dir>")
         let today = LocalDay(year: 2026, month: 12, day: 21)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: today)
@@ -71,7 +71,7 @@ final class DatesShotProbe: XCTestCase {
             window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
             window.orderFront(nil)
             main.show(.project(p))
-            try capture(window, to: "\(dir)/daybook-dates-1-project-\(name).png")
+            try capture(window, to: "\(dir)/errand-dates-1-project-\(name).png")
 
             for title in ["订会议室", "发邀请"] {
                 let id = try store.create(title: title, notes: "", in: .anytime, after: nil)
@@ -81,14 +81,14 @@ final class DatesShotProbe: XCTestCase {
             let late = try store.create(title: "交报告", notes: "", in: .anytime, after: nil)
             try store.setStatus([late], .completed)
             main.show(.logbook)
-            try capture(window, to: "\(dir)/daybook-dates-2-logbook-\(name).png")
+            try capture(window, to: "\(dir)/errand-dates-2-logbook-\(name).png")
             try store.setToday(today)
 
             main.show(.project(p))
             main.list.selectIDs([ids["简化幻灯片"]!])
             main.handler.perform("when.jump_start")
             (main.popoverControllerForTesting as? DatePickerController)?.typeForTesting("tom")
-            try capture(window, to: "\(dir)/daybook-dates-3-panel-\(name).png")
+            try capture(window, to: "\(dir)/errand-dates-3-panel-\(name).png")
             if let picker = main.popoverControllerForTesting as? DatePickerController {
                 _ = picker.perform(#selector(NSResponder.cancelOperation(_:)))
             }
@@ -113,7 +113,7 @@ final class DatesShotProbe: XCTestCase {
             let rep = try XCTUnwrap(v.bitmapImageRepForCachingDisplay(in: v.bounds))
             v.cacheDisplay(in: v.bounds, to: rep)
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-dates-4-quickentry-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-dates-4-quickentry-\(name).png"))
             quick.destinationMenu?.hide()
             host.close()
             UserDefaults().removePersistentDomain(forName: suite)

@@ -1,7 +1,7 @@
-//! `daybook` 命令行与应用之间的本地 socket（design.md §9.1、T25）。
+//! `errand` 命令行与应用之间的本地 socket（design.md §9.1、T25）。
 //!
-//! 应用（唯一的写入宿主）在数据目录里监听 `daybook.sock`；CLI 只是客户端，把参数拼成和 URL scheme
-//! 完全一样的 `daybook://` 链接发过去，由应用调用核心的 `Core::open_url`。所以 URL、CLI、快速添加
+//! 应用（唯一的写入宿主）在数据目录里监听 `errand.sock`；CLI 只是客户端，把参数拼成和 URL scheme
+//! 完全一样的 `errand://` 链接发过去，由应用调用核心的 `Core::open_url`。所以 URL、CLI、快速添加
 //! 走的是同一条解析与命令路径，CLI 从不自己打开数据库：应用没运行时报错退出，不另开写者。
 //!
 //! 协议：一行请求（URL），一行 JSON 回复，然后关闭连接。
@@ -36,9 +36,9 @@ pub enum Reply {
 
 impl Reply {
     pub fn from_result(
-        result: Result<daybook_core::quick_entry::UrlOutcome, daybook_core::CoreError>,
+        result: Result<errand_core::quick_entry::UrlOutcome, errand_core::CoreError>,
     ) -> Reply {
-        use daybook_core::quick_entry::UrlOutcome;
+        use errand_core::quick_entry::UrlOutcome;
         match result {
             Ok(UrlOutcome::Created { id }) => Reply::Ok {
                 kind: "created".into(),

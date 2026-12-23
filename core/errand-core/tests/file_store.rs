@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command as Process;
 use std::time::Duration;
 
-use daybook_core::{Command, Core, FixedClock, View};
+use errand_core::{Command, Core, FixedClock, View};
 use rusqlite::Connection;
 
 fn open(path: &Path) -> Core {
@@ -31,7 +31,7 @@ fn titles(core: &Core) -> Vec<String> {
 #[test]
 fn file_store_uses_wal_journal() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let core = open(&path);
     create(&core, "买牛奶");
 
@@ -41,7 +41,7 @@ fn file_store_uses_wal_journal() {
         .unwrap();
     assert_eq!(mode, "wal", "journal_mode is persistent in the file header");
     assert!(
-        dir.path().join("daybook.sqlite-wal").exists(),
+        dir.path().join("errand.sqlite-wal").exists(),
         "committed write goes to the -wal file"
     );
 }
@@ -49,7 +49,7 @@ fn file_store_uses_wal_journal() {
 #[test]
 fn reopening_a_file_store_keeps_data_and_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     {
         let core = open(&path);
         create(&core, "第一条");
@@ -71,7 +71,7 @@ fn reopening_a_file_store_keeps_data_and_revision() {
 #[test]
 fn second_connection_reads_what_the_writer_committed() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let writer = open(&path);
     let reader = open(&path);
     assert!(titles(&reader).is_empty());
@@ -83,7 +83,7 @@ fn second_connection_reads_what_the_writer_committed() {
 #[test]
 fn open_read_snapshot_does_not_block_writer() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let writer = open(&path);
     create(&writer, "旧");
 
@@ -109,7 +109,7 @@ fn open_read_snapshot_does_not_block_writer() {
 #[test]
 fn writer_waits_for_a_short_lock_instead_of_failing() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let core = open(&path);
 
     let blocker = Connection::open(&path).unwrap();
@@ -129,7 +129,7 @@ fn writer_waits_for_a_short_lock_instead_of_failing() {
 #[test]
 #[ignore = "helper, run by crash_mid_transaction_keeps_committed_data"]
 fn crash_helper() {
-    let Ok(path) = std::env::var("DAYBOOK_CRASH_DB") else {
+    let Ok(path) = std::env::var("ERRAND_CRASH_DB") else {
         return;
     };
     let core = open(Path::new(&path));
@@ -152,15 +152,15 @@ fn crash_helper() {
 #[test]
 fn crash_mid_transaction_keeps_committed_data() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let status = Process::new(std::env::current_exe().unwrap())
         .args(["crash_helper", "--exact", "--ignored", "--nocapture"])
-        .env("DAYBOOK_CRASH_DB", &path)
+        .env("ERRAND_CRASH_DB", &path)
         .status()
         .unwrap();
     assert!(!status.success(), "helper must die mid-transaction");
     assert!(
-        std::fs::metadata(dir.path().join("daybook.sqlite-wal"))
+        std::fs::metadata(dir.path().join("errand.sqlite-wal"))
             .unwrap()
             .len()
             > 0,
@@ -197,9 +197,9 @@ fn crash_mid_transaction_keeps_committed_data() {
 
 #[test]
 fn stale_normalization_version_rebuilds_search_index_on_open() {
-    use daybook_core::{SearchScope, NORMALIZATION_VERSION};
+    use errand_core::{SearchScope, NORMALIZATION_VERSION};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     {
         let core = open(&path);
         create(&core, "ＡＢＣ 报表");

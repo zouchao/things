@@ -1,13 +1,13 @@
-//! 录入（C2）：快速添加的自然语言创建、Jump Start 文本、多行粘贴、`daybook://` 外部入口。
+//! 录入（C2）：快速添加的自然语言创建、Jump Start 文本、多行粘贴、`errand://` 外部入口。
 //! D = 2026-12-18（星期五）。
 
 mod support;
 
-use daybook_core::quick_entry::{paste_lines, EntryInput, UrlOutcome};
-use daybook_core::{Command, CreateTarget, ItemRow, RepeatMode, RepeatSpec, View, When};
+use errand_core::quick_entry::{paste_lines, EntryInput, UrlOutcome};
+use errand_core::{Command, CreateTarget, ItemRow, RepeatMode, RepeatSpec, View, When};
 use support::*;
 
-fn quick(core: &daybook_core::Core, text: &str) -> ItemRow {
+fn quick(core: &errand_core::Core, text: &str) -> ItemRow {
     let id = run(
         core,
         Command::QuickEntry(EntryInput {
@@ -330,9 +330,9 @@ fn paste_is_one_command_and_one_undo() {
     );
     assert_eq!(out.change().ids.len(), 3);
     let titles: Vec<String> = core
-        .view(&daybook_core::ViewKey::List(
-            daybook_core::ListKey::Project(p.clone()),
-        ))
+        .view(&errand_core::ViewKey::List(errand_core::ListKey::Project(
+            p.clone(),
+        )))
         .unwrap()
         .rows()
         .map(|r| r.title.clone())
@@ -342,9 +342,9 @@ fn paste_is_one_command_and_one_undo() {
 
     run(&core, Command::Undo);
     let titles: Vec<String> = core
-        .view(&daybook_core::ViewKey::List(
-            daybook_core::ListKey::Project(p),
-        ))
+        .view(&errand_core::ViewKey::List(errand_core::ListKey::Project(
+            p,
+        )))
         .unwrap()
         .rows()
         .map(|r| r.title.clone())
@@ -355,7 +355,7 @@ fn paste_is_one_command_and_one_undo() {
     assert_eq!(members_count(&core, View::Anytime), 4);
 }
 
-fn members_count(core: &daybook_core::Core, view: View) -> usize {
+fn members_count(core: &errand_core::Core, view: View) -> usize {
     core.query(view).unwrap().len()
 }
 
@@ -379,7 +379,7 @@ fn external_add_is_off_until_allowed() {
     let (core, _) = core();
     assert!(!core.external_add_allowed().unwrap());
     let err = core
-        .open_url("daybook://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri")
+        .open_url("errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri")
         .unwrap_err();
     assert_eq!(err.code().as_str(), "external_add_disabled");
     assert!(core.query(View::Inbox).unwrap().is_empty());
@@ -387,9 +387,7 @@ fn external_add_is_off_until_allowed() {
 
     core.set_external_add_allowed(true).unwrap();
     let out = core
-        .open_url(
-            "daybook://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri+8pm&deadline=2027-01-08",
-        )
+        .open_url("errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri+8pm&deadline=2027-01-08")
         .unwrap();
     let UrlOutcome::Created { id } = out else {
         panic!("{out:?}")
@@ -408,16 +406,16 @@ fn show_urls_are_read_only_and_always_allowed() {
     let (core, _) = core();
     let id = inbox_todo(&core, "a");
     assert_eq!(
-        core.open_url(&format!("daybook://show?id={id}")).unwrap(),
+        core.open_url(&format!("errand://show?id={id}")).unwrap(),
         UrlOutcome::ShowItem { id: id.clone() }
     );
     assert_eq!(
-        core.open_url("daybook://show?view=today").unwrap(),
+        core.open_url("errand://show?view=today").unwrap(),
         UrlOutcome::ShowView {
             view: "today".into()
         }
     );
-    let err = core.open_url("daybook://show?id=nope").unwrap_err();
+    let err = core.open_url("errand://show?id=nope").unwrap_err();
     assert_eq!(err.code().as_str(), "not_found");
 }
 
@@ -427,18 +425,18 @@ fn malformed_urls_are_rejected_with_a_reason() {
     core.set_external_add_allowed(true).unwrap();
     for (url, needle) in [
         ("https://add?title=x", "scheme"),
-        ("daybook://delete?id=x", "action"),
-        ("daybook://add", "title"),
-        ("daybook://add?title=x&color=red", "color"),
-        ("daybook://add?title=x&when=banana", "banana"),
+        ("errand://delete?id=x", "action"),
+        ("errand://add", "title"),
+        ("errand://add?title=x&color=red", "color"),
+        ("errand://add?title=x&when=banana", "banana"),
         (
-            "daybook://add?title=x&when=2%E6%9C%8830%E6%97%A5",
+            "errand://add?title=x&when=2%E6%9C%8830%E6%97%A5",
             "not a date",
         ),
-        ("daybook://add?title=x&title=y", "twice"),
-        ("daybook://add?title=%ZZ", "percent"),
-        ("daybook://show", "id"),
-        ("daybook://show?view=nowhere", "nowhere"),
+        ("errand://add?title=x&title=y", "twice"),
+        ("errand://add?title=%ZZ", "percent"),
+        ("errand://show", "id"),
+        ("errand://show?view=nowhere", "nowhere"),
     ] {
         let err = core.open_url(url).unwrap_err();
         assert_eq!(err.code().as_str(), "invalid_argument", "{url}: {err}");
@@ -540,7 +538,7 @@ fn quick_entry_and_paste_never_create_templates() {
 /// `area` 是领域 ID 或不分大小写的完整名称；结果是 `changed`，带领域 ID。
 #[test]
 fn areas_can_be_renamed_and_deleted_from_a_url() {
-    use daybook_core::quick_entry::UrlOutcome;
+    use errand_core::quick_entry::UrlOutcome;
     let (core, _) = core();
     let a = run(
         &core,
@@ -551,23 +549,23 @@ fn areas_can_be_renamed_and_deleted_from_a_url() {
     .created_id()
     .unwrap();
     let err = core
-        .open_url("daybook://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+        .open_url("errand://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
         .unwrap_err();
     assert_eq!(err.code().as_str(), "external_add_disabled");
     core.set_external_add_allowed(true).unwrap();
     assert_eq!(
-        core.open_url("daybook://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+        core.open_url("errand://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
             .unwrap(),
         UrlOutcome::Changed { id: a.clone() }
     );
     assert_eq!(core.sidebar().unwrap().areas[0].title, "Teaching");
     for (url, code) in [
-        ("daybook://rename-area?area=teaching", "invalid_argument"),
-        ("daybook://rename-area?title=x", "invalid_argument"),
-        ("daybook://rename-area?area=nowhere&title=x", "not_found"),
-        ("daybook://delete-area?area=nowhere", "not_found"),
+        ("errand://rename-area?area=teaching", "invalid_argument"),
+        ("errand://rename-area?title=x", "invalid_argument"),
+        ("errand://rename-area?area=nowhere&title=x", "not_found"),
+        ("errand://delete-area?area=nowhere", "not_found"),
         (
-            "daybook://delete-area?area=teaching&title=x",
+            "errand://delete-area?area=teaching&title=x",
             "invalid_argument",
         ),
     ] {
@@ -578,7 +576,7 @@ fn areas_can_be_renamed_and_deleted_from_a_url() {
         );
     }
     assert_eq!(
-        core.open_url(&format!("daybook://delete-area?area={a}"))
+        core.open_url(&format!("errand://delete-area?area={a}"))
             .unwrap(),
         UrlOutcome::Changed { id: a }
     );

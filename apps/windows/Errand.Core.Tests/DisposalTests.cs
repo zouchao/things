@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using Daybook.Core;
+using Errand.Core;
 using Xunit.Abstractions;
 
-namespace Daybook.Core.Tests;
+namespace Errand.Core.Tests;
 
 /// 释放：核心对象用 IDisposable 确定性释放；Rust 侧随之放掉它持有的 C# 回调对象。
 /// 这一组测量进程内存，不能和别的测试并行。
@@ -14,7 +14,7 @@ public class DisposalTests(ITestOutputHelper output)
     [Fact]
     public void CallAfterDisposeThrowsObjectDisposed()
     {
-        var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         core.CreateTodo("a");
         core.Dispose();
         core.Dispose(); // 重复释放无害
@@ -49,7 +49,7 @@ public class DisposalTests(ITestOutputHelper output)
         var after = Measure();
 
         // 对照组：同样的核心但不释放，证明这个测量能看出泄漏
-        var held = new List<DaybookCore>();
+        var held = new List<ErrandCore>();
         for (var i = 0; i < 200; i++) held.Add(UseCore(i, out _));
         ForceGc();
         var whileHeld = Measure();
@@ -78,7 +78,7 @@ public class DisposalTests(ITestOutputHelper output)
     {
         for (var round = 0; round < 50; round++)
         {
-            var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+            var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
             core.Subscribe(new Recorder());
             var callers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
             {
@@ -108,9 +108,9 @@ public class DisposalTests(ITestOutputHelper output)
 
     /// 打开核心、订阅、写两条、查询，覆盖跨边界的字符串、列表、记录和回调。
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static DaybookCore UseCore(int i, out WeakReference listener)
+    private static ErrandCore UseCore(int i, out WeakReference listener)
     {
-        var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
         var id = core.CreateTodo($"任务 {i}");
@@ -123,7 +123,7 @@ public class DisposalTests(ITestOutputHelper output)
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference SubscribeAndDispose()
     {
-        var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+        var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
         core.CreateTodo("a");

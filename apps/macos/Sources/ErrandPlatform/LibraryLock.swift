@@ -1,13 +1,13 @@
-// 同一数据目录只运行一个实例（requirements §2.3a）：打开库之前对数据目录里的 daybook.lock 加 flock 排他锁。
+// 同一数据目录只运行一个实例（requirements §2.3a）：打开库之前对数据目录里的 errand.lock 加 flock 排他锁。
 // 锁属于打开的文件描述符：进程退出、崩溃或被杀时系统自动释放，不需要清理，也不靠 pid 判断死活。
 // 锁文件里写着持有者的 pid，第二个实例用它找到并激活正在运行的那个（套接字连不上时的后备）。
-// DAYBOOK_DATA_DIR 指向别的目录就是另一把锁，可以与正式库并排运行。
+// ERRAND_DATA_DIR 指向别的目录就是另一把锁，可以与正式库并排运行。
 
 import Darwin
 import Foundation
 
 public final class LibraryLock: @unchecked Sendable {
-    public static let fileName = "daybook.lock"
+    public static let fileName = "errand.lock"
 
     private var descriptor: Int32
 

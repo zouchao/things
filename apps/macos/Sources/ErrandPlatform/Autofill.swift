@@ -35,7 +35,7 @@ public struct FrontmostApp: Equatable, Sendable {
 }
 
 public enum AutofillFailure: Error, Equatable, Sendable {
-    /// 用户没有允许 Daybook 控制这个应用（errAEEventNotPermitted），或者辅助功能未授权。
+    /// 用户没有允许 Errand 控制这个应用（errAEEventNotPermitted），或者辅助功能未授权。
     case notPermitted
     /// 应用没有回答、没有打开的窗口等。
     case unavailable
@@ -51,7 +51,7 @@ public protocol AutofillReading: AnyObject {
 
 /// 一行提示的文案，由应用本地化。
 public struct AutofillTexts: Sendable {
-    public var browserNotPermitted: @Sendable (String) -> String = { "没有权限读取 \($0) 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Daybook" }
+    public var browserNotPermitted: @Sendable (String) -> String = { "没有权限读取 \($0) 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Errand" }
     public var browserUnavailable: @Sendable (String) -> String = { "没有读到 \($0) 的当前网页" }
     public var from: @Sendable (String) -> String = { "来自 \($0)" }
 
@@ -65,7 +65,7 @@ public struct AutofillResolver {
 
     public let reader: AutofillReading
     public let texts: AutofillTexts
-    /// 自己（在 Daybook 里按下时不填任何东西）。
+    /// 自己（在 Errand 里按下时不填任何东西）。
     public let ownBundleID: String?
 
     public init(reader: AutofillReading, texts: AutofillTexts = AutofillTexts(),
@@ -132,7 +132,7 @@ public final class SystemAutofillReader: AutofillReading {
             let code = (error?[NSAppleScript.errorNumber] as? Int) ?? 0
             // 读不到时记下系统给的错误号和说明：权限、窗口、超时各是不同的号，排查时要看。
             let message = (error?[NSAppleScript.errorMessage] as? String) ?? ""
-            FileHandle.standardError.write(Data("daybook: autofill \(bundleID) failed \(code) \(message)\n".utf8))
+            FileHandle.standardError.write(Data("errand: autofill \(bundleID) failed \(code) \(message)\n".utf8))
             // -1743 errAEEventNotPermitted：用户拒绝了「自动化」；-1744 需要用户同意但现在不能问。
             return .failure(code == -1743 || code == -1744 ? .notPermitted : .unavailable)
         }

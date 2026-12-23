@@ -1,7 +1,7 @@
 // requirements.md §6 第 6 条：命令名、菜单项按资源键查文案，BCP 47「具体区域 → 语言 → 英文」回退。
 
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 final class LocalizerTests: XCTestCase {
     private let tables: [String: [String: String]] = [

@@ -370,7 +370,7 @@ public final class ReminderCoordinator {
                               userInfo: Self.userInfo(b.key))
     }
 
-    /// userInfo 带稳定键；普通项另带 `daybook://show?id=`，和外部入口共用定位（design.md §9.1）。
+    /// userInfo 带稳定键；普通项另带 `errand://show?id=`，和外部入口共用定位（design.md §9.1）。
     /// 预测期次没有任务 ID，点击时按键先落实副本。
     static func userInfo(_ key: String) -> [String: String] {
         guard case .item(let id) = ReminderTarget(key: key) else { return ["key": key] }

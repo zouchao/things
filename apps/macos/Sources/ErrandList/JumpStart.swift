@@ -4,7 +4,7 @@
 // 一列从上到下：今天、今晚、日历、某天、添加提醒、清除（已有日期时）。截止日模式只有日历和清除。
 // 「添加提醒」不关弹窗（K2，Things：→ + Add Reminder → 输入时间）：同一个面板换成输入时间的那一步。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 public struct MonthGrid: Equatable, Sendable {

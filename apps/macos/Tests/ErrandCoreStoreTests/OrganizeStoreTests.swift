@@ -2,8 +2,8 @@
 // 列表页的标签筛选与隐藏以后的项、继续搜索。业务规则在核心测试里，这里只验证类型转换和契约。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class OrganizeStoreTests: XCTestCase {

@@ -9,12 +9,12 @@
 // - 以前白色的 TagEditorController（搜索框 + 勾选框表格 + 应用按钮）不在了。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class TagPanelTests: XCTestCase {
@@ -214,7 +214,7 @@ final class TagPanelTests: XCTestCase {
     }
 
     func testTheOldWhiteTagEditorIsGone() {
-        XCTAssertNil(NSClassFromString("DaybookApp.TagEditorController"), "the white editor with the Apply button")
+        XCTAssertNil(NSClassFromString("ErrandApp.TagEditorController"), "the white editor with the Apply button")
     }
 }
 

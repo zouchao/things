@@ -1,20 +1,20 @@
-// 截图探针（不是测试）：设置 DAYBOOK_SIDEBAR_SHOTS=<目录> 才跑。H2：和 Things 的
+// 截图探针（不是测试）：设置 ERRAND_SIDEBAR_SHOTS=<目录> 才跑。H2：和 Things 的
 // sidebar-project-mac.png 同一份数据（家庭、工作、爱好三个领域和它们的项目；收件箱 2 项，今天 8 项、1 项今天到期），
 // 选中「准备演示」；另一张是某天里的休眠项目行（饼图 + 剩余数，list-someday.jpg）。浅色、深色各一张。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class SidebarShotProbe: XCTestCase {
     func testCaptureSidebar() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_SIDEBAR_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_SIDEBAR_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_SIDEBAR_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_SIDEBAR_SHOTS=<dir>")
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
         func tasks(_ n: Int, done: Int, in view: ViewID) throws {
@@ -60,7 +60,7 @@ final class SidebarShotProbe: XCTestCase {
                 window.orderFront(nil)
                 main.show(view)
                 RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-                let out = "\(dir)/daybook-sidebar-\(shot)-\(name).png"
+                let out = "\(dir)/errand-sidebar-\(shot)-\(name).png"
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 task.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", out]

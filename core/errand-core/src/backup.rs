@@ -63,7 +63,7 @@ pub struct SnapshotInfo {
     pub local_day: Option<String>,
 }
 
-/// 库文件对应的快照目录：`/x/daybook.sqlite` → `/x/daybook.sqlite.backups`。
+/// 库文件对应的快照目录：`/x/errand.sqlite` → `/x/errand.sqlite.backups`。
 pub fn backup_dir_for(db: &Path) -> PathBuf {
     sibling(db, ".backups")
 }

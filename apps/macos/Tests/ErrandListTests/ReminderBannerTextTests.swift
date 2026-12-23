@@ -2,9 +2,9 @@
 // K2 删掉 ReminderPicker 以后，这部分从它的测试里搬过来。
 
 import XCTest
-import DaybookCommands
-import DaybookStore
-@testable import DaybookList
+import ErrandCommands
+import ErrandStore
+@testable import ErrandList
 
 final class ReminderBannerTextTests: XCTestCase {
     override func setUp() {

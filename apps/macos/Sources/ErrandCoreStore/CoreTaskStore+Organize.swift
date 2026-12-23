@@ -1,8 +1,8 @@
 // C3 的组织与搜索入口（T15、T16、T20、T21、T07、T26d、requirements §2.3 末尾）。只做类型转换，
 // 规则全在核心的 organize.rs / search。
 
-import DaybookCore
-import DaybookStore
+import ErrandCore
+import ErrandStore
 import Foundation
 
 extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing {

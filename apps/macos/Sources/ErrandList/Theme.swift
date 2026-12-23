@@ -78,7 +78,7 @@ public enum Theme {
     }
 
     private static func token(_ name: String, light: UInt32, dark: UInt32) -> NSColor {
-        NSColor(name: NSColor.Name("daybook.\(name)")) { appearance in
+        NSColor(name: NSColor.Name("errand.\(name)")) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return rgb(isDark ? dark : light)
         }

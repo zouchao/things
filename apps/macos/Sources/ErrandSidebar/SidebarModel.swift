@@ -1,14 +1,14 @@
 // 侧边栏的纯 Swift 模型：七个系统视图 + 领域/项目树、计数、领域折叠（持久化）、拖放目标。
 
-import DaybookList
-import DaybookStore
+import ErrandList
+import ErrandStore
 import Foundation
 
 /// 领域折叠状态，存在 UserDefaults（T02："折叠状态持久化"）。
 /// design.md §3 的 areas.collapsed 列是将来的归宿；核心提供后改成命令，这里只做本机偏好。
 public struct SidebarCollapseState {
     private let defaults: UserDefaults
-    private static let key = "daybook.sidebar.collapsedAreas"
+    private static let key = "errand.sidebar.collapsedAreas"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

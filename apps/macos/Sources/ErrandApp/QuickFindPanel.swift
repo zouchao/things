@@ -2,9 +2,9 @@
 // 规则（分组、请求序号、组字）都在 B4 的 QuickFindModel / QuickFindController，这里只画和转交按键。
 
 import AppKit
-import DaybookCommands
-import DaybookList
-import DaybookQuickFind
+import ErrandCommands
+import ErrandList
+import ErrandQuickFind
 
 @MainActor
 public final class QuickFindPanelController: NSViewController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate,

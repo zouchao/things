@@ -1,8 +1,8 @@
 // 快速查找与 Type Travel（T20b、UI17、ui-design.md §5.13）。
 
 import XCTest
-import DaybookCommands
-@testable import DaybookQuickFind
+import ErrandCommands
+@testable import ErrandQuickFind
 
 final class QuickFindModelTests: XCTestCase {
     private let en = Localizer(languages: ["en"])

@@ -2,9 +2,9 @@
 // 拖放按 AppKit 的调用顺序直接调用数据源方法（写剪贴板 → 校验放置 → 接受放置）。
 
 import AppKit
-import DaybookCommands
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class TaskListControllerTests: XCTestCase {
@@ -35,7 +35,7 @@ final class TaskListControllerTests: XCTestCase {
     func testDroppingSelectedRowsReordersAndReportsNeighbours() throws {
         var reported: MoveResult?
         let (controller, table, latest) = makeController(5) { reported = $0 }
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         pasteboard.clearContents()
         pasteboard.writeObjects([0, 3].compactMap { controller.tableView(table, pasteboardWriterForRow: $0) })
 
@@ -49,7 +49,7 @@ final class TaskListControllerTests: XCTestCase {
 
     func testDropOnARowIsRetargetedToAboveIt() {
         let (controller, table, _) = makeController(3)
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         let op = controller.tableView(table, validateDrop: FakeDrag(pasteboard), proposedRow: 1, proposedDropOperation: .on)
         XCTAssertEqual(op, .move)
     }

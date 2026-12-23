@@ -6,10 +6,10 @@
 
 mod support;
 
-use daybook_core::{Command, CreateTarget, SectionKind, WhenInput};
+use errand_core::{Command, CreateTarget, SectionKind, WhenInput};
 use support::*;
 
-fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> String {
+fn project_in(core: &errand_core::Core, title: &str, area: Option<&String>) -> String {
     run(
         core,
         Command::CreateProject {
@@ -23,7 +23,7 @@ fn project_in(core: &daybook_core::Core, title: &str, area: Option<&String>) -> 
 }
 
 /// (分组, 行标题)：分组写成 "" / "area:名字" / "later:" / "later:领域名" / "logged"。
-fn shape(core: &daybook_core::Core) -> Vec<(String, Vec<String>)> {
+fn shape(core: &errand_core::Core) -> Vec<(String, Vec<String>)> {
     let areas: Vec<(String, String)> = core
         .sidebar()
         .unwrap()
@@ -180,11 +180,11 @@ fn url_scheme_can_show_all_and_logged_projects() {
     let (core, _) = core();
     for view in ["all_projects", "logged_projects"] {
         let out = core
-            .open_url(&format!("daybook://show?view={view}"))
+            .open_url(&format!("errand://show?view={view}"))
             .unwrap();
         assert_eq!(
             out,
-            daybook_core::quick_entry::UrlOutcome::ShowView { view: view.into() }
+            errand_core::quick_entry::UrlOutcome::ShowView { view: view.into() }
         );
     }
 }

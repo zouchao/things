@@ -3,12 +3,12 @@
 // 截止日模式只有日历和清除；Esc 什么都不写；↓ 移动选择、回车确认；输入法组字时回车和 Esc 归输入法。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class JumpStartPickerTests: XCTestCase {
@@ -17,7 +17,7 @@ final class JumpStartPickerTests: XCTestCase {
     private let zh = Localizer(languages: ["zh-Hans"])
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         return MainWindowController(store: store, localizer: zh,
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }
@@ -287,13 +287,13 @@ final class JumpStartPickerTests: XCTestCase {
     }
 }
 
-/// 截图给 docs/things-reference 对照 Things：`DAYBOOK_SCREENSHOT_DIR=… swift test --filter JumpStartScreenshot`。
+/// 截图给 docs/things-reference 对照 Things：`ERRAND_SCREENSHOT_DIR=… swift test --filter JumpStartScreenshot`。
 /// 平时跳过。用真实的 DatePickerController 放进应用用的 AnchoredPanel（L4：没有箭头的面板，窗口放在屏幕外），
 /// 按浅色 / 深色各截一张面板的内容。
 @MainActor
 final class JumpStartScreenshot: XCTestCase {
     func testCaptureLightAndDark() throws {
-        guard let dir = ProcessInfo.processInfo.environment["DAYBOOK_SCREENSHOT_DIR"] else { throw XCTSkip("set DAYBOOK_SCREENSHOT_DIR") }
+        guard let dir = ProcessInfo.processInfo.environment["ERRAND_SCREENSHOT_DIR"] else { throw XCTSkip("set ERRAND_SCREENSHOT_DIR") }
         let today = LocalDay(year: 2026, month: 12, day: 18)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let host = NSWindow(contentRect: NSRect(x: -3000, y: -3000, width: 400, height: 600), styleMask: [.titled],
@@ -312,7 +312,7 @@ final class JumpStartScreenshot: XCTestCase {
             let rep = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
             frame.cacheDisplay(in: frame.bounds, to: rep)
             let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("daybook-when-\(name).png"))
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("errand-when-\(name).png"))
             panel.hide()
             host.close()
         }
@@ -334,7 +334,7 @@ final class DateSuggestionPickerTests: XCTestCase {
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         MainWindowController(store: store, localizer: zh, dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                             defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!)
+                             defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!)
     }
 
     private func host(_ picker: DatePickerController) -> NSWindow {

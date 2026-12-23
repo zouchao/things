@@ -3,13 +3,13 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     checklist_lines_from_paste, Command, CoreError, CreateTarget, ErrorCode, Expected, ItemStatus,
     ListKey, ListQuery, PageKey, PasteTarget, Remaining, SectionKind, View, ViewKey, WhenInput,
 };
 use support::*;
 
-fn checklist_titles(core: &daybook_core::Core, item: &str) -> Vec<(String, bool)> {
+fn checklist_titles(core: &errand_core::Core, item: &str) -> Vec<(String, bool)> {
     core.checklist(item)
         .unwrap()
         .into_iter()
@@ -17,7 +17,7 @@ fn checklist_titles(core: &daybook_core::Core, item: &str) -> Vec<(String, bool)
         .collect()
 }
 
-fn add_checklist(core: &daybook_core::Core, item: &str, titles: &[&str]) -> Vec<String> {
+fn add_checklist(core: &errand_core::Core, item: &str, titles: &[&str]) -> Vec<String> {
     run(
         core,
         Command::AddChecklist {
@@ -97,7 +97,7 @@ fn checklist_insert_after_and_reorder_with_neighbours() {
             titles: vec!["a2".into()],
         },
     );
-    let names = |core: &daybook_core::Core| -> Vec<String> {
+    let names = |core: &errand_core::Core| -> Vec<String> {
         checklist_titles(core, &t)
             .into_iter()
             .map(|x| x.0)
@@ -254,7 +254,7 @@ fn checklist_is_searchable_and_follows_edits() {
     let t = anytime(&core, "出差");
     let ids = add_checklist(&core, &t, &["订酒店"]);
     let full = |q: &str| -> Vec<String> {
-        core.search(q, daybook_core::SearchScope::Full)
+        core.search(q, errand_core::SearchScope::Full)
             .unwrap()
             .into_iter()
             .map(|h| h.id)
@@ -301,7 +301,7 @@ fn checklist_on_missing_or_deleted_rows_is_not_found() {
 
 // MARK: 标签（T16）
 
-fn tag(core: &daybook_core::Core, title: &str, parent: Option<&str>) -> String {
+fn tag(core: &errand_core::Core, title: &str, parent: Option<&str>) -> String {
     run(
         core,
         Command::CreateTag {
@@ -313,7 +313,7 @@ fn tag(core: &daybook_core::Core, title: &str, parent: Option<&str>) -> String {
     .unwrap()
 }
 
-fn set_tags(core: &daybook_core::Core, list: &[&String], add: &[&String], remove: &[&String]) {
+fn set_tags(core: &errand_core::Core, list: &[&String], add: &[&String], remove: &[&String]) {
     run(
         core,
         Command::SetTags {
@@ -574,7 +574,7 @@ fn deleting_a_tag_removes_it_from_items_and_search() {
     let a = anytime(&core, "写方案");
     set_tags(&core, &[&a], &[&t], &[]);
     let full = |q: &str| -> Vec<(String, String)> {
-        core.search(q, daybook_core::SearchScope::Full)
+        core.search(q, errand_core::SearchScope::Full)
             .unwrap()
             .into_iter()
             .map(|h| (h.kind, h.id))
@@ -613,7 +613,7 @@ fn deleting_a_tag_removes_it_from_items_and_search() {
 
 // MARK: 分组标题（T07、design.md §4.9）
 
-fn project_sections(core: &daybook_core::Core, p: &str) -> Vec<(String, Vec<String>)> {
+fn project_sections(core: &errand_core::Core, p: &str) -> Vec<(String, Vec<String>)> {
     core.view(&ViewKey::List(ListKey::Project(p.into())))
         .unwrap()
         .sections
@@ -629,7 +629,7 @@ fn project_sections(core: &daybook_core::Core, p: &str) -> Vec<(String, Vec<Stri
         .collect()
 }
 
-fn sort_orders(core: &daybook_core::Core, ids: &[&String]) -> Vec<i64> {
+fn sort_orders(core: &errand_core::Core, ids: &[&String]) -> Vec<i64> {
     ids.iter().map(|id| row(core, id).version).collect()
 }
 
@@ -736,7 +736,7 @@ fn heading_rename_checks_its_expected_version() {
         .unwrap_err();
     assert_eq!(err.code(), ErrorCode::InvalidArgument);
     assert_eq!(
-        core.search("新名", daybook_core::SearchScope::QuickFind)
+        core.search("新名", errand_core::SearchScope::QuickFind)
             .unwrap()
             .into_iter()
             .map(|h| h.kind)
@@ -780,7 +780,7 @@ fn archiving_a_heading_hides_it_and_restoring_brings_it_back() {
         vec!["a", "b"]
     );
     assert!(core
-        .search("已办", daybook_core::SearchScope::QuickFind)
+        .search("已办", errand_core::SearchScope::QuickFind)
         .unwrap()
         .is_empty());
 
@@ -884,11 +884,11 @@ fn converting_a_heading_to_a_project_in_one_transaction() {
 // MARK: 关闭项目时的剩余子项（requirements.md §2.3 末尾）
 
 fn close(
-    core: &daybook_core::Core,
+    core: &errand_core::Core,
     list: &[&String],
     status: ItemStatus,
     remaining: Option<Remaining>,
-) -> Result<daybook_core::Outcome, CoreError> {
+) -> Result<errand_core::Outcome, CoreError> {
     core.execute(Command::Close {
         ids: ids(list),
         status,
@@ -1102,14 +1102,14 @@ fn hide_later_items_in_projects_and_areas_with_a_count() {
 
 // MARK: 与 C1、C2 的接缝
 
-fn template_of(core: &daybook_core::Core, title: &str) -> String {
+fn template_of(core: &errand_core::Core, title: &str) -> String {
     let id = anytime(core, title);
     run(
         core,
         Command::SetRepeat {
             id: id.clone(),
-            spec: daybook_core::RepeatSpec {
-                mode: daybook_core::RepeatMode::Schedule,
+            spec: errand_core::RepeatSpec {
+                mode: errand_core::RepeatMode::Schedule,
                 rrule: "FREQ=DAILY".into(),
                 anchor: None,
                 lead_days: None,
@@ -1131,8 +1131,8 @@ fn repeat_copies_carry_the_templates_tags_and_undo_removes_them() {
         &core,
         Command::SetRepeat {
             id: id.clone(),
-            spec: daybook_core::RepeatSpec {
-                mode: daybook_core::RepeatMode::Schedule,
+            spec: errand_core::RepeatSpec {
+                mode: errand_core::RepeatMode::Schedule,
                 rrule: "FREQ=DAILY".into(),
                 anchor: None,
                 lead_days: None,
@@ -1171,8 +1171,8 @@ fn checklist_ticks_are_refused_on_templates_and_template_subtrees() {
             &core,
             Command::SetRepeat {
                 id: id.clone(),
-                spec: daybook_core::RepeatSpec {
-                    mode: daybook_core::RepeatMode::Schedule,
+                spec: errand_core::RepeatSpec {
+                    mode: errand_core::RepeatMode::Schedule,
                     rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                     anchor: None,
                     lead_days: None,
@@ -1200,8 +1200,8 @@ fn checklist_ticks_are_refused_on_templates_and_template_subtrees() {
         &core,
         Command::SetRepeat {
             id: p.clone(),
-            spec: daybook_core::RepeatSpec {
-                mode: daybook_core::RepeatMode::Schedule,
+            spec: errand_core::RepeatSpec {
+                mode: errand_core::RepeatMode::Schedule,
                 rrule: "FREQ=MONTHLY;BYMONTHDAY=1".into(),
                 anchor: None,
                 lead_days: None,
@@ -1221,7 +1221,7 @@ fn checklist_ticks_are_refused_on_templates_and_template_subtrees() {
     );
 }
 
-/// C2 的 `daybook://add?tags=` 接入点：建任务与打标签是一个命令、一个撤销组；
+/// C2 的 `errand://add?tags=` 接入点：建任务与打标签是一个命令、一个撤销组；
 /// 标签按 ID 或不分大小写的完整名称解析，不存在就整个请求失败、不写入，外部输入不新建标签。
 #[test]
 fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
@@ -1230,9 +1230,9 @@ fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
     let work = tag(&core, "Work", None);
     let urgent = tag(&core, "紧急", None);
     let seen = record(&core);
-    let daybook_core::quick_entry::UrlOutcome::Created { id } = core
+    let errand_core::quick_entry::UrlOutcome::Created { id } = core
         .open_url(&format!(
-            "daybook://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&tags=work,{urgent}"
+            "errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&tags=work,{urgent}"
         ))
         .unwrap()
     else {
@@ -1253,7 +1253,7 @@ fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
         ("work,nope", ErrorCode::NotFound),
     ] {
         let err = core
-            .open_url(&format!("daybook://add?title=x&tags={tags}"))
+            .open_url(&format!("errand://add?title=x&tags={tags}"))
             .unwrap_err();
         assert_eq!(err.code(), code, "{tags}");
     }
@@ -1268,7 +1268,7 @@ fn url_add_with_tags_is_one_command_and_bad_tags_write_nothing() {
 
 // MARK: 分组标题里新建、拖进分组（G2）
 
-fn heading_titles(core: &daybook_core::Core, project: &str) -> Vec<(SectionKind, Vec<String>)> {
+fn heading_titles(core: &errand_core::Core, project: &str) -> Vec<(SectionKind, Vec<String>)> {
     core.view(&ViewKey::List(ListKey::Project(project.into())))
         .unwrap()
         .sections
@@ -1289,7 +1289,7 @@ fn dragging_a_loose_project_todo_into_a_heading_moves_it_there_in_one_undo_step(
         &core,
         Command::Reorder {
             ids: vec![loose.clone()],
-            list: daybook_core::OrderList::Heading(h.clone()),
+            list: errand_core::OrderList::Heading(h.clone()),
             after: None,
             before: Some(boxed.clone()),
         },
@@ -1300,7 +1300,7 @@ fn dragging_a_loose_project_todo_into_a_heading_moves_it_there_in_one_undo_step(
         &core,
         Command::Reorder {
             ids: vec![boxed.clone()],
-            list: daybook_core::OrderList::Heading(empty.clone()),
+            list: errand_core::OrderList::Heading(empty.clone()),
             after: None,
             before: None,
         },
@@ -1315,7 +1315,7 @@ fn dragging_a_loose_project_todo_into_a_heading_moves_it_there_in_one_undo_step(
         &core,
         Command::Reorder {
             ids: vec![loose.clone()],
-            list: daybook_core::OrderList::Project(p.clone()),
+            list: errand_core::OrderList::Project(p.clone()),
             after: None,
             before: None,
         },
@@ -1333,7 +1333,7 @@ fn creating_below_a_heading_row_puts_the_todo_first_in_that_heading() {
     new_in(&core, "装箱", CreateTarget::Heading(h.clone()));
     let top = run(
         &core,
-        Command::Create(daybook_core::NewTodo {
+        Command::Create(errand_core::NewTodo {
             title: "买胶带".into(),
             target: CreateTarget::Heading(h.clone()),
             after: Some(h.clone()),
@@ -1345,7 +1345,7 @@ fn creating_below_a_heading_row_puts_the_todo_first_in_that_heading() {
     assert_eq!(row(&core, &top).heading_id.as_deref(), Some(h.as_str()));
     let first = run(
         &core,
-        Command::Create(daybook_core::NewTodo {
+        Command::Create(errand_core::NewTodo {
             title: "擦窗".into(),
             target: CreateTarget::Heading(empty.clone()),
             after: Some(empty.clone()),
@@ -1381,11 +1381,11 @@ fn default_tags_are_seeded_once_and_never_come_back_after_deletion() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("library.sqlite");
     let names = ["家", "办公室", "跑腿", "重要", "待定"].map(String::from);
-    let clock = daybook_core::ManualClock::new(D);
-    let core = daybook_core::Core::open(&path, clock.clone()).unwrap();
+    let clock = errand_core::ManualClock::new(D);
+    let core = errand_core::Core::open(&path, clock.clone()).unwrap();
     let seeded = core.seed_default_tags(&names).unwrap();
     assert_eq!(seeded.len(), 5);
-    let titles = |core: &daybook_core::Core| -> Vec<String> {
+    let titles = |core: &errand_core::Core| -> Vec<String> {
         core.tags().unwrap().into_iter().map(|t| t.title).collect()
     };
     assert_eq!(titles(&core), names.to_vec(), "in the given order");
@@ -1402,7 +1402,7 @@ fn default_tags_are_seeded_once_and_never_come_back_after_deletion() {
     );
     drop(core);
 
-    let core = daybook_core::Core::open(&path, clock).unwrap();
+    let core = errand_core::Core::open(&path, clock).unwrap();
     assert!(
         core.seed_default_tags(&names).unwrap().is_empty(),
         "not recreated after reopening"
@@ -1499,7 +1499,7 @@ fn new_project_from_the_move_dialog_takes_the_selection_in_one_undo_step() {
     assert_eq!(row(&core, &b).project_id.as_deref(), Some(project.as_str()));
     assert_eq!(
         row(&core, &a).when,
-        daybook_core::When::Anytime,
+        errand_core::When::Anytime,
         "leaves the inbox"
     );
     assert!(out.change().ids.contains(&a), "moved rows are reported");
@@ -1516,7 +1516,7 @@ fn new_project_from_the_move_dialog_takes_the_selection_in_one_undo_step() {
         "the project goes away with the same undo"
     );
     assert_eq!(row(&core, &a).project_id, None);
-    assert_eq!(row(&core, &a).when, daybook_core::When::Inbox);
+    assert_eq!(row(&core, &a).when, errand_core::When::Inbox);
     let err = core
         .execute(Command::CreateProjectWith {
             title: "x".into(),

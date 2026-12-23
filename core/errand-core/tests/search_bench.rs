@@ -1,15 +1,15 @@
 //! 1 万条基线（design.md §7 第 5 条）。计时测试，默认忽略，用 Release 跑：
 //!
 //! ```sh
-//! cargo test --release -p daybook-core --test search_bench -- --ignored --nocapture
+//! cargo test --release -p errand-core --test search_bench -- --ignored --nocapture
 //! ```
 //!
 //! 只测核心查询耗时（输入提交 → 结果行），不含 FFI 与绘制；冷 = 刚打开库后的第一次查询。
 
 use std::time::{Duration, Instant};
 
-use daybook_core::seed::{generate, SeedSpec};
-use daybook_core::{Command, Core, FixedClock, LogMode, SearchScope};
+use errand_core::seed::{generate, SeedSpec};
+use errand_core::{Command, Core, FixedClock, LogMode, SearchScope};
 
 /// 1–2 个标量：走 instr 扫描。
 const SHORT: &[&str] = &["茶", "会", "审", "报", "QA", "OS", "pa", "é", "%", "不存"];

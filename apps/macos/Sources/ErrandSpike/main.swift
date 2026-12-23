@@ -1,21 +1,21 @@
 // A1 ③④ 的验证 App：快速添加面板 + 全局快捷键 + 系统预约通知。
-// 由 scripts/build-app.sh 组装成 build/DaybookSpike.app（通知必须有 bundle 才能用）。
+// 由 scripts/build-app.sh 组装成 build/ErrandSpike.app（通知必须有 bundle 才能用）。
 //
-//   open -g build/DaybookSpike.app                                    主窗口，⌃⌥Space 唤起快速添加
-//   open -g build/DaybookSpike.app --args --measure-quickadd 21       测面板显示耗时后退出
-//   open -g build/DaybookSpike.app --args --schedule-reminder 60      建任务、预约通知后退出
-//   open -g build/DaybookSpike.app --args --status                    打印权限和待触发预约后退出
+//   open -g build/ErrandSpike.app                                    主窗口，⌃⌥Space 唤起快速添加
+//   open -g build/ErrandSpike.app --args --measure-quickadd 21       测面板显示耗时后退出
+//   open -g build/ErrandSpike.app --args --schedule-reminder 60      建任务、预约通知后退出
+//   open -g build/ErrandSpike.app --args --status                    打印权限和待触发预约后退出
 //
-// 所有结果写进 ~/Library/Logs/DaybookSpike.log（通过 open 启动时看不到标准输出）。
+// 所有结果写进 ~/Library/Logs/ErrandSpike.log（通过 open 启动时看不到标准输出）。
 // 核心目前只有内存库（openInMemory），所以重启后任务本身不在；通知里的任务 ID 是回跳要读的东西。
 
 import AppKit
-import DaybookCore
-import DaybookPlatform
+import ErrandCore
+import ErrandPlatform
 
 enum SpikeLog {
     static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/DaybookSpike.log")
+        .appendingPathComponent("Library/Logs/ErrandSpike.log")
 
     static func write(_ message: String) {
         let line = "\(ISO8601DateFormatter().string(from: Date())) [\(ProcessInfo.processInfo.processIdentifier)] \(message)\n"
@@ -49,7 +49,7 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
     }
 
     let mode: Mode
-    let core: DaybookCore
+    let core: ErrandCore
     var scheduler: ReminderScheduler!
     var panel: QuickAddPanelController!
     var hotKey: GlobalHotKey?
@@ -64,7 +64,7 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
         let day = now.formatted(.iso8601.year().month().day())
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
-        core = try DaybookCore.openInMemory(day: day, time: formatter.string(from: now))
+        core = try ErrandCore.openInMemory(day: day, time: formatter.string(from: now))
         super.init()
         // 必须在 app.run() 之前成为通知代理：点击通知冷启动时，系统在启动过程中就投递 didReceive
         scheduler = ReminderScheduler { [weak self] taskID in self?.openedFromNotification(taskID) }
@@ -198,7 +198,7 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// `daybook://show?id=<uuid>`（Info.plist 注册了 scheme）。通知点击走 didReceive，
+    /// `errand://show?id=<uuid>`（Info.plist 注册了 scheme）。通知点击走 didReceive，
     /// 这条路径给外部入口用（design.md §9.1），也让回跳的后半段不用手点就能验证。
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
@@ -224,7 +224,7 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 460, height: 220),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false
         )
-        window.title = "Daybook · A1 快速添加与提醒"
+        window.title = "Errand · A1 快速添加与提醒"
         window.isReleasedWhenClosed = false
         let hint = NSTextField(wrappingLabelWithString: "⌃⌥Space 唤起快速添加：回车创建，Esc 取消。")
         let quickAdd = NSButton(title: "显示快速添加", target: self, action: #selector(showQuickAdd))

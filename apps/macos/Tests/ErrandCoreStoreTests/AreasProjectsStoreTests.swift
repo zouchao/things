@@ -2,8 +2,8 @@
 // 业务规则在核心的 tests/areas_projects.rs，这里只验证类型转换。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class AreasProjectsStoreTests: XCTestCase {

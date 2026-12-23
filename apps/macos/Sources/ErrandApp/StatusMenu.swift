@@ -1,13 +1,13 @@
-// 菜单栏图标的菜单（requirements §2.3a）：快速添加、打开 Daybook、今天 N 项未完成、
+// 菜单栏图标的菜单（requirements §2.3a）：快速添加、打开 Errand、今天 N 项未完成、
 // 提醒覆盖（只在有未交给系统的提醒时出现，点了打开设置 › 提醒）、偏好设置、退出。
 // 今天的数量跟着数据源的变更通知刷新（命令、撤销、DayClock 跨日、CLI 都经它），不轮询。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 
 @MainActor
 public final class StatusMenuController: NSObject {

@@ -1,6 +1,6 @@
 //! 重复规则计算（design.md §4.8）：纯函数 `repeat_dates`。预览、提醒和实际生成共用它。
 
-use daybook_core::{repeat_dates, ErrorCode};
+use errand_core::{repeat_dates, ErrorCode};
 
 fn dates(rrule: &str, anchor: &str, n: usize) -> Vec<String> {
     repeat_dates(rrule, anchor, None, n).unwrap_or_else(|e| panic!("{rrule}: {e}"))

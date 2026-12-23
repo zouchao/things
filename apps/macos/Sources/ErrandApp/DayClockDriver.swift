@@ -2,7 +2,7 @@
 // 启动、每分钟、系统唤醒（NSWorkspaceDidWakeNotification）和时区变化时调用 `notify`。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 import Foundation
 
 @MainActor

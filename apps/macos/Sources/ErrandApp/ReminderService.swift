@@ -2,14 +2,14 @@
 // 在这些时候对账：启动、每次影响提醒的数据变更（含撤销/重做——它们也是数据变更）、权限变化（应用回到前台时
 // 重读）、DayClock 跨日、系统唤醒、时区变化、恢复备份。规划器是核心的 plan_reminders。
 //
-// 点通知：普通项走和 `daybook://show?id=` 相同的定位；预测期次先 `repeat.materialise` 落实副本再定位。
+// 点通知：普通项走和 `errand://show?id=` 相同的定位；预测期次先 `repeat.materialise` 落实副本再定位。
 // 通知代理在 applicationWillFinishLaunching 里构造本对象时就装上；那时到达的点击先存着，库打开后再处理。
 
 import AppKit
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 
 @MainActor
 public final class ReminderService {
@@ -26,7 +26,7 @@ public final class ReminderService {
     public var onStatus: ((ReminderStatus) -> Void)?
     private let clock: () -> Date
 
-    /// 应用用这个：真实通知中心，代理立刻装上。`customLibrary` 是非默认库（DAYBOOK_DATA_DIR）的路径：
+    /// 应用用这个：真实通知中心，代理立刻装上。`customLibrary` 是非默认库（ERRAND_DATA_DIR）的路径：
     /// 系统预约按 bundle ID 共用，非默认库只读写自己命名空间下的标识符，不碰用户正式库的预约。
     public convenience init(customLibrary: URL? = nil) {
         let system = SystemNotificationCenter()
@@ -43,7 +43,7 @@ public final class ReminderService {
         system?.onClick { [weak self, scoped] info in
             // 别的库的通知（同一 bundle 的另一个数据目录）不归这个实例处理。
             guard let local = scoped.localUserInfo(info) else {
-                DaybookApplication.log("ignored a notification click for another library")
+                ErrandApplication.log("ignored a notification click for another library")
                 return
             }
             self?.clicked(local)
@@ -70,7 +70,7 @@ public final class ReminderService {
                 return Self.result(p, removeAll: nil)
             },
             open: { [weak self] target in self?.open(target) })
-        coordinator.log = { DaybookApplication.log($0) }
+        coordinator.log = { ErrandApplication.log($0) }
         coordinator.onStatus = { [weak self] in self?.onStatus?($0) }
         self.coordinator = coordinator
         // 数据变更（命令、撤销/重做、DayClock 的补生成、恢复）都经这个回调；对账自己做差，不必挑哪些变更相关。
@@ -135,7 +135,7 @@ public final class ReminderService {
             pendingTargets.append(target)
             return
         }
-        DaybookApplication.log("opened from notification \(target)")
+        ErrandApplication.log("opened from notification \(target)")
         do {
             switch target {
             case .item(let id):

@@ -1,15 +1,15 @@
-// 同一数据目录只运行一个实例（requirements §2.3a）：数据目录里的 daybook.lock 加 flock 排他锁。
+// 同一数据目录只运行一个实例（requirements §2.3a）：数据目录里的 errand.lock 加 flock 排他锁。
 // 锁跟着打开的文件走，进程死掉由系统释放，不靠 pid 文件判断。另一个目录是另一把锁。
 
 import Foundation
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 final class LibraryLockTests: XCTestCase {
     private var dirs: [URL] = []
 
     private func directory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daybook-lock-\(UUID().uuidString)")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("errand-lock-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         dirs.append(dir)
         return dir
@@ -31,7 +31,7 @@ final class LibraryLockTests: XCTestCase {
 
     func testADifferentDirectoryIsAnotherLibrary() throws {
         let a = try XCTUnwrap(try LibraryLock.acquire(in: try directory()))
-        XCTAssertNotNil(try LibraryLock.acquire(in: try directory()), "DAYBOOK_DATA_DIR elsewhere runs side by side")
+        XCTAssertNotNil(try LibraryLock.acquire(in: try directory()), "ERRAND_DATA_DIR elsewhere runs side by side")
         a.release()
     }
 

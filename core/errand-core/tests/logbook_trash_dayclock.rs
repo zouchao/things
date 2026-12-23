@@ -3,7 +3,7 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     ChangeSet, Command, Core, CreateTarget, ErrorCode, ItemStatus, ListKey, ListTarget, LogMode,
     ManualClock, SectionKind, SnapshotKind, SystemEvent, View, ViewKey, When, WhenInput,
 };
@@ -295,7 +295,7 @@ fn ux08_restore_when_the_original_home_is_gone() {
         .unwrap_err();
     assert_eq!(err.code(), ErrorCode::RestoreTargetMissing);
     assert!(
-        matches!(&err, daybook_core::CoreError::RestoreTargetMissing { ids } if *ids == vec![id.clone()])
+        matches!(&err, errand_core::CoreError::RestoreTargetMissing { ids } if *ids == vec![id.clone()])
     );
     // 用户取消：仍在垃圾箱。
     assert_eq!(views_of(&core, &id), vec![View::Trash]);
@@ -535,7 +535,7 @@ fn clock_going_back_does_not_unarchive_or_double_archive() {
 #[test]
 fn day_clock_takes_the_daily_snapshot_on_launch_and_day_change() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let clock = ManualClock::new(D);
     let core = Core::open(&path, clock.clone()).unwrap();
     anytime(&core, "a");
@@ -569,7 +569,7 @@ fn day_clock_takes_the_daily_snapshot_on_launch_and_day_change() {
 #[test]
 fn day_clock_state_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let clock = ManualClock::new(D);
     {
         let core = Core::open(&path, clock.clone()).unwrap();

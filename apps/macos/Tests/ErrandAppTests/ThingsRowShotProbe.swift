@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_ROW_SHOTS=<目录> 才跑。种一份和 Things 截图差不多的数据
+// 截图探针（不是测试）：设置 ERRAND_ROW_SHOTS=<目录> 才跑。种一份和 Things 截图差不多的数据
 // （项目、领域、标签、截止日、带网址的备注、一项已勾的清单），在真实窗口里截：
 // - 今天列表（项目名在第二行、今晚分组、截止日红旗）；
 // - 随时列表（⭐ 🌙 标签胶囊）；
@@ -6,18 +6,18 @@
 // 浅色、深色各一张，用 screencapture -l 截窗口。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class ThingsRowShotProbe: XCTestCase {
     func testCaptureListsAndCard() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_ROW_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_ROW_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_ROW_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_ROW_SHOTS=<dir>")
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
         let family = try store.createArea("家庭")
@@ -66,7 +66,7 @@ final class ThingsRowShotProbe: XCTestCase {
                     main.list.expandCard(kinder)
                 }
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-                let out = "\(dir)/daybook-\(shot)-\(name).png"
+                let out = "\(dir)/errand-\(shot)-\(name).png"
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 task.arguments = ["-x", "-o", "-l", "\(window.windowNumber)", out]

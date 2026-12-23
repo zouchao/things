@@ -50,7 +50,7 @@
 
 - `tags-create-mac-sheet.jpg`, `tags-create-mac-frames.jpg`: open a to-do, click the tag icon at the bottom right. The icon turns into an inline field ("Tags" placeholder) in place; a dark dropdown under it lists existing tags (Important, Errand, Home, …) and filters as you type. A name that does not exist shows a single blue row `New Tag "Phone"`; Return creates and applies it. Applied tags appear as green filled pills in a row above the date row, with the caret right after the last pill so you can type the next tag (same dropdown). Clicking outside closes; list rows show the tags as grey outlined pills.
 - `tags-remove-mac-frames.jpg`: in the open card, click a pill to select it (turns blue), press Delete to remove that tag. In a list, select a row and press ⌃⌫ to remove all its tags.
-- Tag several items / from a menu (same article, "Tag multiple to-dos at once → Tag Picker": "Select one or more to-dos, and press ⇧⌘T. Select a tag."; keyboard shortcuts article 2785159: "Toggle tag on/off within popover"): no Apply button, each pick toggles the tag at once. Daybook (M1): row ⌃-click → Tags…, ⇧⌘T on a selection, several rows, project/heading ··· → Tags…, the sidebar area menu "Tags…" all open one dark arrowless panel (`AnchoredPanel` `.dark`, like Move): a "Tags" field that filters, the card's dropdown rows (`SuggestionListView`), blue `New Tag "X"`; a check on tags every selected item has, a dash on tags only some have; a click or Return writes at once (one undo per click) and the panel stays open; Esc / click elsewhere closes. `daybook-darkpanels-1-tags-rows-*.png`, `daybook-darkpanels-2-tags-new-*.png`.
+- Tag several items / from a menu (same article, "Tag multiple to-dos at once → Tag Picker": "Select one or more to-dos, and press ⇧⌘T. Select a tag."; keyboard shortcuts article 2785159: "Toggle tag on/off within popover"): no Apply button, each pick toggles the tag at once. Errand (M1): row ⌃-click → Tags…, ⇧⌘T on a selection, several rows, project/heading ··· → Tags…, the sidebar area menu "Tags…" all open one dark arrowless panel (`AnchoredPanel` `.dark`, like Move): a "Tags" field that filters, the card's dropdown rows (`SuggestionListView`), blue `New Tag "X"`; a check on tags every selected item has, a dash on tags only some have; a click or Return writes at once (one undo per click) and the panel stays open; Esc / click elsewhere closes. `daybook-darkpanels-1-tags-rows-*.png`, `daybook-darkpanels-2-tags-new-*.png`.
 
 ## Sidebar icons (`sidebar-icons-colored.jpg`, `sidebar-project-mac.png`)
 Inbox: blue tray. Today: yellow star. Upcoming: red/pink calendar. Anytime: teal stacked layers. Someday: tan/khaki archive box. Logbook: green book with a check. Trash: grey bin. Areas: green-outlined cube. Projects: grey pie.
@@ -63,11 +63,11 @@ In the open card the calendar icon turns, in place, into a "When" field with the
 
 ### Reminders (article 2803585 "Using Reminders", fetched 2026-12-22)
 "A reminder is set via When." There is no separate reminder dialog: inside the to-do click the date → **+ Add Reminder** → type a time → Done; or type it in natural language ("tomorrow at 2pm", "tonight 8pm"). ⌘S works on a selected to-do. Deadlines have no reminder.
-Daybook (K2): ⇧⌘A / "Add Reminder…" opens Jump Start on its Add Reminder step (the card's date field when the card is open); a dated item keeps its day; the footer row reads "Reminder 15:00" once set; Clear removes date and reminder.
-Time only ("3pm", "15:00", "下午3点", "15点", "9"): three suggestions — today if that time is still ahead, tomorrow, the day after; a bare 1–11 whose morning has passed gives this evening's hour for today. "15pm" is not valid 12-hour time; Things accepts it leniently, so Daybook reads 13–23 + pm as that 24-hour time (15:00); "15am" stays invalid.
+Errand (K2): ⇧⌘A / "Add Reminder…" opens Jump Start on its Add Reminder step (the card's date field when the card is open); a dated item keeps its day; the footer row reads "Reminder 15:00" once set; Clear removes date and reminder.
+Time only ("3pm", "15:00", "下午3点", "15点", "9"): three suggestions — today if that time is still ahead, tomorrow, the day after; a bare 1–11 whose morning has passed gives this evening's hour for today. "15pm" is not valid 12-hour time; Things accepts it leniently, so Errand reads 13–23 + pm as that 24-hour time (15:00); "15am" stays invalid.
 
 ### Hover date icon (user's Today-list screenshot)
-On hover a small grey calendar (the When symbol) appears left of a collapsed row's checkbox; clicking it opens Jump Start for that row. Daybook: not while dragging, not on headings, forecasts, Logbook or Trash; VoiceOver gets a "When…" action on the row.
+On hover a small grey calendar (the When symbol) appears left of a collapsed row's checkbox; clicking it opens Jump Start for that row. Errand: not while dragging, not on headings, forecasts, Logbook or Trash; VoiceOver gets a "When…" action on the row.
 
 ## Repeating (articles 2803564 "Using Repeating To-Dos", 3743733 "Choosing a Repeat Pattern"; `repeating-list-mac.jpg`)
 - Create: File → New Repeating To-Do, or Items → Repeat on an existing to-do; projects via ··· → Repeat. Dialog: pattern "after completion" or daily/weekly/monthly/yearly; OK saves.
@@ -105,19 +105,19 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 ## Slim Mode (article 3238254 "Show and Hide Things' Sidebar", video `mac-sidebar.mp4`; `slim-mode-mac.jpg`, `slim-mode-titlebar-mac.png`; shortcuts article 2785159)
 - ⌘/ (or dragging the sidebar edge, or a two-finger swipe) hides the sidebar. The big list title ("★ Today") stays exactly where it was; nothing is added under it.
 - Instead, the window's titlebar shows the list name centred in small grey text with an up/down chevron ("Today ⌃⌄"). It is only there while the sidebar is hidden; showing the sidebar removes it.
-- Navigation in Slim Mode: start typing (Quick Find) or press ⇧⌘O "Show navigation popover". The article doesn't show the popover itself; Daybook drops it straight down from the titlebar name, left edge aligned, dark and arrowless like the Move menu (`move-mac-basics-sheet.jpg`: Things' menus never have an arrow).
-- Daybook (K1): `daybook-slim-1-title-*.png`, `daybook-slim-2-navigation-*.png`.
+- Navigation in Slim Mode: start typing (Quick Find) or press ⇧⌘O "Show navigation popover". The article doesn't show the popover itself; Errand drops it straight down from the titlebar name, left edge aligned, dark and arrowless like the Move menu (`move-mac-basics-sheet.jpg`: Things' menus never have an arrow).
+- Errand (K1): `daybook-slim-1-title-*.png`, `daybook-slim-2-navigation-*.png`.
 
 ## Code fences in notes (article 4651820 "Markdown Guide"; `md-codefences-mac.jpg`)
 - A ``` fenced block is one light-grey rounded rectangle (radius about 4pt) covering every line including both fence lines, as wide as the note's text area; the code sits slightly inset inside it in a monospaced font. Inline `code` only gets a background behind its glyphs.
-- Daybook (K1): same screenshots as Slim Mode (project notes and an open card).
+- Errand (K1): same screenshots as Slim Mode (project notes and an open card).
 
 ## Dark vs. light panels (M1)
-- Things' menus and pickers (When / Deadline, Move, Tags dropdown) are dark in both appearances. The user chose dark for dialog-type panels too, so Daybook's Repeat dialog is dark in both appearances (`daybook-darkpanels-3-repeat-*.png`); the support articles show no picture of the Repeat dialog itself.
+- Things' menus and pickers (When / Deadline, Move, Tags dropdown) are dark in both appearances. The user chose dark for dialog-type panels too, so Errand's Repeat dialog is dark in both appearances (`daybook-darkpanels-3-repeat-*.png`); the support articles show no picture of the Repeat dialog itself.
 - Quick Find stays with the system appearance: article 2803584's Mac video poster (`quickfind-mac-poster.jpg`) shows a light, translucent popover (grey search field, blue highlight row, "Continue Search") in the light appearance. Search results and the Tags window follow it.
 
 ## Several windows (M2; shortcuts article 2785159 "Control windows", article 2803580 "Using Multiple Things Windows"; `project-completed-mac-dark.png`)
 - The two small overlapping grey squares at the window's top right are the New Window button. A click opens a new window showing Today (same as ⌃⌘N); ⌥-click opens the list you're in.
 - Open in a new window: ⌘Return or ⌘-click a Quick Find result; ⌘-click a project or area; on a selected project row ⌘Return or ⌘ double-click; ⌘-click project/area headings; ⌥ + row menu "Show in Project"; ⌘-click a Things URL in notes.
 - With several windows open, Things suggests hiding the sidebar (Slim Mode). Dragging to-dos between windows is documented for iPad only. The articles say nothing about restoring extra windows on relaunch.
-- Daybook (M2): SF Symbol `square.on.square` in grey (not Things' artwork), `daybook-windows-*.png`.
+- Errand (M2): SF Symbol `square.on.square` in grey (not Things' artwork), `daybook-windows-*.png`.

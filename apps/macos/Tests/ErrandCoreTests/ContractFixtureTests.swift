@@ -4,7 +4,7 @@
 
 import Foundation
 import XCTest
-@testable import DaybookCore
+@testable import ErrandCore
 
 final class ContractFixtureTests: XCTestCase {
     func testEveryContractFixtureReplays() throws {
@@ -51,7 +51,7 @@ private final class Replayer {
 
     func run() throws {
         let clock = fixture["clock"] as! [String: String]
-        let core = try DaybookCore.openInMemory(day: clock["day"]!, time: clock["time"]!)
+        let core = try ErrandCore.openInMemory(day: clock["day"]!, time: clock["time"]!)
         let recorder = Recorder()
         _ = core.subscribe(listener: recorder)
 
@@ -300,7 +300,7 @@ private final class Replayer {
     }
 
     /// 按稳定命令 ID 分派到 `execute`。
-    private func perform(_ a: [String: Any], on core: DaybookCore, at: String) throws -> FfiOutcome {
+    private func perform(_ a: [String: Any], on core: ErrandCore, at: String) throws -> FfiOutcome {
         func text(_ key: String) -> String { (a[key] as? String).map(resolve) ?? "" }
         func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
         let ids = strings(a["ids"])

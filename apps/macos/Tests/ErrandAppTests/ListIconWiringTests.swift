@@ -2,14 +2,14 @@
 // 在真实视图上测，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookQuickFind
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandQuickFind
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class ListIconWiringTests: XCTestCase {
@@ -24,7 +24,7 @@ final class ListIconWiringTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                              dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                             defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                             defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
     }
 
     private func icons(in view: NSView) -> [ListIconView] {

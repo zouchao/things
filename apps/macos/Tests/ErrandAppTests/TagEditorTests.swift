@@ -2,12 +2,12 @@
 // 用户报告「点标签永远是空的」：库里一个标签都没有，编辑器只列已有标签，没有新建的入口。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class TagEditorTests: XCTestCase {

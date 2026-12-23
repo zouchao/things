@@ -18,7 +18,7 @@ public struct ReminderRequest: Equatable, Sendable {
 
     /// 每个任务一个固定标识符：重新预约同一任务会替换旧预约，取消时也按它找。
     /// 重复任务的期次键在接入 ReminderPlanner 时再加（见报告）。
-    public var identifier: String { "daybook.reminder.\(taskID)" }
+    public var identifier: String { "errand.reminder.\(taskID)" }
 
     public var userInfo: [String: String] {
         ["taskID": taskID, "url": DeepLink.show(taskID: taskID).absoluteString]
@@ -39,11 +39,11 @@ public struct ReminderRequest: Equatable, Sendable {
     }
 }
 
-/// `daybook://show?id=<uuid>`：通知、外部入口（design.md §9.1）共用的定位链接。
+/// `errand://show?id=<uuid>`：通知、外部入口（design.md §9.1）共用的定位链接。
 public enum DeepLink {
     public static func show(taskID: String) -> URL {
         var components = URLComponents()
-        components.scheme = "daybook"
+        components.scheme = "errand"
         components.host = "show"
         components.queryItems = [URLQueryItem(name: "id", value: taskID)]
         return components.url!
@@ -51,7 +51,7 @@ public enum DeepLink {
 
     public static func taskID(from url: URL) -> String? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme == "daybook", components.host == "show",
+              components.scheme == "errand", components.host == "show",
               let id = components.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty
         else { return nil }
         return id
@@ -77,7 +77,7 @@ public enum ReminderAuthorization: Equatable, Sendable {
         switch self {
         case .allowed: "通知已允许"
         case .mustAsk: "尚未请求通知权限"
-        case .denied: "通知权限被拒绝，提醒不会弹出。请在 系统设置 › 通知 › DaybookSpike 中允许通知。"
+        case .denied: "通知权限被拒绝，提醒不会弹出。请在 系统设置 › 通知 › ErrandSpike 中允许通知。"
         }
     }
 }

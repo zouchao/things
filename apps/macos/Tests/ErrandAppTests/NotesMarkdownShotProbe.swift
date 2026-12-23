@@ -1,19 +1,19 @@
-// 截图探针（不是测试）：设置 DAYBOOK_NOTES_SHOTS=<目录> 才跑。J2：项目标题下的备注，和展开的卡片里边写边渲染的 Markdown
+// 截图探针（不是测试）：设置 ERRAND_NOTES_SHOTS=<目录> 才跑。J2：项目标题下的备注，和展开的卡片里边写边渲染的 Markdown
 // （标题、粗体、高亮、任务、代码、链接，语法字符变淡但留着）。浅色、深色各一张，用 cacheDisplay 画窗口内容。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class NotesMarkdownShotProbe: XCTestCase {
     func testCaptureNotes() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_NOTES_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_NOTES_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_NOTES_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_NOTES_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         let p = try store.createProject("罗马度假")
@@ -50,7 +50,7 @@ final class NotesMarkdownShotProbe: XCTestCase {
             view.layoutSubtreeIfNeeded()
             let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: rep)
-            let out = "\(dir)/daybook-notes-markdown-\(name).png"
+            let out = "\(dir)/errand-notes-markdown-\(name).png"
             try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: out))
             window.close()
         }

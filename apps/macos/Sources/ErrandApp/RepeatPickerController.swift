@@ -11,10 +11,10 @@
 // M1：和 Jump Start、移动菜单一样是深色面板（用户：「用深色」），浅色、深色外观下都是；控件都按深色外观画。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 
 @MainActor
 final class RepeatPickerController: NSViewController {

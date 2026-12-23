@@ -1,20 +1,20 @@
-// 截图探针（不是测试）：设置 DAYBOOK_SYMBOL_SHOTS=<目录> 才跑。J1：Things 官方符号。
+// 截图探针（不是测试）：设置 ERRAND_SYMBOL_SHOTS=<目录> 才跑。J1：Things 官方符号。
 // 今天（侧边栏一列符号、「🌙 今晚」标题）、随时（领域 / 项目分组标题，行上的 ★ 🌙 旗子）、
 // 卡片（When / 截止日行和右下角的日历、旗子）、重复列表。浅色、深色各一张，和 list-today.jpg 对照。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class ThingsSymbolShotProbe: XCTestCase {
     func testCaptureSymbols() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_SYMBOL_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_SYMBOL_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_SYMBOL_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_SYMBOL_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
@@ -60,7 +60,7 @@ final class ThingsSymbolShotProbe: XCTestCase {
                 }
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))
                 // 离屏画：屏幕锁着或熄屏时 screencapture 截不到窗口，视图层级自己画进位图（没有标题栏）。
-                let out = "\(dir)/daybook-symbols-\(shot)-\(name).png"
+                let out = "\(dir)/errand-symbols-\(shot)-\(name).png"
                 var root = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
                 if shot.hasPrefix("card") {
                     // 屏幕锁着时表格的行高动画不推进：展开的卡片按模型的高度单独画（放在列表宽的白底上）

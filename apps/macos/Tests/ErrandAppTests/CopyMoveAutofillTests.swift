@@ -1,18 +1,18 @@
 // C5 · 目录里登记为 M2、但 C2、C3 都没有做的三条命令：
 // - edit.copy（⌘C）：列表里有选中项时，按列表顺序把标题写进剪贴板（一行一个，项目用它的标题），
-//   另加私有类型 app.daybook.ids 带上任务 ID。用 C2 的 ⌘V 粘贴这段文字是「新建」，不是移动。
-// - todo.move_copied_here（⌥⌘V）：剪贴板里有 app.daybook.ids 时，把这些任务移到当前列表（与「移动…」
+//   另加私有类型 app.errand.ids 带上任务 ID。用 C2 的 ⌘V 粘贴这段文字是「新建」，不是移动。
+// - todo.move_copied_here（⌥⌘V）：剪贴板里有 app.errand.ids 时，把这些任务移到当前列表（与「移动…」
 //   同一条核心路径、一次撤销），选中跟着移过来的项；已经不存在的 ID 忽略。
 // - quick_add.autofill（⌃⌥Space，全局）：从最前面的应用取内容再打开快速添加。读系统的部分是替身。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class CopyMoveAutofillTests: XCTestCase {
@@ -21,8 +21,8 @@ final class CopyMoveAutofillTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> (MainWindowController, NSPasteboard) {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!)
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!)
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         board.clearContents()
         main.handler.pasteboard = board
         return (main, board)
@@ -156,7 +156,7 @@ final class CopyMoveAutofillTests: XCTestCase {
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         main.show(.someday)
         board.setString("A", forType: .string)
-        XCTAssertFalse(main.focusContext.pasteboardHasItems, "plain text is not Daybook items")
+        XCTAssertFalse(main.focusContext.pasteboardHasItems, "plain text is not Errand items")
         XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.move_copied_here", in: main.focusContext), .nothingCopied)
         let before = store.revision
         main.handler.perform("todo.move_copied_here")
@@ -194,13 +194,13 @@ final class CopyMoveAutofillTests: XCTestCase {
 
     func testAutofillHotKeyAndMenuOpenThePanelWithTheFrontmostContent() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         let hotKeys = FakeHotKeys()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults,
                                         registrar: hotKeys)
         let reader = FakeReader()
         reader.app = FrontmostApp(bundleID: "com.apple.Safari", name: "Safari")
-        reader.page = .success(("Daybook 文档", "https://example.com/doc"))
+        reader.page = .success(("Errand 文档", "https://example.com/doc"))
         quick.autofillReader = reader
         var shown: [AutofillContent?] = []
         quick.presenter = { shown.append($0) }
@@ -209,7 +209,7 @@ final class CopyMoveAutofillTests: XCTestCase {
         XCTAssertEqual(quick.autofillBinding.combo?.display, "⌃⌥Space", "the keymap's default is registered")
         XCTAssertEqual(hotKeys.active.count, 1, "quick_add.show has no default; autofill does")
         hotKeys.active.values.first?(0)
-        XCTAssertEqual(shown, [AutofillContent(title: "Daybook 文档", notes: "https://example.com/doc")])
+        XCTAssertEqual(shown, [AutofillContent(title: "Errand 文档", notes: "https://example.com/doc")])
 
         // 菜单项走同一条路径。
         let handler = AppCommandHandler(store: store, window: nil, list: { nil })
@@ -217,7 +217,7 @@ final class CopyMoveAutofillTests: XCTestCase {
         reader.page = .failure(.notPermitted)
         handler.perform("quick_add.autofill")
         XCTAssertEqual(shown.last??.title, "")
-        XCTAssertEqual(shown.last??.hint, "没有权限读取 Safari 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Daybook")
+        XCTAssertEqual(shown.last??.hint, "没有权限读取 Safari 的网页：在 系统设置 › 隐私与安全性 › 自动化 中允许 Errand")
 
         quick.stop()
         XCTAssertTrue(hotKeys.active.isEmpty, "quitting releases both hotkeys")
@@ -225,7 +225,7 @@ final class CopyMoveAutofillTests: XCTestCase {
 
     func testTheAutofillHotKeyCanBeRecordedInSettings() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults,
                                         registrar: FakeHotKeys())
         quick.start()

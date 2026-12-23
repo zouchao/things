@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["daybook-core", "daybook-ffi", "daybook-cli"]
+members = ["errand-core", "errand-ffi", "errand-cli"]
 
 [workspace.package]
 edition = "2021"

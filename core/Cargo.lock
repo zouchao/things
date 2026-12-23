@@ -261,16 +261,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "daybook-cli"
+name = "equivalent"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "errand-cli"
 version = "0.1.0"
 dependencies = [
- "daybook-core",
+ "errand-core",
  "serde_json",
  "tempfile",
 ]
 
 [[package]]
-name = "daybook-core"
+name = "errand-core"
 version = "0.1.0"
 dependencies = [
  "caseless",
@@ -285,22 +291,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "daybook-ffi"
+name = "errand-ffi"
 version = "0.1.0"
 dependencies = [
- "daybook-cli",
- "daybook-core",
+ "errand-cli",
+ "errand-core",
  "libc",
  "tempfile",
  "thiserror",
  "uniffi",
 ]
-
-[[package]]
-name = "equivalent"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "errno"

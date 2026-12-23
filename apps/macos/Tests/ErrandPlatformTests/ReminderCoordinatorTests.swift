@@ -3,7 +3,7 @@
 
 import Foundation
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 /// 假的通知中心：记录收到的调用，可以设成拒绝新增、权限被拒或请求挂起。
 @MainActor
@@ -159,7 +159,7 @@ final class ReminderCoordinatorTests: XCTestCase {
         XCTAssertEqual(a.title, "A")
         XCTAssertEqual(a.fire, DateComponents(year: 2026, month: 12, day: 18, hour: 18, minute: 0))
         XCTAssertNil(a.fire.timeZone, "wall clock, no time zone (design §4.6)")
-        XCTAssertEqual(a.userInfo, ["key": "item:a", "url": "daybook://show?id=a"])
+        XCTAssertEqual(a.userInfo, ["key": "item:a", "url": "errand://show?id=a"])
         // 状态来自系统确认的第二次规划，不是我们刚刚发出的请求。
         XCTAssertEqual(coordinator.status.covered, 2)
         XCTAssertEqual(coordinator.status.uncovered, 0)
@@ -282,13 +282,13 @@ final class ReminderCoordinatorTests: XCTestCase {
         XCTAssertGreaterThan(coordinator.status.uncovered, 0)
     }
 
-    /// 另一个库（DAYBOOK_DATA_DIR 指向的试用库、冒烟测试）的预约同在这个 bundle 的系统列表里：
+    /// 另一个库（ERRAND_DATA_DIR 指向的试用库、冒烟测试）的预约同在这个 bundle 的系统列表里：
     /// 对账既不能把它们当成自己的去取消，也不能把自己的预约交到它们的名下。
     func testAnotherLibrarysBookingsSurviveAReconcile() async {
         let other = ScheduledNotification(identifier: "item:real-user-task", title: "真实任务",
                                           fire: DateComponents(year: 2026, month: 12, day: 19, hour: 9, minute: 0), userInfo: [:])
         center.pending = [other]
-        let trial = LibraryNotificationCenter(center, library: URL(fileURLWithPath: "/tmp/daybook-trial/daybook.sqlite"))
+        let trial = LibraryNotificationCenter(center, library: URL(fileURLWithPath: "/tmp/errand-trial/errand.sqlite"))
         let planner = self.planner!
         let c = ReminderCoordinator(center: trial, clock: { Self.noon }, planner: { try planner.plan($0) }, open: { _ in })
         c.retryDelays = []
@@ -323,21 +323,21 @@ final class ReminderCoordinatorTests: XCTestCase {
     }
 
     func testNamespacesRoundTripAndIgnoreEachOther() {
-        let a = ReminderNamespace(library: URL(fileURLWithPath: "/tmp/a/daybook.sqlite"))
-        let b = ReminderNamespace(library: URL(fileURLWithPath: "/tmp/b/daybook.sqlite"))
+        let a = ReminderNamespace(library: URL(fileURLWithPath: "/tmp/a/errand.sqlite"))
+        let b = ReminderNamespace(library: URL(fileURLWithPath: "/tmp/b/errand.sqlite"))
         let plain = ReminderNamespace(library: nil)
         XCTAssertEqual(plain.identifier("item:x"), "item:x", "the default library keeps bare keys")
         XCTAssertEqual(a.key(a.identifier("item:x")), "item:x")
         XCTAssertNil(b.key(a.identifier("item:x")))
         XCTAssertNil(a.key("item:x"))
         XCTAssertNil(plain.key(a.identifier("item:x")), "the default library ignores prefixed identifiers")
-        XCTAssertEqual(a.identifier("item:x"), ReminderNamespace(library: URL(fileURLWithPath: "/tmp/a/./daybook.sqlite")).identifier("item:x"),
+        XCTAssertEqual(a.identifier("item:x"), ReminderNamespace(library: URL(fileURLWithPath: "/tmp/a/./errand.sqlite")).identifier("item:x"),
                        "the prefix is stable for the same resolved path")
     }
 
     func testAClickForAnotherLibraryIsIgnored() {
-        let trial = LibraryNotificationCenter(center, library: URL(fileURLWithPath: "/tmp/daybook-trial/daybook.sqlite"))
-        XCTAssertNil(trial.localUserInfo(["key": "item:abc", "url": "daybook://show?id=abc"]))
+        let trial = LibraryNotificationCenter(center, library: URL(fileURLWithPath: "/tmp/errand-trial/errand.sqlite"))
+        XCTAssertNil(trial.localUserInfo(["key": "item:abc", "url": "errand://show?id=abc"]))
         let mine = trial.localUserInfo(["key": trial.namespace.identifier("item:abc")])
         XCTAssertEqual(mine?["key"] as? String, "item:abc")
         let plain = LibraryNotificationCenter(center, library: nil)
@@ -406,16 +406,16 @@ final class ReminderCoordinatorTests: XCTestCase {
     }
 
     func testForeignNotificationsAreNotOurs() async {
-        center.pending = [ScheduledNotification(identifier: "daybook.reminder.spike", title: "x",
+        center.pending = [ScheduledNotification(identifier: "errand.reminder.spike", title: "x",
                                                 fire: DateComponents(year: 2026, month: 12, day: 19, hour: 9, minute: 0), userInfo: [:])]
         await reconcile(.launch)
         XCTAssertEqual(planner.calls.first?.pending.map(\.key), [], "only item: / occurrence: identifiers are ours")
     }
 
     func testClickResolvesItemAndOccurrenceKeys() {
-        coordinator.handleClick(userInfo: ["key": "item:abc", "url": "daybook://show?id=abc"])
+        coordinator.handleClick(userInfo: ["key": "item:abc", "url": "errand://show?id=abc"])
         coordinator.handleClick(userInfo: ["key": "occurrence:r1:2026-12-21"])
-        coordinator.handleClick(userInfo: ["url": "daybook://show?id=xyz"])
+        coordinator.handleClick(userInfo: ["url": "errand://show?id=xyz"])
         coordinator.handleClick(userInfo: ["key": "nonsense"])
         XCTAssertEqual(opened, [.item("abc"), .occurrence(rule: "r1", date: "2026-12-21"), .item("xyz")])
     }

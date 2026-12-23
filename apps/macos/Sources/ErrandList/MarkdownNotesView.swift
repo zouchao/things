@@ -6,7 +6,7 @@
 // - 输入法组字时不渲染、不改字（组字的那段保持输入法的样式），上屏后再渲染。
 
 import AppKit
-import DaybookCommands
+import ErrandCommands
 
 public class MarkdownNotesView: NSTextView, TextShortcutHandling {
     public var onCommandReturn: (() -> Void)?

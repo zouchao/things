@@ -1,21 +1,21 @@
-// 截图探针（不是测试）：设置 DAYBOOK_ICON_SHOTS=<目录> 才跑。I1：彩色列表图标。
+// 截图探针（不是测试）：设置 ERRAND_ICON_SHOTS=<目录> 才跑。I1：彩色列表图标。
 // 和 Things 的 list-today.jpg / list-upcoming.jpg / list-anytime-tag-filter.jpg 对照：侧边栏一列彩色图标，
 // 列表顶上是大图标 + 列表名；另外一张是移动弹窗的行。浅色、深色各一张。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class ListIconsShotProbe: XCTestCase {
     func testCaptureIcons() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_ICON_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_ICON_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_ICON_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_ICON_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
@@ -48,7 +48,7 @@ final class ListIconsShotProbe: XCTestCase {
                 window.orderFront(nil)
                 main.show(view)
                 RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-                try capture(window, "\(dir)/daybook-icons-\(shot)-\(name).png")
+                try capture(window, "\(dir)/errand-icons-\(shot)-\(name).png")
                 window.close()
             }
             // 移动弹窗的行：直接把内容放进一个小窗口
@@ -61,7 +61,7 @@ final class ListIconsShotProbe: XCTestCase {
             panel.setContentSize(NSSize(width: 260, height: 300))
             panel.orderFront(nil)
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
-            try capture(panel, "\(dir)/daybook-icons-move-\(name).png")
+            try capture(panel, "\(dir)/errand-icons-move-\(name).png")
             panel.close()
         }
     }

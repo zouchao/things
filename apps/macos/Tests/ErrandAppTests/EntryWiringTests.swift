@@ -1,22 +1,22 @@
-// C2 的应用接线：⌘V 粘贴到当前列表、Jump Start 输入框、`daybook://` 打开、快速添加面板接核心、
+// C2 的应用接线：⌘V 粘贴到当前列表、Jump Start 输入框、`errand://` 打开、快速添加面板接核心、
 // 设置里的「允许外部添加」与快捷键。
 
 import AppKit
-import DaybookCommands
-import DaybookCore
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCore
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class EntryWiringTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "daybook.test.\(UUID())")!
+        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
         return MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }
@@ -34,7 +34,7 @@ final class EntryWiringTests: XCTestCase {
     func testPasteCommandCreatesOneTaskPerLineBelowTheSelection() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let main = window(store)
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         main.handler.pasteboard = board
         main.show(.inbox)
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
@@ -54,7 +54,7 @@ final class EntryWiringTests: XCTestCase {
     func testPasteInAViewThatTakesNoNewTasksDoesNothing() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let main = window(store)
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         main.handler.pasteboard = board
         board.clearContents()
         board.setString("x", forType: .string)
@@ -63,7 +63,7 @@ final class EntryWiringTests: XCTestCase {
         XCTAssertFalse(store.history.undoCommandID == "edit.paste")
     }
 
-    /// `daybook://show?id=` 定位任务；`add` 在设置打开前被拒绝并提示。
+    /// `errand://show?id=` 定位任务；`add` 在设置打开前被拒绝并提示。
     func testOpeningURLsRevealsTasksAndRespectsTheSetting() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let main = window(store)
@@ -72,23 +72,23 @@ final class EntryWiringTests: XCTestCase {
         var reported: [String] = []
         let urls = URLHandler(store: store, window: { main }, report: { reported.append(($0 as? StoreError)?.code ?? "?") })
 
-        urls.open("daybook://show?id=\(a)")
+        urls.open("errand://show?id=\(a)")
         XCTAssertEqual(main.list.currentView, .project(p))
         XCTAssertEqual(main.list.selection, [a])
 
-        urls.open("daybook://show?view=someday")
+        urls.open("errand://show?view=someday")
         XCTAssertEqual(main.list.currentView, .someday)
 
-        urls.open("daybook://add?title=x")
+        urls.open("errand://add?title=x")
         XCTAssertEqual(reported, ["external_add_disabled"])
         XCTAssertEqual(try store.query(.inbox).rows, [])
 
         try store.setExternalAddAllowed(true)
-        urls.open("daybook://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri")
+        urls.open("errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri")
         XCTAssertEqual(main.list.currentView, .upcoming, "a created task is revealed")
         XCTAssertEqual(try store.task(main.list.selection[0]).title, "写周报")
 
-        urls.open("daybook://add?title=x&when=banana")
+        urls.open("errand://add?title=x&when=banana")
         XCTAssertEqual(reported.last, "invalid_argument")
     }
 
@@ -122,7 +122,7 @@ final class EntryWiringTests: XCTestCase {
     /// 应用里的快速添加：预览用核心的 parse_date，回车用 QuickEntry。
     func testQuickAddCoordinatorCreatesThroughTheCore() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
@@ -139,7 +139,7 @@ final class EntryWiringTests: XCTestCase {
     func testSettingsToggleExternalAdd() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("db-\(UUID())")
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
@@ -155,7 +155,7 @@ final class EntryWiringTests: XCTestCase {
     func testCommandVInTheListRoutesToPaste() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let main = window(store)
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         main.handler.pasteboard = board
         board.clearContents()
         board.setString("一\n二", forType: .string)

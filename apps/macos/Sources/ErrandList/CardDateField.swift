@@ -2,11 +2,11 @@
 // - 点日历图标（或 When 那一行、⌘S），图标原地变成「计划」输入框；点旗子（或截止日那一行、⇧⌘D）变成「截止日期」输入框。
 //   和 H3 的标签输入框同一个样子：灰底圆角、前面一个图标、右边一个 ✕；
 // - 下面挂一个深色下拉列表：没有字时是 Jump Start 的各行（今天、今晚、月历、某天、添加提醒、清除），一输入换成建议行；
-//   下拉列表的内容由应用层给（InlineDatePicker，DaybookApp 的 DatePickerController 嵌入模式），这里只管输入框和挂的位置；
+//   下拉列表的内容由应用层给（InlineDatePicker，ErrandApp 的 DatePickerController 嵌入模式），这里只管输入框和挂的位置；
 // - Esc、✕、点别处结束编辑，卡片不收起；输入法组字期间的拼音不是输入（G1）。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 /// 下拉列表里的日期选择（应用层实现）：输入框把已上屏的文字和 ↑↓、回车、Esc 转给它。
 @MainActor

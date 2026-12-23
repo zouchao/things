@@ -4,7 +4,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ThemeBackgroundTests: XCTestCase {

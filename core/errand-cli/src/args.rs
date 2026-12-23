@@ -1,18 +1,18 @@
-//! 命令行参数 → `daybook://` 链接。与 URL scheme 同一套参数名，值原样交给核心解析。
+//! 命令行参数 → `errand://` 链接。与 URL scheme 同一套参数名，值原样交给核心解析。
 //!
 //! ```text
-//! daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
-//! daybook show <view> | daybook show --id <uuid>
-//! daybook area rename <area> <title> | daybook area delete <area>
+//! errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
+//! errand show <view> | errand show --id <uuid>
+//! errand area rename <area> <title> | errand area delete <area>
 //! ```
 
-use daybook_core::quick_entry::encode;
+use errand_core::quick_entry::encode;
 
 use crate::Request;
 
-pub const USAGE: &str = "usage: daybook add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
-       daybook show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | daybook show --id <uuid>
-       daybook area rename <name|id> <new title> | daybook area delete <name|id>";
+pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
+       errand show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | errand show --id <uuid>
+       errand area rename <name|id> <new title> | errand area delete <name|id>";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
 pub fn parse(args: &[String]) -> Result<Request, String> {
@@ -44,17 +44,17 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
                     query.push(format!("{key}={}", encode(v)));
                 }
             }
-            Ok(Request::Url(format!("daybook://add?{}", query.join("&"))))
+            Ok(Request::Url(format!("errand://add?{}", query.join("&"))))
         }
         // 领域改名、删除（L2）：`area` 是名称或 ID，由应用解析。
         "area" => match positional.as_slice() {
             [op, area, title] if op == "rename" => Ok(Request::Url(format!(
-                "daybook://rename-area?area={}&title={}",
+                "errand://rename-area?area={}&title={}",
                 encode(area),
                 encode(title)
             ))),
             [op, area] if op == "delete" => Ok(Request::Url(format!(
-                "daybook://delete-area?area={}",
+                "errand://delete-area?area={}",
                 encode(area)
             ))),
             _ => Err(format!(
@@ -64,11 +64,8 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         _ => {
             let id = flags.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
             match (id, positional.as_slice()) {
-                (Some(id), []) => Ok(Request::Url(format!("daybook://show?id={}", encode(id)))),
-                (None, [view]) => Ok(Request::Url(format!(
-                    "daybook://show?view={}",
-                    encode(view)
-                ))),
+                (Some(id), []) => Ok(Request::Url(format!("errand://show?id={}", encode(id)))),
+                (None, [view]) => Ok(Request::Url(format!("errand://show?view={}", encode(view)))),
                 _ => Err(format!("show needs a view or --id\n{USAGE}")),
             }
         }

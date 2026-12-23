@@ -1,12 +1,12 @@
 //! C2 退出条件「同一输入跨入口一致」：同一组日期输入分别经快速添加（标题里识别）、Jump Start
-//! 输入框、`daybook://add?when=`、`daybook add --when`（经 socket 到应用）四个入口，
+//! 输入框、`errand://add?when=`、`errand add --when`（经 socket 到应用）四个入口，
 //! 得到的任务字段（When、提醒、截止日以外的全部排期字段）完全相同。
 
 use std::sync::{Arc, Mutex};
 
-use daybook_cli::{args, client, server, Reply, Request};
-use daybook_core::quick_entry::EntryInput;
-use daybook_core::{Command, Core, CreateTarget, ManualClock, NewTodo, When};
+use errand_cli::{args, client, server, Reply, Request};
+use errand_core::quick_entry::EntryInput;
+use errand_core::{Command, Core, CreateTarget, ManualClock, NewTodo, When};
 
 const INPUTS: &[&str] = &[
     "today",
@@ -103,12 +103,12 @@ fn the_same_input_gives_the_same_task_from_every_entry_point() {
         };
         let url = {
             let c = core.lock().unwrap();
-            let url = daybook_core::quick_entry::add_url(&EntryInput {
+            let url = errand_core::quick_entry::add_url(&EntryInput {
                 title: "写周报".into(),
                 when: Some((*input).into()),
                 ..EntryInput::default()
             });
-            let daybook_core::quick_entry::UrlOutcome::Created { id } = c.open_url(&url).unwrap()
+            let errand_core::quick_entry::UrlOutcome::Created { id } = c.open_url(&url).unwrap()
             else {
                 panic!("{url}")
             };
@@ -161,7 +161,7 @@ fn invalid_dates_are_refused_the_same_way_everywhere() {
             })
             .unwrap_err();
         assert_eq!(err.code().as_str(), "invalid_argument");
-        let url = daybook_core::quick_entry::add_url(&EntryInput {
+        let url = errand_core::quick_entry::add_url(&EntryInput {
             title: "x".into(),
             when: Some(input.into()),
             ..EntryInput::default()
@@ -195,12 +195,12 @@ fn tags_are_the_same_from_the_url_and_the_cli() {
     })
     .unwrap();
 
-    let url = daybook_core::quick_entry::add_url(&EntryInput {
+    let url = errand_core::quick_entry::add_url(&EntryInput {
         title: "写周报".into(),
         tags: vec!["写作".into()],
         ..EntryInput::default()
     });
-    let daybook_core::quick_entry::UrlOutcome::Created { id } =
+    let errand_core::quick_entry::UrlOutcome::Created { id } =
         core.lock().unwrap().open_url(&url).unwrap()
     else {
         panic!("{url}")

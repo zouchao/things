@@ -1,4 +1,4 @@
-//! UniFFI 导出层：把 daybook-core 的命令、查询、变更通知和错误转换成 Swift / C# 可用的类型。
+//! UniFFI 导出层：把 errand-core 的命令、查询、变更通知和错误转换成 Swift / C# 可用的类型。
 //! 只做类型转换，不放业务逻辑。
 //!
 //! 字符串约定（与契约样例和 Swift 的 `ViewID.description` 一致）：
@@ -13,23 +13,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{
+use errand_core::{
     commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
     DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget,
     LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope,
     Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
-use daybook_core::{
+use errand_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
     TextRange,
 };
-use daybook_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
+use errand_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
 
-use daybook_core::nlp_date::{
+use errand_core::nlp_date::{
     CandidateLabel, CandidateMode, DateCandidate, DateParse, OffsetUnit, ParsedWhen, Span,
 };
-use daybook_core::quick_entry::{EntryInput, UrlOutcome};
-use daybook_core::reminder::{
+use errand_core::quick_entry::{EntryInput, UrlOutcome};
+use errand_core::reminder::{
     PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules, TzTransition,
 };
 
@@ -948,13 +948,13 @@ pub fn checklist_lines_from_paste(
         "notes" => PasteTarget::Notes,
         other => return Err(unknown("paste target", other)),
     };
-    Ok(daybook_core::checklist_lines_from_paste(&text, target))
+    Ok(errand_core::checklist_lines_from_paste(&text, target))
 }
 
 /// 查询在原文里的高亮（UTF-16 偏移、字素边界），界面高亮自己的文本时用。
 #[uniffi::export]
 pub fn highlight_ranges(text: String, query: String) -> Vec<FfiTextRange> {
-    daybook_core::highlight_ranges(&text, &query)
+    errand_core::highlight_ranges(&text, &query)
         .into_iter()
         .map(Into::into)
         .collect()
@@ -1049,7 +1049,7 @@ pub trait ChangeListener: Send + Sync {
 /// 核心的变更（命令、DayClock、恢复）先进待投递队列，释放核心锁之后才调用界面层的监听器，
 /// 所以界面层在回调里再调核心不会死锁。
 #[derive(uniffi::Object)]
-pub struct DaybookCore {
+pub struct ErrandCore {
     core: Mutex<Core>,
     clock: HandleClock,
     pending: Arc<Mutex<Vec<ChangeSet>>>,
@@ -1058,7 +1058,7 @@ pub struct DaybookCore {
 }
 
 #[uniffi::export]
-impl DaybookCore {
+impl ErrandCore {
     /// 内存库 + 可推进的时钟：测试与契约样例使用。`time` 为 `HH:MM`：只有时间的 When 候选按它判断今天还来不来得及（K2）。
     #[uniffi::constructor]
     pub fn open_in_memory(day: String, time: String) -> Result<Arc<Self>, FfiError> {
@@ -1467,7 +1467,7 @@ impl DaybookCore {
     }
 }
 
-impl DaybookCore {
+impl ErrandCore {
     fn wrap(core: Core, clock: HandleClock) -> Arc<Self> {
         let pending: Arc<Mutex<Vec<ChangeSet>>> = Arc::default();
         let sink = pending.clone();
@@ -1517,7 +1517,7 @@ impl DaybookCore {
                     catch_unwind(AssertUnwindSafe(|| listener.on_change(change.clone())));
                 if delivered.is_err() {
                     eprintln!(
-                        "daybook: listener {token} failed on revision {}; command result unchanged",
+                        "errand: listener {token} failed on revision {}; command result unchanged",
                         change.revision
                     );
                 }
@@ -1937,7 +1937,7 @@ pub trait IpcObserver: Send + Sync {
     fn on_outcome(&self, outcome: FfiUrlOutcome);
 }
 
-/// 把一条 `daybook://` 请求发给正在服务 `socket` 的应用（CLI 用的同一个客户端）。C5：同一数据目录的
+/// 把一条 `errand://` 请求发给正在服务 `socket` 的应用（CLI 用的同一个客户端）。C5：同一数据目录的
 /// 第二个应用实例用它让第一个显示主窗口。连不上（没有应用在服务）返回 `not_running`；
 /// 应用拒绝时返回应用给的错误码。
 #[uniffi::export]
@@ -1947,14 +1947,14 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
         message,
         retryable: false,
     };
-    match daybook_cli::client::send(Path::new(&socket), &url) {
-        Ok(daybook_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
-        Ok(daybook_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
+    match errand_cli::client::send(Path::new(&socket), &url) {
+        Ok(errand_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
+        Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
         Err(e) => Err(failed("not_running", e.to_string())),
     }
 }
 
-/// `daybook://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
+/// `errand://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiUrlOutcome {
     pub kind: String,
@@ -2008,7 +2008,7 @@ fn date_parse(text: &str, p: DateParse) -> FfiDateParse {
 /// 应用持有的 CLI socket（design.md §9.1）。`stop` 或释放时关闭并删除 socket 文件。
 #[derive(Debug, uniffi::Object)]
 pub struct IpcServer {
-    server: Mutex<Option<daybook_cli::server::Server>>,
+    server: Mutex<Option<errand_cli::server::Server>>,
 }
 
 #[uniffi::export]
@@ -2021,7 +2021,7 @@ impl IpcServer {
 }
 
 #[uniffi::export]
-impl DaybookCore {
+impl ErrandCore {
     /// 按核心时钟的今天解析输入，只读。`ignored`：用户撤回的识别片段。
     pub fn parse_date(&self, text: String, ignored: Vec<String>) -> Result<FfiDateParse, FfiError> {
         let p = self
@@ -2059,7 +2059,7 @@ impl DaybookCore {
         Ok(list.into_iter().map(Into::into).collect())
     }
 
-    /// 外部入口 `daybook://add?…` / `daybook://show?…`。新建需要先打开「允许外部添加」，
+    /// 外部入口 `errand://add?…` / `errand://show?…`。新建需要先打开「允许外部添加」，
     /// 否则返回 `external_add_disabled`；成功的新建和应用内一样通知监听器、进撤销栈。
     pub fn open_url(&self, url: String) -> Result<FfiUrlOutcome, FfiError> {
         Ok(self.writing(|core| core.open_url(&url))?.into())
@@ -2081,13 +2081,13 @@ impl DaybookCore {
             .external_add_allowed()?)
     }
 
-    /// 在 `socket` 上服务 `daybook` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
+    /// 在 `socket` 上服务 `errand` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
     /// 返回 `already_running`：同一数据目录只有一个写入宿主。
     pub fn start_ipc(self: Arc<Self>, socket: String) -> Result<Arc<IpcServer>, FfiError> {
         self.serve_ipc(socket, None)
     }
 
-    /// 同 `start_ipc`，另外把每个成功请求的结果交给 `observer`（C5）：`daybook show` 和同一数据目录的
+    /// 同 `start_ipc`，另外把每个成功请求的结果交给 `observer`（C5）：`errand show` 和同一数据目录的
     /// 第二个应用实例发来的 `show` 由界面层激活并显示主窗口。回调在 socket 线程上，界面层自行切回主线程。
     pub fn start_ipc_observed(
         self: Arc<Self>,
@@ -2098,27 +2098,27 @@ impl DaybookCore {
     }
 }
 
-impl DaybookCore {
+impl ErrandCore {
     fn serve_ipc(
         self: Arc<Self>,
         socket: String,
         observer: Option<Arc<dyn IpcObserver>>,
     ) -> Result<Arc<IpcServer>, FfiError> {
         let core = Arc::downgrade(&self);
-        let server = daybook_cli::server::Server::start(Path::new(&socket), move |url| match core
-            .upgrade()
-        {
-            Some(core) => {
-                let result = core.writing(|c| c.open_url(url));
-                if let (Ok(outcome), Some(observer)) = (&result, &observer) {
-                    observer.on_outcome(outcome.clone().into());
+        let server = errand_cli::server::Server::start(Path::new(&socket), move |url| {
+            match core.upgrade() {
+                Some(core) => {
+                    let result = core.writing(|c| c.open_url(url));
+                    if let (Ok(outcome), Some(observer)) = (&result, &observer) {
+                        observer.on_outcome(outcome.clone().into());
+                    }
+                    errand_cli::Reply::from_result(result)
                 }
-                daybook_cli::Reply::from_result(result)
+                None => errand_cli::Reply::Error {
+                    code: "storage".into(),
+                    message: "library is closed".into(),
+                },
             }
-            None => daybook_cli::Reply::Error {
-                code: "storage".into(),
-                message: "library is closed".into(),
-            },
         })
         .map_err(|e| FfiError::Failed {
             code: if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -2228,7 +2228,7 @@ impl From<ReminderPlan> for FfiReminderPlan {
 }
 
 #[uniffi::export]
-impl DaybookCore {
+impl ErrandCore {
     /// 提醒对账（design.md §4.6）：`now` 是本地墙钟 `YYYY-MM-DDTHH:MM`，`capacity` 是平台实测容量，
     /// `pending` 是系统当前待触发的预约。不进撤销栈、不发变更通知。
     pub fn plan_reminders(

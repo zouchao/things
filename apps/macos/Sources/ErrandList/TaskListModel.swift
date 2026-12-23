@@ -1,7 +1,7 @@
 // 任务列表的交互模型：行顺序与分组、原地展开与编辑草稿、选择、拖拽排序和它的键盘等价。
 // 纯 Swift，不依赖 AppKit，方便单测；NSTableView 的数据源和代理只读写这个模型。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 /// 一次移动的结果，交给数据源的 `move` 命令。界面只传相邻行 ID，不计算排序值（design.md §3）。

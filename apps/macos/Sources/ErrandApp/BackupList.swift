@@ -1,8 +1,8 @@
 // 设置 → 高级 → 备份与恢复（ui-design §5.10）：列出快照（时间、版本），恢复前确认。
 // 规则在这里（纯 Swift，可测）；视图在 SettingsWindow。
 
-import DaybookCoreStore
-import DaybookStore
+import ErrandCoreStore
+import ErrandStore
 import Foundation
 
 @MainActor

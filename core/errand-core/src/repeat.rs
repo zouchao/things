@@ -1453,7 +1453,7 @@ pub(crate) fn after_close(
         return Ok(());
     }
     if status == ItemStatus::Canceled {
-        // Daybook 取消策略：暂停等待用户恢复，不擅自视为完成。
+        // Errand 取消策略：暂停等待用户恢复，不擅自视为完成。
         return set_rule(ctx, &row.id, &[("state", text("paused"))]);
     }
     let next = row.rule()?.step_after(ctx.today);

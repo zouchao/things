@@ -1,21 +1,21 @@
-// 截图探针（不是测试）：设置 DAYBOOK_GROUP_SHOTS=<目录> 才跑。种一份和 Things 截图差不多的数据
+// 截图探针（不是测试）：设置 ERRAND_GROUP_SHOTS=<目录> 才跑。种一份和 Things 截图差不多的数据
 // （list-anytime.jpg、list-upcoming.jpg）：散项、领域「家庭」和它的项目、超过三项的项目（折起来，
 // 显示另外 N 项）、领域「工作」；计划里明天两项、后天几项、下个月一项（没有任务的日子不显示，G2）。
 // 随时、计划，浅色、深色各一张，用 screencapture -l 截窗口（锁屏时改为离屏绘制）。平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class GroupShotProbe: XCTestCase {
     func testCaptureGroupedAnytimeAndUpcoming() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_GROUP_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_GROUP_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_GROUP_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_GROUP_SHOTS=<dir>")
         let today = LocalDay(year: 2026, month: 12, day: 18)
         let store = try CoreTaskStore.inMemory(today: today)
         let family = try store.createArea("家庭")
@@ -65,7 +65,7 @@ final class GroupShotProbe: XCTestCase {
                 window.orderFront(nil)
                 main.show(view)
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))
-                let out = "\(dir)/daybook-\(shot)-\(name).png"
+                let out = "\(dir)/errand-\(shot)-\(name).png"
                 try? FileManager.default.removeItem(atPath: out)
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

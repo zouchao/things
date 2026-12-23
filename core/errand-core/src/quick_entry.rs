@@ -13,7 +13,7 @@ use crate::domain::{CreateTarget, NewTodo, WhenInput};
 use crate::nlp_date::{self, ParsedWhen};
 use crate::{Command, CoreError};
 
-/// 新建一个任务的输入。字段名与 `daybook://add` 的参数一致。
+/// 新建一个任务的输入。字段名与 `errand://add` 的参数一致。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EntryInput {
     pub title: String,
@@ -32,7 +32,7 @@ pub struct EntryInput {
     pub tags: Vec<String>,
 }
 
-/// `daybook://` 的结果。`show` 只读，由界面层负责定位。
+/// `errand://` 的结果。`show` 只读，由界面层负责定位。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlOutcome {
     Created {
@@ -317,18 +317,18 @@ pub(crate) fn resolve_area(conn: &Connection, area: &str) -> Result<String, Core
     }
 }
 
-// ---- daybook:// ----
+// ---- errand:// ----
 
-/// 解析 `daybook://add?…` 与 `daybook://show?…`。参数非法时说明是哪一个。
+/// 解析 `errand://add?…` 与 `errand://show?…`。参数非法时说明是哪一个。
 pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
     let rest = url
-        .strip_prefix("daybook://")
+        .strip_prefix("errand://")
         .or_else(|| {
             url.get(..10)
-                .filter(|p| p.eq_ignore_ascii_case("daybook://"))
+                .filter(|p| p.eq_ignore_ascii_case("errand://"))
                 .map(|_| &url[10..])
         })
-        .ok_or_else(|| invalid(format!("`{url}`: scheme must be daybook://")))?;
+        .ok_or_else(|| invalid(format!("`{url}`: scheme must be errand://")))?;
     let (action, query) = rest.split_once('?').unwrap_or((rest, ""));
     let action = action.trim_end_matches('/');
     let mut params: Vec<(String, String)> = Vec::new();
@@ -442,7 +442,7 @@ pub fn encode(s: &str) -> String {
     out
 }
 
-/// 拼 `daybook://add?…`（CLI、测试用）。参数顺序固定，空值省略。
+/// 拼 `errand://add?…`（CLI、测试用）。参数顺序固定，空值省略。
 pub fn add_url(input: &EntryInput) -> String {
     let mut parts = vec![format!("title={}", encode(&input.title))];
     let mut push = |k: &str, v: &Option<String>| {
@@ -459,7 +459,7 @@ pub fn add_url(input: &EntryInput) -> String {
     if !input.tags.is_empty() {
         parts.push(format!("tags={}", encode(&input.tags.join(","))));
     }
-    format!("daybook://add?{}", parts.join("&"))
+    format!("errand://add?{}", parts.join("&"))
 }
 
 #[cfg(test)]

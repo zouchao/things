@@ -3,10 +3,10 @@
 // 导航、弹窗、设置交给窗口（AppWindowActions）。目录里每条已启用的命令都必须在这里有去处，
 // 测试 `testEveryEnabledCatalogCommandIsHandled` 逐条检查。
 
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 import AppKit
 import Foundation
 
@@ -392,7 +392,7 @@ public final class AppCommandHandler {
 
     // MARK: ⌘C / ⌥⌘V（C5，T26 / T08）
 
-    /// ⌘C：选中项按列表顺序写成纯文本（一行一个标题，项目用它的标题），另加 `app.daybook.ids` 带上 ID。
+    /// ⌘C：选中项按列表顺序写成纯文本（一行一个标题，项目用它的标题），另加 `app.errand.ids` 带上 ID。
     /// 文本框里的 ⌘C 不到这里（分派器交给文本框）。用 ⌘V 粘贴这段文字是新建（C2），⌥⌘V 才是移动。
     private func copy() throws {
         let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
@@ -402,18 +402,18 @@ public final class AppCommandHandler {
         list()?.announce(rows.count > 1 ? L10n.format("announce.copied_many", rows.count) : L10n["announce.copied"])
     }
 
-    /// 写入剪贴板：一个纯文本项（全部标题）+ 每个任务一个 `app.daybook.ids` 项（与拖拽同一种类型）。
+    /// 写入剪贴板：一个纯文本项（全部标题）+ 每个任务一个 `app.errand.ids` 项（与拖拽同一种类型）。
     static func writeCopied(_ rows: [(TaskID, String)], to board: NSPasteboard) {
         board.clearContents()
         let text = NSPasteboardItem()
         text.setString(rows.map(\.1).joined(separator: "\n"), forType: .string)
-        text.setString(rows.map(\.0).joined(separator: "\n"), forType: .daybookIDs)
+        text.setString(rows.map(\.0).joined(separator: "\n"), forType: .errandIDs)
         board.writeObjects([text])
     }
 
     /// 剪贴板里 ⌘C 拷贝的任务 ID（按拷贝时的顺序）；没有为空。
     static func copiedIDs(on board: NSPasteboard) -> [TaskID] {
-        (board.pasteboardItems ?? []).compactMap { $0.string(forType: .daybookIDs) }
+        (board.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
             .flatMap { $0.split(separator: "\n").map(String.init) }
     }
 
@@ -440,9 +440,9 @@ public final class AppCommandHandler {
         }
     }
 
-    /// 剪贴板里有没有 ⌘C 拷贝的 Daybook 任务（FocusContext 用它决定 ⌥⌘V 是否可用）。
+    /// 剪贴板里有没有 ⌘C 拷贝的 Errand 任务（FocusContext 用它决定 ⌥⌘V 是否可用）。
     public var pasteboardHasCopiedItems: Bool {
-        pasteboard.availableType(from: [.daybookIDs]) != nil
+        pasteboard.availableType(from: [.errandIDs]) != nil
     }
 
     /// 关闭前询问剩余子项（requirements §2.3 末尾）：列表的 ⌘K、⌥⌘K 和复选框都走这里。

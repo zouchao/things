@@ -1,7 +1,7 @@
 // 列表上方的提示条：「N 个提醒未能交给系统，最早 X」与错过汇总（design.md §4.6）。
 
 import AppKit
-import DaybookCommands
+import ErrandCommands
 
 /// 列表上方的提示条：未覆盖或错过的提醒。没有内容时高度为 0。
 @MainActor

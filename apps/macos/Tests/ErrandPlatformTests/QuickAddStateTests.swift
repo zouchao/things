@@ -2,7 +2,7 @@
 // 明确丢弃才清空、创建失败保留输入、撤回识别。
 
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 final class QuickAddStateTests: XCTestCase {
     func testShowRequestFromHiddenOpensAndMeasuresUntilFocus() {

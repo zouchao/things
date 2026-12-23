@@ -3,7 +3,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 @MainActor
 final class InputMethodTests: XCTestCase {
@@ -78,7 +78,7 @@ final class InputMethodTests: XCTestCase {
         let editor = NSTextView()
         let router = makeRouter(editor: editor)
         let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: .init(languages: ["en"]))
-            .buildMainMenu(appName: "Daybook", router: router)
+            .buildMainMenu(appName: "Errand", router: router)
         compose("ke", in: editor)
         let event = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,

@@ -1,15 +1,15 @@
-// 截图探针（不是测试）：设置 DAYBOOK_WINDOWS_SHOTS=<目录> 才跑。M2：
+// 截图探针（不是测试）：设置 ERRAND_WINDOWS_SHOTS=<目录> 才跑。M2：
 // 两个窗口并排，各显示一个列表：左边带侧边栏的今天，右边是 ⌥ 点右上角按钮开的项目，收起侧边栏（Slim Mode，
 // 文章 2803580 建议多窗口时收起）。两个窗口右上角都有灰色的 New Window 按钮。
 // 浅色、深色各一张。窗口放在后面（orderBack），不抢前台。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class WindowsShotProbe: XCTestCase {
@@ -24,8 +24,8 @@ final class WindowsShotProbe: XCTestCase {
     }
 
     func testCaptureTwoWindows() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_WINDOWS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_WINDOWS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_WINDOWS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_WINDOWS_SHOTS=<dir>")
         _ = NSApplication.shared
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 23)
@@ -96,7 +96,7 @@ final class WindowsShotProbe: XCTestCase {
             }
             let tiff = try XCTUnwrap(out.tiffRepresentation)
             let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-windows-\(name).png"))
+            try png.write(to: URL(fileURLWithPath: "\(dir)/errand-windows-\(name).png"))
             windows.forEach { $0.window?.close() }
         }
         NSApp.appearance = nil

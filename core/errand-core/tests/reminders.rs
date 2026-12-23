@@ -4,8 +4,8 @@
 
 mod support;
 
-use daybook_core::reminder::{PendingReminder, ReminderPlan, TimeZoneRules, TzTransition};
-use daybook_core::{
+use errand_core::reminder::{PendingReminder, ReminderPlan, TimeZoneRules, TzTransition};
+use errand_core::{
     Command, Core, CreateTarget, ErrorCode, ListTarget, LogMode, RepeatMode, RepeatSpec,
     SystemEvent, View, When, WhenInput,
 };
@@ -53,7 +53,7 @@ fn apply(system: &mut Vec<PendingReminder>, plan: &ReminderPlan, limit: usize) {
     }
 }
 
-fn keys(entries: &[daybook_core::reminder::ReminderEntry]) -> Vec<String> {
+fn keys(entries: &[errand_core::reminder::ReminderEntry]) -> Vec<String> {
     entries
         .iter()
         .map(|e| format!("{}@{}", e.key, e.fire))
@@ -127,7 +127,7 @@ fn setting_a_reminder_on_an_overdue_start_date_moves_it_to_today() {
     on(&core, &[&b], "2026-12-24");
     clock.set(D);
     assert!(
-        titles(&core, &daybook_core::ViewKey::System(View::Today)).contains(&"学习英语".to_owned()),
+        titles(&core, &errand_core::ViewKey::System(View::Today)).contains(&"学习英语".to_owned()),
         "an overdue start date is shown in Today"
     );
     set_reminder(&core, &[&a, &b], "09:30");
@@ -533,8 +533,8 @@ fn ux07_trashing_a_project_stops_its_childrens_reminders_and_undo_restores() {
         &core,
         Command::Close {
             ids: vec![p.clone()],
-            status: daybook_core::ItemStatus::Completed,
-            remaining: Some(daybook_core::Remaining::CompleteAll),
+            status: errand_core::ItemStatus::Completed,
+            remaining: Some(errand_core::Remaining::CompleteAll),
         },
     );
     assert!(plan(&core, "2026-12-18T08:00", 64, &[]).add.is_empty());
@@ -673,7 +673,7 @@ fn materialise_creates_the_copy_for_that_key_once_and_undoes() {
     );
     let copy = out.created_id().expect("copy id");
     let r = row(&core, &copy);
-    assert_eq!(r.status, daybook_core::ItemStatus::Open, "not completed");
+    assert_eq!(r.status, errand_core::ItemStatus::Open, "not completed");
     assert_eq!(r.reminder_time.as_deref(), Some("09:30"));
     assert_eq!(
         r.repeat.as_ref().unwrap().occurrence_date.as_deref(),
@@ -754,8 +754,8 @@ fn reminders_the_system_held_are_not_reported_as_missed() {
 #[test]
 fn missed_state_survives_a_restart_of_the_core() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
-    let clock = daybook_core::ManualClock::new(D);
+    let path = dir.path().join("errand.sqlite");
+    let clock = errand_core::ManualClock::new(D);
     {
         let core = Core::open(&path, clock.clone()).unwrap();
         let a = new_in(&core, "A", CreateTarget::Today);

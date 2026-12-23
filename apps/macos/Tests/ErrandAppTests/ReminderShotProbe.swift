@@ -1,16 +1,16 @@
-// 截图探针（不是测试）：设置 DAYBOOK_REMINDER_SHOTS=<目录> 才跑。K2，浅色、深色各一张，对照 Things：
+// 截图探针（不是测试）：设置 ERRAND_REMINDER_SHOTS=<目录> 才跑。K2，浅色、深色各一张，对照 Things：
 // 1-hover：今天列表里鼠标停在一行上，复选框左边灰色的小日历（用户的截图）；-project、-slim：项目列表、收起侧边栏；
 // 2-time：⇧⌘A 打开 Jump Start 的「添加提醒」那一步，输入「3pm」：今天、明天、后天，右边一列是日期；
 // 3-footer：已有提醒的项再打开 Jump Start，最下面是「提醒 15:00」和「清除」。
 // 和 DatesShotProbe 一样用 cacheDisplay 画窗口内容，子窗口按屏幕位置另外画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class ReminderShotProbe: XCTestCase {
@@ -42,8 +42,8 @@ final class ReminderShotProbe: XCTestCase {
     }
 
     func testCaptureReminders() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_REMINDER_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_REMINDER_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_REMINDER_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_REMINDER_SHOTS=<dir>")
         let today = LocalDay(year: 2026, month: 12, day: 18)
         L10n.current = Localizer(languages: ["zh-Hans"])
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -66,19 +66,19 @@ final class ReminderShotProbe: XCTestCase {
             main.show(.today)
             window.layoutIfNeeded()
             main.list.cellView(b)?.setHovered(true)
-            try capture(window, to: "\(dir)/daybook-reminder-1-hover-\(name).png")
+            try capture(window, to: "\(dir)/errand-reminder-1-hover-\(name).png")
             main.list.cellView(b)?.setHovered(false)
             // 项目列表和收起的侧边栏：日历同样不贴着内容区的边。
             main.show(.project(trip))
             window.layoutIfNeeded()
             main.list.cellView(a)?.setHovered(true)
-            try capture(window, to: "\(dir)/daybook-reminder-1-hover-project-\(name).png")
+            try capture(window, to: "\(dir)/errand-reminder-1-hover-project-\(name).png")
             main.list.cellView(a)?.setHovered(false)
             main.toggleSidebar()
             main.show(.today)
             window.layoutIfNeeded()
             main.list.cellView(b)?.setHovered(true)
-            try capture(window, to: "\(dir)/daybook-reminder-1-hover-slim-\(name).png")
+            try capture(window, to: "\(dir)/errand-reminder-1-hover-slim-\(name).png")
             main.list.cellView(b)?.setHovered(false)
             main.toggleSidebar()
             main.show(.today)
@@ -87,14 +87,14 @@ final class ReminderShotProbe: XCTestCase {
             main.list.selectIDs([b])
             main.handler.perform("reminder.set")
             (main.popoverControllerForTesting as? DatePickerController)?.typeForTesting("3pm")
-            try capture(window, to: "\(dir)/daybook-reminder-2-time-\(name).png")
+            try capture(window, to: "\(dir)/errand-reminder-2-time-\(name).png")
             if let picker = main.popoverControllerForTesting as? DatePickerController {
                 _ = picker.perform(#selector(NSResponder.cancelOperation(_:)))
             }
 
             main.list.selectIDs([c])
             main.handler.perform("when.jump_start")
-            try capture(window, to: "\(dir)/daybook-reminder-3-footer-\(name).png")
+            try capture(window, to: "\(dir)/errand-reminder-3-footer-\(name).png")
             if let picker = main.popoverControllerForTesting as? DatePickerController {
                 _ = picker.perform(#selector(NSResponder.cancelOperation(_:)))
             }

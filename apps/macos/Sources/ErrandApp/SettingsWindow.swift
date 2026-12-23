@@ -4,11 +4,11 @@
 // 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；日历事件随对应功能交付。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 
 @MainActor
 public final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
@@ -309,7 +309,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             if launchAtLogin.state == .on { try loginItem.register() } else { try loginItem.unregister() }
             refreshLogin()
         } catch {
-            DaybookApplication.log("login item: \(error)")
+            ErrandApplication.log("login item: \(error)")
             refreshLogin(failure: error)
         }
     }

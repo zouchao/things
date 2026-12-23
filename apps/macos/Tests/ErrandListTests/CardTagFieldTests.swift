@@ -10,11 +10,11 @@
 // 测试经过真实窗口和字段编辑器（insertText、doCommand(by:)、setMarkedText），和真实键盘、输入法走同一条路。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class CardTagFieldTests: XCTestCase {

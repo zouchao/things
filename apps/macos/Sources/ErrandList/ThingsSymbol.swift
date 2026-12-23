@@ -77,7 +77,7 @@ public enum ThingsSymbol: String, CaseIterable, Sendable {
         return ThingsSymbol(rawValue: String(text.dropFirst(descriptionPrefix.count)))
     }
 
-    private static let descriptionPrefix = "daybook.things-symbol."
+    private static let descriptionPrefix = "errand.things-symbol."
 
     /// 把 32×32 的符号缩放画进 rect（当前上下文翻转与否都行）。
     func draw(in rect: NSRect, color: NSColor) {

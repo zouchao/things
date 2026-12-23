@@ -5,11 +5,11 @@
 // - 模板里的清单不能勾（置灰，提示说明）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class RepeatRowTests: XCTestCase {

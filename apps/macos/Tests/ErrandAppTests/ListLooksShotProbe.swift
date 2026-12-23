@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_LISTLOOKS_SHOTS=<目录> 才跑。L3：
+// 截图探针（不是测试）：设置 ERRAND_LISTLOOKS_SHOTS=<目录> 才跑。L3：
 // 1. 某天：某天的项目是虚线饼，领域标题绿色立方体，活动项目里的某天任务在「隐藏活动项目里的项」下面（someday-dashed-mac-dark.png）；
 // 2. 侧边栏的项目截止日：红色「今天」、灰色「还剩 4 天」、灰色日期（sidebar-deadlines-mac.png）；
 // 3. 分组的今天：立方体 / 饼 + 粗体名字，没有 ›，组与组之间的空大（today-grouped-mac.png），含今晚；
@@ -8,18 +8,18 @@
 // 浅色、深色各一张。窗口放在后面（orderBack），不抢前台。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class ListLooksShotProbe: XCTestCase {
     func testCaptureListLooks() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_LISTLOOKS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_LISTLOOKS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_LISTLOOKS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_LISTLOOKS_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 18)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -105,7 +105,7 @@ final class ListLooksShotProbe: XCTestCase {
                 }
                 let tiff = try XCTUnwrap(out.tiffRepresentation)
                 let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-listlooks-\(step)-\(name).png"))
+                try png.write(to: URL(fileURLWithPath: "\(dir)/errand-listlooks-\(step)-\(name).png"))
             }
 
             main.show(.someday)

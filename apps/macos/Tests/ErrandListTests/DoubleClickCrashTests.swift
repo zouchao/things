@@ -1,15 +1,15 @@
-// 用户昨天遇到的崩溃（Daybook-2026-12-20-165448.ips）：
+// 用户昨天遇到的崩溃（Errand-2026-12-20-165448.ips）：
 //   Swift runtime failure: Index out of range ← TaskListController.toggleExpanded()（TaskListView.swift:309）
 //   ← -[NSTableView _sendDoubleActionForRow:column:] ← 双击手势。
 // 双击的第一下改了列表（比如勾选复选框把这一项完成、移出列表），列表少了一行；第二下的双击动作
 // 还带着第一下记下的 clickedRow，指向已经不存在的那一行。toggleExpanded 只检查了 row >= 0。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class DoubleClickCrashTests: XCTestCase {
@@ -33,7 +33,7 @@ final class DoubleClickCrashTests: XCTestCase {
     }
 }
 
-/// 今天的崩溃（Daybook-2026-12-21-132123.ips）：Index out of range ← tableView(_:shouldSelectRow:)（TaskListView.swift:253）
+/// 今天的崩溃（Errand-2026-12-21-132123.ips）：Index out of range ← tableView(_:shouldSelectRow:)（TaskListView.swift:253）
 /// ← 单击。新建一项、什么都没输就收起（回车、Esc、点别处、点别的行）：模型丢掉了这一行空的新任务，
 /// 表格却没被告知，还以为有这一行；下一次点击问「这一行能不能选」时越界。表格的行数必须始终等于模型的行数。
 @MainActor

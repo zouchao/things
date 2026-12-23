@@ -1,17 +1,17 @@
-// 真实数据源：TaskStore 契约（B3 报告 §4）接到 Rust 核心（DaybookCore，经 UniFFI）。
+// 真实数据源：TaskStore 契约（B3 报告 §4）接到 Rust 核心（ErrandCore，经 UniFFI）。
 // 只做类型转换，规则全在核心里（design.md §2 第 1 点）：视图成员、分组、排序、入日志、DayClock。
 //
 // 线程：TaskStore 在主线程调用；核心的调用都是同步的（内部有锁），命令的变更通知在发命令的线程上
 // 同步回调，所以主线程发的命令在返回前就通知完了（侧边栏计数同一轮刷新，T02）。别的线程
 // （后台导入、将来的同步）来的变更切回主线程再转成 StoreChange。
 
-import DaybookCore
-import DaybookStore
+import ErrandCore
+import ErrandStore
 import Foundation
 
 @MainActor
 public final class CoreTaskStore: TaskStore {
-    nonisolated let core: DaybookCore
+    nonisolated let core: ErrandCore
     private var listeners: [(UInt64, @MainActor (StoreChange) -> Void)] = []
     private var nextToken: UInt64 = 1
     private var bridge: ListenerBridge?
@@ -19,7 +19,7 @@ public final class CoreTaskStore: TaskStore {
     /// 最近一次已投递的变更 revision；命令返回的 revision 也记在这里。
     public private(set) var revision: UInt64 = 0
 
-    init(core: DaybookCore) {
+    init(core: ErrandCore) {
         self.core = core
         let bridge = ListenerBridge(owner: self)
         self.bridge = bridge
@@ -28,12 +28,12 @@ public final class CoreTaskStore: TaskStore {
 
     /// 打开（或新建）磁盘库：迁移、收尾被打断的恢复（B1）。`today` 为 nil 时跟随系统时钟（应用用这个）。
     public static func open(at url: URL, today: LocalDay? = nil) throws -> CoreTaskStore {
-        try wrap { CoreTaskStore(core: try DaybookCore.open(path: url.path, day: today?.description)) }
+        try wrap { CoreTaskStore(core: try ErrandCore.open(path: url.path, day: today?.description)) }
     }
 
     /// 内存库，时钟停在 `today`：测试用；`advance(to:)` 推进。
     public static func inMemory(today: LocalDay) throws -> CoreTaskStore {
-        try wrap { CoreTaskStore(core: try DaybookCore.openInMemory(day: today.description, time: "09:00")) }
+        try wrap { CoreTaskStore(core: try ErrandCore.openInMemory(day: today.description, time: "09:00")) }
     }
 
     /// 应用退出或窗口销毁时调用：断开核心的回调。
@@ -345,7 +345,7 @@ public final class CoreTaskStore: TaskStore {
         _ = try Self.wrap { try core.restore(path: snapshot.path) }
     }
 
-    var coreForTesting: DaybookCore { core }
+    var coreForTesting: ErrandCore { core }
 
     // MARK: 重复（C1，requirements §2.4）
 

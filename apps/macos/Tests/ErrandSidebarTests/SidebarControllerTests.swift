@@ -1,12 +1,12 @@
 // 侧边栏与移动弹窗的 AppKit 控制器，在真实 NSTableView / NSTextField 上测，不上屏。
 
 import AppKit
-import DaybookList
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
+import ErrandList
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookSidebar
+@testable import ErrandSidebar
 
 @MainActor
 final class SidebarControllerTests: XCTestCase {
@@ -19,18 +19,18 @@ final class SidebarControllerTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func defaults() -> UserDefaults {
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d
     }
 
     private func pasteboard(_ ids: [TaskID]) -> NSPasteboard {
-        let pb = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pb = NSPasteboard(name: .init("errand.test.\(UUID())"))
         pb.clearContents()
         pb.writeObjects(ids.map { id in
             let item = NSPasteboardItem()
-            item.setString(id, forType: .daybookIDs)
+            item.setString(id, forType: .errandIDs)
             return item
         })
         return pb
@@ -90,7 +90,7 @@ final class SidebarControllerTests: XCTestCase {
         let table = sidebar.tableForTesting
         let from = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(p)) })
         let writer = try XCTUnwrap(sidebar.tableView(table, pasteboardWriterForRow: from) as? NSPasteboardItem)
-        XCTAssertEqual(writer.string(forType: .daybookIDs), p, "project rows can be dragged")
+        XCTAssertEqual(writer.string(forType: .errandIDs), p, "project rows can be dragged")
         let areaRow = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(work)) })
         XCTAssertNil(sidebar.tableView(table, pasteboardWriterForRow: areaRow), "areas themselves are not dragged")
         let drag = FakeDrag(pasteboard([p]))
@@ -346,7 +346,7 @@ final class SidebarDeadlineTests: XCTestCase {
         _ = try store.createProject("Logo Design", area: a)
         try store.setDeadline([gtd], d)
         try store.setDeadline([roam], d.adding(days: 4))
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let sidebar = SidebarController(store: store, defaults: UserDefaults(suiteName: name)!)
         _ = sidebar.view
         func cell(_ id: String) throws -> SidebarCellView {

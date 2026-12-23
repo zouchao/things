@@ -2,11 +2,11 @@
 // 已归档的分组一栏、只读的标签视图。在真实 NSTableView 上测，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class OrganizeListTests: XCTestCase {
@@ -236,7 +236,7 @@ final class OrganizeListTests: XCTestCase {
         let h = try store.createHeading("空的", in: p)
         let c = controller(store, .project(p))
         let header = try headerRow(c, h)
-        let pasteboard = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let pasteboard = NSPasteboard(name: .init("errand.test.\(UUID())"))
         pasteboard.clearContents()
         let from = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == a })
         pasteboard.writeObjects([try XCTUnwrap(c.tableView(c.tableForTesting, pasteboardWriterForRow: from))])

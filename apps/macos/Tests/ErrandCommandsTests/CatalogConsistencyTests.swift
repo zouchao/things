@@ -3,7 +3,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 final class CatalogConsistencyTests: XCTestCase {
     let catalog = CommandCatalog.shared
@@ -78,7 +78,7 @@ final class CatalogConsistencyTests: XCTestCase {
     @MainActor
     func testEveryEnabledCommandIsInTheMenuOnceWithItsKey() throws {
         let menu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: .init(languages: ["en"]))
-            .buildMainMenu(appName: "Daybook")
+            .buildMainMenu(appName: "Errand")
         let items = menuItems(menu)
         let byID = Dictionary(grouping: items, by: { $0.identifier?.rawValue ?? "" })
 
@@ -108,7 +108,7 @@ final class CatalogConsistencyTests: XCTestCase {
     @MainActor
     func testMenuTitlesFollowUILanguage() throws {
         let menu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: .init(languages: ["zh-Hans-CN"]))
-            .buildMainMenu(appName: "Daybook")
+            .buildMainMenu(appName: "Errand")
         let complete = try XCTUnwrap(menuItems(menu).first { $0.identifier?.rawValue == "todo.complete" })
         XCTAssertEqual(complete.title, "完成")
     }

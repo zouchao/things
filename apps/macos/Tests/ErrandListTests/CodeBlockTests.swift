@@ -3,11 +3,11 @@
 // 卡片的高度照旧由同样的排版算出来（单元格高度 == 行高）。粘贴进代码块按原样（不转清单项）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class CodeBlockTests: XCTestCase {
@@ -122,7 +122,7 @@ final class CodeBlockTests: XCTestCase {
 
     func testPastingIntoAFenceKeepsTheTextAsIs() throws {
         let notes = editor("```\n\n```\n")
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         notes.pasteboard = board
         var askedToConvert = false
         notes.onPaste = { _ in askedToConvert = true; return true }
@@ -139,7 +139,7 @@ final class CodeBlockTests: XCTestCase {
 
     func testPastingAListOutsideCodeStillOffersTheChecklist() throws {
         let notes = editor("正文")
-        let board = NSPasteboard(name: .init("daybook.test.\(UUID())"))
+        let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         notes.pasteboard = board
         var offered: String?
         notes.onPaste = { offered = $0; return true }

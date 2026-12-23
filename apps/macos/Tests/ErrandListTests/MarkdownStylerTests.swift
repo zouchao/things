@@ -3,7 +3,7 @@
 
 import AppKit
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 final class MarkdownStylerTests: XCTestCase {
     /// 某种样式认出来的原文片段（按出现顺序）。

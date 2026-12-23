@@ -1,4 +1,4 @@
-// Mac 默认键位（ui-design.md §7「Daybook macOS」列）。只引用核心的命令 ID；
+// Mac 默认键位（ui-design.md §7「Errand macOS」列）。只引用核心的命令 ID；
 // 菜单、工具提示、帮助面板和分派器都读这一张表。
 
 import AppKit
@@ -105,7 +105,7 @@ public struct KeyBinding: Equatable, Sendable {
     public let commandID: String
     /// 第一个是菜单与提示显示的主键位。
     public let chords: [KeyChord]
-    /// 系统级全局快捷键（快速添加）：由 DaybookPlatform 的 GlobalHotKey 注册，不进菜单键位。
+    /// 系统级全局快捷键（快速添加）：由 ErrandPlatform 的 GlobalHotKey 注册，不进菜单键位。
     public let isGlobal: Bool
 
     public init(_ commandID: String, _ chords: KeyChord..., isGlobal: Bool = false) {

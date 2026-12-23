@@ -5,11 +5,11 @@
 // - 卡片：清单没有常驻的空行，回车新建、空项回车 / ⌫ 删掉；拖动把手改顺序；日期各占一行；备注里的网址是链接。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ThingsRowTests: XCTestCase {

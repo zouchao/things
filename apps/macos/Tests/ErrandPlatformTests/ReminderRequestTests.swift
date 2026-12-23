@@ -2,7 +2,7 @@
 
 import UserNotifications
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 final class ReminderRequestTests: XCTestCase {
     private let taskID = "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -30,7 +30,7 @@ final class ReminderRequestTests: XCTestCase {
     func testIdentifierIsStableForTheTask() {
         let a = ReminderRequest(taskID: taskID, title: "a", fireAt: Date(), calendar: shanghai)
         let b = ReminderRequest(taskID: taskID, title: "b", fireAt: Date().addingTimeInterval(600), calendar: shanghai)
-        XCTAssertEqual(a.identifier, "daybook.reminder.\(taskID)")
+        XCTAssertEqual(a.identifier, "errand.reminder.\(taskID)")
         XCTAssertEqual(a.identifier, b.identifier, "rescheduling the same task replaces, not duplicates")
     }
 
@@ -38,7 +38,7 @@ final class ReminderRequestTests: XCTestCase {
         let request = ReminderRequest(taskID: taskID, title: "买猫粮", fireAt: Date(), calendar: shanghai)
         XCTAssertEqual(request.userInfo, [
             "taskID": taskID,
-            "url": "daybook://show?id=\(taskID)",
+            "url": "errand://show?id=\(taskID)",
         ])
     }
 
@@ -63,12 +63,12 @@ final class ReminderRequestTests: XCTestCase {
 
     func testShowLinkRoundTrips() throws {
         let url = DeepLink.show(taskID: taskID)
-        XCTAssertEqual(url.absoluteString, "daybook://show?id=\(taskID)")
+        XCTAssertEqual(url.absoluteString, "errand://show?id=\(taskID)")
         XCTAssertEqual(DeepLink.taskID(from: url), taskID)
     }
 
     func testShowLinkRejectsOtherSchemesHostsAndMissingID() {
-        for string in ["https://show?id=x", "daybook://open?id=x", "daybook://show", "daybook://show?id="] {
+        for string in ["https://show?id=x", "errand://open?id=x", "errand://show", "errand://show?id="] {
             XCTAssertNil(DeepLink.taskID(from: URL(string: string)!), string)
         }
     }

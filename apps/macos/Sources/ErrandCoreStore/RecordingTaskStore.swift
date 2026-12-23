@@ -1,7 +1,7 @@
 // 测试用的包装：把调用原样交给真实核心，同时记下每次 `edit`。B3 的列表测试用它断言
 // "切列表、多选时卡片里的修改只提交一次、只提交到原任务"（UX02），原来这份记录在模拟端里。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 @MainActor

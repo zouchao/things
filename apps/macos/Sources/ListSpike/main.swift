@@ -2,7 +2,7 @@
 // 运行：swift run ListSpike（在 apps/macos 下）。示例数据不是用户数据。
 
 import AppKit
-import DaybookList
+import ErrandList
 import SwiftUI
 
 struct SpikeView: View {
@@ -30,7 +30,7 @@ let window = NSWindow(
     styleMask: [.titled, .closable, .resizable, .miniaturizable],
     backing: .buffered, defer: false
 )
-window.title = "Daybook · A1 列表验证"
+window.title = "Errand · A1 列表验证"
 window.contentView = NSHostingView(rootView: SpikeView())
 window.center()
 window.makeKeyAndOrderFront(nil)

@@ -40,7 +40,7 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var isComposing: Bool
     /// 最上层弹窗；没有为 nil。
     public var popover: PopoverKind?
-    /// 剪贴板里有 ⌘C 拷贝的 Daybook 任务（`app.daybook.ids`）：⌥⌘V 才可用。
+    /// 剪贴板里有 ⌘C 拷贝的 Errand 任务（`app.errand.ids`）：⌥⌘V 才可用。
     public var pasteboardHasItems: Bool
     /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
     public var repeatUnavailable: RepeatUnavailable?
@@ -79,7 +79,7 @@ public enum DisabledReason: String, Sendable {
     case noSelection = "no_selection"
     case notBatch = "not_batch"
     case notInThisView = "not_in_this_view"
-    /// ⌥⌘V：剪贴板里没有拷贝的 Daybook 任务。
+    /// ⌥⌘V：剪贴板里没有拷贝的 Errand 任务。
     case nothingCopied = "nothing_copied"
     /// ⌥⌘V：日志、垃圾箱、计划（没有日期可给）和只读的过滤视图不能放入任务。
     case cannotTakeItems = "cannot_take_items"

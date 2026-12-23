@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{
+use errand_core::{
     backup_dir_for, fail_next_restore, ChangeSet, Command, Core, ErrorCode, FixedClock,
     RestoreFailpoint, SearchScope, SnapshotKind, View, APP_VERSION, SCHEMA_VERSION, SNAPSHOT_KEEP,
 };
@@ -37,7 +37,7 @@ fn titles(core: &Core) -> Vec<String> {
 
 fn library() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     (dir, path)
 }
 
@@ -365,7 +365,7 @@ fn failure_while_switching_reopens_the_original_library() {
 #[test]
 #[ignore = "helper, run by crash_mid_restore_returns_to_the_original_on_next_open"]
 fn restore_crash_helper() {
-    let Ok(path) = std::env::var("DAYBOOK_RESTORE_DB") else {
+    let Ok(path) = std::env::var("ERRAND_RESTORE_DB") else {
         return;
     };
     let path = PathBuf::from(path);
@@ -391,12 +391,12 @@ fn crash_mid_restore_returns_to_the_original_on_next_open() {
             "--ignored",
             "--nocapture",
         ])
-        .env("DAYBOOK_RESTORE_DB", &path)
+        .env("ERRAND_RESTORE_DB", &path)
         .status()
         .unwrap();
     assert!(!status.success(), "helper must die mid-restore");
     assert!(
-        dir.path().join("daybook.sqlite.restore-marker").exists(),
+        dir.path().join("errand.sqlite.restore-marker").exists(),
         "the switch marker survived the crash"
     );
 

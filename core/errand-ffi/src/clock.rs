@@ -2,7 +2,7 @@
 //! 每次都重新读时区，系统改时区后下一次调用就是新时区的今天；DayClock 由界面层的
 //! TimeZoneChanged 事件触发重算。
 
-use daybook_core::{Clock, ManualClock};
+use errand_core::{Clock, ManualClock};
 
 /// 生产环境的时钟：本地时区的今天。
 #[derive(Debug, Clone, Copy, Default)]

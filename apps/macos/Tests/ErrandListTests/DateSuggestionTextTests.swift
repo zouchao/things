@@ -3,10 +3,10 @@
 // - 右边灰字是另一种写法：日期配「127 天后」，相对的配「2026年1月19日 周一」；
 // - 带时间时左边跟着时间；截止日丢掉的时间在右边说明。
 
-import DaybookCommands
-import DaybookStore
+import ErrandCommands
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class DateSuggestionTextTests: XCTestCase {

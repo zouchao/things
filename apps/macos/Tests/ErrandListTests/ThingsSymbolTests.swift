@@ -1,12 +1,12 @@
-// J1：Things 官方符号（docs/things-reference/symbols/*.svg）。SVG 作为 DaybookList 的资源打包，
+// J1：Things 官方符号（docs/things-reference/symbols/*.svg）。SVG 作为 ErrandList 的资源打包，
 // 运行时把单条 path 解析成 CGPath 画（不靠 NSImage 读 SVG）。彩色的用自己的颜色 token，
 // #414750 的单色符号（领域、项目、截止日、重复、When）是模板图，由用的地方按 Theme token 着色。
 // 不需要屏幕：画进位图里取像素。
 
 import AppKit
-import DaybookCommands
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ThingsSymbolTests: XCTestCase {

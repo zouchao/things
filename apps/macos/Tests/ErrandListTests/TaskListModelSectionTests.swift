@@ -1,9 +1,9 @@
 // B3 新增的列表模型规则：分组、键盘移动与拖拽等价、编辑草稿只提交一次、多选收起卡片。
 
-import DaybookStore
-import DaybookCommands
+import ErrandStore
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 final class TaskListModelSectionTests: XCTestCase {
     // 断言里的读屏和标题文案是中文：固定界面语言。

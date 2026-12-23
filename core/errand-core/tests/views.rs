@@ -3,7 +3,7 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, CreateTarget, ItemStatus, ListKey, ListTarget, SectionKind, View, ViewKey, WhenInput,
 };
 use support::*;
@@ -30,7 +30,7 @@ enum Dl {
     Future,
 }
 
-fn build(core: &daybook_core::Core, when: W, dl: Dl) -> String {
+fn build(core: &errand_core::Core, when: W, dl: Dl) -> String {
     let id = match when {
         W::Unfiled => inbox_todo(core, "t"),
         _ => anytime(core, "t"),
@@ -221,7 +221,7 @@ fn row5_future_start_groups_by_start_date_and_shows_once() {
 fn row6_due_does_not_rewrite_the_original_when() {
     let (core, _) = core();
     let id = build(&core, W::Anytime, Dl::Today);
-    assert_eq!(row(&core, &id).when, daybook_core::When::Anytime);
+    assert_eq!(row(&core, &id).when, errand_core::When::Anytime);
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_deadline_on_an_inbox_item_keeps_it_in_the_inbox_like_things() {
     let (core, _) = core();
     let id = inbox_todo(&core, "x");
     deadline(&core, &[&id], "2026-12-25");
-    assert_eq!(row(&core, &id).when, daybook_core::When::Inbox);
+    assert_eq!(row(&core, &id).when, errand_core::When::Inbox);
     assert_eq!(views_of(&core, &id), vec![Inbox, Upcoming]);
     deadline(&core, &[&id], D);
     assert_eq!(views_of(&core, &id), vec![Inbox, Today], "due: Today too");
@@ -282,7 +282,7 @@ fn boundary_start_after_deadline_keeps_both_values() {
     on(&core, &[&id], "2026-12-22");
     let r = row(&core, &id);
     assert_eq!(r.deadline.as_deref(), Some("2026-12-20"));
-    assert!(matches!(r.when, daybook_core::When::On { ref date, .. } if date == "2026-12-22"));
+    assert!(matches!(r.when, errand_core::When::On { ref date, .. } if date == "2026-12-22"));
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn project_reaching_its_start_day_enters_today_without_dating_children() {
     clock.set("2026-12-21");
     assert_eq!(views_of(&core, &p), vec![Today, Anytime]);
     assert_eq!(views_of(&core, &child), vec![Anytime]);
-    assert_eq!(row(&core, &child).when, daybook_core::When::Anytime);
+    assert_eq!(row(&core, &child).when, errand_core::When::Anytime);
 }
 
 #[test]

@@ -6,11 +6,11 @@
 // （B3 的旧替身）这些都不出现，列表照旧工作。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 public extension NSPasteboard.PasteboardType {
     /// 拖动分组标题时放进剪贴板的分组 ID。
-    static let daybookHeading = NSPasteboard.PasteboardType("app.daybook.heading")
+    static let errandHeading = NSPasteboard.PasteboardType("app.errand.heading")
 }
 
 /// 列表头部：标签筛选条、隐藏以后的项、已归档的分组。
@@ -109,7 +109,7 @@ extension TaskListController {
         let r = modelForTesting.rows[row]
         guard organizer != nil, r.kind == .header, case .heading(let id, _) = r.section else { return nil }
         let item = NSPasteboardItem()
-        item.setString(id, forType: .daybookHeading)
+        item.setString(id, forType: .errandHeading)
         return item
     }
 

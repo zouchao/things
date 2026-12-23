@@ -1,10 +1,10 @@
 // 设置 → 高级 → 备份与恢复：列出快照（时间、版本），恢复前确认，取消不动数据。
 
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class BackupListTests: XCTestCase {
@@ -12,7 +12,7 @@ final class BackupListTests: XCTestCase {
     private var dir: URL!
 
     override func setUp() async throws {
-        dir = FileManager.default.temporaryDirectory.appendingPathComponent("daybook-app-\(UUID())")
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("errand-app-\(UUID())")
     }
 
     override func tearDown() async throws {
@@ -47,8 +47,8 @@ final class BackupListTests: XCTestCase {
 
     func testDataLivesInApplicationSupportUnlessOverridden() {
         let standard = AppPaths.standard(environment: [:])
-        XCTAssertTrue(standard.library.path.hasSuffix("Library/Application Support/Daybook/daybook.sqlite"), standard.library.path)
-        XCTAssertEqual(AppPaths.standard(environment: ["DAYBOOK_DATA_DIR": "/tmp/x"]).library.path, "/tmp/x/daybook.sqlite")
-        XCTAssertEqual(standard.backups.lastPathComponent, "daybook.sqlite.backups")
+        XCTAssertTrue(standard.library.path.hasSuffix("Library/Application Support/Errand/errand.sqlite"), standard.library.path)
+        XCTAssertEqual(AppPaths.standard(environment: ["ERRAND_DATA_DIR": "/tmp/x"]).library.path, "/tmp/x/errand.sqlite")
+        XCTAssertEqual(standard.backups.lastPathComponent, "errand.sqlite.backups")
     }
 }

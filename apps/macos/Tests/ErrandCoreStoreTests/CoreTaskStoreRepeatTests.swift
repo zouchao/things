@@ -1,9 +1,9 @@
-// C1：CoreTaskStore 的重复入口。业务规则由 core/daybook-core/tests/repeat.rs 覆盖，这里只验证
+// C1：CoreTaskStore 的重复入口。业务规则由 core/errand-core/tests/repeat.rs 覆盖，这里只验证
 // 类型转换、行的重复身份，以及「勾选预测行或模板 = 提前完成该期次」走对命令。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class CoreTaskStoreRepeatTests: XCTestCase {

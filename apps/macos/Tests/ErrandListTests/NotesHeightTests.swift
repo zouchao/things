@@ -3,11 +3,11 @@
 // 卡片的高度也跟着内容走：标题 + 备注的行 + 清单各行 + 底部一行，输入更多行时变高。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class NotesHeightTests: XCTestCase {

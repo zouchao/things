@@ -3,11 +3,11 @@
 // 「显示另外 N 个以后的项目」，列表最后「显示已归档项目」。真实核心 + 真实 NSTableView，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class AllProjectsTests: XCTestCase {

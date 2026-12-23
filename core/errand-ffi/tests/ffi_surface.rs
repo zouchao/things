@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use daybook_ffi::{ChangeListener, DaybookCore, FfiChange, FfiError};
+use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError};
 
 struct Recorder(Mutex<Vec<FfiChange>>);
 
@@ -15,7 +15,7 @@ impl ChangeListener for Recorder {
 
 #[test]
 fn ffi_runs_create_complete_and_calls_back() {
-    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let core = ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
     let recorder = Arc::new(Recorder(Mutex::new(vec![])));
     core.subscribe(recorder.clone());
 
@@ -38,7 +38,7 @@ fn ffi_runs_create_complete_and_calls_back() {
 
 #[test]
 fn ffi_errors_carry_code_and_retryable() {
-    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let core = ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
 
     match core.complete(vec!["missing".into()]) {
         Err(FfiError::Failed {
@@ -66,7 +66,7 @@ impl ChangeListener for Throwing {
 
 #[test]
 fn a_failing_listener_does_not_fail_the_committed_command() {
-    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let core = ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
     let recorder = Arc::new(Recorder(Mutex::new(vec![])));
     core.subscribe(Arc::new(Throwing));
     core.subscribe(recorder.clone());
@@ -85,7 +85,7 @@ fn a_failing_listener_does_not_fail_the_committed_command() {
 
 #[test]
 fn unsubscribed_listener_stops_hearing_changes() {
-    let core = DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
+    let core = ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap();
     let kept = Arc::new(Recorder(Mutex::new(vec![])));
     let dropped = Arc::new(Recorder(Mutex::new(vec![])));
     core.subscribe(kept.clone());

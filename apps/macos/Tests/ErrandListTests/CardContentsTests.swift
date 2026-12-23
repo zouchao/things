@@ -5,11 +5,11 @@
 // - 右下角只为还没设置的属性放图标（日期、标签、清单、截止日），点图标打开对应的编辑；已设置的在左下角是芯片。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class CardContentsTests: XCTestCase {

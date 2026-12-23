@@ -1234,5 +1234,5 @@
     }
   ],
   "current_milestone": "m2",
-  "description": "Generated from daybook-core/src/commands.rs by tests/commands.rs. Do not edit; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands."
+  "description": "Generated from errand-core/src/commands.rs by tests/commands.rs. Do not edit; run ERRAND_UPDATE_FIXTURES=1 cargo test --test commands."
 }

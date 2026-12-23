@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use daybook_core::{
+use errand_core::{
     ChangeSet, Command, ContainerKind, Core, CreateTarget, ItemRow, ListTarget, ManualClock,
     NewTodo, SectionKind, View, ViewKey, WhenInput,
 };
@@ -17,7 +17,7 @@ pub fn core() -> (Core, ManualClock) {
     (core, clock)
 }
 
-pub fn run(core: &Core, command: Command) -> daybook_core::Outcome {
+pub fn run(core: &Core, command: Command) -> errand_core::Outcome {
     let id = command.id();
     core.execute(command)
         .unwrap_or_else(|e| panic!("{id} failed: {e}"))
@@ -124,7 +124,7 @@ pub fn delete(core: &Core, list: &[&String]) {
     run(core, Command::Delete { ids: ids(list) });
 }
 
-pub fn undo(core: &Core) -> daybook_core::Outcome {
+pub fn undo(core: &Core) -> errand_core::Outcome {
     run(core, Command::Undo)
 }
 

@@ -3,9 +3,9 @@
 // control(_:textView:doCommandBy:)，与输入框里按下回车 / Esc 时一致。
 
 import AppKit
-import DaybookCore
+import ErrandCore
 import XCTest
-@testable import DaybookPlatform
+@testable import ErrandPlatform
 
 @MainActor
 final class QuickAddPanelControllerTests: XCTestCase {
@@ -14,7 +14,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
     }
 
     /// 与应用里的接线相同：预览和创建都交给核心。
-    private func controller(_ core: DaybookCore) -> QuickAddPanelController {
+    private func controller(_ core: ErrandCore) -> QuickAddPanelController {
         QuickAddPanelController(
             create: { draft in
                 _ = try core.execute(command: .quickEntry(title: draft.title, notes: draft.notes, when: nil, deadline: nil,
@@ -35,7 +35,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
     }
 
     func testReturnCreatesTodoWithTheParsedDateAndHides() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("写周报 fri 8pm", in: c)
@@ -51,7 +51,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
     }
 
     func testCommandReturnSavesAndKeepsThePanelReadyForTheNext() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("一", in: c)
@@ -65,7 +65,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// UX04：Esc 隐藏不创建；再次唤起草稿还在；明确丢弃后为空。
     func testUX04EscapeKeepsTheDraftAndDiscardClearsIt() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("明天 交报告", in: c)
@@ -90,7 +90,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// 识别出的片段以 accent 底色高亮；无效日期另行提示、不高亮成日期。
     func testRecognizedSpansAreHighlightedAndPreviewed() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("买牛奶 明天 下午3点", in: c)
@@ -104,7 +104,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// UX10 后半：撤回识别后原样保存，不加日期。
     func testUX10RevertingAHighlightSavesThePlainText() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("tom", in: c)
@@ -151,7 +151,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// 草稿不为空（标题、备注或撤回过的识别）时才显示；空草稿不显示。
     func testDiscardButtonShowsOnlyForANonEmptyDraft() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         XCTAssertTrue(c.discardButton.isHidden, "nothing to discard")
@@ -173,7 +173,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// 撤回过的识别片段总在标题里：撤回后按钮还在，删掉文字后片段和按钮一起没了。
     func testARevertedSpanKeepsTheButtonUntilItsTextIsGone() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("tom", in: c)
@@ -185,7 +185,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
     /// 点击：清空草稿并收起；下次唤起是空的，什么都没建；按钮随之隐藏。
     func testClickingDiscardClearsTheDraftAndHides() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("明天 交报告", in: c)
@@ -216,14 +216,14 @@ final class QuickAddPanelControllerTests: XCTestCase {
     /// C5 自动填充：面板以给定的草稿打开（已有草稿时不覆盖），提示显示在底部。
     func testShowingWithAPrefilledDraftAndHint() {
         let c = QuickAddPanelController(create: { _ in })
-        c.showOffscreenForTesting(prefill: QuickAddDraft(title: "Daybook", notes: "https://daybook.app"), hint: nil)
-        XCTAssertEqual(c.field.stringValue, "Daybook")
-        XCTAssertEqual(c.notes.string, "https://daybook.app")
+        c.showOffscreenForTesting(prefill: QuickAddDraft(title: "Errand", notes: "https://errand.app"), hint: nil)
+        XCTAssertEqual(c.field.stringValue, "Errand")
+        XCTAssertEqual(c.notes.string, "https://errand.app")
         XCTAssertFalse(c.discardButton.isHidden)
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
 
         c.showOffscreenForTesting(prefill: QuickAddDraft(title: "别的"), hint: "没有权限")
-        XCTAssertEqual(c.field.stringValue, "Daybook", "a kept draft is not overwritten")
+        XCTAssertEqual(c.field.stringValue, "Errand", "a kept draft is not overwritten")
         XCTAssertEqual(c.autofillHintForTesting, "没有权限")
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
 

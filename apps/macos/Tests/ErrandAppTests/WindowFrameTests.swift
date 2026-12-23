@@ -6,11 +6,11 @@
 // 窗口自动保存写进 NSUserDefaults.standard（AppKit 不用注入的 defaults），所以每个测试用独有的名字，结束时清掉。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class WindowFrameTests: XCTestCase {
@@ -20,7 +20,7 @@ final class WindowFrameTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        autosaveName = "DaybookTest.\(UUID().uuidString)"
+        autosaveName = "ErrandTest.\(UUID().uuidString)"
     }
 
     override func tearDown() {
@@ -36,7 +36,7 @@ final class WindowFrameTests: XCTestCase {
         let main = MainWindowController(store: try CoreTaskStore.inMemory(today: d),
                                         localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!,
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!,
                                         frameAutosaveName: restoresFrame ? autosaveName : nil)
         opened.append(main)
         main.window?.orderFront(nil)
@@ -75,7 +75,7 @@ final class WindowFrameTests: XCTestCase {
         let main = MainWindowController(store: try CoreTaskStore.inMemory(today: d),
                                         localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!,
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!,
                                         frameAutosaveName: autosaveName)
         opened.append(main)
         main.window?.layoutIfNeeded()

@@ -1,23 +1,23 @@
-// 截图探针（不是测试）：设置 DAYBOOK_DARKPANELS_SHOTS=<目录> 才跑。M1，系统浅色、深色外观各一张，面板两种外观下都是深色：
+// 截图探针（不是测试）：设置 ERRAND_DARKPANELS_SHOTS=<目录> 才跑。M1，系统浅色、深色外观各一张，面板两种外观下都是深色：
 // 1-tags-rows：两行标签不同，右键 → 标签…：「家」打勾、「办公室」「跑腿」横线、「重要」空着（对照 tags-create-mac-*.jpg）；
 // 2-tags-new：输入「电话」：一行蓝色的「新建标签“电话”」，和卡片的下拉列表同一个样子；
-// （卡片里的同一个下拉列表见 H3 的 daybook-tags-inline-*.png。）
+// （卡片里的同一个下拉列表见 H3 的 errand-tags-inline-*.png。）
 // 3-repeat：⇧⌘R 的重复对话框是深色面板，弹出菜单、步进器、日期、预览行都按深色画。
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），面板是另一个窗口，按它在屏幕上的位置画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class DarkPanelsShotProbe: XCTestCase {
     func testCaptureDarkPanels() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_DARKPANELS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_DARKPANELS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_DARKPANELS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_DARKPANELS_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 23))
@@ -76,7 +76,7 @@ final class DarkPanelsShotProbe: XCTestCase {
                 }
                 let tiff = try XCTUnwrap(out.tiffRepresentation)
                 let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-darkpanels-\(step)-\(name).png"))
+                try png.write(to: URL(fileURLWithPath: "\(dir)/errand-darkpanels-\(step)-\(name).png"))
             }
 
             main.list.selectIDs([ids[0], ids[1]])

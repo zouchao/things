@@ -1,6 +1,6 @@
 //! 搜索（design.md §4.7，UX20）：规范化、短词 instr、长词 FTS5 字面短语、Quick Find 与继续搜索的范围。
 
-use daybook_core::{
+use errand_core::{
     normalize_for_search, Command, Core, FixedClock, ImportBatch, ImportProject, ImportTodo,
     SearchScope,
 };
@@ -233,7 +233,7 @@ fn blank_query_returns_nothing() {
 /// 回收项目里的任务也不出现；恢复后重新可查。
 #[test]
 fn search_skips_trash_and_tombstones_on_both_paths() {
-    use daybook_core::{Command, CreateTarget, NewTodo};
+    use errand_core::{Command, CreateTarget, NewTodo};
     let core = core();
     let make = |title: &str, target: CreateTarget| {
         core.execute(Command::Create(NewTodo {

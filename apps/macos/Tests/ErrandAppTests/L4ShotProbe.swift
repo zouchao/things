@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_L4_SHOTS=<目录> 才跑。L4，浅色、深色各一张：
+// 截图探针（不是测试）：设置 ERRAND_L4_SHOTS=<目录> 才跑。L4，浅色、深色各一张：
 // 1-repeat：选中一行按 ⇧⌘R，重复对话框是挂在行下面、没有箭头的圆角面板（以前是带箭头的弹窗）；
 // 2-tags：⇧⌘T 的标签编辑，同样的面板；
 // 3-move：⇧⌘M 的深色移动菜单，同样的面板（对照 Things 的 move-mac-basics-sheet.jpg）；
@@ -8,18 +8,18 @@
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），面板是另一个窗口，按它在屏幕上的位置画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class L4ShotProbe: XCTestCase {
     func testCaptureL4() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_L4_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_L4_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_L4_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_L4_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 21))
@@ -78,7 +78,7 @@ final class L4ShotProbe: XCTestCase {
                 }
                 let tiff = try XCTUnwrap(out.tiffRepresentation)
                 let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-l4-\(step)-\(name).png"))
+                try png.write(to: URL(fileURLWithPath: "\(dir)/errand-l4-\(step)-\(name).png"))
             }
 
             main.list.selectIDs([ids[1]])

@@ -3,11 +3,11 @@
 // 已归档的分组、清空垃圾箱按钮）。规则都在核心与模型里，这里只画、只转交。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookSidebar
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandSidebar
+import ErrandStore
 
 // MARK: - 询问框
 
@@ -790,7 +790,7 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
         commit()
     }
 
-    /// 点链接：`daybook://` 交给窗口（⌘ 点在新窗口打开，M2），别的用默认程序打开。
+    /// 点链接：`errand://` 交给窗口（⌘ 点在新窗口打开，M2），别的用默认程序打开。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) else { return false }
         if onOpenLink?(url, NSApp.currentEvent?.modifierFlags ?? []) == true { return true }

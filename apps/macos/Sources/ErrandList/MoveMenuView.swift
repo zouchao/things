@@ -4,7 +4,7 @@
 // control(_:textView:doCommandBy:) 处理，点一行等于高亮它再回车。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 @MainActor
 public final class MoveMenuController: NSViewController, NSTextFieldDelegate, AnchoredPanelContent {

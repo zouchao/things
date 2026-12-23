@@ -8,7 +8,7 @@
 // 输入框一直持有焦点：↑↓ 回车 Esc 经 control(_:textView:doCommandBy:) 处理（和移动菜单一样）。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 /// 面板的行：按输入过滤的标签（带勾选状态）和「新建标签」。纯 Swift。
 public struct TagPickerModel: Equatable, Sendable {

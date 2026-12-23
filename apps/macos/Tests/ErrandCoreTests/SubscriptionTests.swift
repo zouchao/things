@@ -2,11 +2,11 @@
 
 import Foundation
 import XCTest
-@testable import DaybookCore
+@testable import ErrandCore
 
 final class SubscriptionTests: XCTestCase {
     func testUnsubscribedListenerStopsHearingChanges() throws {
-        let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let kept = Counter()
         let dropped = Counter()
         _ = core.subscribe(listener: kept)

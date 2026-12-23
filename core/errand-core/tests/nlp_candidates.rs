@@ -2,7 +2,7 @@
 //! 整段输入给出一组候选，界面按顺序列成建议行；纯函数，"今天"由调用方注入。
 //! D = 2026-12-18 是星期五。
 
-use daybook_core::nlp_date::{
+use errand_core::nlp_date::{
     self, CandidateLabel, CandidateMode, DateCandidate, OffsetUnit, ParsedWhen,
 };
 

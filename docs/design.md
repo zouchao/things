@@ -1,4 +1,4 @@
-# Daybook 技术设计（macOS + Windows）
+# Errand 技术设计（macOS + Windows）
 
 > 架构决策：Rust 共享核心 + 各平台原生界面（macOS：SwiftUI + AppKit；Windows：WinUI 3）。2026-12-18 确定。
 
@@ -39,7 +39,7 @@
 │ Repository（rusqlite）                                                    │
 └───────────────┬───────────────────────────────────────────────────────────┘
                 ▼
-         daybook.db（WAL）+ backups/
+         errand.db（WAL）+ backups/
 ```
 
 要点：
@@ -243,9 +243,9 @@ ORDER BY CASE WHEN i.evening=1 AND i.start_date=:today THEN 1 ELSE 0 END,
 - 设置或修改 `reminder_time` 后，核心的 ReminderPlanner 算出需要新增和取消的预约，界面层的平台代码把它们**预约**给操作系统（应用退出也能触发），并记录系统通知 ID 以便取消：
   - macOS：`UNUserNotificationCenter` + `UNCalendarNotificationTrigger`
   - Windows：`ToastNotificationManager` + `ScheduledToastNotification`（需注册 AUMID，MSI 安装时写入开始菜单快捷方式）
-- 点击入口用 `UNUserNotificationCenterDelegate.didReceive`；代理必须在 `applicationWillFinishLaunching` 之前设置，否则冷启动时这次点击会丢。userInfo 同时带 `daybook://show?id=`，与 §9.1 外部入口共用解析。
+- 点击入口用 `UNUserNotificationCenterDelegate.didReceive`；代理必须在 `applicationWillFinishLaunching` 之前设置，否则冷启动时这次点击会丢。userInfo 同时带 `errand://show?id=`，与 §9.1 外部入口共用解析。
 - 权限：`notDetermined` 时的请求可能无限期挂起，界面显示「等待授权」；`denied` 时显示未覆盖并引导去系统设置。触发分量用不带时区的本地墙钟 `DateComponents`，时区变化由对账重算。
-- 点击通知通过 `daybook://show?id=<uuid>` 定位；预测期次用规则和原始期次定位，先按键落实副本。
+- 点击通知通过 `errand://show?id=<uuid>` 定位；预测期次用规则和原始期次定位，先按键落实副本。
 - 期望集合包括开放任务与未来重复期次，使用稳定实体/期次键。按最近时间填充平台实测容量，不按固定 14 天截断；与系统实际预约做差，取消失效项、补缺、更新变更。写入、撤销、权限变化、启动、跨日、唤醒、时区变化和恢复后均对账，失败可重试。只承诺系统已接受的预约；显示未覆盖数量与最早未覆盖时间，长期不启动无法补位。
 - 按本地墙钟时间重算；夏令时缺失时刻顺延至首个有效分钟，重叠只触发第一次。已错过项汇总提示，不重复轰炸。M0 记录各平台版本、权限、容量和退出后的实际结果。
 
@@ -271,7 +271,7 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 
 ### 4.10 多窗口（M2 交付窗口本身；跨窗口拖动、恢复窗口布局仍是 V1.1）
 - 所有窗口在同一个进程里，各自订阅核心的变更回调（§2 第 1 点），所以不需要窗口之间直接通信。
-- 跨窗口拖动：拖动开始时把任务 ID 写进系统拖放数据（macOS `NSPasteboard` 自定义类型 `app.daybook.ids`，Windows `DataPackage` 自定义格式），放下的窗口调用 `move` 命令。
+- 跨窗口拖动：拖动开始时把任务 ID 写进系统拖放数据（macOS `NSPasteboard` 自定义类型 `app.errand.ids`，Windows `DataPackage` 自定义格式），放下的窗口调用 `move` 命令。
 - 窗口布局（打开的列表、位置、大小）存到 `window_state` 表，重启时恢复。
 
 ### 4.11 备注 Markdown（V1.1）
@@ -292,7 +292,7 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 | 菜单栏 / 托盘 | `NSStatusItem`（可选） | 托盘图标（关闭窗口 = 最小化到托盘，可配置） |
 | 签名 | Developer ID + notarytool + stapler | Authenticode（EV 或 Azure Trusted Signing），MSI |
 | 更新 | Sparkle 2（EdDSA 签名） | 校验发布清单和 MSI 签名后升级，失败回滚 |
-| 数据位置 | `~/Library/Application Support/Daybook/` | `%APPDATA%\Daybook\` |
+| 数据位置 | `~/Library/Application Support/Errand/` | `%APPDATA%\Errand\` |
 
 ## 6. 仓库结构
 
@@ -300,16 +300,16 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 
 ```text
 core/                    Rust 工作区
-  daybook-core/          领域模型、CommandBus、ViewQuery、RepeatEngine、NlpDate……
-  daybook-ffi/           UniFFI 导出层，只做类型转换，不放业务逻辑
-  daybook-cli/           命令行工具（§9.1），与应用共用核心
+  errand-core/          领域模型、CommandBus、ViewQuery、RepeatEngine、NlpDate……
+  errand-ffi/           UniFFI 导出层，只做类型转换，不放业务逻辑
+  errand-cli/           命令行工具（§9.1），与应用共用核心
 apps/
   macos/                 Swift 包（Package.swift）；正式发布时再生成 Xcode 工程
-    Sources/DaybookCore/      UniFFI 生成的 Swift 绑定（符号链接到 Generated/）
-    Sources/DaybookList/      基于 NSTableView 的任务列表
-    Sources/DaybookPlatform/  快速添加面板、全局快捷键、通知预约
+    Sources/ErrandCore/      UniFFI 生成的 Swift 绑定（符号链接到 Generated/）
+    Sources/ErrandList/      基于 NSTableView 的任务列表
+    Sources/ErrandPlatform/  快速添加面板、全局快捷键、通知预约
     Generated/                XCFramework 与生成的 Swift 代码（构建时生成，不提交）
-  windows/               Daybook.Core（C# 绑定）、BindingSmoke、xUnit 测试；WinUI 3 解决方案在有 Windows 机器后加入
+  windows/               Errand.Core（C# 绑定）、BindingSmoke、xUnit 测试；WinUI 3 解决方案在有 Windows 机器后加入
 docs/
 scripts/                 构建核心、生成绑定、打包
 ```
@@ -329,7 +329,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 2. **属性测试**（proptest）：不超过 50 组随机可撤销命令 → 撤销全部 → 业务投影还原（不比较版本和索引）；另测超限淘汰、撤销后分叉。
 3. **绑定测试**：Swift（XCTest）与 C#（xUnit，`scripts/csharp-binding-smoke.sh`）都重放 `core/fixtures/contract/*.json`，和 Rust 的契约测试读同一批文件，确保类型转换、错误码和回调一致。
 4. **界面测试**：macOS 用 XCUITest，Windows 用 WinAppDriver（或 Appium），各跑冒烟用例。
-5. **性能基准**：固定硬件/系统标识、Release、1 万任务和 50 项目多语言种子，冷热分测；记录 p50/p95，按 p95 验收。Quick Find 从输入提交到结果绘制 <50ms，继续搜索 <150ms。核心查询基准：`cargo test --release -p daybook-core --test search_bench -- --ignored --nocapture`，种子号 20261218。
+5. **性能基准**：固定硬件/系统标识、Release、1 万任务和 50 项目多语言种子，冷热分测；记录 p50/p95，按 p95 验收。Quick Find 从输入提交到结果绘制 <50ms，继续搜索 <150ms。核心查询基准：`cargo test --release -p errand-core --test search_bench -- --ignored --nocapture`，种子号 20261218。
 
 ## 8. 需求映射
 
@@ -360,8 +360,8 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 
 ```text
                  ┌──────── 外部入口（V1） ────────┐
- 脚本/自动化 ──▶ │ daybook:// URL scheme          │
- n8n/Shortcuts ─▶│ daybook CLI（本地 socket）     │──┐
+ 脚本/自动化 ──▶ │ errand:// URL scheme          │
+ n8n/Shortcuts ─▶│ errand CLI（本地 socket）     │──┐
                  └────────────────────────────────┘  │
                  ┌──────── 连接器（V1.1） ────────┐  ▼
  Jira REST  ◀──▶ │ TaskSource: JiraSource         │─▶ CommandBus（与 UI 同一套命令、撤销、事件）
@@ -375,9 +375,9 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 ### 9.1 外部入口（V1，T25）
 | 入口 | 示例 |
 |---|---|
-| URL scheme | `daybook://add?title=写周报&when=friday&deadline=2027-01-08&list=工作&tags=写作` |
-|  | `daybook://show?id=<uuid>` / `daybook://show?view=today` |
-| CLI | `daybook add "写周报" --when fri --list 工作`、`daybook list today --json` |
+| URL scheme | `errand://add?title=写周报&when=friday&deadline=2027-01-08&list=工作&tags=写作` |
+|  | `errand://show?id=<uuid>` / `errand://show?view=today` |
+| CLI | `errand add "写周报" --when fri --list 工作`、`errand list today --json` |
 
 - CLI 通过本地 Unix socket / Windows 命名管道连接应用；未运行时启动同一写入宿主，握手失败返回错误，不另开写者。
 - 所有入口最终调用 CommandBus，因此拥有撤销与变更广播。
@@ -415,7 +415,7 @@ struct RemoteTask { external_id, url, title, notes, deadline: Option<NaiveDate>,
 ### 9.4 系统集成（V2，T31）
 | 能力 | macOS | Windows |
 |---|---|---|
-| 邮件转任务 | 邮件 App 共享扩展，或转发到本地 IMAP 规则目录 | Outlook 加载项（Office JS），调用 `daybook://add` |
+| 邮件转任务 | 邮件 App 共享扩展，或转发到本地 IMAP 规则目录 | Outlook 加载项（Office JS），调用 `errand://add` |
 | 桌面小组件 | WidgetKit（今天视图只读加完成按钮） | Windows 小组件面板（Adaptive Cards） |
 | 系统搜索 | Core Spotlight 索引任务标题和备注 | Windows Search 协议处理器 |
 

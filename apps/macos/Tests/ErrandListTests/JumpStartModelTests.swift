@@ -3,8 +3,8 @@
 // 键盘：↑↓ 在 今天 → 今晚 → 日历 → 某天 → 添加提醒 → 清除 之间走，日历里 ←→ 按天、↑↓ 按周，←→ 能跨月。
 
 import XCTest
-import DaybookStore
-@testable import DaybookList
+import ErrandStore
+@testable import ErrandList
 
 final class JumpStartModelTests: XCTestCase {
     /// 2026-12-18 是星期五。

@@ -2,11 +2,11 @@
 // → AppCommandHandler → TaskListController.perform。和应用里一样，没有列表自己的 keyDown 兜底。
 
 import AppKit
-import DaybookApp
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookStore
+import ErrandApp
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
 
 @MainActor
 final class KeyRouting: AppWindowActions {

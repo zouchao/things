@@ -5,11 +5,11 @@
 // 这里走真实窗口、发真实的鼠标事件（拖动是 AppKit 自己的跟踪循环，直接调方法测不出来）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ChecklistInteractionTests: XCTestCase {

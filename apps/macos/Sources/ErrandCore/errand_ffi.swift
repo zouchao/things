@@ -1,1 +1,1 @@
-../../Generated/Swift/daybook_ffi.swift
+../../Generated/Swift/errand_ffi.swift

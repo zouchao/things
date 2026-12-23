@@ -1,9 +1,9 @@
 // C2 的数据源入口：快速添加（自然语言）、Jump Start 输入框、多行粘贴（一次撤销）、日期预览、
-// `daybook://` 与 CLI socket。规则都在核心，这里验证 Swift 侧的转换和变更投递。
+// `errand://` 与 CLI socket。规则都在核心，这里验证 Swift 侧的转换和变更投递。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class CoreTaskStoreEntryTests: XCTestCase {
@@ -74,17 +74,17 @@ final class CoreTaskStoreEntryTests: XCTestCase {
     func testURLsNeedTheSettingAndReturnWhatToShow() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         XCTAssertFalse(try store.externalAddAllowed())
-        XCTAssertThrowsError(try store.openURL("daybook://add?title=x")) {
+        XCTAssertThrowsError(try store.openURL("errand://add?title=x")) {
             XCTAssertEqual(($0 as? StoreError)?.code, "external_add_disabled")
         }
         try store.setExternalAddAllowed(true)
-        guard case .created(let id) = try store.openURL("daybook://add?title=%E5%86%99&when=tom") else {
+        guard case .created(let id) = try store.openURL("errand://add?title=%E5%86%99&when=tom") else {
             return XCTFail("expected created")
         }
         XCTAssertEqual(try store.task(id).title, "写")
-        XCTAssertEqual(try store.openURL("daybook://show?id=\(id)"), .showItem(id))
-        XCTAssertEqual(try store.openURL("daybook://show?view=today"), .showView(.today))
-        XCTAssertThrowsError(try store.openURL("daybook://show?view=nowhere")) {
+        XCTAssertEqual(try store.openURL("errand://show?id=\(id)"), .showItem(id))
+        XCTAssertEqual(try store.openURL("errand://show?view=today"), .showView(.today))
+        XCTAssertThrowsError(try store.openURL("errand://show?view=nowhere")) {
             XCTAssertEqual(($0 as? StoreError)?.code, "invalid_argument")
         }
     }
@@ -96,7 +96,7 @@ final class CoreTaskStoreEntryTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("db-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let socket = dir.appendingPathComponent("daybook.sock")
+        let socket = dir.appendingPathComponent("errand.sock")
         let server = try store.startIPC(socket: socket)
         defer { server.stop() }
 
@@ -105,7 +105,7 @@ final class CoreTaskStoreEntryTests: XCTestCase {
             XCTAssertTrue(Thread.isMainThread)
             if change.views.contains(.inbox) { delivered.fulfill() }
         }
-        let reply = try CLIClientForTesting.send(socket: socket.path, line: "daybook://add?title=cli")
+        let reply = try CLIClientForTesting.send(socket: socket.path, line: "errand://add?title=cli")
         XCTAssertTrue(reply.contains("\"kind\":\"created\""), reply)
         wait(for: [delivered], timeout: 5)
         XCTAssertEqual(try store.query(.inbox).rows.map(\.title), ["cli"])
@@ -116,7 +116,7 @@ final class CoreTaskStoreEntryTests: XCTestCase {
     }
 }
 
-/// 最小的 socket 客户端（测试用）：和 `daybook` 命令行一样发一行、读一行。
+/// 最小的 socket 客户端（测试用）：和 `errand` 命令行一样发一行、读一行。
 enum CLIClientForTesting {
     static func send(socket: String, line: String) throws -> String {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)

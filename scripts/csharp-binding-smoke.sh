@@ -3,7 +3,7 @@
 #
 #   scripts/csharp-binding-smoke.sh
 #
-# 1. cargo build 核心动态库 libdaybook_ffi
+# 1. cargo build 核心动态库 liberrand_ffi
 # 2. 用 uniffi-bindgen-cs 生成 C# 绑定到 apps/windows/Generated/（不提交）
 #    生成器按版本装在 apps/windows/.tools/（项目内，不全局安装）
 # 3. 跑控制台冒烟 BindingSmoke，再 dotnet test 跑契约重放、错误、回调、释放
@@ -18,8 +18,8 @@ done
 CORE="$ROOT/core"
 WIN="$ROOT/apps/windows"
 LIB="$CORE/target/debug"
-# 生成器的 uniffi 版本必须和 core/daybook-ffi 的 uniffi 同属 0.31.x（同一套 FFI 契约），
-# 升级 daybook-ffi 的 uniffi 时要一起换成对应的 uniffi-bindgen-cs 标签。
+# 生成器的 uniffi 版本必须和 core/errand-ffi 的 uniffi 同属 0.31.x（同一套 FFI 契约），
+# 升级 errand-ffi 的 uniffi 时要一起换成对应的 uniffi-bindgen-cs 标签。
 BINDGEN_CS_TAG="v0.11.1+v0.31.0"
 TOOLS="$WIN/.tools"
 BINDGEN_CS="$TOOLS/bin/uniffi-bindgen-cs"
@@ -30,12 +30,12 @@ if [[ ! -x "$BINDGEN_CS" ]] || [[ "$("$BINDGEN_CS" --version)" != *"${BINDGEN_CS
     --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$BINDGEN_CS_TAG" uniffi-bindgen-cs
 fi
 
-echo "==> cargo build -p daybook-ffi"
-(cd "$CORE" && cargo build -q -p daybook-ffi)
+echo "==> cargo build -p errand-ffi"
+(cd "$CORE" && cargo build -q -p errand-ffi)
 
 case "$(uname -s)" in
-  Darwin) DYLIB="$LIB/libdaybook_ffi.dylib" ;;
-  *) DYLIB="$LIB/libdaybook_ffi.so" ;;
+  Darwin) DYLIB="$LIB/liberrand_ffi.dylib" ;;
+  *) DYLIB="$LIB/liberrand_ffi.so" ;;
 esac
 
 echo "==> generating C# bindings"
@@ -45,12 +45,12 @@ mkdir -p "$WIN/Generated"
 # CSharpier 没装时只打一条格式化警告，不影响生成结果
 (cd "$CORE" && "$BINDGEN_CS" --library "$DYLIB" --config "$WIN/uniffi.toml" \
   --out-dir "$WIN/Generated" 2>&1 | grep -v CSharpier || true)
-test -s "$WIN/Generated/daybook_ffi.cs"
+test -s "$WIN/Generated/errand_ffi.cs"
 
 cd "$WIN"
 echo "==> dotnet run BindingSmoke"
-dotnet run --project BindingSmoke -p:DaybookNativeDir="$LIB/"
+dotnet run --project BindingSmoke -p:ErrandNativeDir="$LIB/"
 
 echo "==> dotnet test"
-dotnet test Daybook.Core.Tests -p:DaybookNativeDir="$LIB/" \
+dotnet test Errand.Core.Tests -p:ErrandNativeDir="$LIB/" \
   --logger "console;verbosity=normal"

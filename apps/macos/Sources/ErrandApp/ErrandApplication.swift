@@ -4,10 +4,10 @@
 // 2. 装主菜单（B4 的 CommandMenuBuilder）和按键监视器，FocusContext 由主窗口填写；
 // 3. DayClock：Launch（补归档、每日快照）、每分钟 Tick、唤醒、时区变化；
 // 4. 显示主窗口，但不激活应用、不抢前台。
-// 启动日志写到 stderr（`daybook:` 前缀），开发包验证和人工排查都看它。
+// 启动日志写到 stderr（`errand:` 前缀），开发包验证和人工排查都看它。
 //
 // C5 常驻（requirements §2.3a）：关掉主窗口只是隐藏它，控制器、数据源、DayClock、提醒、CLI socket 和全局
-// 快捷键都留着；Dock 图标、菜单栏图标、第二个实例、`daybook show` 都把它重新显示出来。⌘Q 才退出，
+// 快捷键都留着；Dock 图标、菜单栏图标、第二个实例、`errand show` 都把它重新显示出来。⌘Q 才退出，
 // 退出时先停提醒和入口，最后关库。
 //
 // M2 多窗口（Things 的 New Window）：⌃⌘N、窗口右上角的按钮和各处「在新窗口打开」再开完整的主窗口，
@@ -15,12 +15,12 @@
 // 它关了就是别的还开着的窗口，最后是第一个窗口。第一个窗口照旧关了只隐藏；多开的窗口关了就释放。
 
 import AppKit
-import DaybookCommands
-import DaybookCore
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCore
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 
 /// 会碰到系统的部分：测试换成替身（不碰真的菜单栏、登录项、通知中心、全局快捷键，不激活、不退出进程）。
 @MainActor
@@ -40,7 +40,7 @@ public struct AppServices {
 }
 
 @MainActor
-public final class DaybookApplication: NSObject, NSApplicationDelegate {
+public final class ErrandApplication: NSObject, NSApplicationDelegate {
     public let paths: AppPaths
     public let localizer: Localizer
     public var services: AppServices
@@ -56,7 +56,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     private var dayClock: DayClockDriver?
     private var settings: SettingsWindowController?
     private var help: ShortcutHelpWindowController?
-    /// C2：全局快速添加、`daybook://`、CLI 的本地 socket。
+    /// C2：全局快速添加、`errand://`、CLI 的本地 socket。
     public private(set) var quickAdd: QuickAddCoordinator?
     private var urls: URLHandler?
     private var ipc: IPCServerHandle?
@@ -91,10 +91,10 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     }
 
     public static func log(_ message: String) {
-        FileHandle.standardError.write(Data("daybook: \(message)\n".utf8))
+        FileHandle.standardError.write(Data("errand: \(message)\n".utf8))
     }
 
-    var socket: URL { paths.directory.appendingPathComponent("daybook.sock") }
+    var socket: URL { paths.directory.appendingPathComponent("errand.sock") }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         if isSecondInstance {
@@ -129,7 +129,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             Self.log("library lock unavailable: \(error)")
         }
         if isSecondInstance {
-            Self.log("another Daybook is using \(paths.directory.path) (pid \(LibraryLock.holder(in: paths.directory).map(String.init) ?? "?"))")
+            Self.log("another Errand is using \(paths.directory.path) (pid \(LibraryLock.holder(in: paths.directory).map(String.init) ?? "?"))")
             return
         }
         // 冒烟测试不碰通知中心：不装代理、不读权限、不弹授权请求。
@@ -144,7 +144,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     /// 带着的链接也转过去；然后退出，不打开库。socket 一直连不上时按 pid 激活那个进程。
     private func handOffToTheRunningInstance() {
         let path = socket.path
-        let requests = pendingURLs.isEmpty ? ["daybook://show?view=today"] : pendingURLs
+        let requests = pendingURLs.isEmpty ? ["errand://show?view=today"] : pendingURLs
         pendingURLs = []
         var delivered = false
         for attempt in 0..<20 {
@@ -199,7 +199,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         // 冒烟测试和正式应用共用 bundle ID 和偏好：测试时不记忆窗口尺寸，免得把测试的尺寸留给用户。
         let main = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher,
                                         defaults: services.defaults,
-                                        frameAutosaveName: remembersWindowState ? "DaybookMain" : nil)
+                                        frameAutosaveName: remembersWindowState ? "ErrandMain" : nil)
         self.main = main
         windows = [main]
         lastKey = main
@@ -224,7 +224,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
-                .buildMainMenu(appName: "Daybook", router: router)
+                .buildMainMenu(appName: "Errand", router: router)
             keyMonitor = router.installKeyMonitor()
         }
 
@@ -292,7 +292,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         window.onClose = { [weak self] window in self?.windows.removeAll { $0 === window } }
     }
 
-    /// 快速添加面板与全局快捷键、`daybook://`、CLI socket（C2）。
+    /// 快速添加面板与全局快捷键、`errand://`、CLI socket（C2）。
     private func startEntryPoints(store: CoreTaskStore) {
         let quickAdd = QuickAddCoordinator(store: store, localizer: localizer, defaults: services.defaults,
                                            registrar: services.hotKeys)
@@ -307,8 +307,8 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         for url in pendingURLs { urls.open(url) }
         pendingURLs = []
 
-        // CLI 连这个 socket；另一个 Daybook 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
-        // 经 socket 来的请求（`daybook show`、第二个实例）在这里显示并激活主窗口（C5）。
+        // CLI 连这个 socket；另一个 Errand 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
+        // 经 socket 来的请求（`errand show`、第二个实例）在这里显示并激活主窗口（C5）。
         do {
             ipc = try store.startIPC(socket: socket) { [weak self] outcome in self?.revealFromSocket(outcome) }
             Self.log("cli socket \(socket.path)")
@@ -330,7 +330,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// 系统交来的 `daybook://` 链接（kAEGetURL）：在活动窗口里打开。
+    /// 系统交来的 `errand://` 链接（kAEGetURL）：在活动窗口里打开。
     public func openURL(_ url: String) {
         if let urls { urls.open(url) } else { pendingURLs.append(url) }
     }
@@ -400,7 +400,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     public var isDayClockRunning: Bool { dayClock?.isRunning ?? false }
     public var isServingCLI: Bool { ipc != nil }
 
-    /// 首次启用：用户切到 Daybook 时提示录制全局快捷键，可跳过（ui-design §7）。启动时不弹，免得抢前台。
+    /// 首次启用：用户切到 Errand 时提示录制全局快捷键，可跳过（ui-design §7）。启动时不弹，免得抢前台。
     public func applicationDidBecomeActive(_ notification: Notification) {
         guard let quickAdd, quickAdd.binding.shouldOfferFirstRecording, let window = activeWindow?.window, window.isVisible else { return }
         let alert = NSAlert()

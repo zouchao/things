@@ -7,7 +7,7 @@
 // 颜色来自 Theme；下拉列表和 Things 一样，浅色、深色外观下都是深色。
 
 import AppKit
-import DaybookStore
+import ErrandStore
 
 /// 下拉列表里的行和高亮。
 struct TagSuggestions: Equatable {

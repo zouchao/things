@@ -6,11 +6,11 @@
 //   读不到（没有权限）时面板照常打开、为空，底部一行说明。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
 
 @MainActor
 public final class QuickAddCoordinator {
@@ -58,7 +58,7 @@ public final class QuickAddCoordinator {
     public func start() {
         binding.activate()
         if !autofillBinding.activate(), let combo = autofillBinding.combo {
-            DaybookApplication.log("autofill hotkey \(combo.display) unavailable")
+            ErrandApplication.log("autofill hotkey \(combo.display) unavailable")
         }
         _ = panel
     }
@@ -198,7 +198,7 @@ public final class QuickAddCoordinator {
             create: { [weak self] in try self?.create($0) },
             preview: { [weak self] in self?.preview($0, $1) },
             texts: texts,
-            onLatency: { DaybookApplication.log(String(format: "quick add focus %.1fms painted %.1fms",
+            onLatency: { ErrandApplication.log(String(format: "quick add focus %.1fms painted %.1fms",
                                                        $0.focus * 1000, $0.painted * 1000)) })
         panel.onChooseDestination = { [weak self] in self?.chooseDestination(from: $0) }
         panel.setDestination(title: l["view.inbox"], spoken: "\(l["move.quick_entry_button"]): \(l["view.inbox"])")

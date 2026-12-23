@@ -9,13 +9,13 @@
 //   多开的窗口（releasesOnClose）关了就退订数据源、释放自己。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookPlatform
-import DaybookQuickFind
-import DaybookSidebar
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandQuickFind
+import ErrandSidebar
+import ErrandStore
 
 @MainActor
 public final class MainWindowController: NSWindowController, NSWindowDelegate, AppWindowActions {
@@ -63,7 +63,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// `frameAutosaveName` 为 nil 时不记忆窗口尺寸和侧边栏状态：冒烟测试用它。
     /// 冒烟测试和正式应用共用 bundle ID，也就共用偏好；记下测试时的尺寸会留给用户。
     public init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher, defaults: UserDefaults = .standard,
-                frameAutosaveName: String? = "DaybookMain", releasesOnClose: Bool = false) {
+                frameAutosaveName: String? = "ErrandMain", releasesOnClose: Bool = false) {
         self.store = store
         self.localizer = localizer
         self.dispatcher = dispatcher
@@ -74,10 +74,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         reminderBanner = ReminderBanner(localizer: localizer)
         sidebar = SidebarController(store: store, defaults: defaults)
         list = TaskListController(store: store, view: .today)
-        let window = DaybookWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
+        let window = ErrandWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
                                    styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                                    backing: .buffered, defer: false)
-        window.title = "Daybook"
+        window.title = "Errand"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 560, height: 420) // ui-design §3
@@ -309,10 +309,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     public func openInNewWindow(_ view: ViewID) { _ = onNewWindow?(view) }
 
-    /// 备注里的链接（M2）：`daybook://` 在 Daybook 里打开，按着 ⌘ 时在新窗口（Things 的 Things URL 一样）；
+    /// 备注里的链接（M2）：`errand://` 在 Errand 里打开，按着 ⌘ 时在新窗口（Things 的 Things URL 一样）；
     /// 别的链接返回 false，照旧交给默认程序。
     public func openLink(_ url: URL, modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard url.scheme?.lowercased() == "daybook" else { return false }
+        guard url.scheme?.lowercased() == "errand" else { return false }
         let target = modifiers.contains(.command) ? onNewWindow?(.today) : self
         do {
             switch try store.openURL(url.absoluteString) {
@@ -903,7 +903,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let code = (error as? StoreError)?.code ?? "unknown"
         // 空白新建没有入库不是错误（UX01）。
         guard code != "unchanged" else { return }
-        NSLog("daybook: %@ (%@)", String(describing: error), code)
+        NSLog("errand: %@ (%@)", String(describing: error), code)
         let key = "error.\(code)"
         let text = localizer[key] == key ? localizer["error.unknown"] : localizer[key]
         if code == "nothing_to_undo" || code == "nothing_to_redo" {
@@ -1007,7 +1007,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     var confirmDeleteOverride: ((Int, Int) -> Bool)?
     var confirmCloseOverride: ((Int) -> RemainingChoice??)?
 
-    /// 在所属列表里选中一个任务（快速查找、`daybook://show?id=`、外部新建之后）。
+    /// 在所属列表里选中一个任务（快速查找、`errand://show?id=`、外部新建之后）。
     public func reveal(_ id: TaskID) { handlerReveal(id) }
 
     private func handlerReveal(_ id: TaskID) {
@@ -1091,7 +1091,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 }
 
 /// 第一响应者变化时通知窗口控制器。
-final class DaybookWindow: NSWindow {
+final class ErrandWindow: NSWindow {
     var onFirstResponderChange: ((NSResponder?) -> Void)?
 
     override func makeFirstResponder(_ responder: NSResponder?) -> Bool {

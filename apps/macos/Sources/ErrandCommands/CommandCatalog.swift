@@ -61,7 +61,7 @@ public struct CommandCatalog: Sendable {
         guard let url = Bundle.module.url(forResource: "catalog", withExtension: "json", subdirectory: "Catalog"),
               let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(File.self, from: data)
-        else { fatalError("Catalog/catalog.json missing from the DaybookCommands bundle") }
+        else { fatalError("Catalog/catalog.json missing from the ErrandCommands bundle") }
         return CommandCatalog(currentMilestone: file.currentMilestone, commands: file.commands)
     }()
 

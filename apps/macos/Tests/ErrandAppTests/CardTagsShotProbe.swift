@@ -1,19 +1,19 @@
-// 截图探针（不是测试）：设置 DAYBOOK_CARDTAGS_SHOTS=<目录> 才跑。H1：展开一张打了「家」「跑腿」、有截止日的卡片，
+// 截图探针（不是测试）：设置 ERRAND_CARDTAGS_SHOTS=<目录> 才跑。H1：展开一张打了「家」「跑腿」、有截止日的卡片，
 // 标签胶囊一行在日期行上面，右下角没有标签图标。浅色、深色各一张，用 cacheDisplay 画窗口内容（锁屏时也画得出来），平时跳过。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class CardTagsShotProbe: XCTestCase {
     func testCaptureACardWithTags() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_CARDTAGS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_CARDTAGS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_CARDTAGS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_CARDTAGS_SHOTS=<dir>")
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         _ = try store.create(title: "读苏轼传", notes: "", in: .today, after: nil)
         let a = try store.create(title: "买菜", notes: "鸡蛋、西红柿、牛奶", in: .today, after: nil)
@@ -38,7 +38,7 @@ final class CardTagsShotProbe: XCTestCase {
             view.layoutSubtreeIfNeeded()
             let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: rep)
-            let out = "\(dir)/daybook-card-tags-\(name).png"
+            let out = "\(dir)/errand-card-tags-\(name).png"
             try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: out))
             window.close()
         }

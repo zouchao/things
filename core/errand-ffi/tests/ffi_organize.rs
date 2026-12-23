@@ -1,29 +1,29 @@
 //! C3 导出的组织与搜索接口：从绑定层的视角跑清单、标签、分组标题、关闭项目、清空垃圾箱、
-//! 列表页筛选和搜索高亮。业务规则由 daybook-core 的 organize / search_organize 测试负责。
+//! 列表页筛选和搜索高亮。业务规则由 errand-core 的 organize / search_organize 测试负责。
 
 use std::sync::Arc;
 
-use daybook_ffi::{
-    checklist_lines_from_paste, command_id, highlight_ranges, DaybookCore, FfiCommand, FfiError,
+use errand_ffi::{
+    checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand, FfiError,
     FfiTextRange,
 };
 
-fn core() -> Arc<DaybookCore> {
-    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
-fn run(core: &DaybookCore, command: FfiCommand) -> Option<String> {
+fn run(core: &ErrandCore, command: FfiCommand) -> Option<String> {
     core.execute(command, vec![]).unwrap().created_id
 }
 
-fn code(result: Result<daybook_ffi::FfiOutcome, FfiError>) -> String {
+fn code(result: Result<errand_ffi::FfiOutcome, FfiError>) -> String {
     match result {
         Err(FfiError::Failed { code, .. }) => code,
         Ok(_) => "ok".into(),
     }
 }
 
-fn todo(core: &DaybookCore, title: &str, target: &str) -> String {
+fn todo(core: &ErrandCore, title: &str, target: &str) -> String {
     run(
         core,
         FfiCommand::Create {

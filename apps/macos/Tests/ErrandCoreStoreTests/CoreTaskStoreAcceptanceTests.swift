@@ -1,4 +1,4 @@
-// B3 交给 B5 的 27 个验收用例（原 DaybookStoreTests/MockTaskStoreTests.swift），改为对真实核心运行。
+// B3 交给 B5 的 27 个验收用例（原 ErrandStoreTests/MockTaskStoreTests.swift），改为对真实核心运行。
 // 断言与原文件逐条相同；模拟端独有的辅助方法换成了核心调用（见 B5-REPORT §4）：
 // - addProject / addArea → CoreTaskStore.createProject / createArea（project.create / area.create）
 // - task(_:) → CoreTaskStore.task(_:)（核心 item）
@@ -8,8 +8,8 @@
 // - MockTaskStore(logMode:) → setLogMode
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class CoreTaskStoreAcceptanceTests: XCTestCase {

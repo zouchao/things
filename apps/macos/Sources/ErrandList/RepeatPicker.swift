@@ -7,7 +7,7 @@
 // - 「添加截止日期」+「提前 N 天」：重复日是截止日，提前这么多天出现；只用于固定日程。
 // 预览的日期由核心算（CoreTaskStore.repeatPreview，与实际生成同一个纯函数），这里只排版。
 
-import DaybookStore
+import ErrandStore
 import Foundation
 
 /// 任务行的重复样式（§5.1）。

@@ -1,8 +1,8 @@
 // C4 的数据源入口（追加在 CoreTaskStore 上）：提醒命令、落实期次、提醒对账的规划。
 // 规则全在核心的 ReminderPlanner（design.md §4.6），这里只做类型转换。
 
-import DaybookCore
-import DaybookStore
+import ErrandCore
+import ErrandStore
 import Foundation
 
 extension CoreTaskStore: RepeatReading {}

@@ -4,11 +4,11 @@
 // - 计划：没有（已经按天分组）；收件箱、今天、某天也没有。今天 / 今晚的项照旧是 ⭐ / 🌙。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class DateChipRowTests: XCTestCase {

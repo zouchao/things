@@ -1,16 +1,16 @@
-// 截图探针（不是测试）：设置 DAYBOOK_AREAS_SHOTS=<目录> 才跑。K4：
+// 截图探针（不是测试）：设置 ERRAND_AREAS_SHOTS=<目录> 才跑。K4：
 // 1. 分组的今天（today-grouped-ios.jpg）：不属于列表的任务在最前面，每个领域、项目一个标题（立方体 / 饼 + 粗体名字 + ›、下面一条线）；
 //    领域是绿色立方体、项目是蓝色的真实进度饼（K3 的内容区颜色）；
 // 2. 打了标签的领域：标题旁灰色的标签名，今天按这个继承来的标签筛选。
 // 浅色、深色各一张。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class AreasShotProbe: XCTestCase {
@@ -22,8 +22,8 @@ final class AreasShotProbe: XCTestCase {
     }
 
     func testCaptureAreas() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_AREAS_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_AREAS_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_AREAS_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_AREAS_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         let today = LocalDay(year: 2026, month: 12, day: 22)
         let store = try CoreTaskStore.inMemory(today: today)
@@ -59,16 +59,16 @@ final class AreasShotProbe: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.8))
             let frame = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
             try XCTUnwrap(image(of: frame).representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-areas-1-today-grouped-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-areas-1-today-grouped-\(name).png"))
             main.show(.area(club))
             RunLoop.main.run(until: Date().addingTimeInterval(0.4))
             try XCTUnwrap(image(of: frame).representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-areas-2-area-tags-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-areas-2-area-tags-\(name).png"))
             main.show(.today)
             main.list.setTagFilter(tag)
             RunLoop.main.run(until: Date().addingTimeInterval(0.4))
             try XCTUnwrap(image(of: frame).representation(using: .png, properties: [:]))
-                .write(to: URL(fileURLWithPath: "\(dir)/daybook-areas-3-today-filtered-\(name).png"))
+                .write(to: URL(fileURLWithPath: "\(dir)/errand-areas-3-today-filtered-\(name).png"))
             window.close()
         }
     }

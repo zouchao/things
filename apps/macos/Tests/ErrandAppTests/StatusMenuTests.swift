@@ -1,14 +1,14 @@
-// C5 · 菜单栏图标的菜单（requirements §2.3a、design.md §5 NSStatusItem）：快速添加、打开 Daybook、
+// C5 · 菜单栏图标的菜单（requirements §2.3a、design.md §5 NSStatusItem）：快速添加、打开 Errand、
 // 今天 N 项未完成（跟着数据源的变更通知刷新，不轮询）、有未交给系统的提醒时多一行、偏好设置、退出。
 // 设置里的「开机时启动」走 LoginItemControlling；测试里是替身，从不碰 SMAppService。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class StatusMenuTests: XCTestCase {
@@ -39,18 +39,18 @@ final class StatusMenuTests: XCTestCase {
         XCTAssertEqual(c.menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { $0.identifier?.rawValue ?? "" },
                        ["status.quick_add", "status.open", "status.today", "status.settings", "status.quit"])
         XCTAssertEqual(try item(c, "status.quick_add").title, "快速添加")
-        XCTAssertEqual(try item(c, "status.open").title, "打开 Daybook")
+        XCTAssertEqual(try item(c, "status.open").title, "打开 Errand")
         XCTAssertEqual(try item(c, "status.settings").title, "偏好设置…")
-        XCTAssertEqual(try item(c, "status.quit").title, "退出 Daybook")
+        XCTAssertEqual(try item(c, "status.quit").title, "退出 Errand")
         XCTAssertFalse(try item(c, "status.today").isEnabled, "the count is information, not a command")
     }
 
     func testEnglishStrings() throws {
         let c = menu(try CoreTaskStore.inMemory(today: d), language: "en")
         XCTAssertEqual(try item(c, "status.quick_add").title, "Quick Entry")
-        XCTAssertEqual(try item(c, "status.open").title, "Open Daybook")
+        XCTAssertEqual(try item(c, "status.open").title, "Open Errand")
         XCTAssertEqual(try item(c, "status.today").title, "Today: 0 to-dos left")
-        XCTAssertEqual(try item(c, "status.quit").title, "Quit Daybook")
+        XCTAssertEqual(try item(c, "status.quit").title, "Quit Errand")
     }
 
     func testTodayCountFollowsStoreChanges() throws {
@@ -103,8 +103,8 @@ final class StatusMenuTests: XCTestCase {
         XCTAssertEqual(LoginItemText.status(.enabled, localizer: l), "已开启")
         XCTAssertEqual(LoginItemText.status(.notRegistered, localizer: l), "未开启")
         XCTAssertEqual(LoginItemText.status(.requiresApproval, localizer: l),
-                       "需要在 系统设置 › 通用 › 登录项 中允许 Daybook")
-        XCTAssertEqual(LoginItemText.status(.notFound, localizer: l), "此版本的 Daybook 不能设为开机启动")
+                       "需要在 系统设置 › 通用 › 登录项 中允许 Errand")
+        XCTAssertEqual(LoginItemText.status(.notFound, localizer: l), "此版本的 Errand 不能设为开机启动")
         XCTAssertEqual(LoginItemText.status(.enabled, localizer: Localizer(languages: ["en"])), "On")
     }
 
@@ -122,7 +122,7 @@ final class StatusMenuTests: XCTestCase {
         settings.launchAtLogin.state = .on
         settings.launchAtLoginChanged()
         XCTAssertEqual(login.calls, ["register"])
-        XCTAssertEqual(settings.loginStatus.stringValue, "需要在 系统设置 › 通用 › 登录项 中允许 Daybook")
+        XCTAssertEqual(settings.loginStatus.stringValue, "需要在 系统设置 › 通用 › 登录项 中允许 Errand")
         XCTAssertFalse(settings.openLoginItems.isHidden, "a button to System Settings while approval is pending")
         XCTAssertEqual(settings.launchAtLogin.state, .on, "registered and waiting for approval counts as on")
 
@@ -158,7 +158,7 @@ final class StatusMenuTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "daybook.status.\(UUID().uuidString)"
+        let name = "errand.status.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d

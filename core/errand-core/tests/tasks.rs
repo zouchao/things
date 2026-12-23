@@ -3,13 +3,13 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, CoreError, CreateTarget, DayStep, ErrorCode, Expected, ItemStatus, ListKey,
     ListTarget, NewTodo, Nudge, OrderList, View, ViewKey, When, WhenInput,
 };
 use support::*;
 
-fn today_titles(core: &daybook_core::Core) -> Vec<String> {
+fn today_titles(core: &errand_core::Core) -> Vec<String> {
     titles(core, &ViewKey::System(View::Today))
 }
 
@@ -150,7 +150,7 @@ fn edit_changes_title_and_notes_and_is_one_undo_step() {
     assert_eq!((r.title.as_str(), r.notes.as_str()), ("新标题", "备注"));
     assert_eq!(r.version, v1 + 1);
     assert_eq!(
-        core.search("新标题", daybook_core::SearchScope::QuickFind)
+        core.search("新标题", errand_core::SearchScope::QuickFind)
             .unwrap()
             .len(),
         1,
@@ -454,7 +454,7 @@ fn projects_cannot_go_into_projects_or_the_inbox() {
 }
 
 fn reorder(
-    core: &daybook_core::Core,
+    core: &errand_core::Core,
     list: OrderList,
     moving: &[&String],
     after: Option<&String>,
@@ -725,9 +725,7 @@ fn project_notes_store_markdown_verbatim_and_undo_in_one_step() {
     let r = row(&core, &p);
     assert_eq!(r.notes, md, "stored as typed, syntax and all");
     assert_eq!(r.title, "罗马度假", "the title is untouched");
-    let hits = core
-        .search("护照", daybook_core::SearchScope::Full)
-        .unwrap();
+    let hits = core.search("护照", errand_core::SearchScope::Full).unwrap();
     assert_eq!(
         hits.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
         vec![p.clone()],

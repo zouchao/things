@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use daybook_core::{
+use errand_core::{
     backup_dir_for, Command, Core, ErrorCode, FixedClock, SearchScope, SnapshotKind, Status, View,
     SCHEMA_VERSION,
 };
@@ -62,7 +62,7 @@ const SCHEMA_MIGRATIONS: &str = "CREATE TABLE schema_migrations (
   version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL
 );";
 
-fn open(path: &Path) -> Result<Core, daybook_core::CoreError> {
+fn open(path: &Path) -> Result<Core, errand_core::CoreError> {
     Core::open(path, FixedClock::at("2026-12-19", "09:00"))
 }
 
@@ -104,7 +104,7 @@ fn legacy_rows(path: &Path) -> Vec<(String, String, String, Option<String>)> {
 #[test]
 fn fresh_library_is_at_latest_schema_version() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     drop(open(&path).unwrap());
 
     let expected: Vec<i64> = (1..=SCHEMA_VERSION).collect();
@@ -119,7 +119,7 @@ fn fresh_library_is_at_latest_schema_version() {
 #[test]
 fn migrated_schema_has_the_full_data_model() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     drop(open(&path).unwrap());
     let raw = Connection::open(&path).unwrap();
     let items = columns(&raw, "items");
@@ -173,7 +173,7 @@ fn migrated_schema_has_the_full_data_model() {
 #[test]
 fn full_schema_enforces_check_and_foreign_key_constraints() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     drop(open(&path).unwrap());
     let raw = Connection::open(&path).unwrap();
     raw.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
@@ -222,7 +222,7 @@ fn full_schema_enforces_check_and_foreign_key_constraints() {
 #[test]
 fn legacy_a3_library_upgrades_without_losing_data() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     legacy_library(&path);
     let before = legacy_rows(&path);
 
@@ -295,14 +295,14 @@ fn legacy_a3_library_upgrades_without_losing_data() {
     assert_eq!(n, 4, "snapshot holds the pre-migration data");
 }
 
-fn core_snapshots(path: &Path) -> Vec<daybook_core::SnapshotInfo> {
+fn core_snapshots(path: &Path) -> Vec<errand_core::SnapshotInfo> {
     open(path).unwrap().snapshots().unwrap()
 }
 
 #[test]
 fn reopening_a_migrated_library_takes_no_new_snapshot() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     legacy_library(&path);
     drop(open(&path).unwrap());
     drop(open(&path).unwrap());
@@ -312,7 +312,7 @@ fn reopening_a_migrated_library_takes_no_new_snapshot() {
 #[test]
 fn failed_migration_rolls_back_and_keeps_data() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     legacy_library(&path);
     {
         // 库已在版本 1；记录版本 2 时触发器中止，模拟迁移跑到最后一步失败。
@@ -360,7 +360,7 @@ fn failed_migration_rolls_back_and_keeps_data() {
 #[test]
 fn newer_schema_version_is_refused_without_touching_the_library() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     {
         let core = open(&path).unwrap();
         core.execute(Command::CreateTodo {
@@ -392,7 +392,7 @@ fn newer_schema_version_is_refused_without_touching_the_library() {
 #[test]
 fn failed_pre_migration_snapshot_stops_the_migration() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     legacy_library(&path);
     let before = legacy_rows(&path);
     // 快照目录的位置被一个普通文件占住：建目录失败，相当于磁盘满或没有权限。
@@ -418,8 +418,8 @@ fn failed_pre_migration_snapshot_stops_the_migration() {
 #[test]
 fn version_3_library_upgrades_to_heading_versions_and_item_tag_ids() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
-    daybook_core::create_library_at_version(&path, 3).unwrap();
+    let path = dir.path().join("errand.sqlite");
+    errand_core::create_library_at_version(&path, 3).unwrap();
     {
         let raw = Connection::open(&path).unwrap();
         assert!(!columns(&raw, "headings").contains(&"version".to_owned()));

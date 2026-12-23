@@ -4,11 +4,11 @@
 // - 标签改了，打开的卡片马上跟着变，不用收起再展开。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class CardTagsTests: XCTestCase {

@@ -3,13 +3,13 @@
 // 导航弹窗和移动菜单一样是没有箭头的深色面板（J3，L4 起所有弹窗都是 AnchoredPanel），上边贴着标题、左边和标题对齐；⇧⌘O 也挂在标题上。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class SlimModeTests: XCTestCase {

@@ -3,10 +3,10 @@
 // 不需要屏幕：画进位图里取像素。
 
 import AppKit
-import DaybookCommands
-import DaybookStore
+import ErrandCommands
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class ListIconsTests: XCTestCase {

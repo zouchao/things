@@ -1,7 +1,7 @@
 // 最小冒烟：C# 调用 Rust 核心，对应 apps/macos/BindingSmoke/main.swift。
-using Daybook.Core;
+using Errand.Core;
 
-using var core = DaybookCore.OpenInMemory("2026-12-18", "09:00");
+using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
 var recorder = new Recorder();
 core.Subscribe(recorder);
 

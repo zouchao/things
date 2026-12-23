@@ -144,7 +144,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         panel.isOpaque = false
         panel.hasShadow = true
         panel.onCommandReturn = { [weak self] in self?.saveAndContinue() ?? false }
-        // 高亮不是真链接（真链接没人接时会交给系统，弹出「没有应用能打开 daybook-revert:」）；
+        // 高亮不是真链接（真链接没人接时会交给系统，弹出「没有应用能打开 errand-revert:」）；
         // 点击在面板这里按字符位置判断。
         panel.onClickHighlight = { [weak self] editor, index in
             guard let self, editor === self.field.currentEditor(),

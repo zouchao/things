@@ -1,9 +1,9 @@
 // C2 的数据源入口（追加在 CoreTaskStore 上）：快速添加、Jump Start 输入框、多行粘贴、日期预览、
-// `daybook://` 外部入口与 CLI 的本地 socket。解析与规则都在核心（nlp_date、quick_entry），
+// `errand://` 外部入口与 CLI 的本地 socket。解析与规则都在核心（nlp_date、quick_entry），
 // 这里只做类型转换：四个入口调同一个核心函数，所以同一输入得到同样的任务（C2 退出条件）。
 
-import DaybookCore
-import DaybookStore
+import ErrandCore
+import ErrandStore
 import Foundation
 
 /// 核心对一段输入的日期解析（预览用）。范围按 UTF-16，可以直接用在 NSString / NSAttributedString 上。
@@ -18,7 +18,7 @@ public struct DatePreview: Equatable, Sendable {
     public let rejected: [NSRange]
 }
 
-/// `daybook://` 的结果。
+/// `errand://` 的结果。
 public enum URLOutcome: Equatable, Sendable {
     case created(TaskID)
     case showItem(TaskID)
@@ -141,13 +141,13 @@ public extension CoreTaskStore {
         try Self.wrap { try core.externalAddAllowed() }
     }
 
-    /// 在 `socket` 上服务 `daybook` 命令行。已有一个 Daybook 在服务同一个 socket 时抛 `already_running`。
+    /// 在 `socket` 上服务 `errand` 命令行。已有一个 Errand 在服务同一个 socket 时抛 `already_running`。
     /// 请求在后台线程执行，变更由回调桥切回主线程投递。
     func startIPC(socket: URL) throws -> IPCServerHandle {
         IPCServerHandle(try Self.wrap { try core.startIpc(socket: socket.path) })
     }
 
-    /// 同上，另外把每个成功请求的结果切回主线程交给 `onOutcome`（C5：`daybook show` 和第二个实例
+    /// 同上，另外把每个成功请求的结果切回主线程交给 `onOutcome`（C5：`errand show` 和第二个实例
     /// 让应用显示主窗口）。
     func startIPC(socket: URL, onOutcome: @escaping @MainActor (URLOutcome) -> Void) throws -> IPCServerHandle {
         let observer = OutcomeBridge(onOutcome)

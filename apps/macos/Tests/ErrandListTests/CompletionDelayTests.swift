@@ -5,11 +5,11 @@
 // - 只在这一行会离开当前列表时等（立即移入日志）；次日移入、手动移入时行本来就留着，照旧。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class CompletionDelayTests: XCTestCase {

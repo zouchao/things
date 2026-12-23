@@ -1,12 +1,12 @@
-//! C2 导出：自然语言创建、Jump Start 文本、多行粘贴、日期预览、`daybook://` 与 CLI 的本地 socket。
-//! 只验证类型转换；业务规则在 daybook-core/tests/quick_entry.rs 和 nlp_date.rs。
+//! C2 导出：自然语言创建、Jump Start 文本、多行粘贴、日期预览、`errand://` 与 CLI 的本地 socket。
+//! 只验证类型转换；业务规则在 errand-core/tests/quick_entry.rs 和 nlp_date.rs。
 
 use std::sync::{Arc, Mutex};
 
-use daybook_ffi::{ChangeListener, DaybookCore, FfiChange, FfiCommand, FfiError};
+use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiCommand, FfiError};
 
-fn core() -> Arc<DaybookCore> {
-    DaybookCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
 fn code(err: FfiError) -> String {
@@ -92,7 +92,7 @@ fn jump_start_and_paste_are_single_commands() {
         .unwrap_err();
     assert_eq!(code(err), "invalid_argument");
     assert_eq!(
-        daybook_ffi::command_id(FfiCommand::CreateTodos {
+        errand_ffi::command_id(FfiCommand::CreateTodos {
             text: String::new(),
             target: "inbox".into(),
             after: None
@@ -138,13 +138,13 @@ fn open_url_respects_the_setting_and_notifies() {
     let rec = Arc::new(Recorder(Mutex::new(vec![])));
     core.subscribe(rec.clone());
     assert!(!core.external_add_allowed().unwrap());
-    let err = core.open_url("daybook://add?title=x".into()).unwrap_err();
+    let err = core.open_url("errand://add?title=x".into()).unwrap_err();
     assert_eq!(code(err), "external_add_disabled");
     assert!(rec.0.lock().unwrap().is_empty());
 
     core.set_external_add_allowed(true).unwrap();
     let out = core
-        .open_url("daybook://add?title=x&when=today".into())
+        .open_url("errand://add?title=x&when=today".into())
         .unwrap();
     assert_eq!(out.kind, "created");
     let id = out.id.unwrap();
@@ -154,20 +154,18 @@ fn open_url_respects_the_setting_and_notifies() {
         Some("2026-12-18")
     );
 
-    let out = core.open_url(format!("daybook://show?id={id}")).unwrap();
+    let out = core.open_url(format!("errand://show?id={id}")).unwrap();
     assert_eq!((out.kind.as_str(), out.id), ("show_item", Some(id)));
-    let out = core
-        .open_url("daybook://show?view=upcoming".into())
-        .unwrap();
+    let out = core.open_url("errand://show?view=upcoming".into()).unwrap();
     assert_eq!(
         (out.kind.as_str(), out.view.as_deref()),
         ("show_view", Some("upcoming"))
     );
     assert_eq!(
-        code(core.open_url("daybook://nope".into()).unwrap_err()),
+        code(core.open_url("errand://nope".into()).unwrap_err()),
         "invalid_argument"
     );
-    assert!(daybook_ffi::error_codes().contains(&"external_add_disabled".to_owned()));
+    assert!(errand_ffi::error_codes().contains(&"external_add_disabled".to_owned()));
 }
 
 /// 应用持有 socket，CLI 只是客户端：经 socket 的新建和应用内的一样会通知界面。
@@ -183,9 +181,8 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
         .clone()
         .start_ipc(socket.to_string_lossy().into_owned())
         .unwrap();
-    let reply =
-        daybook_cli::client::send(&socket, "daybook://add?title=%E5%86%99&when=tom").unwrap();
-    let daybook_cli::Reply::Ok {
+    let reply = errand_cli::client::send(&socket, "errand://add?title=%E5%86%99&when=tom").unwrap();
+    let errand_cli::Reply::Ok {
         kind, id: Some(id), ..
     } = reply
     else {
@@ -206,18 +203,18 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
     assert_eq!(code(err), "already_running");
 
     server.stop();
-    assert!(daybook_cli::client::send(&socket, "daybook://show?view=today").is_err());
+    assert!(errand_cli::client::send(&socket, "errand://show?view=today").is_err());
 }
 
-struct Shown(Mutex<Vec<daybook_ffi::FfiUrlOutcome>>);
+struct Shown(Mutex<Vec<errand_ffi::FfiUrlOutcome>>);
 
-impl daybook_ffi::IpcObserver for Shown {
-    fn on_outcome(&self, outcome: daybook_ffi::FfiUrlOutcome) {
+impl errand_ffi::IpcObserver for Shown {
+    fn on_outcome(&self, outcome: errand_ffi::FfiUrlOutcome) {
         self.0.lock().unwrap().push(outcome);
     }
 }
 
-/// C5：第二个实例（或 `daybook show`）经 socket 请求显示时，正在运行的应用收到结果，
+/// C5：第二个实例（或 `errand show`）经 socket 请求显示时，正在运行的应用收到结果，
 /// 由界面层激活并显示主窗口。`send_ipc` 是同一个客户端，应用的第二个实例用它，不必在 Swift 里重写协议。
 #[test]
 fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
@@ -230,20 +227,19 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
         .start_ipc_observed(socket.clone(), shown.clone())
         .unwrap();
 
-    let outcome =
-        daybook_ffi::send_ipc(socket.clone(), "daybook://show?view=today".into()).unwrap();
+    let outcome = errand_ffi::send_ipc(socket.clone(), "errand://show?view=today".into()).unwrap();
     assert_eq!(outcome.kind, "show_view");
     assert_eq!(outcome.view.as_deref(), Some("today"));
     assert_eq!(shown.0.lock().unwrap().clone(), vec![outcome]);
 
     // 应用拒绝的请求照常报错，不通知界面。
-    let err = daybook_ffi::send_ipc(socket.clone(), "daybook://add?title=x".into()).unwrap_err();
+    let err = errand_ffi::send_ipc(socket.clone(), "errand://add?title=x".into()).unwrap_err();
     assert_eq!(code(err), "external_add_disabled");
     assert_eq!(shown.0.lock().unwrap().len(), 1);
 
     server.stop();
     // 没有应用在服务：连接失败是 not_running，第二个实例据此决定重试或放弃。
-    let err = daybook_ffi::send_ipc(socket, "daybook://show?view=today".into()).unwrap_err();
+    let err = errand_ffi::send_ipc(socket, "errand://show?view=today".into()).unwrap_err();
     assert_eq!(code(err), "not_running");
 }
 

@@ -1,5 +1,5 @@
 // 菜单栏从命令目录生成（UI07）。所有按键先经过 KeyDispatcher：菜单的 performKeyEquivalent
-// 被 DaybookMainMenu 接管，否则 AppKit 会在输入法和文本框之前用菜单键位直接触发命令
+// 被 ErrandMainMenu 接管，否则 AppKit 会在输入法和文本框之前用菜单键位直接触发命令
 // （组字时回车触发"打开"、标题里 ⌫ 删掉整个任务、编辑器里 ⌘Z 撤销整条提交）。
 
 import AppKit
@@ -43,7 +43,7 @@ public struct CommandMenuBuilder {
     /// - Parameter router: 菜单项的 target；为 nil 时只生成结构（测试）。
     @MainActor
     public func buildMainMenu(appName: String, router: CommandRouter? = nil) -> NSMenu {
-        let main = DaybookMainMenu(title: "Main")
+        let main = ErrandMainMenu(title: "Main")
         main.router = router
 
         let app = NSMenu(title: appName)
@@ -110,7 +110,7 @@ public struct CommandMenuBuilder {
 }
 
 /// 主菜单：按键一律交给 CommandRouter，不让 NSMenu 自己按键位匹配菜单项。
-public final class DaybookMainMenu: NSMenu {
+public final class ErrandMainMenu: NSMenu {
     public weak var router: CommandRouter?
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -120,10 +120,10 @@ public final class DaybookMainMenu: NSMenu {
         let number = event.windowNumber
         let chord = press.chord
         return MainActor.assumeIsolated {
-            // Daybook 自己的命令（菜单项带命令 ID）只经路由器：防止重复触发，组字时也不触发。
+            // Errand 自己的命令（菜单项带命令 ID）只经路由器：防止重复触发，组字时也不触发。
             // 只替主窗口（多窗口时每一个，M2）路由；别的窗口（快速添加、设置）里不替它们处理命令。
             if router.owns(NSApp.window(withWindowNumber: number)), router.route(press) { return true }
-            // 系统的标准菜单项（退出 ⌘Q、隐藏 ⌘H、关闭窗口 ⌘W）不是 Daybook 命令，键位表里没有，
+            // 系统的标准菜单项（退出 ⌘Q、隐藏 ⌘H、关闭窗口 ⌘W）不是 Errand 命令，键位表里没有，
             // 路由器不认领；按标准动作发给响应链（关闭窗口发给按键所在的窗口）。
             guard let action = Self.standardActions[chord] else { return false }
             // 关闭窗口发给按键所在的窗口（不依赖 key 窗口）；退出、隐藏发给 NSApp。
@@ -211,7 +211,7 @@ public final class CommandRouter: NSObject, NSMenuItemValidation {
     }
 
     /// 在 AppKit 分发按键之前拦截：Return、Space、⌫ 这类不带修饰键的键 AppKit 会先按菜单键位匹配，
-    /// 只靠 DaybookMainMenu 拦不全。消费了就吞掉事件；没消费的原样交回，菜单那边再路由一次也是同一结论。
+    /// 只靠 ErrandMainMenu 拦不全。消费了就吞掉事件；没消费的原样交回，菜单那边再路由一次也是同一结论。
     /// 只拦主窗口的按键：路由器按主窗口的焦点上下文分派，快速添加面板、设置等别的窗口的键原样放过
     /// （否则面板里的 Esc 会被当成列表里的「退出标签过滤」吞掉）。
     public func installKeyMonitor() -> Any? {

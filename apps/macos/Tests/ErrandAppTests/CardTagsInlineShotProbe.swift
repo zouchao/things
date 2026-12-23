@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_TAGSINLINE_SHOTS=<目录> 才跑。H3：卡片里打标签的每一步，浅色、深色各一张，
+// 截图探针（不是测试）：设置 ERRAND_TAGSINLINE_SHOTS=<目录> 才跑。H3：卡片里打标签的每一步，浅色、深色各一张，
 // 对照 Things 的 tags-create-mac-frames.jpg / tags-remove-mac-frames.jpg：
 // 1-field：点了标签图标，图标变成「标签」输入框，下面深色下拉列表；
 // 2-newtag：输入「电话」，只有一行「新建标签“电话”」；
@@ -9,18 +9,18 @@
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），下拉列表是子窗口，另外画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class CardTagsInlineShotProbe: XCTestCase {
     func testCaptureInlineTagEditing() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_TAGSINLINE_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_TAGSINLINE_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_TAGSINLINE_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_TAGSINLINE_SHOTS=<dir>")
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
             _ = try store.create(title: "读苏轼传", notes: "", in: .today, after: nil)
@@ -72,10 +72,10 @@ final class CardTagsInlineShotProbe: XCTestCase {
                     }
                     let tiff = try XCTUnwrap(out.tiffRepresentation)
                     let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                    try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-tags-inline-\(step)-\(name).png"))
+                    try png.write(to: URL(fileURLWithPath: "\(dir)/errand-tags-inline-\(step)-\(name).png"))
                 } else {
                     try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                        .write(to: URL(fileURLWithPath: "\(dir)/daybook-tags-inline-\(step)-\(name).png"))
+                        .write(to: URL(fileURLWithPath: "\(dir)/errand-tags-inline-\(step)-\(name).png"))
                 }
             }
             settle()

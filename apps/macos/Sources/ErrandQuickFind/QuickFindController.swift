@@ -2,7 +2,7 @@
 // 视图（NSPanel + NSTextField + 结果表）在 B5 集成时接上：把文字变化、↑↓、Return、Esc 转给这里，
 // 组字状态用 InputMethodState.isComposing 读字段编辑器。
 
-import DaybookCommands
+import ErrandCommands
 import Foundation
 
 /// 标题搜索，对应 `Core::search(query, SearchScope::QuickFind)`：领域、项目、分组标题、标签、任务。

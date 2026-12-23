@@ -3,12 +3,12 @@
 // 卡片高度按渲染后的文字量（标题更大），单元格高度 == 行高。
 
 import AppKit
-import DaybookApp
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandApp
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class NotesMarkdownEditorTests: XCTestCase {

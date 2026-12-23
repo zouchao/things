@@ -1,7 +1,7 @@
 // ui-design.md §7 规则 1：输入法组合 → 文本编辑 → 最上层弹窗 → 列表 → 窗口，一次只消费一次。
 
 import XCTest
-@testable import DaybookCommands
+@testable import ErrandCommands
 
 final class KeyDispatcherTests: XCTestCase {
     let dispatcher = KeyDispatcher(catalog: .shared, keymap: .standard)
@@ -159,7 +159,7 @@ final class KeyDispatcherTests: XCTestCase {
         XCTAssertEqual(dispatcher.dispatch(char("c", .command), in: editing), .text, "in a text field ⌘C is the normal text copy")
     }
 
-    func testMoveCopiedHereNeedsDaybookItemsAndAListThatTakesThem() {
+    func testMoveCopiedHereNeedsErrandItemsAndAListThatTakesThem() {
         var context = listWithOne
         context.pasteboardHasItems = true
         XCTAssertEqual(dispatcher.dispatch(char("v", [.command, .option]), in: context), .perform("todo.move_copied_here", layer: .list))

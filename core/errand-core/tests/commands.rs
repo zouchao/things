@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use daybook_core::commands::{self, Milestone, Scope};
-use daybook_core::{
+use errand_core::commands::{self, Milestone, Scope};
+use errand_core::{
     Command, CreateTarget, DayStep, ItemStatus, ListTarget, NewTodo, Nudge, OrderList, RepeatMode,
     RepeatSpec, WhenInput,
 };
@@ -515,7 +515,7 @@ fn catalog_json() -> Value {
         })
         .collect();
     json!({
-        "description": "Generated from daybook-core/src/commands.rs by tests/commands.rs. Do not edit; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands.",
+        "description": "Generated from errand-core/src/commands.rs by tests/commands.rs. Do not edit; run ERRAND_UPDATE_FIXTURES=1 cargo test --test commands.",
         "current_milestone": commands::CURRENT_MILESTONE.as_str(),
         "commands": commands,
     })
@@ -526,14 +526,14 @@ fn catalog_json() -> Value {
 fn exported_catalog_fixture_matches_the_catalog() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/commands/catalog.json");
     let expected = serde_json::to_string_pretty(&catalog_json()).unwrap() + "\n";
-    if std::env::var_os("DAYBOOK_UPDATE_FIXTURES").is_some() {
+    if std::env::var_os("ERRAND_UPDATE_FIXTURES").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &expected).unwrap();
     }
     let actual = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         actual == expected,
-        "{} is stale; run DAYBOOK_UPDATE_FIXTURES=1 cargo test --test commands",
+        "{} is stale; run ERRAND_UPDATE_FIXTURES=1 cargo test --test commands",
         path.display()
     );
 }

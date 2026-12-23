@@ -10,13 +10,13 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, CreateTarget, ErrorCode, ItemStatus, ListKey, ListTarget, LogMode, Remaining,
     RepeatMode, RepeatSpec, SearchScope, SectionKind, View, ViewKey, When, WhenInput,
 };
 use support::*;
 
-fn rename_area(core: &daybook_core::Core, id: &str, title: &str) -> daybook_core::Outcome {
+fn rename_area(core: &errand_core::Core, id: &str, title: &str) -> errand_core::Outcome {
     run(
         core,
         Command::RenameArea {
@@ -26,7 +26,7 @@ fn rename_area(core: &daybook_core::Core, id: &str, title: &str) -> daybook_core
     )
 }
 
-fn area_titles(core: &daybook_core::Core) -> Vec<String> {
+fn area_titles(core: &errand_core::Core) -> Vec<String> {
     core.sidebar()
         .unwrap()
         .areas
@@ -35,7 +35,7 @@ fn area_titles(core: &daybook_core::Core) -> Vec<String> {
         .collect()
 }
 
-fn tag(core: &daybook_core::Core, title: &str) -> String {
+fn tag(core: &errand_core::Core, title: &str) -> String {
     run(
         core,
         Command::CreateTag {
@@ -47,7 +47,7 @@ fn tag(core: &daybook_core::Core, title: &str) -> String {
     .unwrap()
 }
 
-fn add_tags(core: &daybook_core::Core, id: &str, tags: &[&String]) {
+fn add_tags(core: &errand_core::Core, id: &str, tags: &[&String]) {
     run(
         core,
         Command::SetTags {
@@ -58,7 +58,7 @@ fn add_tags(core: &daybook_core::Core, id: &str, tags: &[&String]) {
     );
 }
 
-fn checklist(core: &daybook_core::Core, item: &str, titles: &[&str]) {
+fn checklist(core: &errand_core::Core, item: &str, titles: &[&str]) {
     run(
         core,
         Command::AddChecklist {
@@ -69,7 +69,7 @@ fn checklist(core: &daybook_core::Core, item: &str, titles: &[&str]) {
     );
 }
 
-fn checklist_of(core: &daybook_core::Core, item: &str) -> Vec<(String, bool)> {
+fn checklist_of(core: &errand_core::Core, item: &str) -> Vec<(String, bool)> {
     core.checklist(item)
         .unwrap()
         .into_iter()
@@ -77,7 +77,7 @@ fn checklist_of(core: &daybook_core::Core, item: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-fn project_page(core: &daybook_core::Core, id: &str) -> Vec<(SectionKind, Vec<String>)> {
+fn project_page(core: &errand_core::Core, id: &str) -> Vec<(SectionKind, Vec<String>)> {
     core.view(&ViewKey::List(ListKey::Project(id.into())))
         .unwrap()
         .sections
@@ -259,7 +259,7 @@ fn a_completed_project_stays_in_the_sidebar_as_closed_until_it_is_logged() {
     assert_eq!(rows, vec![("分享会", true)]);
     // 第二天入日志，侧边栏里就没有了。
     clock.set("2026-12-19");
-    core.notify_system_event(daybook_core::SystemEvent::Tick)
+    core.notify_system_event(errand_core::SystemEvent::Tick)
         .unwrap();
     assert!(row(&core, &p).logged);
     assert!(core.sidebar().unwrap().projects.is_empty());
@@ -346,7 +346,7 @@ fn a_trashed_to_do_of_a_logged_project_is_not_on_its_page() {
 // ---- 复制项目（模板）----
 
 /// 模板项目：某天、Template 标签、备注、两个分组、清单（一项已勾）、任务标签、一个已完成的任务和一个已归档的分组。
-fn template(core: &daybook_core::Core) -> (String, String) {
+fn template(core: &errand_core::Core) -> (String, String) {
     let a = area(core, "工作");
     let t = tag(core, "Template");
     let p = run(

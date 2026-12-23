@@ -1,11 +1,11 @@
 // 侧边栏（T02、UI02）与移动弹窗（T26b、UI19）的纯 Swift 规则。
 
-import DaybookCoreStore
-import DaybookStore
-import DaybookCommands
-import DaybookList
+import ErrandCoreStore
+import ErrandStore
+import ErrandCommands
+import ErrandList
 import XCTest
-@testable import DaybookSidebar
+@testable import ErrandSidebar
 
 @MainActor
 final class SidebarModelTests: XCTestCase {
@@ -30,7 +30,7 @@ final class SidebarModelTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d

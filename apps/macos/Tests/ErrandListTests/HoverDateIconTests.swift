@@ -3,11 +3,11 @@
 // 拖动时、分组标题、日志和垃圾箱里没有；读屏：这一行多一个「计划…」操作。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 @MainActor
 final class HoverDateIconTests: XCTestCase {

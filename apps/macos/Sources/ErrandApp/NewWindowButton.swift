@@ -4,8 +4,8 @@
 // 侧边栏收起时位置不变。
 
 import AppKit
-import DaybookCommands
-import DaybookList
+import ErrandCommands
+import ErrandList
 
 final class NewWindowButton: NSButton {
     /// 图标离窗口右边、标题栏中线的位置（Things 的按钮和红绿灯在同一条中线上）。

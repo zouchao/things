@@ -3,14 +3,14 @@
 // 饼图到处都是真实进度：已完成 / (已完成 + 未完成)，不含已取消（T07）。真实核心 + 真实视图，不需要屏幕。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookQuickFind
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandQuickFind
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class ContentIconColorTests: XCTestCase {
@@ -32,7 +32,7 @@ final class ContentIconColorTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "daybook.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
         mains.append(main)
         _ = main.window
         return main

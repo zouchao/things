@@ -6,8 +6,8 @@
 // - 颜色都是 Theme 的动态颜色，在 draw 里按当前外观解析，切深色 / 浅色自动跟上。
 
 import AppKit
-import DaybookList
-import DaybookStore
+import ErrandList
+import ErrandStore
 
 /// 筛选条上的一项：自己画胶囊和文字，`title` 保留完整名字给 VoiceOver 和提示。
 @MainActor

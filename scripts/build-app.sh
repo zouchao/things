@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# 把 DaybookSpike 组装成 .app 并做 ad-hoc 签名。不依赖 Xcode 工程、xcodegen 或其他工具。
+# 把 ErrandSpike 组装成 .app 并做 ad-hoc 签名。不依赖 Xcode 工程、xcodegen 或其他工具。
 # 通知（UNUserNotificationCenter）只能在带 bundle ID 的 .app 里用，所以 A1 必须有这一步。
 #
 #   scripts/build-app.sh          # debug
 #   CONFIG=release scripts/build-app.sh
 #
-# 产物（不提交）：apps/macos/build/DaybookSpike.app
+# 产物（不提交）：apps/macos/build/ErrandSpike.app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$ROOT/apps/macos"
 CONFIG="${CONFIG:-debug}"
-NAME=DaybookSpike
+NAME=ErrandSpike
 APP="$PKG/build/$NAME.app"
 
-if [[ ! -d "$PKG/Generated/DaybookFFI.xcframework" ]]; then
+if [[ ! -d "$PKG/Generated/ErrandFFI.xcframework" ]]; then
   "$ROOT/scripts/build-xcframework.sh"
 fi
 
@@ -32,13 +32,13 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>app.daybook.spike</string>
+    <string>app.errand.spike</string>
     <key>CFBundleName</key>
-    <string>DaybookSpike</string>
+    <string>ErrandSpike</string>
     <key>CFBundleDisplayName</key>
-    <string>DaybookSpike</string>
+    <string>ErrandSpike</string>
     <key>CFBundleExecutable</key>
-    <string>DaybookSpike</string>
+    <string>ErrandSpike</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -57,10 +57,10 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>app.daybook.spike</string>
+            <string>app.errand.spike</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>daybook</string>
+                <string>errand</string>
             </array>
         </dict>
     </array>

@@ -7,12 +7,12 @@
 
 import AppKit
 import Carbon.HIToolbox
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class FakeStatusItem: StatusItemHosting {
@@ -63,7 +63,7 @@ final class FakeHotKeys: HotKeyRegistering {
 /// 一个装好替身的应用实例。
 @MainActor
 final class TestApp {
-    let app: DaybookApplication
+    let app: ErrandApplication
     let status = FakeStatusItem()
     let login = FakeLoginItem()
     let hotKeys = FakeHotKeys()
@@ -81,8 +81,8 @@ final class TestApp {
         services.loginItem = login
         services.reminders = { library in ReminderService(center: center, library: library) }
         services.installsMenu = installsMenu
-        app = DaybookApplication(paths: AppPaths(directory: directory), localizer: Localizer(languages: ["zh-Hans"]),
-                                 arguments: ["Daybook", "--no-window-state"], services: services)
+        app = ErrandApplication(paths: AppPaths(directory: directory), localizer: Localizer(languages: ["zh-Hans"]),
+                                 arguments: ["Errand", "--no-window-state"], services: services)
         app.services.activate = { [unowned self] in activations += 1 }
         app.services.terminate = { [unowned self] in terminations += 1 }
     }
@@ -108,7 +108,7 @@ final class LifecycleTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "daybook.lifecycle.\(UUID().uuidString)"
+        let name = "errand.lifecycle.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d
@@ -199,7 +199,7 @@ final class LifecycleTests: XCTestCase {
 
     func testQuitStopsRemindersBeforeClosingTheStoreAndRemovesTheSocket() throws {
         let t = try launched()
-        let socket = t.app.paths.directory.appendingPathComponent("daybook.sock")
+        let socket = t.app.paths.directory.appendingPathComponent("errand.sock")
         XCTAssertTrue(FileManager.default.fileExists(atPath: socket.path))
 
         t.app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
@@ -246,7 +246,7 @@ final class LifecycleTests: XCTestCase {
     func testTheStatusItemIsInstalledAndTracksTheSetting() throws {
         let t = try launched()
         XCTAssertTrue(t.status.isInstalled, "shown by default")
-        XCTAssertEqual(t.status.accessibilityLabel, "Daybook")
+        XCTAssertEqual(t.status.accessibilityLabel, "Errand")
         t.app.setStatusItemVisible(false)
         XCTAssertFalse(t.status.isInstalled)
         t.app.main?.window?.performClose(nil)

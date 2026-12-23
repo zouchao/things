@@ -1,6 +1,6 @@
-using Daybook.Core;
+using Errand.Core;
 
-namespace Daybook.Core.Tests;
+namespace Errand.Core.Tests;
 
 /// 收集回调。核心在调用命令的那个线程上同步回调，可能不是主线程，所以用锁保护。
 internal sealed class Recorder : ChangeListener

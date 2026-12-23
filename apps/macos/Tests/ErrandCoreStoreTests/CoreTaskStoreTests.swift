@@ -2,8 +2,8 @@
 // 回调线程。
 
 import XCTest
-import DaybookStore
-@testable import DaybookCoreStore
+import ErrandStore
+@testable import ErrandCoreStore
 
 @MainActor
 final class CoreTaskStoreTests: XCTestCase {
@@ -81,9 +81,9 @@ final class CoreTaskStoreTests: XCTestCase {
     }
 
     func testDiskLibrarySnapshotsRestoresAndSurvivesReopening() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("daybook-\(UUID())")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("errand-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let path = dir.appendingPathComponent("daybook.sqlite")
+        let path = dir.appendingPathComponent("errand.sqlite")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let store = try CoreTaskStore.open(at: path, today: d)

@@ -68,7 +68,7 @@ public enum MarkdownStyler {
     }
 
     /// 代码块的范围带这个属性（值是 true）；底色由 MarkdownLayoutManager 按整块画，不是 `.backgroundColor`。
-    public static let codeBlockKey = NSAttributedString.Key("daybook.codeBlock")
+    public static let codeBlockKey = NSAttributedString.Key("errand.codeBlock")
 
     /// `at` 处的字在代码里（行内代码或代码块）：智能引号、破折号在那里关掉（Things 一样）。
     public static func isInCode(_ text: String, at location: Int) -> Bool {

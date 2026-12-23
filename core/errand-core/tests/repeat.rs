@@ -4,7 +4,7 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, ContainerKind, Core, CreateTarget, ErrorCode, ItemRow, ItemStatus, ListKey, LogMode,
     ManualClock, RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind, SystemEvent, View,
     ViewKey, When, WhenInput,
@@ -869,7 +869,7 @@ fn ux18_undoing_an_after_completion_close_rolls_back_the_next_copy() {
 #[test]
 fn undo_of_an_after_completion_close_conflicts_if_the_next_copy_was_edited() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.sqlite");
+    let path = dir.path().join("errand.sqlite");
     let clock = ManualClock::new("2026-12-18");
     let core = Core::open(&path, clock.clone()).unwrap();
     core.notify_system_event(SystemEvent::Launch).unwrap();
@@ -932,7 +932,7 @@ fn ux17_backlog_is_caught_up_in_order_and_rescheduling_does_not_regenerate() {
 #[test]
 fn ux16_early_completion_is_not_regenerated_on_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daybook.db");
+    let path = dir.path().join("errand.db");
     let clock = ManualClock::new("2026-12-18");
     let core = Core::open(&path, clock.clone()).unwrap();
     core.notify_system_event(SystemEvent::Launch).unwrap();
@@ -1089,7 +1089,7 @@ fn dayclock_generation_is_not_an_undo_step_and_is_searchable() {
     assert_eq!(made.len(), 1);
     assert_eq!(core.history().undo_label().map(str::to_owned), label);
     let hits = core
-        .search("独特标题甲乙", daybook_core::SearchScope::QuickFind)
+        .search("独特标题甲乙", errand_core::SearchScope::QuickFind)
         .unwrap();
     assert!(hits.iter().any(|h| h.id == made[0]));
 }

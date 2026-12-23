@@ -1,4 +1,4 @@
-// 截图探针（不是测试）：设置 DAYBOOK_MOVE_SHOTS=<目录> 才跑。I2：像 Things 一样移动，浅色、深色各一张，
+// 截图探针（不是测试）：设置 ERRAND_MOVE_SHOTS=<目录> 才跑。I2：像 Things 一样移动，浅色、深色各一张，
 // 对照 Things 的 move-mac-basics-sheet.jpg / move-mac-advanced-sheet.jpg / move-mac-removing-sheet.jpg：
 // 1-menu：选中一行按 ⇧⌘M，深色菜单挂在行下面，收件箱打勾，家庭只显示 3 个项目和「显示另外 2 个项目」；
 // 2-search：输入「far prep」，「Travel to Faroe Islands › Preparation」和「新建项目“far prep”」；
@@ -8,18 +8,18 @@
 // 用 cacheDisplay 画窗口内容（锁屏时也画得出来），弹窗是另一个窗口，按它在屏幕上的位置画上去。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class MoveMenuShotProbe: XCTestCase {
     func testCaptureMoveMenu() throws {
-        let dir = ProcessInfo.processInfo.environment["DAYBOOK_MOVE_SHOTS"] ?? ""
-        try XCTSkipIf(dir.isEmpty, "probe only: set DAYBOOK_MOVE_SHOTS=<dir>")
+        let dir = ProcessInfo.processInfo.environment["ERRAND_MOVE_SHOTS"] ?? ""
+        try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_MOVE_SHOTS=<dir>")
         L10n.current = Localizer(languages: ["zh-Hans"])
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
@@ -70,7 +70,7 @@ final class MoveMenuShotProbe: XCTestCase {
                 }
                 let tiff = try XCTUnwrap(out.tiffRepresentation)
                 let png = try XCTUnwrap(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
-                try png.write(to: URL(fileURLWithPath: "\(dir)/daybook-move-\(step)-\(name).png"))
+                try png.write(to: URL(fileURLWithPath: "\(dir)/errand-move-\(step)-\(name).png"))
             }
             func type(_ text: String) throws {
                 let menu = try XCTUnwrap(main.moveMenuForTesting)

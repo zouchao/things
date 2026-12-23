@@ -7,14 +7,14 @@
 // 真实应用的启动路径（TestApp，和 LifecycleTests 一样只换掉会碰系统的部分）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookList
-import DaybookQuickFind
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandQuickFind
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookSidebar
+@testable import ErrandApp
+@testable import ErrandSidebar
 
 @MainActor
 final class MultiWindowTests: XCTestCase {
@@ -41,7 +41,7 @@ final class MultiWindowTests: XCTestCase {
         let dir = URL(fileURLWithPath: "/tmp/dbk-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.dir = dir
-        let name = "daybook.windows.\(UUID().uuidString)"
+        let name = "errand.windows.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         let t = TestApp(directory: dir, defaults: defaults, installsMenu: installsMenu)
@@ -132,7 +132,7 @@ final class MultiWindowTests: XCTestCase {
         becomeKey(b)
         XCTAssertTrue(t.app.activeWindow === b)
         XCTAssertEqual(router.routesWindow?(b.window), true, "the router takes B's keys")
-        XCTAssertEqual(router.routesWindow?(a.window), true, "and A's (every Daybook window)")
+        XCTAssertEqual(router.routesWindow?(a.window), true, "and A's (every Errand window)")
         XCTAssertEqual(router.routesWindow?(t.app.quickAdd?.panel.windowForTesting), false, "not the quick-add panel's")
 
         router.route(KeyPress(key: .character("4"), modifiers: .command))  // ⌘4 随时
@@ -154,7 +154,7 @@ final class MultiWindowTests: XCTestCase {
         let a = try XCTUnwrap(t.app.main)
         let b = try XCTUnwrap(t.app.newWindow(showing: .today))
         becomeKey(b)
-        XCTAssertTrue(t.app.activeWindow === b, "falls back to the last Daybook window that was key")
+        XCTAssertTrue(t.app.activeWindow === b, "falls back to the last Errand window that was key")
         b.window?.performClose(nil)
         XCTAssertTrue(t.app.activeWindow === a, "a closed window is never the target")
     }
@@ -168,8 +168,8 @@ final class MultiWindowTests: XCTestCase {
         let b = try XCTUnwrap(t.app.newWindow(showing: .today))
         becomeKey(b)
 
-        t.app.openURL("daybook://show?id=\(x)")
-        XCTAssertEqual(b.currentView, .project(p), "daybook:// shows in the active window")
+        t.app.openURL("errand://show?id=\(x)")
+        XCTAssertEqual(b.currentView, .project(p), "errand:// shows in the active window")
         XCTAssertEqual(a.currentView, .today)
 
         t.app.reminders?.reveal?(x)
@@ -296,18 +296,18 @@ final class MultiWindowTests: XCTestCase {
         XCTAssertEqual(a.currentView, .today, "the window you searched in stays")
     }
 
-    func testCommandClickOnADaybookLinkInNotesOpensItInANewWindow() throws {
+    func testCommandClickOnAErrandLinkInNotesOpensItInANewWindow() throws {
         let t = try launch()
         let store = try XCTUnwrap(t.app.store)
         let p = try store.createProject("P")
         let a = try XCTUnwrap(t.app.main)
 
-        XCTAssertTrue(a.openLink(URL(string: "daybook://show?id=\(p)")!, modifiers: .command))
+        XCTAssertTrue(a.openLink(URL(string: "errand://show?id=\(p)")!, modifiers: .command))
         XCTAssertEqual(t.app.windows.count, 2)
         XCTAssertEqual(t.app.windows.last?.currentView, .project(p))
         XCTAssertEqual(a.currentView, .today)
 
-        XCTAssertTrue(a.openLink(URL(string: "daybook://show?view=someday")!, modifiers: []))
+        XCTAssertTrue(a.openLink(URL(string: "errand://show?view=someday")!, modifiers: []))
         XCTAssertEqual(t.app.windows.count, 2, "a plain click opens it in the same window")
         XCTAssertEqual(a.currentView, .someday)
         XCTAssertFalse(a.openLink(URL(string: "https://example.com")!, modifiers: .command), "web links go to the browser")

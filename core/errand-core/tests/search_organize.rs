@@ -3,12 +3,12 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     highlight_ranges, Command, CreateTarget, LogMode, SearchScope, TextRange, WhenInput,
 };
 use support::*;
 
-fn hits(core: &daybook_core::Core, q: &str, scope: SearchScope) -> Vec<(String, String)> {
+fn hits(core: &errand_core::Core, q: &str, scope: SearchScope) -> Vec<(String, String)> {
     core.search(q, scope)
         .unwrap()
         .into_iter()
@@ -20,7 +20,7 @@ fn pair(kind: &str, title: &str) -> (String, String) {
     (kind.to_string(), title.to_string())
 }
 
-fn tag(core: &daybook_core::Core, title: &str) -> String {
+fn tag(core: &errand_core::Core, title: &str) -> String {
     run(
         core,
         Command::CreateTag {

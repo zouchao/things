@@ -1,8 +1,8 @@
 // 列表交互规则：选择、拖拽排序、原地展开。NSTableView 只负责绘制，这些规则在模型里测。
 
-import DaybookCommands
+import ErrandCommands
 import XCTest
-@testable import DaybookList
+@testable import ErrandList
 
 final class TaskListModelTests: XCTestCase {
     // 断言里的读屏和标题文案是中文：固定界面语言。

@@ -6,13 +6,13 @@
 // - 快速添加的目标菜单有「无项目」：存成随时、不属于任何项目（Things：Move → No Project 把收件箱的项放进随时）。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
-import DaybookStore
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
+import ErrandStore
 import XCTest
-@testable import DaybookApp
-@testable import DaybookList
+@testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class DatesThingsTests: XCTestCase {
@@ -159,7 +159,7 @@ final class DatesThingsTests: XCTestCase {
     func testQuickEntryDestinationOffersNoProjectAndSavesIntoAnytime() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         _ = try store.createProject("Build a treehouse")
-        let name = "daybook.test.\(UUID())"
+        let name = "errand.test.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)

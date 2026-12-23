@@ -2,16 +2,16 @@
 // 根源在应用层的按键路由，单元测试里都不装主菜单和按键监视器（installsMenu = false），所以测不到：
 // - 按键监视器拦截应用里每一个按键，却按主窗口的焦点上下文分派：快速添加面板里的 Esc 被当成列表里的
 //   tags.clear_filter 吞掉，到不了面板；
-// - DaybookMainMenu 的 performKeyEquivalent 只交给路由器、不回落到 NSMenu：菜单里的「退出 ⌘Q」永远匹配不到；
+// - ErrandMainMenu 的 performKeyEquivalent 只交给路由器、不回落到 NSMenu：菜单里的「退出 ⌘Q」永远匹配不到；
 //   也没有「关闭窗口 ⌘W」。
 // 这里装上真实的主菜单和监视器，按键经 NSApp.sendEvent 走完整的 AppKit 路径。
 
 import AppKit
-import DaybookCommands
-import DaybookCoreStore
-import DaybookPlatform
+import ErrandCommands
+import ErrandCoreStore
+import ErrandPlatform
 import XCTest
-@testable import DaybookApp
+@testable import ErrandApp
 
 @MainActor
 final class AppKeyRoutingTests: XCTestCase {
@@ -37,7 +37,7 @@ final class AppKeyRoutingTests: XCTestCase {
         let dir = URL(fileURLWithPath: "/tmp/dbk-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.dir = dir
-        let name = "daybook.keys.\(UUID().uuidString)"
+        let name = "errand.keys.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         let t = TestApp(directory: dir, defaults: defaults, installsMenu: true)
@@ -98,10 +98,10 @@ final class AppKeyRoutingTests: XCTestCase {
         main.makeKeyAndOrderFront(nil)
         main.makeFirstResponder(t.app.main?.list.tableForFocus)
         var quit = 0
-        let observer = NotificationCenter.default.addObserver(forName: Notification.Name("DaybookTestTerminate"), object: nil, queue: nil) { _ in quit += 1 }
+        let observer = NotificationCenter.default.addObserver(forName: Notification.Name("ErrandTestTerminate"), object: nil, queue: nil) { _ in quit += 1 }
         defer { NotificationCenter.default.removeObserver(observer) }
-        DaybookTestTerminateHook.install()
-        defer { DaybookTestTerminateHook.uninstall() }
+        ErrandTestTerminateHook.install()
+        defer { ErrandTestTerminateHook.uninstall() }
 
         press(key(12, "q", .command, in: main))
 
@@ -111,12 +111,12 @@ final class AppKeyRoutingTests: XCTestCase {
 
 /// ⌘Q 的菜单项发 terminate: 给 NSApp；测试里不能真退出，换成发一个通知。
 @MainActor
-enum DaybookTestTerminateHook {
+enum ErrandTestTerminateHook {
     private static var original: IMP?
     static func install() {
         guard original == nil, let method = class_getInstanceMethod(NSApplication.self, #selector(NSApplication.terminate(_:))) else { return }
         let block: @convention(block) (NSApplication, Any?) -> Void = { _, _ in
-            NotificationCenter.default.post(name: Notification.Name("DaybookTestTerminate"), object: nil)
+            NotificationCenter.default.post(name: Notification.Name("ErrandTestTerminate"), object: nil)
         }
         original = method_setImplementation(method, imp_implementationWithBlock(block))
     }

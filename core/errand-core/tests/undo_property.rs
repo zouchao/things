@@ -3,7 +3,7 @@
 
 mod support;
 
-use daybook_core::{
+use errand_core::{
     Command, Core, CreateTarget, DayStep, ListTarget, ManualClock, NewTodo, Nudge, OrderList, View,
     ViewKey, WhenInput,
 };
@@ -15,7 +15,7 @@ fn projection(core: &Core) -> Vec<String> {
     let mut keys: Vec<ViewKey> = View::ALL.iter().map(|v| ViewKey::System(*v)).collect();
     let sidebar = core.sidebar().unwrap();
     for a in &sidebar.areas {
-        keys.push(ViewKey::List(daybook_core::ListKey::Area(a.id.clone())));
+        keys.push(ViewKey::List(errand_core::ListKey::Area(a.id.clone())));
     }
     let mut out = Vec::new();
     for key in keys {
@@ -160,7 +160,7 @@ proptest! {
         let mut groups = 0;
         // 建领域和 3 个种子任务占了 4 组；随机组最多 46 个，全部撤销后种子仍在栈上（共 50 组上限）。
         for op in &ops {
-            if groups == daybook_core::UNDO_LIMIT - 4 {
+            if groups == errand_core::UNDO_LIMIT - 4 {
                 break;
             }
             let Some(cmd) = command(op, &todos, &area) else { continue };
@@ -220,7 +220,7 @@ fn only_the_last_fifty_groups_can_be_undone() {
     assert_eq!(projection(&core), after_first);
     assert_eq!(
         core.execute(Command::Undo).unwrap_err().code(),
-        daybook_core::ErrorCode::NothingToUndo
+        errand_core::ErrorCode::NothingToUndo
     );
 }
 
@@ -236,7 +236,7 @@ fn a_new_change_after_undo_drops_the_redo_branch() {
     assert!(!core.history().can_redo());
     assert_eq!(
         core.execute(Command::Redo).unwrap_err().code(),
-        daybook_core::ErrorCode::NothingToRedo
+        errand_core::ErrorCode::NothingToRedo
     );
 }
 
@@ -288,7 +288,7 @@ fn change_sets_name_the_views_items_left_and_entered() {
             to: ListTarget::Area(a.clone()),
         },
     );
-    assert_eq!(out.change().lists, vec![daybook_core::ListKey::Area(a)]);
+    assert_eq!(out.change().lists, vec![errand_core::ListKey::Area(a)]);
     let out = run(
         &core,
         Command::Delete {
