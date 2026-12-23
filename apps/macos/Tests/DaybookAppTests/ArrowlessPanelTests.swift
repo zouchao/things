@@ -145,14 +145,14 @@ final class ArrowlessPanelTests: XCTestCase {
         XCTAssertNil(try store.task(a).repeatBadge)
     }
 
-    func testTagEditorQuickFindSearchAndNavigationArePanels() throws {
+    func testTagsQuickFindSearchAndNavigationArePanels() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "打印讲义", notes: "", in: .anytime, after: nil)
         let main = open(store, .anytime)
         main.list.selectIDs([a])
         main.handler.perform("tags.edit")
-        let (_, editor) = try assertPanel(main, TagEditorController.self, "tags")
-        XCTAssertTrue(main.tagEditorForTesting === editor)
+        let (tags, _) = try assertPanel(main, TagPickerController.self, "tags")
+        XCTAssertEqual(tags.style, .dark, "the tag panel is dark like the card's dropdown")
 
         main.openQuickFind(typing: "打")
         let (find, _) = try assertPanel(main, QuickFindPanelController.self, "quick find")

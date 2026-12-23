@@ -48,6 +48,11 @@ struct TagSuggestions: Equatable {
         highlighted = typed && !items.isEmpty ? 0 : nil
     }
 
+    /// 鼠标点的那一行（标签面板，M1）。
+    mutating func highlight(_ index: Int) {
+        if items.indices.contains(index) { highlighted = index }
+    }
+
     /// ↑ / ↓：没有高亮时 ↓ 从第一行开始；到头停住。
     mutating func move(_ delta: Int) {
         guard !items.isEmpty else { return }
@@ -281,45 +286,74 @@ final class TagSuggestionPanel: NSPanel {
     }
 }
 
-/// 下拉列表的内容：深色圆角底，每行一个标签图标和名字；高亮的一行蓝底。
+/// 下拉列表的内容：深色圆角底，每行一个标签图标和名字；高亮的一行蓝底。卡片的下拉列表和标签面板（TagPickerController，
+/// M1）共用：面板里每行右边还有勾（都有）或横线（部分有），底色由面板画。
 final class SuggestionListView: NSView {
     var items: [TagSuggestions.Item] = [] { didSet { needsDisplay = true } }
     var highlighted: Int? { didSet { needsDisplay = true } }
+    /// 标签面板：每行的勾选状态（新建那一行是 nil）；卡片的下拉列表没有。
+    var marks: [TagPickerModel.Mark?] = [] { didSet { needsDisplay = true } }
+    /// 卡片的下拉列表自己画深色圆角底；标签面板的底是 AnchoredPanel 的。
+    var drawsBackground = true
     var onPick: ((Int) -> Void)?
 
     static let rowHeight: CGFloat = 24
     static let inset: CGFloat = 5
     private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// Things 的下拉列表在浅色外观下也是深色。
-    private static let background = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
+    private static let background = AnchoredPanel.darkBackground
     private static let text = NSColor(white: 0.96, alpha: 1)
+    /// 右边勾、横线占的宽度。
+    private static let markWidth: CGFloat = 22
 
     override var isFlipped: Bool { true }
 
+    var contentHeight: CGFloat { CGFloat(items.count) * Self.rowHeight + 2 * Self.inset }
+
     func fittingSize(minWidth: CGFloat) -> NSSize {
         let widest = items.map { ceil(($0.title as NSString).size(withAttributes: [.font: Self.font]).width) }.max() ?? 0
-        return NSSize(width: max(minWidth, widest + 46), height: CGFloat(items.count) * Self.rowHeight + 2 * Self.inset)
+        return NSSize(width: max(minWidth, widest + 46 + (marks.isEmpty ? 0 : Self.markWidth)), height: contentHeight)
     }
 
-    private func rowRect(_ i: Int) -> NSRect {
+    func rowRect(_ i: Int) -> NSRect {
         NSRect(x: Self.inset, y: Self.inset + CGFloat(i) * Self.rowHeight, width: bounds.width - 2 * Self.inset, height: Self.rowHeight)
     }
 
+    private static func symbol(_ name: String, _ size: CGFloat, color: NSColor) -> NSImage? {
+        NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold).applying(.init(paletteColors: [color])))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        Self.background.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        if drawsBackground {
+            Self.background.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        }
         let tag = NSImage(systemSymbolName: "tag", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [Self.text])))
         for (i, item) in items.enumerated() {
             let r = rowRect(i)
+            guard r.intersects(dirtyRect) else { continue }
             if i == highlighted {
                 Theme.pickerSelection.setFill()
                 NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
             }
             tag?.draw(in: NSRect(x: r.minX + 7, y: r.midY - 7, width: 14, height: 14))
-            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Self.text]
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Self.text, .paragraphStyle: style]
             let size = (item.title as NSString).size(withAttributes: attrs)
-            (item.title as NSString).draw(at: NSPoint(x: r.minX + 28, y: r.midY - size.height / 2), withAttributes: attrs)
+            let maxX = r.maxX - (marks.isEmpty ? 6 : Self.markWidth)
+            (item.title as NSString).draw(in: NSRect(x: r.minX + 28, y: r.midY - size.height / 2,
+                                                     width: max(maxX - r.minX - 28, 0), height: size.height), withAttributes: attrs)
+            // 勾和横线：和移动菜单里当前所在的那一行一样（强调色，高亮时白色）。
+            let color = i == highlighted ? Self.text : Theme.accent
+            let mark: NSImage? = switch i < marks.count ? marks[i] : nil {
+            case .on: Self.symbol("checkmark", 11, color: color)
+            case .mixed: Self.symbol("minus", 11, color: color)
+            case .off, nil: nil
+            }
+            mark?.draw(in: NSRect(x: r.maxX - 18, y: r.midY - 6, width: 12, height: 12))
         }
     }
 
@@ -330,5 +364,18 @@ final class SuggestionListView: NSView {
         guard let i = items.indices.first(where: { rowRect($0).contains(p) }) else { return }
         highlighted = i
         onPick?(i)
+    }
+
+    // 读屏：读高亮的那一行和它的状态（焦点一直在输入框里，↑↓ 换行时重读）。
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityValue() -> Any? {
+        guard let i = highlighted, items.indices.contains(i) else { return nil }
+        let state: String? = switch i < marks.count ? marks[i] : nil {
+        case .on: L10n["tags.on"]
+        case .mixed: L10n["tags.mixed"]
+        case .off, nil: nil
+        }
+        return [items[i].title, state].compactMap { $0 }.joined(separator: ", ")
     }
 }
