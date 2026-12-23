@@ -123,7 +123,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
         list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
         list.onConfirmRemaining = { [weak self] n in self?.confirmClose(remaining: n) ?? .none }
-        list.onAskHeadingTitle = { [weak self] current in self?.askText(prompt: "command.heading.rename", value: current) }
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
         slimTitle.target = self
         slimTitle.action = #selector(slimTitleClicked)
@@ -207,6 +206,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
+        sidebar.onCreate = { [weak self] draft, title in self?.createList(draft, title: title) }
+        sidebar.onRename = { [weak self] view, title in self?.renameList(view, to: title) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
         NotificationCenter.default.addObserver(self, selector: #selector(splitDidResize(_:)),
@@ -518,10 +519,39 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return menu
     }
 
-    /// 「重命名」：打开这个领域，光标放进标题（和项目标题一样原地改）。
+    /// 「重命名」（N4）：在侧边栏那一行里原地改；侧边栏收起时（Slim Mode）打开领域，改大标题。
     public func renameArea(_ id: String) {
+        if !isSidebarCollapsed, sidebar.beginRenaming(.area(id)) { return }
         if currentView != .area(id) { show(.area(id)) }
         titleView.beginRenaming()
+    }
+
+    /// 新建项目、领域（N4）：侧边栏放一行起名。侧边栏收起时先展开（Things 的新列表也出现在侧边栏）。
+    public func beginNewList(_ draft: SidebarModel.Draft) {
+        if isSidebarCollapsed { toggleSidebar(nil) }
+        sidebar.beginCreating(draft)
+    }
+
+    /// 名字回车后才写进库（一次撤销），然后打开它。
+    private func createList(_ draft: SidebarModel.Draft, title: String) {
+        do {
+            switch draft {
+            case .project(let area): show(.project(try store.createProject(title, area: area)))
+            case .area: show(.area(try store.createArea(title)))
+            }
+        } catch { report(error) }
+    }
+
+    /// 侧边栏里改的名字（N4）：和标题原地改名同一条命令。
+    private func renameList(_ view: ViewID, to title: String) {
+        do {
+            switch view {
+            case .area(let id): try store.renameArea(id, to: title)
+            case .project(let id): try store.edit(id, title: title, notes: nil)
+            default: return
+            }
+        } catch { report(error) }
+        refreshHeader()
     }
 
     /// 删除领域（L2）：先确认里面有多少项进垃圾箱，取消什么都不改；删除后回到随时。一次撤销全部回来。
@@ -936,20 +966,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return (try? store.query(currentView).title) ?? ""
     }
 
-    func askText(prompt: String, value: String) -> String? {
-        let alert = NSAlert()
-        alert.messageText = localizer[prompt]
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = value
-        alert.accessoryView = field
-        alert.addButton(withTitle: localizer["tags.apply"])
-        alert.addButton(withTitle: localizer["settings.cancel"])
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
-    }
-
     public func warnDateConflict(_ conflict: DateConflict, title: String) {
         let alert = NSAlert()
         alert.messageText = String(format: localizer["alert.start_after_deadline"], title.isEmpty ? localizer["row.untitled"] : title,
@@ -974,19 +990,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         alert.messageText = text
         alert.alertStyle = .warning
         if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
-    }
-
-    public func askTitle(prompt: String) -> String? {
-        let alert = NSAlert()
-        alert.messageText = localizer["command.\(prompt)"]
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        alert.accessoryView = field
-        alert.addButton(withTitle: localizer["alert.create"])
-        alert.addButton(withTitle: localizer["settings.cancel"])
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
     }
 
     // MARK: 快速查找跳转

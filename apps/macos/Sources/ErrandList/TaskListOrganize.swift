@@ -160,8 +160,8 @@ extension TaskListController {
         return info.open == 0 && info.total > 0
     }
 
-    /// 执行 ··· 菜单的一项。重命名要输入新名字，归档还有未关闭任务时要问剩余项怎么处理：
-    /// 这两样由应用层的回调提供（返回 nil 即取消）。
+    /// 执行 ··· 菜单的一项。重命名在那一行里原地改（N4）；归档还有未关闭任务时要问剩余项怎么处理，
+    /// 由应用层的回调提供（返回 nil 即取消）。
     public func performHeadingAction(_ action: String, on id: String) {
         guard let organizer else { return }
         switch action {
@@ -169,9 +169,8 @@ extension TaskListController {
             selectHeading(id)
             createTask()
         case "heading.rename":
-            let current = headingInfo.first { $0.id == id }?.title ?? ""
-            guard let title = onAskHeadingTitle?(current), !title.isEmpty else { return }
-            perform { try organizer.renameHeading(id, to: title) }
+            // N4：在分组标题那一行里改名（不弹窗）。
+            beginRenamingHeading(id)
         case "heading.archive":
             let open = headingInfo.first { $0.id == id }?.open ?? 0
             var remaining: RemainingChoice?
@@ -212,7 +211,7 @@ extension TaskListController {
         let cell = (tableView.makeView(withIdentifier: identifier, owner: self) as? HeadingHeaderView)
             ?? HeadingHeaderView(identifier: identifier)
         cell.configure(title: item.title, isDropTarget: isDropTarget(item.section), showsArchive: headingShowsArchiveButton(id),
-                       actions: headingActions(id))
+                       actions: id == TaskListModel.pendingHeadingID ? [] : headingActions(id))
         cell.onAction = { [weak self] action in self?.performHeadingAction(action, on: id) }
         cell.onNudge = { [weak self] direction in self?.nudgeHeading(id, by: direction) }
         return cell
@@ -357,7 +356,7 @@ extension TaskListController {
 
 /// 项目里的分组标题行：标题、悬停时的 ···（菜单）、全部关闭时常驻「归档」按钮（ui-design §5.16）。
 final class HeadingHeaderView: NSTableCellView {
-    private let label = NSTextField(labelWithString: "")
+    let label = NSTextField(labelWithString: "")
     private let rule = NSBox()
     let more = NSButton()
     private let archive = NSButton()
@@ -406,6 +405,7 @@ final class HeadingHeaderView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func configure(title: String, isDropTarget: Bool, showsArchive: Bool, actions: [HeadingAction]) {
+        if label.isEditable { endEditing() }
         label.stringValue = title
         label.textColor = isDropTarget ? Theme.accent : Theme.fg
         archive.isHidden = !showsArchive
@@ -448,6 +448,27 @@ final class HeadingHeaderView: NSTableCellView {
     @objc private func pick(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { onAction?(id) }
     }
+
+    /// 原地起名、改名（N4）：就用这一行的标签，分组标题的字体和缩进，没有边框；占位「新分组标题」（Things 的 New Heading）。
+    func beginEditing(placeholder: String, delegate: NSTextFieldDelegate) {
+        label.isEditable = true
+        label.isSelectable = true
+        label.focusRingType = .none
+        label.placeholderString = placeholder
+        label.delegate = delegate
+        widthWhileEditing.isActive = true
+    }
+
+    func endEditing() {
+        label.isEditable = false
+        label.isSelectable = false
+        label.placeholderString = nil
+        label.delegate = nil
+        widthWhileEditing.isActive = false
+    }
+
+    /// 编辑时输入框占满到 ··· 前面（空名字时也有地方点、看得见占位文字）。
+    private lazy var widthWhileEditing = label.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -8)
 
     @objc private func nudge(_ sender: NSMenuItem) { onNudge?(sender.tag) }
     @objc private func archiveNow() { onAction?("heading.archive") }

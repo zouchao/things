@@ -550,6 +550,7 @@ public struct TaskListModel: Sendable {
                 ?? rows.lastIndex { $0.section == row.section }.map { $0 + 1 } ?? rows.count
             rows.insert(row, at: min(at, rows.count))
         }
+        if pendingHeading != nil { layOutPendingHeading() }
         let ids = Set(taskRows.map(\.id))
         selectedIDs = selectedIDs.intersection(ids)
         if let h = selectedHeading, !rows.contains(where: { $0.headingID == h }) { selectedHeading = nil }
@@ -563,6 +564,77 @@ public struct TaskListModel: Sendable {
             return nil
         }
         return collapse()
+    }
+
+    // MARK: 原地新建分组标题（N4）
+
+    /// 还没入库的新分组标题（核心在名字回车时才建）：放在 `before` 这个分组前面（nil 在最后），
+    /// `moving` 这几行任务显示在它下面。和核心建好后的样子一样。
+    public struct PendingHeading: Equatable, Sendable {
+        public let before: String?
+        public let moving: [TaskID]
+    }
+
+    public static let pendingHeadingID = "new:heading"
+    public private(set) var pendingHeading: PendingHeading?
+
+    /// ⇧⌘N（Things：选中最后一项再新建，分组就在它下面）：在 `anchor` 下面放一行空的分组标题，
+    /// 同一分组里 `anchor` 后面的任务归到新分组；`selection`（⌥⇧⌘N）时把选中的任务归进去，分组放在它们所在的分组后面。
+    /// 没有 `anchor` 时放在最后。返回卡片需要提交的修改。
+    @discardableResult
+    public mutating func insertPendingHeading(anchor: TaskID?, selection: [TaskID]? = nil) -> TaskEdit? {
+        let edit = collapse()
+        removePendingHeading()
+        let anchorRow = anchor.flatMap { a in rows.firstIndex { $0.id == a && $0.kind == .task } }
+        let section = anchorRow.map { rows[$0].section }
+        // 散放的任务在所有分组前面；新分组放在 anchor 所在分组的下一个分组前面。
+        let headings = rows.compactMap(\.headingID)
+        let before: String? = section.flatMap { section in
+            let current: String? = if case .heading(let id, _) = section { id } else { nil }
+            guard let current else { return headings.first }
+            return headings.drop { $0 != current }.dropFirst().first
+        }
+        var moving: [TaskID]
+        if let selection {
+            moving = taskRows.map(\.id).filter { selection.contains($0) && !Self.isPendingID($0) }
+        } else if let anchorRow, let section {
+            moving = rows[(anchorRow + 1)...].prefix { $0.section == section }.filter { $0.kind == .task }.map(\.id)
+        } else {
+            moving = []
+        }
+        moving.removeAll(where: Self.isPendingID)
+        pendingHeading = PendingHeading(before: anchorRow == nil ? nil : before, moving: moving)
+        selectedIDs = []
+        selectedHeading = nil
+        layOutPendingHeading()
+        return edit
+    }
+
+    /// 放弃（Esc、空名字）或入库后：去掉占位行，任务回到原来的分组（下一次重查给出真实的样子）。
+    public mutating func removePendingHeading() {
+        guard pendingHeading != nil else { return }
+        pendingHeading = nil
+        rows.removeAll { $0.headingID == Self.pendingHeadingID }
+    }
+
+    private mutating func layOutPendingHeading() {
+        guard let pending = pendingHeading else { return }
+        rows.removeAll { $0.headingID == Self.pendingHeadingID }
+        let section = TaskSection.Kind.heading(id: Self.pendingHeadingID, title: "")
+        var moved: [Row] = []
+        for id in pending.moving {
+            guard let i = rows.firstIndex(where: { $0.id == id && $0.kind == .task }) else { continue }
+            var row = rows.remove(at: i)
+            row.section = section
+            moved.append(row)
+        }
+        let at = pending.before.flatMap { b in rows.firstIndex { $0.headingID == b } }
+            ?? rows.firstIndex { $0.section == .logged } ?? rows.count
+        var header = Row(id: "header:\(Self.pendingHeadingID)", title: "")
+        header.kind = .header
+        header.section = section
+        header.sectionCount = moved.count
+        rows.insert(contentsOf: [header] + moved, at: at)
     }
 
     // MARK: 移动

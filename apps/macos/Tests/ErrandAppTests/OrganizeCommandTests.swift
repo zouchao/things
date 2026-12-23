@@ -44,7 +44,6 @@ final class PromptingWindow: AppWindowActions {
     func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? { restorePrompts += 1; return restoreAnswer }
     func warnDateConflict(_ conflict: DateConflict, title: String) {}
     func report(_ error: Error) { errors.append(error) }
-    func askTitle(prompt: String) -> String? { nil }
 
     func confirmClose(remaining: Int) -> RemainingChoice?? {
         closePrompts.append(remaining)

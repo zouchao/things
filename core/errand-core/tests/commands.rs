@@ -20,6 +20,7 @@ fn every_core_command() -> Vec<Command> {
             | Command::CreateProject { .. }
             | Command::CreateArea { .. }
             | Command::CreateHeading { .. }
+            | Command::CreateHeadingAt { .. }
             | Command::Edit { .. }
             | Command::Complete { .. }
             | Command::Cancel { .. }
@@ -257,6 +258,12 @@ fn every_core_command() -> Vec<Command> {
         },
         Command::CreateProjectWith {
             title: String::new(),
+            ids: ids(),
+        },
+        Command::CreateHeadingAt {
+            project: String::new(),
+            title: String::new(),
+            before: None,
             ids: ids(),
         },
         Command::MoveHeading {

@@ -81,14 +81,22 @@ final class AreasProjectsThingsTests: XCTestCase {
         XCTAssertFalse(main.titleView.label.isEditable)
     }
 
-    func testRenameFromTheMenuStartsEditingTheTitle() throws {
+    /// N4：侧边栏看得见时在那一行里原地改（见 InPlaceNamingTests）；Slim Mode 里没有侧边栏，打开领域改大标题。
+    func testRenameFromTheMenuEditsTheSidebarRowOrTheTitleInSlimMode() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.createArea("工作")
         let main = window(store)
         main.show(.today)
         let row = try XCTUnwrap(main.sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(a)) })
         try fire(main.sidebar.contextMenu(forRow: row), "重命名")
-        XCTAssertEqual(main.currentView, .area(a), "rename opens the area")
+        XCTAssertEqual(main.sidebar.editingRowForTesting, row, "the sidebar row is edited in place")
+        XCTAssertEqual(main.currentView, .today, "without leaving the list")
+        _ = main.window?.makeFirstResponder(nil)
+
+        main.toggleSidebar(nil)
+        XCTAssertTrue(main.isSidebarCollapsed)
+        main.renameArea(a)
+        XCTAssertEqual(main.currentView, .area(a), "slim mode: rename opens the area")
         XCTAssertNotNil(main.titleView.label.currentEditor(), "and puts the cursor in its title")
     }
 

@@ -356,6 +356,13 @@ pub enum FfiCommand {
         project: String,
         title: String,
     },
+    /// 原地新建分组标题（N4）：放在 `before` 前面（nil 在最后），把 `ids` 移进去，一个撤销组。命令 ID `heading.create`。
+    CreateHeadingAt {
+        project: String,
+        title: String,
+        before: Option<String>,
+        ids: Vec<String>,
+    },
     Edit {
         id: String,
         title: Option<String>,
@@ -1713,6 +1720,17 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         }
         FfiCommand::CreateArea { title } => Command::CreateArea { title },
         FfiCommand::CreateHeading { project, title } => Command::CreateHeading { project, title },
+        FfiCommand::CreateHeadingAt {
+            project,
+            title,
+            before,
+            ids,
+        } => Command::CreateHeadingAt {
+            project,
+            title,
+            before,
+            ids,
+        },
         FfiCommand::Edit { id, title, notes } => Command::Edit { id, title, notes },
         FfiCommand::Complete { ids } => Command::Complete { ids },
         FfiCommand::Cancel { ids } => Command::Cancel { ids },

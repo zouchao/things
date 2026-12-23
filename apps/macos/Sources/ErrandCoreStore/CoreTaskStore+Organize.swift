@@ -5,7 +5,7 @@ import ErrandCore
 import ErrandStore
 import Foundation
 
-extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing {
+extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing, HeadingCreating {
     public func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
         Self.checklistLines(fromPaste: text, into: target)
     }

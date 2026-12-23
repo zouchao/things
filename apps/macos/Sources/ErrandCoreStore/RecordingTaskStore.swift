@@ -61,6 +61,10 @@ public final class RecordingTaskStore: TaskStore {
 
     @discardableResult
     public func createHeading(_ title: String, in project: String) throws -> String { try base.createHeading(title, in: project) }
+    @discardableResult
+    public func createHeading(_ title: String, in project: String, before: String?, moving ids: [TaskID]) throws -> String {
+        try base.createHeading(title, in: project, before: before, moving: ids)
+    }
 
     public static func inMemory(today: LocalDay) throws -> RecordingTaskStore {
         RecordingTaskStore(try CoreTaskStore.inMemory(today: today))
@@ -72,7 +76,7 @@ extension RecordingTaskStore: RevisionReporting {
     public var revision: UInt64 { base.revision }
 }
 
-extension RecordingTaskStore: ListOrganizing {
+extension RecordingTaskStore: ListOrganizing, HeadingCreating {
     public func page(_ view: ViewID, filter: ListFilter) throws -> ListPage { try base.page(view, filter: filter) }
     public func hideLater() throws -> Bool { try base.hideLater() }
     public func setHideLater(_ hide: Bool) throws { try base.setHideLater(hide) }
