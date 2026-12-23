@@ -174,7 +174,12 @@ pub(crate) fn create(
         })?;
     }
     let mut tags = tags;
-    for name in input.new_tags.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+    for name in input
+        .new_tags
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+    {
         let tag = match crate::organize::resolve_tags(sink.conn(), &[name.to_owned()]) {
             Ok(found) => found.into_iter().next(),
             Err(CoreError::NotFound { .. }) => sink.run(&Command::CreateTag {

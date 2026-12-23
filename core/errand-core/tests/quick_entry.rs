@@ -721,7 +721,10 @@ fn quick_entry_takes_every_field_in_one_undo_step() {
     assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
     assert_eq!(row.deadline.as_deref(), Some("2026-12-31"));
     let tags = core.tags().unwrap();
-    let festival = tags.iter().find(|t| t.title == "节日").expect("new tag created");
+    let festival = tags
+        .iter()
+        .find(|t| t.title == "节日")
+        .expect("new tag created");
     assert_eq!(row.tag_ids, vec![errand.clone(), festival.id.clone()]);
     let checklist: Vec<String> = core
         .checklist(&id)
