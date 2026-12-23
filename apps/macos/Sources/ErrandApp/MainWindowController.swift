@@ -411,7 +411,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         closePopover()
         quickFind.open(typing: typing)
         let panel = QuickFindPanelController(controller: quickFind, localizer: localizer)
-        panel.onClose = { [weak self] in self?.closePopover() }
+        // 回车跳转之后才通知关闭：继续搜索这时已经换上了结果页（N9），只关还是查找面板的那一个。
+        panel.onClose = { [weak self, weak panel] in
+            guard let self, let panel, self.panel.controller === panel else { return }
+            self.closePopover()
+        }
         present(panel, kind: .quickFind)
     }
 

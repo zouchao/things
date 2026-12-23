@@ -351,6 +351,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         guard model.rows.indices.contains(table.clickedRow) else { return }
         onOpen(model.rows[table.clickedRow].result)
     }
+
+    func openForTesting(row: Int) { onOpen(model.rows[row].result) }
 }
 
 // MARK: - 列表头部
