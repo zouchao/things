@@ -221,8 +221,13 @@ final class ChecklistRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if isLifted {
+            // 不透明底盖住让开的行；深色下阴影看不出来，再加一圈很淡的线。
+            let lift = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
             Theme.bg.setFill()
-            bounds.fill()
+            lift.fill()
+            Theme.line.setStroke()
+            lift.lineWidth = 1
+            lift.stroke()
         }
         if box == nil {
             // 正在新建的那一项：空心圆，比真的复选框淡。
