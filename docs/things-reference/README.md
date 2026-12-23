@@ -121,3 +121,8 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 - Open in a new window: ⌘Return or ⌘-click a Quick Find result; ⌘-click a project or area; on a selected project row ⌘Return or ⌘ double-click; ⌘-click project/area headings; ⌥ + row menu "Show in Project"; ⌘-click a Things URL in notes.
 - With several windows open, Things suggests hiding the sidebar (Slim Mode). Dragging to-dos between windows is documented for iPad only. The articles say nothing about restoring extra windows on relaunch.
 - Errand (M2): SF Symbol `square.on.square` in grey (not Things' artwork), `daybook-windows-*.png`.
+
+## Renamed to Errand (N1)
+- The app's own name is Errand (it was Daybook; screenshots made before N1 keep their `daybook-*` names). Things' app menu carries the app's name (shortcuts article 2785159: "Things → Settings → Quick Entry"), the standard macOS About / Hide / Quit items under it; Errand's reads "About Errand / Hide Errand / Quit Errand", and the zh-Hans menu also says Errand («关于 Errand», «退出 Errand»): the name is not translated.
+- Things' default tag "Errand" is a tag, not the app name: it stays (zh-Hans 「跑腿」).
+- `errand-main-light.png`, `errand-main-dark.png`: the main window after the rename (`ERRAND_MAIN_SHOTS=<dir> swift test --filter ErrandShotProbe`).
