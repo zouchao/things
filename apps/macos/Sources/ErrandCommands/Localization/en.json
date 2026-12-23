@@ -591,5 +591,10 @@
   "sidebar.deadline_today": "today",
   "sidebar.deadline_days_left": "%dd left",
   "sidebar.deadline_days_ago": "%dd ago",
-  "sidebar.deadline_spoken": ", deadline %@"
+  "sidebar.deadline_spoken": ", deadline %@",
+  "project_header.due_today": "today",
+  "project_header.day_left": "1 day left",
+  "project_header.days_left": "%d days left",
+  "project_header.day_ago": "1 day ago",
+  "project_header.days_ago": "%d days ago"
 }

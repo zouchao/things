@@ -591,5 +591,10 @@
   "sidebar.deadline_today": "今天",
   "sidebar.deadline_days_left": "还剩 %d 天",
   "sidebar.deadline_days_ago": "已过 %d 天",
-  "sidebar.deadline_spoken": "，截止 %@"
+  "sidebar.deadline_spoken": "，截止 %@",
+  "project_header.due_today": "今天",
+  "project_header.day_left": "还剩 1 天",
+  "project_header.days_left": "还剩 %d 天",
+  "project_header.day_ago": "已过 1 天",
+  "project_header.days_ago": "已过 %d 天"
 }
