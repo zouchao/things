@@ -269,8 +269,11 @@ fn headings_close_and_empty_trash() {
     .unwrap();
     let preview = core.empty_trash_preview().unwrap();
     assert_eq!((preview.items, preview.headings), (2, 1));
+    // 侧边栏的垃圾箱行数（N16）：关闭的项目是一行，子项跟着走。
+    assert_eq!(core.sidebar().unwrap().trash_items, 1);
     run(&core, FfiCommand::EmptyTrash);
     assert!(core.item(p).is_err());
+    assert_eq!(core.sidebar().unwrap().trash_items, 0);
 }
 
 #[test]

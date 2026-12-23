@@ -82,7 +82,8 @@ public final class CoreTaskStore: TaskStore {
             projects: s.projects.map(Self.project),
             areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
             todayDue: Int(s.todayDue),
-            laterProjects: s.laterProjects.map(Self.project))
+            laterProjects: s.laterProjects.map(Self.project),
+            trashCount: Int(s.trashItems))
     }
 
     static func project(_ p: FfiProject) -> ProjectSummary {

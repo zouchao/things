@@ -963,6 +963,11 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     let all = load_all(conn, today)?;
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
+    // 垃圾箱视图的行数（N16）：任何状态的任务和项目；随项目进去的子项不单独成行。
+    let trash_items = all
+        .iter()
+        .filter(|l| l.system_views(today).contains(&View::Trash))
+        .count();
     for l in all
         .iter()
         .filter(|l| !l.project && l.row.status == ItemStatus::Open)
@@ -1023,6 +1028,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         projects: now.into_iter().map(|p| p.3).collect(),
         today_due,
         later_projects: later.into_iter().map(|p| p.3).collect(),
+        trash_items,
     })
 }
 

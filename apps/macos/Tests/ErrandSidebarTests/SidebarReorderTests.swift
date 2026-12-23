@@ -157,6 +157,8 @@ final class SidebarReorderTests: XCTestCase {
 
     func testRefusedDropsReturnNoOperationAndShowNoLine() throws {
         let f = try fixture()
+        // 垃圾箱有东西才显示（N16）：放一件进去，下面也查它周围。
+        try f.store.delete([try f.store.create(title: "垃圾", notes: "", in: .inbox, after: nil)])
         let s = f.sidebar
         let rows = s.rowsForTesting
         let area = try drag(s, .area(f.hobby))
@@ -199,11 +201,14 @@ final class SidebarReorderTests: XCTestCase {
                                    proposedDropOperation: .on), [])
     }
 
-    /// 没有不属于领域的项目时，那一组的位置在垃圾箱下面：项目放在那里就拿出领域。
+    /// 没有不属于领域的项目时，那一组的位置在日志那一组下面（垃圾箱有东西时是垃圾箱，N16 空着时是日志）：
+    /// 项目放在那里就拿出领域。
     func testWithNoLooseProjectsAProjectDroppedUnderTrashLeavesItsArea() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let work = try store.createArea("工作")
         let report = try store.createProject("周报", area: work)
+        let junk = try store.create(title: "垃圾", notes: "", in: .inbox, after: nil)
+        try store.delete([junk])
         let s = SidebarController(store: store, defaults: scratchDefaults())
         _ = s.view
         let underTrash = try row(s, .trash) + 1
@@ -213,6 +218,21 @@ final class SidebarReorderTests: XCTestCase {
         // 有了不属于领域的项目之后，垃圾箱下面就不再是落点（那一组有自己的行）。
         let other = try store.createProject("年会", area: work)
         XCTAssertEqual(drop(s, try drag(s, .project(other)), above: try row(s, .trash) + 1).0, [])
+    }
+
+    /// N16：垃圾箱空着、不显示时，日志下面的空行接过它的位置。
+    func testWithAnEmptyTrashTheGapUnderLogbookTakesLooseProjects() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let report = try store.createProject("周报", area: work)
+        let s = SidebarController(store: store, defaults: scratchDefaults())
+        _ = s.view
+        XCTAssertNil(s.rowsForTesting.firstIndex { $0.shape == .item(.trash) })
+        XCTAssertTrue(drop(s, try drag(s, .project(report)), above: try row(s, .logbook) + 1).1)
+        XCTAssertEqual(try projects(store, in: nil), ["周报"])
+        // 日志上面（系统列表之间）照旧不行。
+        let other = try store.createProject("年会", area: work)
+        XCTAssertEqual(drop(s, try drag(s, .project(other)), above: try row(s, .logbook)).0, [])
     }
 
     func testTheValidLineUsesTheGapStyle() throws {

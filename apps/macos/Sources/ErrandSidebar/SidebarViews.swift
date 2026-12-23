@@ -200,8 +200,16 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     public func select(_ view: ViewID) {
         selectedView = view
+        follow()
         applySelection()
         onSelect?(view)
+    }
+
+    /// 选中的列表变了：空的垃圾箱这一行跟着出现或收起（N16），表格按新的行重载。
+    private func follow() {
+        let before = model.rows
+        model.showing = selectedView
+        if isViewLoaded, model.rows != before { table.reloadData() }
     }
 
     private func row(of view: ViewID) -> Int? {
@@ -266,6 +274,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
         guard view != selectedView else { return }
         selectedView = view
+        follow()
         applySelection()
         onSelect?(view)
     }
