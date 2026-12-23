@@ -1101,19 +1101,19 @@ fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
 /// 截止日不看 When，某天的、休眠项目里的都在。按截止日、再按容器顺序。分组：已过期一组，今天起
 /// 逐日到计划的最后一天，之后本月起 12 个月按月，再往后按年；只有有行的组。
 pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
-    let mut rows: Vec<Loaded> = load_all(conn, today)?
-        .into_iter()
-        .filter(|l| {
-            let m = l.membership(today);
+    legacy!(deadlines(conn, today));
+    // 候选：带截止日的活动行（N11）；成员仍按规则筛。
+    let mut rows = select(
+        conn,
+        "i.deadline IS NOT NULL AND i.is_template = 0 AND i.deleted_at IS NULL
+         AND i.trashed_at IS NULL AND i.logged_at IS NULL",
+        "",
+        today,
+        |l| {
             // 模板留在所属项目、领域的列表里（`lists`），这里要单独去掉。
-            l.deadline.is_some()
-                && !l.template
-                && !l.parent.as_ref().is_some_and(|p| p.template)
-                && !m.is_empty()
-                && !m.contains(&ViewKey::System(View::Trash))
-                && !m.contains(&ViewKey::System(View::Logbook))
-        })
-        .collect();
+            !l.parent.as_ref().is_some_and(|p| p.template) && active(l, today)
+        },
+    )?;
     sort_rows(&mut rows);
     rows.sort_by_key(|l| l.deadline);
     let last_daily = today.add_days(UPCOMING_DAYS);

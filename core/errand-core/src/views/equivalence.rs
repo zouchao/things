@@ -403,6 +403,7 @@ fn snapshot(lib: &Lib) -> Vec<String> {
     }
     out.push(format!("sidebar {:?}", core.sidebar()));
     out.push(format!("projects {:?}", core.all_projects()));
+    out.push(format!("deadlines {:?}", core.deadlines()));
     out.push(format!("repeating {:?}", core.repeating_list()));
     out.push(format!("templates {:?}", core.repeat_templates()));
     for q in ["report", "备注", "任务"] {
