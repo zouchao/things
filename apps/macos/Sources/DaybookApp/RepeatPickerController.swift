@@ -8,6 +8,7 @@
 //   提醒：[✓] 提醒 [09:00]。
 //   预览（接下来最多 4 次，核心算）；底部：模板另有「移除重复」，然后 取消 / 好。
 // Return = 好，Esc = 取消（不写入）。
+// M1：和 Jump Start、移动菜单一样是深色面板（用户：「用深色」），浅色、深色外观下都是；控件都按深色外观画。
 
 import AppKit
 import DaybookCommands
@@ -179,9 +180,10 @@ final class RepeatPickerController: NSViewController {
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 12, right: 14)
         separator.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true
         footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true
+        // 深色面板上的弹出菜单、步进器、日期、输入框、文字都按深色外观画（不留浅色底），挂在哪里都一样。
+        stack.appearance = NSAppearance(named: .darkAqua)
         view = stack
         syncControls()
-        preferredContentSize = preferredSize
     }
 
     /// 弹窗的大小：按内容算，行数随日期规则变。
@@ -258,6 +260,8 @@ final class RepeatPickerController: NSViewController {
             okButton.isEnabled = false
         }
         preview.setAccessibilityLabel("\(summary.stringValue). \(preview.stringValue)")
+        // 说明行出现、预览变成三行、规则多了少了：面板跟着变高变矮，顶上的描述不被裁掉。
+        if isViewLoaded { resizePopover() }
     }
 
     // MARK: 控件 → 模型
@@ -292,14 +296,12 @@ final class RepeatPickerController: NSViewController {
         model.addDayRule(after: index)
         rebuildRuleRows()
         refresh()
-        resizePopover()
     }
 
     func removeRule(at index: Int) {
         model.removeDayRule(at: index)
         rebuildRuleRows()
         refresh()
-        resizePopover()
     }
 
     /// 测试：改模型后同步控件（等同于用户操作控件）。
@@ -308,7 +310,7 @@ final class RepeatPickerController: NSViewController {
         syncControls()
     }
 
-    /// 日期规则多了、少了：面板跟着变高、变矮（AnchoredPanel 看 preferredContentSize）。
+    /// 内容变了：面板跟着变高、变矮（AnchoredPanel 看 preferredContentSize）。
     private func resizePopover() { preferredContentSize = preferredSize }
 
     // MARK: 日期换算

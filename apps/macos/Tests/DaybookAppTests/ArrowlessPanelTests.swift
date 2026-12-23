@@ -117,20 +117,27 @@ final class ArrowlessPanelTests: XCTestCase {
         XCTAssertEqual(try store.task(a).container, .project(p))
     }
 
-    func testTheRepeatDialogIsAPanelThatFollowsSystemAppearanceAndGrowsWithItsRules() throws {
+    /// M1：重复对话框和 Jump Start、移动菜单一样是深色面板（用户：「用深色」）；浅色、深色外观下都是深色，
+    /// 里面每个控件（弹出菜单、步进器、日期、文字、预览行）按深色外观画，没有浅色底。
+    func testTheRepeatDialogIsADarkPanelInBothAppearancesAndGrowsWithItsRules() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "站会", notes: "", in: .anytime, after: nil)
         let main = open(store, .anytime)
         main.list.selectIDs([a])
-        main.handler.perform("repeat.set")
-        let (first, _) = try assertPanel(main, RepeatPickerController.self, "repeat")
-        XCTAssertNil(first.contentView?.appearance, "the dialog follows light / dark, not forced dark")
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             main.window?.appearance = NSAppearance(named: name)
             main.handler.perform("repeat.set")
-            let shown = try XCTUnwrap(main.panelForTesting)
-            XCTAssertEqual(shown.contentView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), name,
-                           "the panel follows its window's appearance")
+            let (shown, picker) = try assertPanel(main, RepeatPickerController.self, "repeat")
+            XCTAssertEqual(shown.style, .dark, "dark like Jump Start and Move (\(name.rawValue))")
+            XCTAssertEqual(shown.contentView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua,
+                           "dark in the \(name.rawValue) appearance too")
+            picker.apply { m in
+                m.kind = .monthly
+                m.end = .until(LocalDay(year: 2027, month: 6, day: 1))
+                m.addsDeadline = true
+                m.reminderTime = "09:00"
+            }
+            RepeatDarkCheck.assertReadsOnDark(picker.view, note: name.rawValue)
         }
         main.window?.appearance = nil
         main.handler.perform("repeat.set")
@@ -256,5 +263,50 @@ final class ArrowlessPanelTests: XCTestCase {
         XCTAssertEqual(right.maxX, 800 - AnchoredPanel.margin, "kept inside the window")
         let centred = AnchoredPanel.frame(size: size, anchor: NSRect(x: 399, y: 500, width: 2, height: 2), in: window, placement: .centered)
         XCTAssertEqual(centred.midX, 400)
+    }
+}
+
+/// 深色面板上的控件看得清（M1）：每个控件按深色外观画；画底色的输入框、日期是深色底、浅色字；文字是浅色。
+@MainActor
+enum RepeatDarkCheck {
+    private static func brightness(_ color: NSColor, in appearance: NSAppearance) -> CGFloat {
+        var out: CGFloat = 0
+        appearance.performAsCurrentDrawingAppearance {
+            out = color.usingColorSpace(.sRGB)?.brightnessComponent ?? 0
+        }
+        return out
+    }
+
+    static func assertReadsOnDark(_ root: NSView, note: String, file: StaticString = #filePath, line: UInt = #line) {
+        var controls: [NSView] = []
+        func walk(_ v: NSView) {
+            if v is NSControl, !v.isHiddenOrHasHiddenAncestor { controls.append(v) }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        XCTAssertTrue(controls.contains { $0 is NSPopUpButton }, note, file: file, line: line)
+        XCTAssertTrue(controls.contains { $0 is NSDatePicker }, note, file: file, line: line)
+        for control in controls {
+            let appearance = control.effectiveAppearance
+            XCTAssertEqual(appearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua,
+                           "\(type(of: control)) draws dark (\(note))", file: file, line: line)
+            if let field = control as? NSTextField {
+                if field.drawsBackground, let bg = field.backgroundColor {
+                    XCTAssertLessThan(brightness(bg, in: appearance), 0.5, "\(field.stringValue): no light field background (\(note))",
+                                      file: file, line: line)
+                }
+                if let fg = field.textColor {
+                    XCTAssertGreaterThan(brightness(fg, in: appearance), 0.5, "\(field.stringValue): light text (\(note))",
+                                         file: file, line: line)
+                }
+            }
+            if let picker = control as? NSDatePicker {
+                if picker.drawsBackground {
+                    XCTAssertLessThan(brightness(picker.backgroundColor, in: appearance), 0.5, "date field background (\(note))",
+                                      file: file, line: line)
+                }
+                XCTAssertGreaterThan(brightness(picker.textColor, in: appearance), 0.5, "date text (\(note))", file: file, line: line)
+            }
+        }
     }
 }

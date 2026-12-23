@@ -965,8 +965,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 所有弹窗都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部，Things 一样）：挂在行、按钮或列表名正下方。
         let placement: AnchoredPanel.Placement = fixed != nil ? .leftAligned
             : anchor.view === list.tableForFocus ? .underRow : .centered
-        // Jump Start、截止日、移动菜单、导航、标签是深色的（Things 浅色外观下也是，M1）；重复对话框、查找跟着系统外观。
-        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation, .tags].contains(kind) ? .dark : .standard
+        // Jump Start、截止日、移动菜单、导航、标签、重复对话框是深色的（Things 浅色外观下也是，M1）；查找跟着系统外观。
+        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation, .tags, .repeatPicker].contains(kind) ? .dark : .standard
         panel.show(controller, in: window, placement: placement, style: style) { [weak view = anchor.view] in
             guard let view, let window = view.window else { return nil }
             return window.convertToScreen(view.convert(anchor.rect, to: nil))
