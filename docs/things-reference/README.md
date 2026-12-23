@@ -50,6 +50,7 @@
 
 - `tags-create-mac-sheet.jpg`, `tags-create-mac-frames.jpg`: open a to-do, click the tag icon at the bottom right. The icon turns into an inline field ("Tags" placeholder) in place; a dark dropdown under it lists existing tags (Important, Errand, Home, …) and filters as you type. A name that does not exist shows a single blue row `New Tag "Phone"`; Return creates and applies it. Applied tags appear as green filled pills in a row above the date row, with the caret right after the last pill so you can type the next tag (same dropdown). Clicking outside closes; list rows show the tags as grey outlined pills.
 - `tags-remove-mac-frames.jpg`: in the open card, click a pill to select it (turns blue), press Delete to remove that tag. In a list, select a row and press ⌃⌫ to remove all its tags.
+- Tag several items / from a menu (same article, "Tag multiple to-dos at once → Tag Picker": "Select one or more to-dos, and press ⇧⌘T. Select a tag."; keyboard shortcuts article 2785159: "Toggle tag on/off within popover"): no Apply button, each pick toggles the tag at once. Daybook (M1): row ⌃-click → Tags…, ⇧⌘T on a selection, several rows, project/heading ··· → Tags…, the sidebar area menu "Tags…" all open one dark arrowless panel (`AnchoredPanel` `.dark`, like Move): a "Tags" field that filters, the card's dropdown rows (`SuggestionListView`), blue `New Tag "X"`; a check on tags every selected item has, a dash on tags only some have; a click or Return writes at once (one undo per click) and the panel stays open; Esc / click elsewhere closes. `daybook-darkpanels-1-tags-rows-*.png`, `daybook-darkpanels-2-tags-new-*.png`.
 
 ## Sidebar icons (`sidebar-icons-colored.jpg`, `sidebar-project-mac.png`)
 Inbox: blue tray. Today: yellow star. Upcoming: red/pink calendar. Anytime: teal stacked layers. Someday: tan/khaki archive box. Logbook: green book with a check. Trash: grey bin. Areas: green-outlined cube. Projects: grey pie.
@@ -110,3 +111,7 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 ## Code fences in notes (article 4651820 "Markdown Guide"; `md-codefences-mac.jpg`)
 - A ``` fenced block is one light-grey rounded rectangle (radius about 4pt) covering every line including both fence lines, as wide as the note's text area; the code sits slightly inset inside it in a monospaced font. Inline `code` only gets a background behind its glyphs.
 - Daybook (K1): same screenshots as Slim Mode (project notes and an open card).
+
+## Dark vs. light panels (M1)
+- Things' menus and pickers (When / Deadline, Move, Tags dropdown) are dark in both appearances. The user chose dark for dialog-type panels too, so Daybook's Repeat dialog is dark in both appearances (`daybook-darkpanels-3-repeat-*.png`); the support articles show no picture of the Repeat dialog itself.
+- Quick Find stays with the system appearance: article 2803584's Mac video poster (`quickfind-mac-poster.jpg`) shows a light, translucent popover (grey search field, blue highlight row, "Continue Search") in the light appearance. Search results and the Tags window follow it.
