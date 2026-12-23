@@ -349,10 +349,11 @@ public struct TaskListModel: Sendable {
         }
     }
 
-    /// 等待结束：不再放回去，返回它们现在的下标（由大到小，表格按这个删）。
+    /// 等待结束：不再放回去，返回它们现在的下标（由大到小，表格按这个删）。和它们一起留着的分组标题（N7）也一起走。
     public mutating func finishLeaving() -> [Int] {
-        let ids = Set(leaving.map(\.id))
+        let ids = Set(leaving.map(\.id)).union(heldHeaders)
         leaving = []
+        heldHeaders = []
         let indexes = rows.indices.filter { ids.contains(rows[$0].id) && !rowsFromQuery.contains(rows[$0].id) }
         for i in indexes.reversed() { rows.remove(at: i) }
         selectedIDs.subtract(ids)
@@ -361,12 +362,32 @@ public struct TaskListModel: Sendable {
 
     /// 最近一次重查时核心给的行（不含放回去的离开行）。
     private var rowsFromQuery: Set<String> = []
+    /// 和离开行一起放回去的分组标题（N7）：分组只剩离开的行，核心重查就不再给它的标题（今晚、计划的某天、
+    /// 今天和随时里的项目组）。等的时候标题留在行上面，到时间和行一起淡出收起。
+    private var heldHeaders: Set<String> = []
 
     /// 重查后：核心又给了、而且是未完成的离开行（等的时候重开了）不再离开；核心已不再给的按勾上前的位置放回去。
+    /// 核心不再给的、紧挨在离开行上面的分组标题（分组的今天里还有再上面的「今晚」）也一起放回去。
     mutating func restoreLeaving(previous: [Row]) {
         rowsFromQuery = Set(rows.map(\.id))
         leaving.removeAll { row in rowsFromQuery.contains(row.id) && rows.first { $0.id == row.id }?.status == .open }
-        for row in leaving where !rowsFromQuery.contains(row.id) {
+        let missing = leaving.filter { !rowsFromQuery.contains($0.id) }
+        heldHeaders = []
+        for row in missing {
+            guard let old = previous.firstIndex(where: { $0.id == row.id }) else { continue }
+            // 往上跳过同组的行，到这一组的标题；它和再上面连着的空分组标题核心都不给了，就留着。
+            var j = old - 1
+            while j >= 0, previous[j].kind != .header { j -= 1 }
+            while j >= 0, previous[j].kind == .header, !rowsFromQuery.contains(previous[j].id) {
+                heldHeaders.insert(previous[j].id)
+                j -= 1
+            }
+        }
+        let back = Dictionary(missing.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // 按勾上前的顺序一行行放回去：标题先放，行就接在它后面。
+        let ordered = previous.compactMap { r in back[r.id] ?? (heldHeaders.contains(r.id) ? r : nil) }
+            + missing.filter { r in !previous.contains { $0.id == r.id } }
+        for row in ordered {
             // 放在它原来上一行的后面；上一行也不在了就放在原来的下标。
             let old = previous.firstIndex { $0.id == row.id }
             let before = old.flatMap { i in previous[..<i].last { r in rows.contains { $0.id == r.id } } }
