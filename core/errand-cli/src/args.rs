@@ -14,7 +14,7 @@ use errand_core::quick_entry::encode;
 use crate::Request;
 
 pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
-       errand show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | errand show --id <uuid>
+       errand show <inbox|today|upcoming|anytime|someday|logbook|trash|deadlines|all_projects|logged_projects> | errand show --id <uuid>
        errand area rename <name|id> <new title> | errand area delete <name|id>
        errand area move <name|id> [--after <area>] [--before <area>]
        errand project move <name|id> [--area <area>, empty for none] [--after <project>] [--before <project>]

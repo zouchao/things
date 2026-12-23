@@ -1141,6 +1141,7 @@ pub(crate) fn list_page(
 ) -> Result<ListPage, CoreError> {
     let mut sections = match &query.key {
         PageKey::View(key) => views::query(conn, key, today)?.sections,
+        PageKey::Deadlines => views::deadlines(conn, today)?,
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let mut rows: Vec<views::Loaded> = views::load_all(conn, today)?

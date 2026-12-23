@@ -102,8 +102,14 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 .map_err(|e| at(e.to_string()))?;
             check_rows(&step["expect_rows"], &rows, &aliases).map_err(at)?;
         } else if let Some(key) = step.get("view") {
-            let key = view_key(&resolve(str_of(key), &aliases)).map_err(at)?;
-            let result = core.view(&key).map_err(|e| at(e.to_string()))?;
+            let key = resolve(str_of(key), &aliases);
+            // 「有截止日期」（N17）不是视图键，有自己的查询。
+            let result = if key == "deadlines" {
+                core.deadlines()
+            } else {
+                core.view(&view_key(&key).map_err(at)?)
+            }
+            .map_err(|e| at(e.to_string()))?;
             if let Some(filter) = step.get("expect_rows_where") {
                 check_dates(step, filter, &result.sections, &mut aliases).map_err(at)?;
             } else {
@@ -782,6 +788,8 @@ fn section_kind(kind: &SectionKind) -> (&'static str, Option<&str>) {
         SectionKind::ActiveProjects => ("active_projects", None),
         SectionKind::Upcoming => ("upcoming", None),
         SectionKind::Someday => ("someday", None),
+        SectionKind::Overdue => ("overdue", None),
+        SectionKind::Year(d) => ("year", Some(d)),
         SectionKind::Container { kind, .. } => match kind {
             ContainerKind::Area => ("area", None),
             ContainerKind::Project => ("project", None),
