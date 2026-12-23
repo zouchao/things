@@ -90,7 +90,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    /// 应用名（N1：原来叫 Daybook）。菜单里的「关于/隐藏/退出 Errand」、窗口标题都用它；中文界面也不翻译。
+    /// 应用名（N1 定名）。菜单里的「关于/隐藏/退出 Errand」、窗口标题都用它；中文界面也不翻译。
     public static let name = "Errand"
 
     public static func log(_ message: String) {
