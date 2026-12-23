@@ -1,0 +1,610 @@
+//! 录入（C2）：快速添加的自然语言创建、Jump Start 文本、多行粘贴、`errand://` 外部入口。
+//! D = 2026-12-18（星期五）。
+
+mod support;
+
+use errand_core::quick_entry::{paste_lines, EntryInput, UrlOutcome};
+use errand_core::{Command, CreateTarget, ItemRow, RepeatMode, RepeatSpec, View, When};
+use support::*;
+
+fn quick(core: &errand_core::Core, text: &str) -> ItemRow {
+    let id = run(
+        core,
+        Command::QuickEntry(EntryInput {
+            title: text.into(),
+            parse_title: true,
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .expect("created");
+    core.item(&id).unwrap()
+}
+
+fn dated(date: &str) -> When {
+    When::On {
+        date: date.into(),
+        evening: false,
+    }
+}
+
+#[test]
+fn quick_entry_without_a_date_goes_to_the_inbox() {
+    let (core, _) = core();
+    let row = quick(&core, "  买猫粮 ");
+    assert_eq!(row.title, "买猫粮");
+    assert_eq!(row.when, When::Inbox);
+    assert_eq!(row.reminder_time, None);
+}
+
+#[test]
+fn quick_entry_uses_the_parsed_when_and_time() {
+    let (core, _) = core();
+    let row = quick(&core, "写周报 fri 8pm");
+    assert_eq!(row.title, "写周报");
+    assert_eq!(row.when, dated("2026-12-25"));
+    assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    let row = quick(&core, "今晚 看书");
+    assert_eq!(
+        row.when,
+        When::On {
+            date: D.into(),
+            evening: true
+        }
+    );
+    assert!(row.in_today);
+    let row = quick(&core, "某天 学吉他");
+    assert_eq!(row.when, When::Someday);
+}
+
+/// UX10：无效日期不进位、不吞原文；撤回后原样保存，不加日期。
+#[test]
+fn ux10_invalid_date_and_reverted_prefix_are_saved_as_text() {
+    let (core, _) = core();
+    let row = quick(&core, "2月30日交报告");
+    assert_eq!(row.title, "2月30日交报告");
+    assert_eq!(row.when, When::Inbox);
+
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "tom".into(),
+            parse_title: true,
+            ignored: vec!["tom".into()],
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.title, "tom");
+    assert_eq!(row.when, When::Inbox);
+}
+
+#[test]
+fn literal_titles_are_not_parsed() {
+    let (core, _) = core();
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "tomorrow's agenda".into(),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.title, "tomorrow's agenda");
+    assert_eq!(row.when, When::Inbox);
+}
+
+#[test]
+fn explicit_fields_list_and_deadline() {
+    let (core, _) = core();
+    let work = project(&core, "工作");
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "写周报".into(),
+            notes: "第 51 周".into(),
+            when: Some("fri".into()),
+            deadline: Some("2027-01-08".into()),
+            list: Some("工作".into()),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.project_id.as_deref(), Some(work.as_str()));
+    assert_eq!(row.when, dated("2026-12-25"));
+    assert_eq!(row.deadline.as_deref(), Some("2027-01-08"));
+    assert_eq!(row.notes, "第 51 周");
+
+    // 只有截止日、没有 When：留在收件箱（Things，§2.2）。
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "交税".into(),
+            deadline: Some("dec 31".into()),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.when, When::Inbox);
+    assert_eq!(row.deadline.as_deref(), Some("2026-12-31"));
+
+    // 列表也可以直接给 ID；没有 When 时取列表默认（随时）。
+    let home = area(&core, "家");
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "修水管".into(),
+            list: Some(home.clone()),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.area_id.as_deref(), Some(home.as_str()));
+    assert_eq!(row.when, When::Anytime);
+}
+
+/// J3：快速添加的目标菜单选了「无项目」（Things：Move → No Project 把收件箱的项放进随时）。
+/// `list` 写移动命令的稳定键 `no_list`：建成随时、不属于任何项目；标题里的日期照样识别。
+#[test]
+fn quick_entry_to_no_project_goes_to_anytime() {
+    let (core, _) = core();
+    let entry = |title: &str| EntryInput {
+        title: title.into(),
+        list: Some("no_list".into()),
+        parse_title: true,
+        ..EntryInput::default()
+    };
+    let id = run(&core, Command::QuickEntry(entry("买木板")))
+        .created_id()
+        .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.when, When::Anytime);
+    assert_eq!((row.project_id, row.area_id), (None, None));
+    assert_eq!(views_of(&core, &id), vec![View::Anytime]);
+    let id = run(&core, Command::QuickEntry(entry("买钉子 明天")))
+        .created_id()
+        .unwrap();
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.when, dated("2026-12-19"));
+    assert_eq!(row.title, "买钉子");
+    assert_eq!(views_of(&core, &id), vec![View::Upcoming]);
+}
+
+#[test]
+fn bad_fields_are_clear_errors_and_write_nothing() {
+    let (core, _) = core();
+    project(&core, "工作");
+    area(&core, "工作");
+    let before = core.history();
+    let cases: Vec<(EntryInput, &str)> = vec![
+        (
+            EntryInput {
+                title: "x".into(),
+                when: Some("fri lunch".into()),
+                ..EntryInput::default()
+            },
+            "invalid_argument",
+        ),
+        (
+            EntryInput {
+                title: "x".into(),
+                deadline: Some("someday".into()),
+                ..EntryInput::default()
+            },
+            "invalid_argument",
+        ),
+        (
+            EntryInput {
+                title: "x".into(),
+                deadline: Some("2027-02-30".into()),
+                ..EntryInput::default()
+            },
+            "invalid_argument",
+        ),
+        (
+            EntryInput {
+                title: "x".into(),
+                list: Some("没有这个".into()),
+                ..EntryInput::default()
+            },
+            "not_found",
+        ),
+        // 项目和领域同名：不猜。
+        (
+            EntryInput {
+                title: "x".into(),
+                list: Some("工作".into()),
+                ..EntryInput::default()
+            },
+            "invalid_argument",
+        ),
+        (EntryInput::default(), "invalid_argument"),
+    ];
+    for (input, code) in cases {
+        let err = core
+            .execute(Command::QuickEntry(input.clone()))
+            .unwrap_err();
+        assert_eq!(err.code().as_str(), code, "{input:?}: {err}");
+    }
+    assert_eq!(core.history(), before);
+}
+
+#[test]
+fn jump_start_text_sets_when_and_reminder_on_the_selection() {
+    let (core, _) = core();
+    let a = inbox_todo(&core, "a");
+    let b = anytime(&core, "b");
+    let out = run(
+        &core,
+        Command::JumpStart {
+            ids: vec![a.clone(), b.clone()],
+            text: "wed 8pm".into(),
+        },
+    );
+    assert_eq!(out.change().ids, [a.clone(), b.clone()]);
+    for id in [&a, &b] {
+        let row = core.item(id).unwrap();
+        assert_eq!(row.when, dated("2026-12-23"));
+        assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    }
+    // 不带时间改日期保留原提醒时刻（UX05）；随时、某天清除提醒。
+    run(
+        &core,
+        Command::JumpStart {
+            ids: vec![a.clone()],
+            text: "明天".into(),
+        },
+    );
+    let row = core.item(&a).unwrap();
+    assert_eq!(row.when, dated("2026-12-19"));
+    assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    run(
+        &core,
+        Command::JumpStart {
+            ids: vec![a.clone()],
+            text: "someday".into(),
+        },
+    );
+    let row = core.item(&a).unwrap();
+    assert_eq!(row.when, When::Someday);
+    assert_eq!(row.reminder_time, None);
+    // 一次撤销整组回退。
+    run(&core, Command::Undo);
+    assert_eq!(core.item(&a).unwrap().when, dated("2026-12-19"));
+
+    let err = core
+        .execute(Command::JumpStart {
+            ids: vec![a.clone()],
+            text: "2月30日".into(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "invalid_argument");
+}
+
+#[test]
+fn paste_lines_strip_list_markers() {
+    let text = "- 买牛奶\n* 取快递\r\n1. 交房租\n  2) 打电话\n[ ] 看书\n- [x] 写日记\n\n   \n普通一行\n•  圆点";
+    assert_eq!(
+        paste_lines(text),
+        [
+            "买牛奶",
+            "取快递",
+            "交房租",
+            "打电话",
+            "看书",
+            "写日记",
+            "普通一行",
+            "圆点"
+        ]
+    );
+    // 数字开头但不是编号的行保留原样。
+    assert_eq!(
+        paste_lines("2026 计划\n3.5 版本"),
+        ["2026 计划", "3.5 版本"]
+    );
+}
+
+/// 退出条件后半：粘贴是一个命令、一个撤销组，归属当前列表。
+#[test]
+fn paste_is_one_command_and_one_undo() {
+    let (core, _) = core();
+    let p = project(&core, "搬家");
+    let first = new_in(&core, "已有", CreateTarget::Project(p.clone()));
+    let out = run(
+        &core,
+        Command::CreateTodos {
+            text: "- 打包\n- 订车\n- 退押金".into(),
+            target: CreateTarget::Project(p.clone()),
+            after: Some(first.clone()),
+        },
+    );
+    assert_eq!(out.change().ids.len(), 3);
+    let titles: Vec<String> = core
+        .view(&errand_core::ViewKey::List(errand_core::ListKey::Project(
+            p.clone(),
+        )))
+        .unwrap()
+        .rows()
+        .map(|r| r.title.clone())
+        .collect();
+    assert_eq!(titles, ["已有", "打包", "订车", "退押金"]);
+    assert_eq!(core.history().undo_label(), Some("edit.paste"));
+
+    run(&core, Command::Undo);
+    let titles: Vec<String> = core
+        .view(&errand_core::ViewKey::List(errand_core::ListKey::Project(
+            p,
+        )))
+        .unwrap()
+        .rows()
+        .map(|r| r.title.clone())
+        .collect();
+    assert_eq!(titles, ["已有"]);
+    run(&core, Command::Redo);
+    // 四个任务；项目本身在随时里是它自己的分组标题，不是一行（F1）。
+    assert_eq!(members_count(&core, View::Anytime), 4);
+}
+
+fn members_count(core: &errand_core::Core, view: View) -> usize {
+    core.query(view).unwrap().len()
+}
+
+#[test]
+fn blank_paste_changes_nothing() {
+    let (core, _) = core();
+    let out = core
+        .execute(Command::CreateTodos {
+            text: "\n - \n[ ]\n".into(),
+            target: CreateTarget::Inbox,
+            after: None,
+        })
+        .unwrap();
+    assert!(out.unchanged());
+    assert!(!core.history().can_undo());
+}
+
+/// 外部写入默认关闭（design.md §9.1）：打开「允许外部添加」后才能用 URL 新建。
+#[test]
+fn external_add_is_off_until_allowed() {
+    let (core, _) = core();
+    assert!(!core.external_add_allowed().unwrap());
+    let err = core
+        .open_url("errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri")
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "external_add_disabled");
+    assert!(core.query(View::Inbox).unwrap().is_empty());
+    assert!(core.query(View::Upcoming).unwrap().is_empty());
+
+    core.set_external_add_allowed(true).unwrap();
+    let out = core
+        .open_url("errand://add?title=%E5%86%99%E5%91%A8%E6%8A%A5&when=fri+8pm&deadline=2027-01-08")
+        .unwrap();
+    let UrlOutcome::Created { id } = out else {
+        panic!("{out:?}")
+    };
+    let row = core.item(&id).unwrap();
+    assert_eq!(row.title, "写周报");
+    assert_eq!(row.when, dated("2026-12-25"));
+    assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    assert_eq!(row.deadline.as_deref(), Some("2027-01-08"));
+    // 外部新建也进撤销栈（所有入口都走 CommandBus）。
+    assert_eq!(core.history().undo_label(), Some("todo.create"));
+}
+
+#[test]
+fn show_urls_are_read_only_and_always_allowed() {
+    let (core, _) = core();
+    let id = inbox_todo(&core, "a");
+    assert_eq!(
+        core.open_url(&format!("errand://show?id={id}")).unwrap(),
+        UrlOutcome::ShowItem { id: id.clone() }
+    );
+    assert_eq!(
+        core.open_url("errand://show?view=today").unwrap(),
+        UrlOutcome::ShowView {
+            view: "today".into()
+        }
+    );
+    let err = core.open_url("errand://show?id=nope").unwrap_err();
+    assert_eq!(err.code().as_str(), "not_found");
+}
+
+/// N1：应用改名为 Errand。新链接是 `errand://`；备注里已有的 `daybook://` 链接照样能打开（只认输入，不再生成）。
+#[test]
+fn the_old_daybook_scheme_is_still_accepted_on_input() {
+    let (core, _) = core();
+    let id = inbox_todo(&core, "a");
+    for url in [
+        format!("daybook://show?id={id}"),
+        format!("DayBook://show?id={id}"),
+        format!("ERRAND://show?id={id}"),
+    ] {
+        assert_eq!(
+            core.open_url(&url).unwrap(),
+            UrlOutcome::ShowItem { id: id.clone() },
+            "{url}"
+        );
+    }
+    core.set_external_add_allowed(true).unwrap();
+    assert!(matches!(
+        core.open_url("daybook://add?title=old%20link").unwrap(),
+        UrlOutcome::Created { .. }
+    ));
+    let err = core.open_url("daybookx://show?view=today").unwrap_err();
+    assert!(err.to_string().contains("errand://"), "{err}");
+}
+
+#[test]
+fn malformed_urls_are_rejected_with_a_reason() {
+    let (core, _) = core();
+    core.set_external_add_allowed(true).unwrap();
+    for (url, needle) in [
+        ("https://add?title=x", "scheme"),
+        ("errand://delete?id=x", "action"),
+        ("errand://add", "title"),
+        ("errand://add?title=x&color=red", "color"),
+        ("errand://add?title=x&when=banana", "banana"),
+        (
+            "errand://add?title=x&when=2%E6%9C%8830%E6%97%A5",
+            "not a date",
+        ),
+        ("errand://add?title=x&title=y", "twice"),
+        ("errand://add?title=%ZZ", "percent"),
+        ("errand://show", "id"),
+        ("errand://show?view=nowhere", "nowhere"),
+    ] {
+        let err = core.open_url(url).unwrap_err();
+        assert_eq!(err.code().as_str(), "invalid_argument", "{url}: {err}");
+        assert!(err.to_string().contains(needle), "{url}: {err}");
+    }
+    assert!(!core.history().can_undo());
+}
+
+fn weekly() -> RepeatSpec {
+    RepeatSpec {
+        mode: RepeatMode::Schedule,
+        rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
+        anchor: None,
+        lead_days: None,
+        reminder_time: None,
+    }
+}
+
+/// C1 的模板拒绝改日期（`repeat::check`）；Jump Start 是改日期的另一个入口，同样拒绝、不写。
+#[test]
+fn jump_start_on_a_repeating_template_is_rejected_like_when_set() {
+    let (core, _) = core();
+    let plain = anytime(&core, "普通");
+    let t = anytime(&core, "周报");
+    run(
+        &core,
+        Command::SetRepeat {
+            id: t.clone(),
+            spec: weekly(),
+        },
+    );
+    let before = (core.item(&t).unwrap(), core.history());
+    for ids in [vec![t.clone()], vec![plain.clone(), t.clone()]] {
+        let err = core
+            .execute(Command::JumpStart {
+                ids,
+                text: "tomorrow 8pm".into(),
+            })
+            .unwrap_err();
+        assert_eq!(err.code().as_str(), "invalid_argument", "{err}");
+    }
+    assert_eq!((core.item(&t).unwrap(), core.history()), before);
+    assert_eq!(core.item(&plain).unwrap().when, When::Anytime);
+}
+
+/// 快速添加、外部入口和粘贴只建普通任务，不会产生模板；按名称找列表时跳过模板项目。
+#[test]
+fn quick_entry_and_paste_never_create_templates() {
+    let (core, _) = core();
+    let p = project(&core, "月度复盘");
+    run(
+        &core,
+        Command::SetRepeat {
+            id: p.clone(),
+            spec: weekly(),
+        },
+    );
+    let a = quick(&core, "写周报 明天");
+    let b = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "整理".into(),
+            notes: "备注".into(),
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let pasted = run(
+        &core,
+        Command::CreateTodos {
+            text: "一\n二".into(),
+            target: CreateTarget::Anytime,
+            after: None,
+        },
+    );
+    let mut ids = vec![a.id.clone(), b];
+    ids.extend(pasted.change().ids.clone());
+    assert_eq!(ids.len(), 4);
+    for id in &ids {
+        assert_eq!(core.item(id).unwrap().repeat, None, "{id}");
+    }
+    assert_eq!(core.repeat_templates().unwrap().len(), 1);
+    let err = core
+        .execute(Command::QuickEntry(EntryInput {
+            title: "x".into(),
+            list: Some("月度复盘".into()),
+            ..EntryInput::default()
+        }))
+        .unwrap_err();
+    assert_eq!(
+        err.code().as_str(),
+        "not_found",
+        "a template project is not a target by name"
+    );
+}
+
+/// L2：领域改名、删除领域也能从外部入口（URL、CLI）做；和 add 一样要先打开「允许外部添加」。
+/// `area` 是领域 ID 或不分大小写的完整名称；结果是 `changed`，带领域 ID。
+#[test]
+fn areas_can_be_renamed_and_deleted_from_a_url() {
+    use errand_core::quick_entry::UrlOutcome;
+    let (core, _) = core();
+    let a = run(
+        &core,
+        Command::CreateArea {
+            title: "工作".into(),
+        },
+    )
+    .created_id()
+    .unwrap();
+    let err = core
+        .open_url("errand://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "external_add_disabled");
+    core.set_external_add_allowed(true).unwrap();
+    assert_eq!(
+        core.open_url("errand://rename-area?area=%E5%B7%A5%E4%BD%9C&title=Teaching")
+            .unwrap(),
+        UrlOutcome::Changed { id: a.clone() }
+    );
+    assert_eq!(core.sidebar().unwrap().areas[0].title, "Teaching");
+    for (url, code) in [
+        ("errand://rename-area?area=teaching", "invalid_argument"),
+        ("errand://rename-area?title=x", "invalid_argument"),
+        ("errand://rename-area?area=nowhere&title=x", "not_found"),
+        ("errand://delete-area?area=nowhere", "not_found"),
+        (
+            "errand://delete-area?area=teaching&title=x",
+            "invalid_argument",
+        ),
+    ] {
+        assert_eq!(
+            core.open_url(url).unwrap_err().code().as_str(),
+            code,
+            "{url}"
+        );
+    }
+    assert_eq!(
+        core.open_url(&format!("errand://delete-area?area={a}"))
+            .unwrap(),
+        UrlOutcome::Changed { id: a }
+    );
+    assert!(core.sidebar().unwrap().areas.is_empty());
+    assert_eq!(core.history().undo_label(), Some("area.delete"));
+}

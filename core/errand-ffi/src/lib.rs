@@ -1,0 +1,2268 @@
+//! UniFFI 导出层：把 errand-core 的命令、查询、变更通知和错误转换成 Swift / C# 可用的类型。
+//! 只做类型转换，不放业务逻辑。
+//!
+//! 字符串约定（与契约样例和 Swift 的 `ViewID.description` 一致）：
+//! - 视图键：`inbox` … `trash`，或 `area:<id>` / `project:<id>` / `heading:<id>`。
+//! - 新建目标：`inbox` `today` `evening` `upcoming` `anytime` `someday` 或上面的容器键。
+//! - 移动目标：`inbox` `no_list` 或容器键；排序列表：`today` `evening` `inbox` `anytime` `someday` 或容器键。
+
+mod clock;
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use errand_core::{
+    commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
+    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget,
+    LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope,
+    Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
+};
+use errand_core::{
+    ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
+    TextRange,
+};
+use errand_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
+
+use errand_core::nlp_date::{
+    CandidateLabel, CandidateMode, DateCandidate, DateParse, OffsetUnit, ParsedWhen, Span,
+};
+use errand_core::quick_entry::{EntryInput, UrlOutcome};
+use errand_core::reminder::{
+    PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules, TzTransition,
+};
+
+use clock::HandleClock;
+pub use clock::SystemClock;
+
+uniffi::setup_scaffolding!();
+
+/// 跨边界的错误：错误码是稳定字符串，界面层按它选择本地化文案。
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum FfiError {
+    #[error("{code}: {message}")]
+    Failed {
+        code: String,
+        message: String,
+        retryable: bool,
+    },
+}
+
+impl From<CoreError> for FfiError {
+    fn from(err: CoreError) -> Self {
+        FfiError::Failed {
+            code: err.code().as_str().into(),
+            message: err.to_string(),
+            retryable: err.retryable(),
+        }
+    }
+}
+
+fn invalid_argument(message: String) -> FfiError {
+    FfiError::Failed {
+        code: "invalid_argument".into(),
+        message,
+        retryable: false,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiChange {
+    pub revision: u64,
+    pub ids: Vec<String>,
+    pub views: Vec<String>,
+    /// 受影响的领域、项目、分组标题列表，格式同视图键（`project:<id>`）。
+    pub lists: Vec<String>,
+}
+
+impl From<&ChangeSet> for FfiChange {
+    fn from(change: &ChangeSet) -> Self {
+        FfiChange {
+            revision: change.revision,
+            ids: change.ids.clone(),
+            views: change.views.iter().map(|v| v.as_str().to_owned()).collect(),
+            lists: change.lists.iter().map(list_key_str).collect(),
+        }
+    }
+}
+
+/// A0 契约的扁平行（`query`）。新代码用 `view` 的 `FfiItemRow`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTodoRow {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub closed_day: Option<String>,
+}
+
+/// 列表中的一行，字段同核心的 `ItemRow`；`when` 拆成 design.md §3 的三列。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiItemRow {
+    pub id: String,
+    /// `todo` 或 `project`。
+    pub kind: String,
+    pub title: String,
+    pub notes: String,
+    /// `open` / `completed` / `canceled`。
+    pub status: String,
+    /// `inbox` / `anytime` / `someday` / `dated`。
+    pub start_bucket: String,
+    pub start_date: Option<String>,
+    pub evening: bool,
+    pub deadline: Option<String>,
+    pub reminder_time: Option<String>,
+    pub area_id: Option<String>,
+    pub project_id: Option<String>,
+    pub heading_id: Option<String>,
+    pub container_title: Option<String>,
+    pub closed_day: Option<String>,
+    pub logged: bool,
+    pub trashed: bool,
+    pub in_today: bool,
+    pub overdue: bool,
+    pub version: i64,
+    /// `template` / `copy` / `forecast`（计划视图里尚未生成的期次）；普通项为空。
+    pub repeat_kind: Option<String>,
+    pub repeat_rule_id: Option<String>,
+    /// 模板 ID：副本、预测行跳转到模板，预测行的命令也作用于它。
+    pub repeat_template_id: Option<String>,
+    /// 期次键（名义重复日），副本和预测行才有。
+    pub occurrence_date: Option<String>,
+    /// 标签 ID，按标签窗口的顺序。
+    pub tag_ids: Vec<String>,
+    /// 任务行的「2/5」。
+    pub checklist_done: u64,
+    pub checklist_total: u64,
+    /// 项目行的进度（H2，只追加）：未完成 / 已完成的任务，不含已取消的；任务行是 0。
+    pub project_open: u64,
+    pub project_completed: u64,
+    /// 模板的下一次出现日（I4，只追加）：只在 `repeating_list` 里有值，「重复」列表行首的灰色日期。
+    pub next_appear: Option<String>,
+    /// 从所在领域、项目继承的标签（K4，只追加）：行上不显示，筛选和标签视图都算。
+    pub inherited_tag_ids: Vec<String>,
+}
+
+impl From<ItemRow> for FfiItemRow {
+    fn from(r: ItemRow) -> Self {
+        let (start_bucket, start_date, evening) = match r.when {
+            When::Inbox => ("inbox", None, false),
+            When::Anytime => ("anytime", None, false),
+            When::Someday => ("someday", None, false),
+            When::On { date, evening } => ("dated", Some(date), evening),
+        };
+        let repeat = r.repeat.clone();
+        FfiItemRow {
+            repeat_kind: repeat.as_ref().map(|x| x.kind.as_str().into()),
+            repeat_rule_id: repeat.as_ref().map(|x| x.rule_id.clone()),
+            repeat_template_id: repeat.as_ref().map(|x| x.template_id.clone()),
+            occurrence_date: repeat.as_ref().and_then(|x| x.occurrence_date.clone()),
+            next_appear: repeat.and_then(|x| x.next_appear),
+            id: r.id,
+            kind: r.kind,
+            title: r.title,
+            notes: r.notes,
+            status: r.status.as_str().into(),
+            start_bucket: start_bucket.into(),
+            start_date,
+            evening,
+            deadline: r.deadline,
+            reminder_time: r.reminder_time,
+            area_id: r.area_id,
+            project_id: r.project_id,
+            heading_id: r.heading_id,
+            container_title: r.container_title,
+            closed_day: r.closed_day,
+            logged: r.logged,
+            trashed: r.trashed,
+            in_today: r.in_today,
+            overdue: r.overdue,
+            version: r.version,
+            tag_ids: r.tag_ids,
+            inherited_tag_ids: r.inherited_tag_ids,
+            checklist_done: r.checklist_done as u64,
+            checklist_total: r.checklist_total as u64,
+            project_open: r.project_open as u64,
+            project_completed: r.project_completed as u64,
+        }
+    }
+}
+
+/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
+/// `area` / `project` / `paused`（「重复」列表最后的已暂停组）；`date` 用于 day、month（该月 1 日）、closed_on。
+/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`；
+/// 分组的今天（K4）里今晚之后的领域、项目组 `container_evening` 为真。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSection {
+    pub kind: String,
+    pub date: Option<String>,
+    pub heading_id: Option<String>,
+    pub heading_title: Option<String>,
+    pub rows: Vec<FfiItemRow>,
+    pub container_id: Option<String>,
+    pub container_title: Option<String>,
+    /// 只追加（K4）。
+    pub container_evening: bool,
+}
+
+impl From<Section> for FfiSection {
+    fn from(s: Section) -> Self {
+        let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
+        let (kind, date, heading_id, heading_title) = match s.kind {
+            SectionKind::Plain => ("plain", None, None, None),
+            SectionKind::Evening => ("evening", None, None, None),
+            SectionKind::Day(d) => ("day", Some(d), None, None),
+            SectionKind::Month(d) => ("month", Some(d), None, None),
+            SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
+            SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
+            SectionKind::Paused => ("paused", None, None, None),
+            // 「所有项目」（K3）：某个领域以后的项目，`container_id` 是领域（不在领域里的为空）。
+            SectionKind::Later { area } => {
+                container_id = area;
+                ("later", None, None, None)
+            }
+            SectionKind::Logged => ("logged", None, None, None),
+            // 某天里「活动项目里的项」的标记（L3），没有行。
+            SectionKind::ActiveProjects => ("active_projects", None, None, None),
+            SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening,
+            } => {
+                (container_id, container_title, container_evening) =
+                    (Some(id), Some(title), evening);
+                let kind = match kind {
+                    ContainerKind::Area => "area",
+                    ContainerKind::Project => "project",
+                };
+                (kind, None, None, None)
+            }
+        };
+        FfiSection {
+            kind: kind.into(),
+            date,
+            heading_id,
+            heading_title,
+            rows: s.rows.into_iter().map(Into::into).collect(),
+            container_id,
+            container_title,
+            container_evening,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiViewCount {
+    pub view: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiArea {
+    pub id: String,
+    pub title: String,
+    /// 领域自己的标签（K4，只追加）。
+    pub tag_ids: Vec<String>,
+}
+
+impl From<AreaRow> for FfiArea {
+    fn from(a: AreaRow) -> Self {
+        FfiArea {
+            id: a.id,
+            title: a.title,
+            tag_ids: a.tag_ids,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiProject {
+    pub id: String,
+    pub title: String,
+    pub area_id: Option<String>,
+    pub open: u64,
+    /// 已完成，不含已取消（进度环）。
+    pub completed: u64,
+    /// 截止日 YYYY-MM-DD（L3，只追加）：侧边栏右边的「today」「4d left」「5/16」。
+    pub deadline: Option<String>,
+    /// 放在某天（L3，只追加）：项目图标画虚线圈。
+    pub someday: bool,
+    /// 项目本身已完成或取消、还没入日志（L2：侧边栏灰色的勾）。
+    pub closed: bool,
+}
+
+impl From<ProjectRow> for FfiProject {
+    fn from(p: ProjectRow) -> Self {
+        FfiProject {
+            id: p.id,
+            title: p.title,
+            area_id: p.area_id,
+            open: p.open as u64,
+            completed: p.completed as u64,
+            deadline: p.deadline,
+            someday: p.someday,
+            closed: p.closed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSidebar {
+    pub counts: Vec<FfiViewCount>,
+    pub areas: Vec<FfiArea>,
+    /// 侧边栏顺序：先是不属于领域的项目，再按领域顺序。
+    pub projects: Vec<FfiProject>,
+    /// 今天里截止日期是今天或已过期的未完成任务数（H2，只追加）。
+    pub today_due: u64,
+    /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3，只追加）：移动菜单的「显示另外 N 个以后的项目」。
+    pub later_projects: Vec<FfiProject>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct FfiDeletePreview {
+    pub items: u64,
+    pub headings: u64,
+}
+
+impl From<DeletePreview> for FfiDeletePreview {
+    fn from(p: DeletePreview) -> Self {
+        FfiDeletePreview {
+            items: p.items as u64,
+            headings: p.headings as u64,
+        }
+    }
+}
+
+/// 写命令。每个变体对应核心的一个 `Command`，命令 ID 见 `command_id`。
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum FfiCommand {
+    Create {
+        title: String,
+        notes: String,
+        target: String,
+        after: Option<String>,
+    },
+    CreateProject {
+        title: String,
+        notes: String,
+        area: Option<String>,
+    },
+    CreateArea {
+        title: String,
+    },
+    CreateHeading {
+        project: String,
+        title: String,
+    },
+    Edit {
+        id: String,
+        title: Option<String>,
+        notes: Option<String>,
+    },
+    Complete {
+        ids: Vec<String>,
+    },
+    Cancel {
+        ids: Vec<String>,
+    },
+    Reopen {
+        ids: Vec<String>,
+    },
+    LogCompleted,
+    /// `when`：`today` / `evening` / `anytime` / `someday` / `on`（带 `date`）。
+    SetWhen {
+        ids: Vec<String>,
+        when: String,
+        date: Option<String>,
+    },
+    /// `step`：`next_day` / `prev_day` / `next_week` / `prev_week`。
+    ShiftWhen {
+        ids: Vec<String>,
+        step: String,
+    },
+    SetDeadline {
+        ids: Vec<String>,
+        deadline: String,
+    },
+    ClearDeadline {
+        ids: Vec<String>,
+    },
+    ShiftDeadline {
+        ids: Vec<String>,
+        step: String,
+    },
+    Move {
+        ids: Vec<String>,
+        to: String,
+    },
+    Reorder {
+        ids: Vec<String>,
+        list: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// `direction`：`up` / `down` / `top` / `bottom`。
+    Nudge {
+        ids: Vec<String>,
+        list: String,
+        direction: String,
+    },
+    Delete {
+        ids: Vec<String>,
+    },
+    /// `to` 为空时回原归属；原归属不存在返回 `restore_target_missing`。
+    Restore {
+        ids: Vec<String>,
+        to: Option<String>,
+    },
+    /// 设置重复：任务或项目变成模板。
+    SetRepeat {
+        id: String,
+        spec: FfiRepeatSpec,
+    },
+    /// 改规则（`id` 是模板或副本），不能批量。
+    EditRepeat {
+        id: String,
+        spec: FfiRepeatSpec,
+    },
+    PauseRepeat {
+        ids: Vec<String>,
+    },
+    /// `next`：完成后模式取消后恢复时选的下一日，默认今天。
+    ResumeRepeat {
+        ids: Vec<String>,
+        next: Option<String>,
+    },
+    /// 模板转普通项，保留已有副本。
+    StopRepeat {
+        ids: Vec<String>,
+    },
+    CreateNextOccurrence {
+        id: String,
+    },
+    /// 跳过期次 `date`（期次键）。
+    SkipOccurrence {
+        id: String,
+        date: String,
+    },
+    /// 勾选预测行：按期次键取出或建立副本并完成，返回副本 ID。
+    CompleteOccurrence {
+        id: String,
+        date: String,
+    },
+    /// 快速添加、URL、CLI 的新建（C2）：`parse_title` 时从标题里识别日期；`when` / `deadline` 是
+    /// 自然语言或 `YYYY-MM-DD`；`list` 是项目、领域的 ID 或名称；`ignored` 是用户撤回的识别片段。
+    QuickEntry {
+        title: String,
+        notes: String,
+        when: Option<String>,
+        deadline: Option<String>,
+        list: Option<String>,
+        parse_title: bool,
+        ignored: Vec<String>,
+        /// 标签：ID 或不分大小写的完整名称（C3）；任何一个不存在整个命令失败，不新建标签。
+        tags: Vec<String>,
+    },
+    /// Jump Start 输入框：整段文字是日期，带时间时同时设置提醒。
+    JumpStart {
+        ids: Vec<String>,
+        text: String,
+    },
+    /// 列表中粘贴多行：每行一个任务，`target` 同 `Create`；一个撤销组。
+    CreateTodos {
+        text: String,
+        target: String,
+        after: Option<String>,
+    },
+    Undo,
+    Redo,
+    AddChecklist {
+        item: String,
+        after: Option<String>,
+        titles: Vec<String>,
+    },
+    EditChecklist {
+        id: String,
+        title: String,
+    },
+    ToggleChecklist {
+        id: String,
+    },
+    DeleteChecklist {
+        id: String,
+    },
+    ReorderChecklist {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    CreateTag {
+        title: String,
+        parent: Option<String>,
+    },
+    RenameTag {
+        id: String,
+        title: String,
+    },
+    SetTagParent {
+        id: String,
+        parent: Option<String>,
+    },
+    SetTagShortcut {
+        id: String,
+        shortcut: Option<String>,
+    },
+    DeleteTag {
+        id: String,
+    },
+    SetTags {
+        ids: Vec<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    ToggleTag {
+        ids: Vec<String>,
+        tag: String,
+    },
+    ReorderHeading {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    RenameHeading {
+        id: String,
+        title: String,
+    },
+    /// `remaining`：`complete_all` / `cancel_all`；分组里还有未关闭任务时必须给。
+    ArchiveHeading {
+        id: String,
+        remaining: Option<String>,
+    },
+    RestoreHeading {
+        id: String,
+    },
+    ConvertHeading {
+        id: String,
+    },
+    /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
+    Close {
+        ids: Vec<String>,
+        status: String,
+        remaining: Option<String>,
+    },
+    EmptyTrash,
+    /// 提醒（C4）：批量设置 `HH:MM`；没有 When 日期的项同时安排到今天。
+    SetReminder {
+        ids: Vec<String>,
+        time: String,
+    },
+    ClearReminder {
+        ids: Vec<String>,
+    },
+    /// 点击预测期次的通知：按期次键落实副本、不完成，返回副本 ID（C4）。
+    MaterialiseOccurrence {
+        id: String,
+        date: String,
+    },
+    /// 标签编辑器里输入新名字回车（G2）：新建标签并加到 `ids` 上，一个撤销组。命令 ID `tag.create`。
+    CreateTagOn {
+        title: String,
+        ids: Vec<String>,
+    },
+    /// 移动弹窗的「新建项目“…”」（I2）：新建不属于领域的项目并把 `ids` 移进去，一个撤销组。命令 ID `project.create`。
+    CreateProjectWith {
+        title: String,
+        ids: Vec<String>,
+    },
+    /// 分组标题 ··· 菜单的「移动」（I2）：分组连同任务移到 `project` 末尾，返回分组的新 ID。命令 ID `heading.move`。
+    MoveHeading {
+        id: String,
+        project: String,
+    },
+    /// 领域改名（L2）。命令 ID `area.rename`。
+    RenameArea {
+        id: String,
+        title: String,
+    },
+    /// 删除领域（L2）：项目和任务进垃圾箱。先用 `delete_preview(vec![领域 ID])` 确认数量。命令 ID `area.delete`。
+    DeleteArea {
+        id: String,
+    },
+    /// 复制项目（L2，模板）：返回副本 ID。命令 ID `project.duplicate`。
+    DuplicateProject {
+        id: String,
+    },
+    /// ⌘D（L2）：每项复制一份放在下面，带清单、备注、标签；返回第一份副本 ID。命令 ID `todo.duplicate`。
+    Duplicate {
+        ids: Vec<String>,
+    },
+}
+
+/// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
+/// 可含 `UNTIL` 或 `COUNT`；`lead_days` 仅固定日程（有值时重复日是截止日）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatSpec {
+    pub mode: String,
+    pub rrule: String,
+    pub anchor: Option<String>,
+    pub lead_days: Option<i64>,
+    pub reminder_time: Option<String>,
+}
+
+/// 一条重复规则。`state`：`active` / `waiting` / `paused` / `stopped`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatRule {
+    pub id: String,
+    pub template_id: String,
+    pub state: String,
+    pub mode: String,
+    pub rrule: String,
+    pub anchor_date: String,
+    pub lead_days: Option<i64>,
+    pub reminder_time: Option<String>,
+    pub until_date: Option<String>,
+    pub remaining_count: Option<i64>,
+    pub next_date: Option<String>,
+}
+
+impl From<RepeatRule> for FfiRepeatRule {
+    fn from(r: RepeatRule) -> Self {
+        FfiRepeatRule {
+            id: r.id,
+            template_id: r.template_id,
+            state: r.state.as_str().into(),
+            mode: r.mode.as_str().into(),
+            rrule: r.rrule,
+            anchor_date: r.anchor_date,
+            lead_days: r.lead_days,
+            reminder_time: r.reminder_time,
+            until_date: r.until_date,
+            remaining_count: r.remaining_count,
+            next_date: r.next_date,
+        }
+    }
+}
+
+/// 预览的一次：期次、出现日与截止日。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRepeatPreview {
+    pub occurrence_date: String,
+    pub appear: String,
+    pub deadline: Option<String>,
+}
+
+impl From<RepeatPreview> for FfiRepeatPreview {
+    fn from(p: RepeatPreview) -> Self {
+        FfiRepeatPreview {
+            occurrence_date: p.occurrence_date,
+            appear: p.appear,
+            deadline: p.deadline,
+        }
+    }
+}
+
+/// 尚未生成的期次（提醒排期用），期次键是 `(rule_id, occurrence_date)`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiOccurrence {
+    pub rule_id: String,
+    pub template_id: String,
+    pub title: String,
+    pub occurrence_date: String,
+    pub appear: String,
+    pub deadline: Option<String>,
+    pub reminder_time: Option<String>,
+}
+
+impl From<Occurrence> for FfiOccurrence {
+    fn from(o: Occurrence) -> Self {
+        FfiOccurrence {
+            rule_id: o.rule_id,
+            template_id: o.template_id,
+            title: o.title,
+            occurrence_date: o.occurrence_date,
+            appear: o.appear,
+            deadline: o.deadline,
+            reminder_time: o.reminder_time,
+        }
+    }
+}
+
+fn repeat_spec(spec: FfiRepeatSpec) -> Result<RepeatSpec, FfiError> {
+    Ok(RepeatSpec {
+        mode: RepeatMode::parse(&spec.mode).ok_or_else(|| unknown("repeat mode", &spec.mode))?,
+        rrule: spec.rrule,
+        anchor: spec.anchor,
+        lead_days: spec.lead_days,
+        reminder_time: spec.reminder_time,
+    })
+}
+
+/// 命令期望的对象版本（design.md §2.1）：界面读到的 `FfiItemRow.version`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiExpected {
+    pub id: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiOutcome {
+    pub created_id: Option<String>,
+    /// 没有改动任何东西：没有提交、没有进撤销栈、没有通知。
+    pub unchanged: bool,
+    pub change: FfiChange,
+}
+
+impl From<&Outcome> for FfiOutcome {
+    fn from(o: &Outcome) -> Self {
+        FfiOutcome {
+            created_id: o.created_id(),
+            unchanged: o.unchanged(),
+            change: o.change().into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiHistory {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// 下一步撤销对应的命令 ID，界面据此生成「撤销完成」。
+    pub undo_label: Option<String>,
+    pub redo_label: Option<String>,
+}
+
+impl From<History> for FfiHistory {
+    fn from(h: History) -> Self {
+        FfiHistory {
+            can_undo: h.can_undo(),
+            can_redo: h.can_redo(),
+            undo_label: h.undo_label().map(Into::into),
+            redo_label: h.redo_label().map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSnapshot {
+    pub path: String,
+    /// `daily` / `pre_migration` / `pre_restore`。
+    pub kind: String,
+    pub app_version: String,
+    pub schema_version: i64,
+    /// UTC 毫秒。
+    pub created_at: i64,
+    pub local_day: Option<String>,
+}
+
+impl From<SnapshotInfo> for FfiSnapshot {
+    fn from(s: SnapshotInfo) -> Self {
+        FfiSnapshot {
+            path: s.path.to_string_lossy().into_owned(),
+            kind: s.kind.as_str().into(),
+            app_version: s.app_version,
+            schema_version: s.schema_version,
+            created_at: s.created_at,
+            local_day: s.local_day,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDayReport {
+    pub previous_day: Option<String>,
+    pub today: String,
+    pub day_changed: bool,
+    pub clock_went_back: bool,
+    pub archived: Vec<String>,
+    pub generated: Vec<String>,
+    pub snapshot: Option<FfiSnapshot>,
+    pub snapshot_error: Option<String>,
+    pub reconcile_reminders: bool,
+}
+
+impl From<DayReport> for FfiDayReport {
+    fn from(r: DayReport) -> Self {
+        FfiDayReport {
+            previous_day: r.previous_day,
+            today: r.today,
+            day_changed: r.day_changed,
+            clock_went_back: r.clock_went_back,
+            archived: r.archived,
+            generated: r.generated,
+            snapshot: r.snapshot.map(Into::into),
+            snapshot_error: r.snapshot_error,
+            reconcile_reminders: r.reconcile_reminders,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSearchHit {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    /// `open` / `completed`（取消按已关闭报告）。
+    pub status: String,
+    pub in_title: bool,
+    /// 分组标题或任务所在的项目。
+    pub project_id: Option<String>,
+    /// 已在日志里（只有 `full` 会返回）。
+    pub logged: bool,
+    /// 标题里的高亮（UTF-16 偏移，落在字素边界）。
+    pub title_ranges: Vec<FfiTextRange>,
+    /// 只在正文命中时：命中的那一行原文。
+    pub snippet: Option<String>,
+    pub snippet_ranges: Vec<FfiTextRange>,
+}
+
+impl From<SearchHit> for FfiSearchHit {
+    fn from(h: SearchHit) -> Self {
+        let (snippet, snippet_ranges) = match h.snippet {
+            Some(s) => (Some(s.text), s.ranges.into_iter().map(Into::into).collect()),
+            None => (None, Vec::new()),
+        };
+        FfiSearchHit {
+            id: h.id,
+            kind: h.kind,
+            title: h.title,
+            status: status_str(h.status).into(),
+            in_title: h.in_title,
+            project_id: h.project_id,
+            logged: h.logged,
+            title_ranges: h.title_ranges.into_iter().map(Into::into).collect(),
+            snippet,
+            snippet_ranges,
+        }
+    }
+}
+
+/// 一段高亮：UTF-16 偏移和长度（Swift `NSRange`、C# `string` 直接可用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FfiTextRange {
+    pub start: u64,
+    pub len: u64,
+}
+
+impl From<TextRange> for FfiTextRange {
+    fn from(r: TextRange) -> Self {
+        FfiTextRange {
+            start: r.start as u64,
+            len: r.len as u64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiChecklistItem {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
+impl From<ChecklistRow> for FfiChecklistItem {
+    fn from(c: ChecklistRow) -> Self {
+        FfiChecklistItem {
+            id: c.id,
+            title: c.title,
+            done: c.done,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTag {
+    pub id: String,
+    pub title: String,
+    pub parent_id: Option<String>,
+    pub shortcut: Option<String>,
+}
+
+impl From<TagRow> for FfiTag {
+    fn from(t: TagRow) -> Self {
+        FfiTag {
+            id: t.id,
+            title: t.title,
+            parent_id: t.parent_id,
+            shortcut: t.shortcut,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTagState {
+    pub tag_id: String,
+    /// 选中项里部分有：标签窗口显示混合态（UX09）。
+    pub mixed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiHeading {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub archived: bool,
+    pub open: u64,
+    pub total: u64,
+    pub version: i64,
+}
+
+impl From<HeadingRow> for FfiHeading {
+    fn from(h: HeadingRow) -> Self {
+        FfiHeading {
+            id: h.id,
+            project_id: h.project_id,
+            title: h.title,
+            archived: h.archived,
+            open: h.open as u64,
+            total: h.total as u64,
+            version: h.version,
+        }
+    }
+}
+
+/// 列表页：分组、筛选条里的标签、以后的项的数量。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiListPage {
+    pub sections: Vec<FfiSection>,
+    pub tags: Vec<String>,
+    pub hidden_later: u64,
+}
+
+/// 继续搜索的结果页（K4）：筛选条里的标签（含继承的）和筛选后的结果。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSearchPage {
+    pub tags: Vec<String>,
+    pub hits: Vec<FfiSearchHit>,
+}
+
+/// 粘贴列表变成清单（ui-design.md §5.19）。`target`：`checklist` 或 `notes`。
+/// 返回 `None` 表示照常粘贴文本。
+#[uniffi::export]
+pub fn checklist_lines_from_paste(
+    text: String,
+    target: String,
+) -> Result<Option<Vec<String>>, FfiError> {
+    let target = match target.as_str() {
+        "checklist" => PasteTarget::Checklist,
+        "notes" => PasteTarget::Notes,
+        other => return Err(unknown("paste target", other)),
+    };
+    Ok(errand_core::checklist_lines_from_paste(&text, target))
+}
+
+/// 查询在原文里的高亮（UTF-16 偏移、字素边界），界面高亮自己的文本时用。
+#[uniffi::export]
+pub fn highlight_ranges(text: String, query: String) -> Vec<FfiTextRange> {
+    errand_core::highlight_ranges(&text, &query)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+/// 命令目录的一条，字段同 `core/fixtures/commands/catalog.json`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiCommandSpec {
+    pub id: String,
+    pub resource_key: String,
+    pub group: String,
+    pub scope: String,
+    pub batch: bool,
+    pub requires_selection: bool,
+    pub requirement: String,
+    pub milestone: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiCommandCatalog {
+    pub current_milestone: String,
+    pub commands: Vec<FfiCommandSpec>,
+}
+
+/// 命令目录（B4）：菜单、帮助面板、键位表都从它生成。
+#[uniffi::export]
+pub fn command_catalog() -> FfiCommandCatalog {
+    FfiCommandCatalog {
+        current_milestone: commands::CURRENT_MILESTONE.as_str().into(),
+        commands: commands::catalog()
+            .iter()
+            .map(|c| FfiCommandSpec {
+                id: c.id.into(),
+                resource_key: c.resource_key.into(),
+                group: c.group.as_str().into(),
+                scope: c.scope.as_str().into(),
+                batch: c.batch,
+                requires_selection: c.requires_selection,
+                requirement: c.requirement.into(),
+                milestone: c.milestone.as_str().into(),
+                enabled: c.is_enabled(),
+            })
+            .collect(),
+    }
+}
+
+/// 全部稳定错误码。Swift / C# 的本地化表按 `error.<code>` 提供文案，测试用它检查没有漏翻。
+#[uniffi::export]
+pub fn error_codes() -> Vec<String> {
+    const ALL: [ErrorCode; 10] = [
+        ErrorCode::NotFound,
+        ErrorCode::Storage,
+        ErrorCode::SchemaTooNew,
+        ErrorCode::NothingToUndo,
+        ErrorCode::NothingToRedo,
+        ErrorCode::Conflict,
+        ErrorCode::SnapshotInvalid,
+        ErrorCode::InvalidArgument,
+        ErrorCode::RestoreTargetMissing,
+        ErrorCode::ExternalAddDisabled,
+    ];
+    // 穷举 match：核心新增错误码时这里编译失败，提醒把它加进 ALL 并补上两端的文案。
+    let _exhaustive = |c: ErrorCode| match c {
+        ErrorCode::NotFound
+        | ErrorCode::Storage
+        | ErrorCode::SchemaTooNew
+        | ErrorCode::NothingToUndo
+        | ErrorCode::NothingToRedo
+        | ErrorCode::Conflict
+        | ErrorCode::SnapshotInvalid
+        | ErrorCode::InvalidArgument
+        | ErrorCode::RestoreTargetMissing
+        | ErrorCode::ExternalAddDisabled => (),
+    };
+    ALL.iter().map(|c| c.as_str().to_owned()).collect()
+}
+
+/// 一个命令的稳定命令 ID（撤销菜单、契约样例用）。参数不合法时返回 `invalid_argument`。
+#[uniffi::export]
+pub fn command_id(command: FfiCommand) -> Result<String, FfiError> {
+    Ok(to_command(command)?.id().into())
+}
+
+/// 界面层实现的回调。会在任意线程调用，界面层自行切回主线程。
+#[uniffi::export(with_foreign)]
+pub trait ChangeListener: Send + Sync {
+    fn on_change(&self, change: FfiChange);
+}
+
+/// 核心句柄。核心本身不是线程安全的，这里用锁串行化。
+/// 核心的变更（命令、DayClock、恢复）先进待投递队列，释放核心锁之后才调用界面层的监听器，
+/// 所以界面层在回调里再调核心不会死锁。
+#[derive(uniffi::Object)]
+pub struct ErrandCore {
+    core: Mutex<Core>,
+    clock: HandleClock,
+    pending: Arc<Mutex<Vec<ChangeSet>>>,
+    listeners: Mutex<Vec<(u64, Arc<dyn ChangeListener>)>>,
+    next_token: AtomicU64,
+}
+
+#[uniffi::export]
+impl ErrandCore {
+    /// 内存库 + 可推进的时钟：测试与契约样例使用。`time` 为 `HH:MM`：只有时间的 When 候选按它判断今天还来不来得及（K2）。
+    #[uniffi::constructor]
+    pub fn open_in_memory(day: String, time: String) -> Result<Arc<Self>, FfiError> {
+        if crate::clock::parse_hhmm(&time).is_none() {
+            return Err(invalid_argument(format!("`{time}` is not HH:MM")));
+        }
+        let clock = HandleClock::Manual(ManualClock::at(&day, &time));
+        let core = Core::open_in_memory(clock.clone())?;
+        Ok(Self::wrap(core, clock))
+    }
+
+    /// 打开（或新建）磁盘库：迁移、收尾被打断的恢复。`day` 为空时读系统时间（应用用这个），
+    /// 给定时用可推进的时钟（测试用，见 `set_today`）。
+    #[uniffi::constructor]
+    pub fn open(path: String, day: Option<String>) -> Result<Arc<Self>, FfiError> {
+        let clock = match day {
+            Some(day) => HandleClock::Manual(ManualClock::new(&day)),
+            None => HandleClock::System,
+        };
+        let core = Core::open(Path::new(&path), clock.clone())?;
+        Ok(Self::wrap(core, clock))
+    }
+
+    /// 订阅变更通知，返回订阅令牌；窗口销毁时用它取消订阅（design.md §2.1）。
+    pub fn subscribe(&self, listener: Arc<dyn ChangeListener>) -> u64 {
+        let token = self.next_token.fetch_add(1, Ordering::Relaxed);
+        self.listeners
+            .lock()
+            .expect("listeners lock")
+            .push((token, listener));
+        token
+    }
+
+    /// 取消订阅。令牌不存在（已取消过）时返回 false，不报错。
+    pub fn unsubscribe(&self, token: u64) -> bool {
+        let mut listeners = self.listeners.lock().expect("listeners lock");
+        let before = listeners.len();
+        listeners.retain(|(t, _)| *t != token);
+        listeners.len() != before
+    }
+
+    /// A0：收件箱新建。
+    pub fn create_todo(&self, title: String) -> Result<String, FfiError> {
+        let outcome = self.run(Command::CreateTodo { title }, &[])?;
+        Ok(outcome.created_id().expect("create returns an id"))
+    }
+
+    /// A0：完成。
+    pub fn complete(&self, ids: Vec<String>) -> Result<(), FfiError> {
+        self.run(Command::Complete { ids }, &[]).map(|_| ())
+    }
+
+    /// 执行写命令。`expected` 非空时先校验对象版本，不符返回 `conflict`、不写入。
+    pub fn execute(
+        &self,
+        command: FfiCommand,
+        expected: Vec<FfiExpected>,
+    ) -> Result<FfiOutcome, FfiError> {
+        let command = to_command(command)?;
+        let expected: Vec<Expected> = expected
+            .into_iter()
+            .map(|e| Expected {
+                id: e.id,
+                version: e.version,
+            })
+            .collect();
+        Ok((&self.run(command, &expected)?).into())
+    }
+
+    /// A0 契约的扁平查询（系统视图）。
+    pub fn query(&self, view: String) -> Result<Vec<FfiTodoRow>, FfiError> {
+        let view =
+            View::parse(&view).ok_or_else(|| invalid_argument(format!("unknown view `{view}`")))?;
+        let rows = self.core.lock().expect("core lock").query(view)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| FfiTodoRow {
+                id: r.id,
+                title: r.title,
+                status: status_str(r.status).into(),
+                closed_day: r.closed_day,
+            })
+            .collect())
+    }
+
+    /// 一个列表的分组与行，按显示顺序。
+    pub fn view(&self, key: String) -> Result<Vec<FfiSection>, FfiError> {
+        let key = view_key(&key)?;
+        let result = self.core.lock().expect("core lock").view(&key)?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// 一行的当前值（含版本号）。
+    pub fn item(&self, id: String) -> Result<FfiItemRow, FfiError> {
+        Ok(self.core.lock().expect("core lock").item(&id)?.into())
+    }
+
+    pub fn sidebar(&self) -> Result<FfiSidebar, FfiError> {
+        let sidebar = self.core.lock().expect("core lock").sidebar()?;
+        Ok(FfiSidebar {
+            counts: sidebar
+                .counts
+                .into_iter()
+                .map(|(v, n)| FfiViewCount {
+                    view: v.as_str().into(),
+                    count: n as u64,
+                })
+                .collect(),
+            areas: sidebar.areas.into_iter().map(Into::into).collect(),
+            projects: sidebar.projects.into_iter().map(Into::into).collect(),
+            today_due: sidebar.today_due as u64,
+            later_projects: sidebar.later_projects.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// 删除前的影响说明（UX07），只读。
+    pub fn delete_preview(&self, ids: Vec<String>) -> Result<FfiDeletePreview, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .delete_preview(&ids)?
+            .into())
+    }
+
+    /// 搜索。`scope`：`quick_find`（标题，最多 8 条任务）或 `full`（标题、备注、清单）。
+    pub fn search(&self, query: String, scope: String) -> Result<Vec<FfiSearchHit>, FfiError> {
+        let scope = match scope.as_str() {
+            "quick_find" => SearchScope::QuickFind,
+            "full" => SearchScope::Full,
+            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
+        };
+        let hits = self.core.lock().expect("core lock").search(&query, scope)?;
+        Ok(hits.into_iter().map(Into::into).collect())
+    }
+
+    /// 继续搜索的结果页（K4）：`tag` 是顶部的标签筛选（含继承的标签）。
+    pub fn search_page(
+        &self,
+        query: String,
+        scope: String,
+        tag: Option<String>,
+    ) -> Result<FfiSearchPage, FfiError> {
+        let scope = match scope.as_str() {
+            "quick_find" => SearchScope::QuickFind,
+            "full" => SearchScope::Full,
+            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
+        };
+        let page =
+            self.core
+                .lock()
+                .expect("core lock")
+                .search_page(&query, scope, tag.as_deref())?;
+        Ok(FfiSearchPage {
+            tags: page.tags,
+            hits: page.hits.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// 一个任务的清单子项，按顺序。
+    pub fn checklist(&self, item: String) -> Result<Vec<FfiChecklistItem>, FfiError> {
+        let rows = self.core.lock().expect("core lock").checklist(&item)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 全部标签：父标签在前，子标签紧随。
+    pub fn tags(&self) -> Result<Vec<FfiTag>, FfiError> {
+        let rows = self.core.lock().expect("core lock").tags()?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 多选编辑标签的勾选状态（UX09），只读。
+    pub fn tag_states(&self, ids: Vec<String>) -> Result<Vec<FfiTagState>, FfiError> {
+        let states = self.core.lock().expect("core lock").tag_states(&ids)?;
+        Ok(states
+            .into_iter()
+            .map(|s| FfiTagState {
+                tag_id: s.tag_id,
+                mixed: s.mixed,
+            })
+            .collect())
+    }
+
+    /// 项目的分组标题，含已归档的。
+    pub fn headings(&self, project: String) -> Result<Vec<FfiHeading>, FfiError> {
+        let rows = self.core.lock().expect("core lock").headings(&project)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 关闭这些项会留下的未关闭子项合计（批量时只问一次），只读。
+    pub fn open_children(&self, ids: Vec<String>) -> Result<u64, FfiError> {
+        Ok(self.core.lock().expect("core lock").open_children(&ids)? as u64)
+    }
+
+    /// 「清空垃圾箱」确认框的数量，只读。
+    pub fn empty_trash_preview(&self) -> Result<FfiDeletePreview, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .empty_trash_preview()?
+            .into())
+    }
+
+    /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）。`tag` 是顶部的标签筛选，
+    /// `hide_later` 只在项目和领域里生效。
+    pub fn list_page(
+        &self,
+        key: String,
+        tag: Option<String>,
+        hide_later: bool,
+    ) -> Result<FfiListPage, FfiError> {
+        let key = match key.strip_prefix("tag:") {
+            Some("") => return Err(unknown("view", &key)),
+            Some(id) => PageKey::Tag(id.into()),
+            None => PageKey::View(view_key(&key)?),
+        };
+        let page = self.core.lock().expect("core lock").list_page(&ListQuery {
+            key,
+            tag,
+            hide_later,
+        })?;
+        Ok(FfiListPage {
+            sections: page.sections.into_iter().map(Into::into).collect(),
+            tags: page.tags,
+            hidden_later: page.hidden_later as u64,
+        })
+    }
+
+    /// ⇧⌘E 的全局偏好，不进撤销栈、不发变更通知。
+    pub fn set_hide_later(&self, hide: bool) -> Result<(), FfiError> {
+        Ok(self.core.lock().expect("core lock").set_hide_later(hide)?)
+    }
+
+    pub fn hide_later(&self) -> Result<bool, FfiError> {
+        Ok(self.core.lock().expect("core lock").hide_later()?)
+    }
+
+    /// 「在今天列表中分组」（K4）：全局偏好，不进撤销栈、不发变更通知。
+    pub fn set_group_today(&self, on: bool) -> Result<(), FfiError> {
+        Ok(self.core.lock().expect("core lock").set_group_today(on)?)
+    }
+
+    pub fn group_today(&self) -> Result<bool, FfiError> {
+        Ok(self.core.lock().expect("core lock").group_today()?)
+    }
+
+    pub fn history(&self) -> FfiHistory {
+        self.core.lock().expect("core lock").history().into()
+    }
+
+    /// 新库的默认标签，每个库只建一次，删掉后不再出现（G2）。`titles` 是界面语言的名字。
+    /// 不进撤销栈、不发变更通知。返回新建的标签 ID。
+    pub fn seed_default_tags(&self, titles: Vec<String>) -> Result<Vec<String>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .seed_default_tags(&titles)?)
+    }
+
+    /// `immediate` / `next_day` / `manual`。只影响之后关闭的项，不发变更通知。
+    pub fn set_log_mode(&self, mode: String) -> Result<(), FfiError> {
+        let mode = LogMode::parse(&mode)
+            .ok_or_else(|| invalid_argument(format!("unknown log mode `{mode}`")))?;
+        Ok(self.core.lock().expect("core lock").set_log_mode(mode)?)
+    }
+
+    pub fn log_mode(&self) -> Result<String, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .log_mode()?
+            .as_str()
+            .into())
+    }
+
+    /// DayClock：`launch` / `tick` / `wake` / `time_zone_changed`。界面层在启动、每分钟、
+    /// 系统唤醒和时区变化时调用；日期变化时通过监听器通知受影响的视图。
+    pub fn notify_system_event(&self, event: String) -> Result<FfiDayReport, FfiError> {
+        let event = match event.as_str() {
+            "launch" => SystemEvent::Launch,
+            "tick" => SystemEvent::Tick,
+            "wake" => SystemEvent::Wake,
+            "time_zone_changed" => SystemEvent::TimeZoneChanged,
+            other => return Err(invalid_argument(format!("unknown system event `{other}`"))),
+        };
+        Ok(self.writing(|core| core.notify_system_event(event))?.into())
+    }
+
+    /// 时钟眼里的今天（`YYYY-MM-DD`）。
+    pub fn today(&self) -> String {
+        self.clock.today()
+    }
+
+    /// 测试与契约样例：把可推进的时钟改到另一天，随后用 `notify_system_event` 通知核心。
+    /// 读系统时间的句柄不能改，返回 `invalid_argument`。
+    pub fn set_today(&self, day: String) -> Result<(), FfiError> {
+        if !is_calendar_day(&day) {
+            return Err(invalid_argument(format!("`{day}` is not YYYY-MM-DD")));
+        }
+        match &self.clock {
+            HandleClock::Manual(c) => {
+                c.set(&day);
+                Ok(())
+            }
+            HandleClock::System => Err(invalid_argument(
+                "this library follows the system clock".into(),
+            )),
+        }
+    }
+
+    /// 立即做一份每日快照。内存库返回 `storage`。
+    pub fn snapshot(&self) -> Result<FfiSnapshot, FfiError> {
+        Ok(self.core.lock().expect("core lock").snapshot()?.into())
+    }
+
+    /// 今天还没有每日快照时做一份。
+    pub fn snapshot_if_due(&self) -> Result<Option<FfiSnapshot>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .snapshot_if_due()?
+            .map(Into::into))
+    }
+
+    /// 已发布的快照，按时间从旧到新。
+    pub fn snapshots(&self) -> Result<Vec<FfiSnapshot>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .snapshots()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// 用快照替换当前库（design.md §6.1）。成功后撤销栈清空，监听器收到全部视图的变更。
+    pub fn restore(&self, path: String) -> Result<FfiChange, FfiError> {
+        Ok((&self.writing(|core| core.restore(Path::new(&path)))?).into())
+    }
+
+    /// 模板或副本的重复规则；普通项返回 `not_found`。
+    pub fn repeat_rule(&self, id: String) -> Result<FfiRepeatRule, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .repeat_rule(&id)?
+            .into())
+    }
+
+    /// 一条规则已生成的副本（含已关闭、垃圾箱里的），按期次。
+    pub fn repeat_copies(&self, rule_id: String) -> Result<Vec<FfiItemRow>, FfiError> {
+        let rows = self
+            .core
+            .lock()
+            .expect("core lock")
+            .repeat_copies(&rule_id)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 「重复任务」列表：未回收的模板。
+    pub fn repeat_templates(&self) -> Result<Vec<FfiItemRow>, FfiError> {
+        let rows = self.core.lock().expect("core lock").repeat_templates()?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 「重复」列表（I4）：模板按领域、项目分组，组内按下一次出现日；暂停和等待中的在最后的
+    /// `paused` 组。行的 `next_appear` 是下一次出现日。
+    pub fn repeating_list(&self) -> Result<Vec<FfiSection>, FfiError> {
+        let result = self.core.lock().expect("core lock").repeating_list()?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// 「所有项目」（K3）：不在领域里的项目（`plain`），每个领域一组（`area`），各自后面跟着以后的项目
+    /// （`later`，`container_id` 是领域），最后是已关闭的项目（`logged`）。行的 `project_open` /
+    /// `project_completed` 是进度（不含已取消）。
+    pub fn all_projects(&self) -> Result<Vec<FfiSection>, FfiError> {
+        let result = self.core.lock().expect("core lock").all_projects()?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// RepeatPicker 实时预览：固定日程最多 4 次；完成后模式一次（今天完成 → 下次）。
+    pub fn repeat_preview(&self, spec: FfiRepeatSpec) -> Result<Vec<FfiRepeatPreview>, FfiError> {
+        let spec = repeat_spec(spec)?;
+        let p = self.core.lock().expect("core lock").repeat_preview(&spec)?;
+        Ok(p.into_iter().map(Into::into).collect())
+    }
+
+    /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未生成也未跳过的期次。
+    pub fn occurrences_between(
+        &self,
+        from: String,
+        to: String,
+    ) -> Result<Vec<FfiOccurrence>, FfiError> {
+        let o = self
+            .core
+            .lock()
+            .expect("core lock")
+            .occurrences_between(&from, &to)?;
+        Ok(o.into_iter().map(Into::into).collect())
+    }
+}
+
+impl ErrandCore {
+    fn wrap(core: Core, clock: HandleClock) -> Arc<Self> {
+        let pending: Arc<Mutex<Vec<ChangeSet>>> = Arc::default();
+        let sink = pending.clone();
+        core.subscribe(Box::new(move |change| {
+            sink.lock().expect("pending lock").push(change.clone());
+        }));
+        Arc::new(Self {
+            core: Mutex::new(core),
+            clock,
+            pending,
+            listeners: Mutex::default(),
+            next_token: AtomicU64::new(1),
+        })
+    }
+
+    fn run(&self, command: Command, expected: &[Expected]) -> Result<Outcome, FfiError> {
+        Ok(self.writing(|core| core.execute_expecting(command, expected))?)
+    }
+
+    /// 在核心锁里执行一次可能产生变更的调用，在同一把锁里取走它产生的变更，
+    /// 释放锁之后在调用线程上交给监听器：每个调用只投递自己的变更，返回前投递完。
+    fn writing<T>(
+        &self,
+        f: impl FnOnce(&mut Core) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let (result, changes) = {
+            let mut core = self.core.lock().expect("core lock");
+            let result = f(&mut core);
+            let changes = std::mem::take(&mut *self.pending.lock().expect("pending lock"));
+            (result, changes)
+        };
+        self.deliver(&changes);
+        result
+    }
+
+    fn deliver(&self, changes: &[ChangeSet]) {
+        if changes.is_empty() {
+            return;
+        }
+        let listeners = self.listeners.lock().expect("listeners lock").clone();
+        for change in changes {
+            let change = FfiChange::from(change);
+            for (token, listener) in &listeners {
+                // 命令已经提交：监听器出错（界面层抛异常在这里表现为 panic）只记日志，
+                // 不改变命令结果，也不影响其他监听器；否则调用方会以为失败而重试。
+                let delivered =
+                    catch_unwind(AssertUnwindSafe(|| listener.on_change(change.clone())));
+                if delivered.is_err() {
+                    eprintln!(
+                        "errand: listener {token} failed on revision {}; command result unchanged",
+                        change.revision
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn status_str(s: Status) -> &'static str {
+    match s {
+        Status::Open => "open",
+        Status::Completed => "completed",
+    }
+}
+
+fn list_key_str(key: &ListKey) -> String {
+    match key {
+        ListKey::Area(id) => format!("area:{id}"),
+        ListKey::Project(id) => format!("project:{id}"),
+        ListKey::Heading(id) => format!("heading:{id}"),
+    }
+}
+
+fn list_key(s: &str) -> Option<ListKey> {
+    let (kind, id) = s.split_once(':')?;
+    if id.is_empty() {
+        return None;
+    }
+    match kind {
+        "area" => Some(ListKey::Area(id.into())),
+        "project" => Some(ListKey::Project(id.into())),
+        "heading" => Some(ListKey::Heading(id.into())),
+        _ => None,
+    }
+}
+
+fn unknown(what: &str, value: &str) -> FfiError {
+    invalid_argument(format!("unknown {what} `{value}`"))
+}
+
+fn view_key(s: &str) -> Result<ViewKey, FfiError> {
+    View::parse(s)
+        .map(ViewKey::System)
+        .or_else(|| list_key(s).map(ViewKey::List))
+        .ok_or_else(|| unknown("view", s))
+}
+
+fn create_target(s: &str) -> Result<CreateTarget, FfiError> {
+    Ok(match s {
+        "inbox" => CreateTarget::Inbox,
+        "today" => CreateTarget::Today,
+        "evening" => CreateTarget::Evening,
+        "upcoming" => CreateTarget::Upcoming,
+        "anytime" => CreateTarget::Anytime,
+        "someday" => CreateTarget::Someday,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => CreateTarget::Area(id),
+            Some(ListKey::Project(id)) => CreateTarget::Project(id),
+            Some(ListKey::Heading(id)) => CreateTarget::Heading(id),
+            None => return Err(unknown("create target", s)),
+        },
+    })
+}
+
+fn list_target(s: &str) -> Result<ListTarget, FfiError> {
+    Ok(match s {
+        "inbox" => ListTarget::Inbox,
+        "no_list" => ListTarget::NoList,
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => ListTarget::Area(id),
+            Some(ListKey::Project(id)) => ListTarget::Project(id),
+            Some(ListKey::Heading(id)) => ListTarget::Heading(id),
+            None => return Err(unknown("move target", s)),
+        },
+    })
+}
+
+fn order_list(s: &str) -> Result<OrderList, FfiError> {
+    Ok(match s {
+        "today" => OrderList::Today,
+        "evening" => OrderList::Evening,
+        "inbox" => OrderList::Inbox,
+        "anytime" => OrderList::Anytime,
+        "someday" => OrderList::Someday,
+        // 随时、某天里的一个分组（F1）：`anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。
+        _ if s.starts_with("anytime:") || s.starts_with("someday:") => {
+            let (view, group) = s.split_once(':').expect("checked");
+            let group = match group {
+                "none" => None,
+                g => match list_key(g) {
+                    Some(k @ (ListKey::Area(_) | ListKey::Project(_))) => Some(k),
+                    _ => return Err(unknown("ordered list", s)),
+                },
+            };
+            if view == "anytime" {
+                OrderList::AnytimeGroup(group)
+            } else {
+                OrderList::SomedayGroup(group)
+            }
+        }
+        _ => match list_key(s) {
+            Some(ListKey::Area(id)) => OrderList::Area(id),
+            Some(ListKey::Project(id)) => OrderList::Project(id),
+            Some(ListKey::Heading(id)) => OrderList::Heading(id),
+            None => return Err(unknown("ordered list", s)),
+        },
+    })
+}
+
+fn when_input(when: &str, date: Option<String>) -> Result<WhenInput, FfiError> {
+    Ok(match (when, date) {
+        ("today", None) => WhenInput::Today,
+        ("evening", None) => WhenInput::Evening,
+        ("anytime", None) => WhenInput::Anytime,
+        ("someday", None) => WhenInput::Someday,
+        ("on", Some(date)) => WhenInput::On(date),
+        ("on", None) => return Err(invalid_argument("`on` needs a date".into())),
+        (other, _) => return Err(unknown("when", other)),
+    })
+}
+
+fn day_step(s: &str) -> Result<DayStep, FfiError> {
+    Ok(match s {
+        "next_day" => DayStep::NextDay,
+        "prev_day" => DayStep::PrevDay,
+        "next_week" => DayStep::NextWeek,
+        "prev_week" => DayStep::PrevWeek,
+        _ => return Err(unknown("day step", s)),
+    })
+}
+
+fn nudge(s: &str) -> Result<Nudge, FfiError> {
+    Ok(match s {
+        "up" => Nudge::Up,
+        "down" => Nudge::Down,
+        "top" => Nudge::Top,
+        "bottom" => Nudge::Bottom,
+        _ => return Err(unknown("nudge direction", s)),
+    })
+}
+
+fn remaining(s: Option<String>) -> Result<Option<Remaining>, FfiError> {
+    s.map(|s| match s.as_str() {
+        "complete_all" => Ok(Remaining::CompleteAll),
+        "cancel_all" => Ok(Remaining::CancelAll),
+        other => Err(unknown("remaining choice", other)),
+    })
+    .transpose()
+}
+
+fn is_calendar_day(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    matches!(parts.as_slice(), [y, m, d]
+        if y.len() == 4 && m.len() == 2 && d.len() == 2
+            && [y, m, d].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
+            && (1..=12).contains(&m.parse::<u32>().unwrap_or(0))
+            && (1..=31).contains(&d.parse::<u32>().unwrap_or(0)))
+}
+
+fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
+    Ok(match command {
+        FfiCommand::Create {
+            title,
+            notes,
+            target,
+            after,
+        } => Command::Create(NewTodo {
+            title,
+            notes,
+            target: create_target(&target)?,
+            after,
+        }),
+        FfiCommand::CreateProject { title, notes, area } => {
+            Command::CreateProject { title, notes, area }
+        }
+        FfiCommand::CreateArea { title } => Command::CreateArea { title },
+        FfiCommand::CreateHeading { project, title } => Command::CreateHeading { project, title },
+        FfiCommand::Edit { id, title, notes } => Command::Edit { id, title, notes },
+        FfiCommand::Complete { ids } => Command::Complete { ids },
+        FfiCommand::Cancel { ids } => Command::Cancel { ids },
+        FfiCommand::Reopen { ids } => Command::Reopen { ids },
+        FfiCommand::LogCompleted => Command::LogCompleted,
+        FfiCommand::SetWhen { ids, when, date } => Command::SetWhen {
+            ids,
+            when: when_input(&when, date)?,
+        },
+        FfiCommand::ShiftWhen { ids, step } => Command::ShiftWhen {
+            ids,
+            step: day_step(&step)?,
+        },
+        FfiCommand::SetDeadline { ids, deadline } => Command::SetDeadline { ids, deadline },
+        FfiCommand::ClearDeadline { ids } => Command::ClearDeadline { ids },
+        FfiCommand::ShiftDeadline { ids, step } => Command::ShiftDeadline {
+            ids,
+            step: day_step(&step)?,
+        },
+        FfiCommand::Move { ids, to } => Command::Move {
+            ids,
+            to: list_target(&to)?,
+        },
+        FfiCommand::Reorder {
+            ids,
+            list,
+            after,
+            before,
+        } => Command::Reorder {
+            ids,
+            list: order_list(&list)?,
+            after,
+            before,
+        },
+        FfiCommand::Nudge {
+            ids,
+            list,
+            direction,
+        } => Command::Nudge {
+            ids,
+            list: order_list(&list)?,
+            direction: nudge(&direction)?,
+        },
+        FfiCommand::Delete { ids } => Command::Delete { ids },
+        FfiCommand::Restore { ids, to } => Command::Restore {
+            ids,
+            to: to.as_deref().map(list_target).transpose()?,
+        },
+        FfiCommand::SetRepeat { id, spec } => Command::SetRepeat {
+            id,
+            spec: repeat_spec(spec)?,
+        },
+        FfiCommand::EditRepeat { id, spec } => Command::EditRepeat {
+            id,
+            spec: repeat_spec(spec)?,
+        },
+        FfiCommand::PauseRepeat { ids } => Command::PauseRepeat { ids },
+        FfiCommand::ResumeRepeat { ids, next } => Command::ResumeRepeat { ids, next },
+        FfiCommand::StopRepeat { ids } => Command::StopRepeat { ids },
+        FfiCommand::CreateNextOccurrence { id } => Command::CreateNextOccurrence { id },
+        FfiCommand::SkipOccurrence { id, date } => Command::SkipOccurrence { id, date },
+        FfiCommand::CompleteOccurrence { id, date } => Command::CompleteOccurrence { id, date },
+        FfiCommand::QuickEntry {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+            tags,
+        } => Command::QuickEntry(EntryInput {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+            tags,
+        }),
+        FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
+        FfiCommand::CreateTodos {
+            text,
+            target,
+            after,
+        } => Command::CreateTodos {
+            text,
+            target: create_target(&target)?,
+            after,
+        },
+        FfiCommand::Undo => Command::Undo,
+        FfiCommand::Redo => Command::Redo,
+        FfiCommand::AddChecklist {
+            item,
+            after,
+            titles,
+        } => Command::AddChecklist {
+            item,
+            after,
+            titles,
+        },
+        FfiCommand::EditChecklist { id, title } => Command::EditChecklist { id, title },
+        FfiCommand::ToggleChecklist { id } => Command::ToggleChecklist { id },
+        FfiCommand::DeleteChecklist { id } => Command::DeleteChecklist { id },
+        FfiCommand::ReorderChecklist { id, after, before } => {
+            Command::ReorderChecklist { id, after, before }
+        }
+        FfiCommand::CreateTag { title, parent } => Command::CreateTag { title, parent },
+        FfiCommand::RenameTag { id, title } => Command::RenameTag { id, title },
+        FfiCommand::SetTagParent { id, parent } => Command::SetTagParent { id, parent },
+        FfiCommand::SetTagShortcut { id, shortcut } => Command::SetTagShortcut { id, shortcut },
+        FfiCommand::DeleteTag { id } => Command::DeleteTag { id },
+        FfiCommand::SetTags { ids, add, remove } => Command::SetTags { ids, add, remove },
+        FfiCommand::ToggleTag { ids, tag } => Command::ToggleTag { ids, tag },
+        FfiCommand::ReorderHeading { id, after, before } => {
+            Command::ReorderHeading { id, after, before }
+        }
+        FfiCommand::RenameHeading { id, title } => Command::RenameHeading { id, title },
+        FfiCommand::ArchiveHeading { id, remaining: r } => Command::ArchiveHeading {
+            id,
+            remaining: remaining(r)?,
+        },
+        FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
+        FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
+        FfiCommand::Close {
+            ids,
+            status,
+            remaining: r,
+        } => Command::Close {
+            ids,
+            status: match status.as_str() {
+                "completed" => ItemStatus::Completed,
+                "canceled" => ItemStatus::Canceled,
+                other => return Err(unknown("close status", other)),
+            },
+            remaining: remaining(r)?,
+        },
+        FfiCommand::EmptyTrash => Command::EmptyTrash,
+        FfiCommand::SetReminder { ids, time } => Command::SetReminder { ids, time },
+        FfiCommand::ClearReminder { ids } => Command::ClearReminder { ids },
+        FfiCommand::MaterialiseOccurrence { id, date } => {
+            Command::MaterialiseOccurrence { id, date }
+        }
+        FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
+        FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
+        FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
+        FfiCommand::RenameArea { id, title } => Command::RenameArea { id, title },
+        FfiCommand::DeleteArea { id } => Command::DeleteArea { id },
+        FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
+        FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
+    })
+}
+
+// ---- C2：录入 ----
+
+/// 原文里的一段，下标按 UTF-16（Swift `NSString`、C# `string` 的下标）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiSpan {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+}
+
+/// 日期预览（快速添加、Jump Start 边输入边显示）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDateParse {
+    /// 去掉识别片段后的标题。
+    pub title: String,
+    /// `on`（带 `date`）/ `evening` / `someday` / `anytime`；没有识别出日期为空。
+    pub when: Option<String>,
+    pub date: Option<String>,
+    pub reminder_time: Option<String>,
+    /// 识别出的片段：界面高亮，用户可以逐段撤回（放进 `ignored` 重新解析）。
+    pub spans: Vec<FfiSpan>,
+    /// 写法像日期但不存在（2 月 30 日）：留在标题里，界面提示（UX10）。
+    pub rejected: Vec<FfiSpan>,
+}
+
+/// When / 截止日输入框的一个候选（I3，只追加）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDateCandidate {
+    /// `on`（带 `day`）/ `evening` / `someday` / `anytime`。
+    pub when: String,
+    pub day: Option<String>,
+    /// `HH:MM`：When 模式下的提醒。
+    pub time: Option<String>,
+    /// 建议行左边怎么写：`today` / `tomorrow` / `evening` / `someday` / `anytime` / `date` / `offset`。
+    pub label_kind: String,
+    /// `offset` 的数量和单位（`day` / `week` / `month` / `year`）。
+    pub offset_count: Option<i64>,
+    pub offset_unit: Option<String>,
+    /// 交给 `when.jump_start` 的规范写法：应用这个候选仍是一条命令、一次撤销。
+    pub text: String,
+    /// 截止日模式里输入带了时间、被丢掉了。
+    pub time_ignored: bool,
+}
+
+impl From<DateCandidate> for FfiDateCandidate {
+    fn from(c: DateCandidate) -> Self {
+        let (when, day) = match c.when {
+            ParsedWhen::On(d) => ("on", Some(d)),
+            ParsedWhen::Evening => ("evening", None),
+            ParsedWhen::Someday => ("someday", None),
+            ParsedWhen::Anytime => ("anytime", None),
+        };
+        let (label_kind, offset) = match c.label {
+            CandidateLabel::Today => ("today", None),
+            CandidateLabel::Tomorrow => ("tomorrow", None),
+            CandidateLabel::Evening => ("evening", None),
+            CandidateLabel::Someday => ("someday", None),
+            CandidateLabel::Anytime => ("anytime", None),
+            CandidateLabel::Date => ("date", None),
+            CandidateLabel::Offset { count, unit } => ("offset", Some((count, unit))),
+        };
+        FfiDateCandidate {
+            when: when.into(),
+            day,
+            time: c.time,
+            label_kind: label_kind.into(),
+            offset_count: offset.map(|(n, _)| n),
+            offset_unit: offset.map(|(_, u)| {
+                match u {
+                    OffsetUnit::Day => "day",
+                    OffsetUnit::Week => "week",
+                    OffsetUnit::Month => "month",
+                    OffsetUnit::Year => "year",
+                }
+                .into()
+            }),
+            text: c.text,
+            time_ignored: c.time_ignored,
+        }
+    }
+}
+
+/// 经 socket 处理完一个请求（C5）：界面层据此激活应用、显示主窗口并定位。会在 socket 线程上调用。
+#[uniffi::export(with_foreign)]
+pub trait IpcObserver: Send + Sync {
+    fn on_outcome(&self, outcome: FfiUrlOutcome);
+}
+
+/// 把一条 `errand://` 请求发给正在服务 `socket` 的应用（CLI 用的同一个客户端）。C5：同一数据目录的
+/// 第二个应用实例用它让第一个显示主窗口。连不上（没有应用在服务）返回 `not_running`；
+/// 应用拒绝时返回应用给的错误码。
+#[uniffi::export]
+pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> {
+    let failed = |code: &str, message: String| FfiError::Failed {
+        code: code.into(),
+        message,
+        retryable: false,
+    };
+    match errand_cli::client::send(Path::new(&socket), &url) {
+        Ok(errand_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
+        Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
+        Err(e) => Err(failed("not_running", e.to_string())),
+    }
+}
+
+/// `errand://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiUrlOutcome {
+    pub kind: String,
+    pub id: Option<String>,
+    pub view: Option<String>,
+}
+
+impl From<UrlOutcome> for FfiUrlOutcome {
+    fn from(o: UrlOutcome) -> Self {
+        let (kind, id, view) = match o {
+            UrlOutcome::Created { id } => ("created", Some(id), None),
+            UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
+            UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
+            UrlOutcome::Changed { id } => ("changed", Some(id), None),
+        };
+        FfiUrlOutcome {
+            kind: kind.into(),
+            id,
+            view,
+        }
+    }
+}
+
+fn utf16_span(text: &str, s: &Span) -> FfiSpan {
+    let at = |byte: usize| text[..byte].encode_utf16().count() as u32;
+    FfiSpan {
+        start: at(s.start),
+        end: at(s.end),
+        text: text[s.start..s.end].to_owned(),
+    }
+}
+
+fn date_parse(text: &str, p: DateParse) -> FfiDateParse {
+    let (when, date) = match p.when {
+        Some(ParsedWhen::On(d)) => (Some("on"), Some(d)),
+        Some(ParsedWhen::Evening) => (Some("evening"), None),
+        Some(ParsedWhen::Someday) => (Some("someday"), None),
+        Some(ParsedWhen::Anytime) => (Some("anytime"), None),
+        None => (None, None),
+    };
+    FfiDateParse {
+        title: p.title,
+        when: when.map(Into::into),
+        date,
+        reminder_time: p.reminder_time,
+        spans: p.spans.iter().map(|s| utf16_span(text, s)).collect(),
+        rejected: p.rejected.iter().map(|s| utf16_span(text, s)).collect(),
+    }
+}
+
+/// 应用持有的 CLI socket（design.md §9.1）。`stop` 或释放时关闭并删除 socket 文件。
+#[derive(Debug, uniffi::Object)]
+pub struct IpcServer {
+    server: Mutex<Option<errand_cli::server::Server>>,
+}
+
+#[uniffi::export]
+impl IpcServer {
+    pub fn stop(&self) {
+        if let Some(s) = self.server.lock().expect("ipc lock").take() {
+            s.stop();
+        }
+    }
+}
+
+#[uniffi::export]
+impl ErrandCore {
+    /// 按核心时钟的今天解析输入，只读。`ignored`：用户撤回的识别片段。
+    pub fn parse_date(&self, text: String, ignored: Vec<String>) -> Result<FfiDateParse, FfiError> {
+        let p = self
+            .core
+            .lock()
+            .expect("core lock")
+            .parse_date(&text, &ignored)?;
+        Ok(date_parse(&text, p))
+    }
+
+    /// When / 截止日输入框的候选（I3，只追加），只读。`mode`：`when` / `deadline`；
+    /// `day_first`：区域设置里日在月前（「10-3」是 3 月 10 日）。
+    pub fn parse_date_candidates(
+        &self,
+        text: String,
+        mode: String,
+        day_first: bool,
+    ) -> Result<Vec<FfiDateCandidate>, FfiError> {
+        let mode = match mode.as_str() {
+            "when" => CandidateMode::When,
+            "deadline" => CandidateMode::Deadline,
+            other => {
+                return Err(FfiError::Failed {
+                    code: "invalid_argument".into(),
+                    message: format!("unknown candidate mode `{other}`"),
+                    retryable: false,
+                })
+            }
+        };
+        let list = self
+            .core
+            .lock()
+            .expect("core lock")
+            .parse_date_candidates(&text, mode, day_first)?;
+        Ok(list.into_iter().map(Into::into).collect())
+    }
+
+    /// 外部入口 `errand://add?…` / `errand://show?…`。新建需要先打开「允许外部添加」，
+    /// 否则返回 `external_add_disabled`；成功的新建和应用内一样通知监听器、进撤销栈。
+    pub fn open_url(&self, url: String) -> Result<FfiUrlOutcome, FfiError> {
+        Ok(self.writing(|core| core.open_url(&url))?.into())
+    }
+
+    pub fn set_external_add_allowed(&self, allowed: bool) -> Result<(), FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .set_external_add_allowed(allowed)?)
+    }
+
+    pub fn external_add_allowed(&self) -> Result<bool, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .external_add_allowed()?)
+    }
+
+    /// 在 `socket` 上服务 `errand` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
+    /// 返回 `already_running`：同一数据目录只有一个写入宿主。
+    pub fn start_ipc(self: Arc<Self>, socket: String) -> Result<Arc<IpcServer>, FfiError> {
+        self.serve_ipc(socket, None)
+    }
+
+    /// 同 `start_ipc`，另外把每个成功请求的结果交给 `observer`（C5）：`errand show` 和同一数据目录的
+    /// 第二个应用实例发来的 `show` 由界面层激活并显示主窗口。回调在 socket 线程上，界面层自行切回主线程。
+    pub fn start_ipc_observed(
+        self: Arc<Self>,
+        socket: String,
+        observer: Arc<dyn IpcObserver>,
+    ) -> Result<Arc<IpcServer>, FfiError> {
+        self.serve_ipc(socket, Some(observer))
+    }
+}
+
+impl ErrandCore {
+    fn serve_ipc(
+        self: Arc<Self>,
+        socket: String,
+        observer: Option<Arc<dyn IpcObserver>>,
+    ) -> Result<Arc<IpcServer>, FfiError> {
+        let core = Arc::downgrade(&self);
+        let server = errand_cli::server::Server::start(Path::new(&socket), move |url| {
+            match core.upgrade() {
+                Some(core) => {
+                    let result = core.writing(|c| c.open_url(url));
+                    if let (Ok(outcome), Some(observer)) = (&result, &observer) {
+                        observer.on_outcome(outcome.clone().into());
+                    }
+                    errand_cli::Reply::from_result(result)
+                }
+                None => errand_cli::Reply::Error {
+                    code: "storage".into(),
+                    message: "library is closed".into(),
+                },
+            }
+        })
+        .map_err(|e| FfiError::Failed {
+            code: if e.kind() == std::io::ErrorKind::AddrInUse {
+                "already_running".into()
+            } else {
+                "storage".into()
+            },
+            message: e.to_string(),
+            retryable: false,
+        })?;
+        Ok(Arc::new(IpcServer {
+            server: Mutex::new(Some(server)),
+        }))
+    }
+}
+
+// ---- C4：提醒 ----
+
+/// 时区规则：`offset_minutes` 是现在的 UTC 偏移；`transitions` 是规划范围内的切换点（夏令时）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTimeZone {
+    pub offset_minutes: i32,
+    pub transitions: Vec<FfiTzTransition>,
+}
+
+/// 从 `utc`（`YYYY-MM-DDTHH:MM`，UTC）起偏移变成 `offset_minutes`。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiTzTransition {
+    pub utc: String,
+    pub offset_minutes: i32,
+}
+
+/// 系统里一条待触发的预约：标识符（稳定键）和预约的本地墙钟。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiPendingReminder {
+    pub key: String,
+    pub fire: String,
+    pub title: String,
+}
+
+/// 一条应当存在的预约。`key` 是 `item:<id>` 或 `occurrence:<rule>:<date>`，用作系统通知标识符。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiReminderEntry {
+    pub key: String,
+    pub item_id: Option<String>,
+    pub template_id: Option<String>,
+    pub rule_id: Option<String>,
+    pub occurrence_date: Option<String>,
+    pub title: String,
+    /// 本地墙钟 `YYYY-MM-DDTHH:MM`（夏令时缺失时已顺延），平台按日期分量预约。
+    pub fire: String,
+    pub fire_utc: String,
+}
+
+impl From<ReminderEntry> for FfiReminderEntry {
+    fn from(e: ReminderEntry) -> Self {
+        FfiReminderEntry {
+            key: e.key,
+            item_id: e.item_id,
+            template_id: e.template_id,
+            rule_id: e.rule_id,
+            occurrence_date: e.occurrence_date,
+            title: e.title,
+            fire: e.fire,
+            fire_utc: e.fire_utc,
+        }
+    }
+}
+
+/// 一次对账：要新增、取消、更新的预约，以及覆盖与错过的汇总（design.md §4.6）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiReminderPlan {
+    pub add: Vec<FfiReminderEntry>,
+    pub remove: Vec<String>,
+    pub update: Vec<FfiReminderEntry>,
+    pub target: Vec<FfiReminderEntry>,
+    pub desired_count: u64,
+    /// 系统已确认（键和时刻一致）的数量；只有它们算已覆盖。
+    pub covered: u64,
+    pub uncovered_count: u64,
+    pub earliest_uncovered: Option<String>,
+    pub beyond_capacity: u64,
+    pub earliest_beyond_capacity: Option<String>,
+    /// 上次对账之后错过、系统也没替我们弹出的：只报告一次。
+    pub missed_count: u64,
+    pub earliest_missed: Option<String>,
+}
+
+impl From<ReminderPlan> for FfiReminderPlan {
+    fn from(p: ReminderPlan) -> Self {
+        let entries = |v: Vec<ReminderEntry>| v.into_iter().map(Into::into).collect();
+        FfiReminderPlan {
+            add: entries(p.add),
+            remove: p.remove,
+            update: entries(p.update),
+            target: entries(p.target),
+            desired_count: p.desired_count as u64,
+            covered: p.covered as u64,
+            uncovered_count: p.uncovered_count as u64,
+            earliest_uncovered: p.earliest_uncovered,
+            beyond_capacity: p.beyond_capacity as u64,
+            earliest_beyond_capacity: p.earliest_beyond_capacity,
+            missed_count: p.missed_count as u64,
+            earliest_missed: p.earliest_missed,
+        }
+    }
+}
+
+#[uniffi::export]
+impl ErrandCore {
+    /// 提醒对账（design.md §4.6）：`now` 是本地墙钟 `YYYY-MM-DDTHH:MM`，`capacity` 是平台实测容量，
+    /// `pending` 是系统当前待触发的预约。不进撤销栈、不发变更通知。
+    pub fn plan_reminders(
+        &self,
+        now: String,
+        zone: FfiTimeZone,
+        capacity: u64,
+        pending: Vec<FfiPendingReminder>,
+    ) -> Result<FfiReminderPlan, FfiError> {
+        let zone = TimeZoneRules {
+            offset_minutes: zone.offset_minutes,
+            transitions: zone
+                .transitions
+                .into_iter()
+                .map(|t| TzTransition {
+                    utc: t.utc,
+                    offset_minutes: t.offset_minutes,
+                })
+                .collect(),
+        };
+        let pending: Vec<PendingReminder> = pending
+            .into_iter()
+            .map(|p| PendingReminder {
+                key: p.key,
+                fire: p.fire,
+                title: p.title,
+            })
+            .collect();
+        let capacity = usize::try_from(capacity).unwrap_or(usize::MAX);
+        let plan = self
+            .core
+            .lock()
+            .expect("core lock")
+            .plan_reminders(&now, &zone, capacity, &pending)?;
+        Ok(plan.into())
+    }
+}

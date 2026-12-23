@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- UniFFI 生成的 C# 绑定（Generated/errand_ffi.cs）+ Rust 核心动态库。
+       控制台冒烟、测试和将来的 WinUI 应用都引用这个项目。 -->
+  <PropertyGroup>
+    <!-- 生成代码用 [LibraryImport]，源生成器要求允许 unsafe -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Generated/errand_ffi.cs" />
+    <Compile Include="ErrorText.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Errand.Core.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 生成代码按名字 "errand_ffi" 加载：macOS 找 liberrand_ffi.dylib，Windows 找 errand_ffi.dll -->
+    <None Include="$(ErrandNativeDir)liberrand_ffi.dylib" Condition="Exists('$(ErrandNativeDir)liberrand_ffi.dylib')"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ErrandNativeDir)liberrand_ffi.so" Condition="Exists('$(ErrandNativeDir)liberrand_ffi.so')"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ErrandNativeDir)errand_ffi.dll" Condition="Exists('$(ErrandNativeDir)errand_ffi.dll')"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

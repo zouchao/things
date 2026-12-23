@@ -4,6 +4,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Daybook.Core/Daybook.Core.csproj" />
+    <ProjectReference Include="../Errand.Core/Errand.Core.csproj" />
   </ItemGroup>
 </Project>

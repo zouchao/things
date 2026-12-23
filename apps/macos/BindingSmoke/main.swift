@@ -5,7 +5,7 @@ final class Recorder: ChangeListener, @unchecked Sendable {
     func onChange(change: FfiChange) { changes.append(change) }
 }
 
-let core = try DaybookCore.openInMemory(day: "2026-12-18", time: "09:00")
+let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
 let recorder = Recorder()
 _ = core.subscribe(listener: recorder)
 

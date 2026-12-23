@@ -1,0 +1,24 @@
+[package]
+name = "errand-ffi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "errand_ffi"
+
+[dependencies]
+errand-core = { path = "../errand-core" }
+errand-cli = { path = "../errand-cli" }
+libc = "0.2"
+thiserror = "2"
+uniffi = { version = "=0.31.1", features = ["cli"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
