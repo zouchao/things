@@ -264,6 +264,7 @@ public enum RowContextMenu {
             .separator,
             Item(title: L10n["menu.row.repeat"], command: "repeat.set"),
             Item(title: L10n["menu.row.duplicate"], command: "todo.duplicate"),
+            Item(title: L10n["command.todo.convert"], command: "todo.convert"),
             Item(title: L10n["menu.row.delete"], command: "todo.delete"),
         ]
         if inProject {

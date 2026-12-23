@@ -230,7 +230,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
+        context.selectionIsConvertible = list.selection.count == 1 && isConvertible(list.selection[0])
         return context
+    }
+
+    /// 能转换为项目（N12，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
+    /// 垃圾箱里的行只在垃圾箱里选得中。
+    func isConvertible(_ id: TaskID) -> Bool {
+        guard currentView != .trash, CoreTaskStore.forecastKey(id) == nil, let row = try? store.task(id),
+              !row.isProject, row.status == .open, row.repeatBadge == nil else { return false }
+        if case .project(let p) = row.container, (try? store.task(p))?.repeatBadge?.isTemplate == true { return false }
+        return true
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
