@@ -52,6 +52,33 @@ final class QuickFindModelTests: XCTestCase {
         XCTAssertEqual(logg, [.quickJump(.loggedProjects)], "Logg → Logged Projects (Logbook is Logb…)")
     }
 
+    /// N17：用户说「搜索的时候 ddl 也能搜出来」。别名和名字走同一套匹配（大小写、全角不论），两种界面语言都行。
+    func testDeadlinesJumpAnswersItsNamesAndTheDdlAlias() {
+        for localizer in [zh, en] {
+            for query in ["deadline", "deadlines", "Deadlines", "ddl", "DDL", "ｄｄｌ", "截止", "截止日期", "有截止日期"] {
+                var model = QuickFindModel(localizer: localizer)
+                _ = model.setQuery(query, composing: false)
+                let lists = model.sections.first { $0.kind == .lists }?.items.map(\.destination) ?? []
+                XCTAssertTrue(lists.contains(.quickJump(.deadlines)), "\(query) → Deadlines, got \(lists)")
+            }
+        }
+        var model = QuickFindModel(localizer: zh)
+        _ = model.setQuery("ddl", composing: false)
+        let jump = model.items.first { $0.destination == .quickJump(.deadlines) }
+        XCTAssertEqual(jump?.title, "有截止日期", "the row keeps its own name; the alias only finds it")
+        XCTAssertEqual(model.selected?.destination, .quickJump(.deadlines), "Return opens it straight away")
+        XCTAssertEqual(model.items.last?.destination, .continueSearch("ddl"), "Continue Search still comes last")
+    }
+
+    func testAliasesDoNotLeakIntoOtherJumps() {
+        var model = QuickFindModel(localizer: en)
+        _ = model.setQuery("ddl", composing: false)
+        let jumps = model.items.compactMap { item -> QuickJump? in
+            if case .quickJump(let j) = item.destination { j } else { nil }
+        }
+        XCTAssertEqual(jumps, [.deadlines])
+    }
+
     func testListMatchingIgnoresCaseWidthAndAccents() {
         var model = QuickFindModel(localizer: en)
         _ = model.setQuery("ＩＮＢ", composing: false)
