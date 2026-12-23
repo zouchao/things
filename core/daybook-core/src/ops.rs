@@ -168,7 +168,9 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::SetTags { ids, .. }
         | Command::ToggleTag { ids, .. }
         | Command::CreateTagOn { ids, .. }
-        | Command::CreateProjectWith { ids, .. } => ids.clone(),
+        | Command::CreateProjectWith { ids, .. }
+        | Command::Duplicate { ids } => ids.clone(),
+        Command::DuplicateProject { id } => vec![id.clone()],
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -211,6 +213,7 @@ pub(crate) fn run(
     let watched = match command {
         Command::LogCompleted => pending_log(conn)?,
         Command::EmptyTrash => crate::organize::trash_contents(conn)?,
+        Command::DeleteArea { id } => crate::containers::area_members(conn, id)?,
         _ => ids.clone(),
     };
     let before = views::membership_map(conn, &watched, today)?;
@@ -597,6 +600,16 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::ConvertHeading { .. }
         | Command::Close { .. }
         | Command::EmptyTrash => crate::organize::apply(ctx, command),
+        Command::RenameArea { id, title } => {
+            crate::containers::rename_area(ctx, id, title)?;
+            Ok(None)
+        }
+        Command::DeleteArea { id } => {
+            crate::containers::delete_area(ctx, id)?;
+            Ok(None)
+        }
+        Command::DuplicateProject { id } => crate::containers::duplicate_project(ctx, id).map(Some),
+        Command::Duplicate { ids } => crate::containers::duplicate(ctx, ids),
         Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
     }
 }
@@ -983,7 +996,7 @@ fn order_column(list: &OrderList) -> &'static str {
 /// 把 `ids` 按给定顺序放在相邻两行 `after` 与 `before` 之间（design.md §3：界面只传相邻 ID）。
 /// 两个都不传表示放到末尾。邻居不在列表里或不相邻说明界面的视图已过期，返回冲突。
 /// 今天的两组用独立的 `today_order`，不影响项目内顺序（T08）；拖进今晚即设为今晚。
-fn place(
+pub(crate) fn place(
     ctx: &mut Ctx<'_>,
     list: &OrderList,
     ids: &[String],
@@ -1218,7 +1231,16 @@ pub(crate) fn delete_preview(
 ) -> Result<crate::DeletePreview, CoreError> {
     let mut preview = crate::DeletePreview::default();
     let mut seen: HashMap<String, ()> = HashMap::new();
+    // 领域（L2）：数它里面的项目（连同子项）和直接的任务。
+    let mut expanded = Vec::new();
     for id in ids {
+        if views::ensure_list_exists(conn, &ListKey::Area(id.clone())).is_ok() {
+            expanded.extend(crate::containers::area_members(conn, id)?);
+        } else {
+            expanded.push(id.clone());
+        }
+    }
+    for id in &expanded {
         let item = views::load_one(conn, id, today)?;
         if item.deleted() {
             return Err(CoreError::NotFound { id: id.clone() });

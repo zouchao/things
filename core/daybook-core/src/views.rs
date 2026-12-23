@@ -564,6 +564,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             plain(into_rows(rows))
         }
         ViewKey::List(ListKey::Project(project)) => {
+            rows.extend(logged_children_of_closed(conn, project, today)?);
             sort_rows(&mut rows);
             let mut sections = vec![Section {
                 kind: SectionKind::Plain,
@@ -598,6 +599,31 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
         }
     };
     Ok(ViewResult { sections })
+}
+
+/// 已关闭的项目（L2，project-completed-mac-dark.png）：入了日志的任务仍列在项目里，打勾显示。
+/// 打开的项目不列（「显示已记录的项」另做）；回收的、模板子树不列。
+fn logged_children_of_closed(
+    conn: &Connection,
+    project: &str,
+    today: Day,
+) -> Result<Vec<Loaded>, CoreError> {
+    let closed: bool = conn.query_row(
+        "SELECT status != 'open' FROM items WHERE id = ?1",
+        [project],
+        |r| r.get(0),
+    )?;
+    if !closed {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE project_id = ?1 AND logged_at IS NOT NULL
+               AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0",
+        )?
+        .query_map([project], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    load_ids(conn, &ids, today)
 }
 
 /// 计划视图：未来 7 天逐日，之后按月（T06、ui-design §5.14）；只有有任务的日子和月份才有分组（G2）。
@@ -871,8 +897,8 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     let mut projects: Vec<(usize, f64, ProjectRow)> = Vec::new();
     for p in all.iter().filter(|l| l.project) {
         let r = &p.row;
-        // 休眠项目隐藏于侧栏；关闭、回收的项目也不在（§2.1、§2.2）。
-        if r.status != ItemStatus::Open
+        // 休眠项目隐藏于侧栏；入了日志、回收的项目也不在（§2.1、§2.2）。已关闭还没入日志的留着（L2）。
+        if r.logged
             || r.trashed
             || p.template
             || Loaded::dormant(bucket_of(&r.when), p.start_date, today)
@@ -903,6 +929,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
                 area_id: r.area_id.clone(),
                 open,
                 completed,
+                closed: r.status != ItemStatus::Open,
             },
         ));
     }

@@ -43,6 +43,8 @@ public struct SidebarModel {
         public let icon: ListIcon
         /// 今天：截止日期是今天或已过期的数，红色小块（H2，Things）；其余为 nil。
         public var dueCount: Int? = nil
+        /// 项目已完成、还没入日志（L2）：灰色的勾代替进度饼。
+        public var isClosed = false
     }
 
     /// 表格里的一行：一项，或组与组之间的空行（H2，Things 的分组间距）。
@@ -135,9 +137,11 @@ public struct SidebarModel {
             return item
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
-            Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
-                 progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
-                 icon: .project)
+            var item = Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
+                            progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
+                            icon: .project)
+            item.isClosed = p.isClosed
+            return item
         }
         var groups: [[Item]] = [
             [system(.inbox)],

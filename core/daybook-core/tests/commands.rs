@@ -72,7 +72,11 @@ fn every_core_command() -> Vec<Command> {
             | Command::MaterialiseOccurrence { .. }
             | Command::CreateTagOn { .. }
             | Command::CreateProjectWith { .. }
-            | Command::MoveHeading { .. } => {}
+            | Command::MoveHeading { .. }
+            | Command::RenameArea { .. }
+            | Command::DeleteArea { .. }
+            | Command::DuplicateProject { .. }
+            | Command::Duplicate { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -259,6 +263,13 @@ fn every_core_command() -> Vec<Command> {
             id: String::new(),
             project: String::new(),
         },
+        Command::RenameArea {
+            id: String::new(),
+            title: String::new(),
+        },
+        Command::DeleteArea { id: String::new() },
+        Command::DuplicateProject { id: String::new() },
+        Command::Duplicate { ids: ids() },
     ];
     for when in [
         WhenInput::Today,
@@ -312,6 +323,7 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::ToggleTag { .. }
                 | Command::SetReminder { .. }
                 | Command::ClearReminder { .. }
+                | Command::Duplicate { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);

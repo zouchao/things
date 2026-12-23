@@ -377,13 +377,16 @@ public struct ProjectSummary: Hashable, Sendable {
     public var areaID: String?
     public var openCount: Int
     public var doneCount: Int
+    /// 项目已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾）。
+    public var isClosed: Bool
 
-    public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int) {
+    public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int, isClosed: Bool = false) {
         self.id = id
         self.title = title
         self.areaID = areaID
         self.openCount = openCount
         self.doneCount = doneCount
+        self.isClosed = isClosed
     }
 }
 

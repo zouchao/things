@@ -282,6 +282,8 @@ pub struct FfiProject {
     pub open: u64,
     /// 已完成，不含已取消（进度环）。
     pub completed: u64,
+    /// 项目本身已完成或取消、还没入日志（L2：侧边栏灰色的勾）。
+    pub closed: bool,
 }
 
 impl From<ProjectRow> for FfiProject {
@@ -292,6 +294,7 @@ impl From<ProjectRow> for FfiProject {
             area_id: p.area_id,
             open: p.open as u64,
             completed: p.completed as u64,
+            closed: p.closed,
         }
     }
 }
@@ -566,6 +569,23 @@ pub enum FfiCommand {
     MoveHeading {
         id: String,
         project: String,
+    },
+    /// 领域改名（L2）。命令 ID `area.rename`。
+    RenameArea {
+        id: String,
+        title: String,
+    },
+    /// 删除领域（L2）：项目和任务进垃圾箱。先用 `delete_preview(vec![领域 ID])` 确认数量。命令 ID `area.delete`。
+    DeleteArea {
+        id: String,
+    },
+    /// 复制项目（L2，模板）：返回副本 ID。命令 ID `project.duplicate`。
+    DuplicateProject {
+        id: String,
+    },
+    /// ⌘D（L2）：每项复制一份放在下面，带清单、备注、标签；返回第一份副本 ID。命令 ID `todo.duplicate`。
+    Duplicate {
+        ids: Vec<String>,
     },
 }
 
@@ -1811,6 +1831,10 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
         FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
         FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
+        FfiCommand::RenameArea { id, title } => Command::RenameArea { id, title },
+        FfiCommand::DeleteArea { id } => Command::DeleteArea { id },
+        FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
+        FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
     })
 }
 
@@ -1919,7 +1943,7 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
     }
 }
 
-/// `daybook://` 的结果。`kind`：`created` / `show_item` / `show_view`。
+/// `daybook://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiUrlOutcome {
     pub kind: String,
@@ -1933,6 +1957,7 @@ impl From<UrlOutcome> for FfiUrlOutcome {
             UrlOutcome::Created { id } => ("created", Some(id), None),
             UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
             UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
+            UrlOutcome::Changed { id } => ("changed", Some(id), None),
         };
         FfiUrlOutcome {
             kind: kind.into(),

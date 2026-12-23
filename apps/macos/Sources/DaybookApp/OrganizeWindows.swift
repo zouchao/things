@@ -534,7 +534,7 @@ final class ListTitleView: NSView {
     /// 内容区的颜色（K3）：领域是绿色立方体，项目是蓝色进度饼。
     let icon = ListIconView(size: ListIcon.titleSize, place: .content)
     let pie = ProgressPie()
-    let label = NSTextField(labelWithString: "")
+    let label = TitleField(labelWithString: "")
     /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
     let more = NSButton()
     var onMore: ((NSView) -> Void)?
@@ -542,6 +542,12 @@ final class ListTitleView: NSView {
     let repeatIcon = NSImageView()
     /// 领域、项目自己的标签（K4，Things：标签跟在列表名后面，灰色小字）；没有标签时隐藏。
     let tagLabel = NSTextField(labelWithString: "")
+    /// 项目标题前的圆环可以点（L2，Things）：完成项目，已完成时重开。透明按钮盖在饼上。
+    let pieButton = NSButton()
+    var onTogglePie: (() -> Void)?
+    /// 领域、项目的标题原地改名（L2）：回车或离开时提交；空标题恢复原名。
+    var onRename: ((String) -> Void)?
+    private var savedTitle = ""
 
     static let height: CGFloat = 40
 
@@ -557,6 +563,7 @@ final class ListTitleView: NSView {
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
         repeatIcon.image = ThingsSymbol.repeat.image(size: ListIcon.titleSize - 2)
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
@@ -566,7 +573,16 @@ final class ListTitleView: NSView {
         tagLabel.lineBreakMode = .byTruncatingTail
         tagLabel.isHidden = true
         tagLabel.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
-        for view in [icon, pie, label, more, repeatIcon, tagLabel] as [NSView] {
+        pieButton.isBordered = false
+        pieButton.title = ""
+        pieButton.isTransparent = true
+        pieButton.target = self
+        pieButton.action = #selector(togglePie)
+        pieButton.setAccessibilityRole(.checkBox)
+        pieButton.isHidden = true
+        label.delegate = self
+        label.focusRingType = .none
+        for view in [icon, pie, label, more, repeatIcon, tagLabel, pieButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -588,6 +604,10 @@ final class ListTitleView: NSView {
             tagLabel.leadingAnchor.constraint(equalTo: more.trailingAnchor, constant: 8),
             tagLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
             tagLabel.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
+            pieButton.centerXAnchor.constraint(equalTo: pie.centerXAnchor),
+            pieButton.centerYAnchor.constraint(equalTo: pie.centerYAnchor),
+            pieButton.widthAnchor.constraint(equalToConstant: ListIcon.titleSize + 6),
+            pieButton.heightAnchor.constraint(equalToConstant: ListIcon.titleSize + 6),
             repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
             repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
@@ -601,11 +621,15 @@ final class ListTitleView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// progress 只对项目有意义（饼图的份额）。
+    /// progress 只对项目有意义（饼图的份额）；`closed`：项目已完成（L2，蓝色实心勾）。
     /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
-    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样。
-    func update(view: ViewID, title: String, progress: Double?, tags: [String] = [], repeating: Bool = false) {
-        label.stringValue = title
+    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样；圆环不能点（L2）。
+    func update(view: ViewID, title: String, progress: Double?, closed: Bool = false, tags: [String] = [],
+                repeating: Bool = false) {
+        // 正在改名时不覆盖输入框里的字。
+        if label.currentEditor() == nil { label.stringValue = title }
+        label.invalidateIntrinsicContentSize()
+        savedTitle = title
         tagLabel.stringValue = tags.joined(separator: "  ")
         tagLabel.isHidden = tags.isEmpty
         icon.icon = ListIcon(view)
@@ -613,7 +637,13 @@ final class ListTitleView: NSView {
         icon.isHidden = icon.icon == nil || isProject
         pie.isHidden = !isProject || repeating
         pie.fraction = progress ?? 0
+        pie.isClosed = isProject && closed
+        pieButton.isHidden = !isProject || repeating
+        pieButton.setAccessibilityLabel(L10n[closed ? "title.reopen_project" : "title.complete_project"])
+        pieButton.setAccessibilityValue(closed ? 1 : 0)
         let isArea = if case .area = view { true } else { false }
+        label.isEditable = isProject || isArea
+        label.isSelectable = isProject || isArea
         // 领域也有 ···（K4）：只有标签、重命名、删除，没有完成（领域是长期的）。
         more.isHidden = !isProject && !isArea
         more.setAccessibilityLabel(L10n[isArea ? "area.menu" : "project.menu"])
@@ -627,6 +657,56 @@ final class ListTitleView: NSView {
     }
 
     @objc private func showMore() { onMore?(more) }
+    @objc private func togglePie() { onTogglePie?() }
+
+    /// 菜单的「重命名」：光标放进标题，全选。
+    func beginRenaming() {
+        guard label.isEditable, let window else { return }
+        window.makeFirstResponder(label)
+        label.currentEditor()?.selectAll(nil)
+    }
+
+    /// 提交标题：去掉首尾空白；空的或没改恢复原名，不发命令。
+    func commitTitle() {
+        let title = label.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        label.stringValue = title.isEmpty ? savedTitle : title
+        guard !title.isEmpty, title != savedTitle else { return }
+        savedTitle = title
+        onRename?(title)
+    }
+}
+
+/// 可以原地改名的标题（L2）：可编辑的 NSTextField 没有固有宽度，会撑满，··· 就跑到最右边；这里按文字算宽度，
+/// 输入时跟着变，··· 一直紧跟在标题后面。
+final class TitleField: NSTextField {
+    override var intrinsicContentSize: NSSize {
+        let text = currentEditor()?.string ?? stringValue
+        let width = (text as NSString).size(withAttributes: [.font: font ?? Theme.Font.title]).width
+        return NSSize(width: ceil(width) + 6, height: super.intrinsicContentSize.height)
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        invalidateIntrinsicContentSize()
+    }
+}
+
+extension ListTitleView: NSTextFieldDelegate {
+    func controlTextDidEndEditing(_ obj: Notification) { commitTitle() }
+
+    /// 回车提交并把焦点还给列表；Esc 放弃修改。
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.cancelOperation(_:)) {
+            label.stringValue = savedTitle
+            window?.makeFirstResponder(nil)
+            return true
+        }
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            window?.makeFirstResponder(nil)
+            return true
+        }
+        return false
+    }
 }
 
 /// Slim Mode（侧边栏收起）时窗口标题栏正中的「列表名 ⌃⌄」（K1，Things：文章 3238254 的视频）：灰色小字，

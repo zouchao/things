@@ -35,9 +35,19 @@ pub struct EntryInput {
 /// `daybook://` 的结果。`show` 只读，由界面层负责定位。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UrlOutcome {
-    Created { id: String },
-    ShowItem { id: String },
-    ShowView { view: String },
+    Created {
+        id: String,
+    },
+    ShowItem {
+        id: String,
+    },
+    ShowView {
+        view: String,
+    },
+    /// 改了一个已有的对象（L2：领域改名、删除领域），`id` 是它的 ID。
+    Changed {
+        id: String,
+    },
 }
 
 /// 一个 URL 解析后的请求。
@@ -46,6 +56,14 @@ pub(crate) enum UrlRequest {
     Add(EntryInput),
     ShowItem(String),
     ShowView(String),
+    /// `rename-area` / `delete-area`（L2）：`area` 是领域 ID 或名称，原样交给 `resolve_area`。
+    RenameArea {
+        area: String,
+        title: String,
+    },
+    DeleteArea {
+        area: String,
+    },
 }
 
 /// 命令在 ops 的事务里执行时需要的写入口。
@@ -277,6 +295,28 @@ fn resolve_list(conn: &Connection, list: &str) -> Result<CreateTarget, CoreError
     }
 }
 
+/// 外部入口给的领域：ID 或不分大小写的完整名称。不存在 `not_found`，同名多个 `invalid_argument`。
+pub(crate) fn resolve_area(conn: &Connection, area: &str) -> Result<String, CoreError> {
+    let area = area.trim();
+    let found: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM areas WHERE deleted_at IS NULL AND id = ?1
+             UNION ALL
+             SELECT id FROM areas WHERE deleted_at IS NULL AND id != ?1
+               AND lower(trim(title)) = lower(?1)",
+        )?
+        .query_map([area], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    match found.as_slice() {
+        [] => Err(CoreError::NotFound { id: area.into() }),
+        [id] => Ok(id.clone()),
+        [id, ..] if id == area => Ok(id.clone()),
+        _ => Err(invalid(format!(
+            "`{area}` names more than one area; pass its id"
+        ))),
+    }
+}
+
 // ---- daybook:// ----
 
 /// 解析 `daybook://add?…` 与 `daybook://show?…`。参数非法时说明是哪一个。
@@ -303,9 +343,11 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
     let allowed: &[&str] = match action {
         "add" => &["title", "notes", "when", "deadline", "list", "tags"],
         "show" => &["id", "view"],
+        "rename-area" => &["area", "title"],
+        "delete-area" => &["area"],
         other => {
             return Err(invalid(format!(
-                "unknown action `{other}`; use add or show"
+                "unknown action `{other}`; use add, show, rename-area or delete-area"
             )))
         }
     };
@@ -324,6 +366,19 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             (None, Some(view)) => Ok(UrlRequest::ShowView(view)),
             _ => Err(invalid("show needs exactly one of id or view")),
         };
+    }
+    if action != "add" {
+        let area = get("area")
+            .filter(|a| !a.trim().is_empty())
+            .ok_or_else(|| invalid(format!("{action} needs area")))?;
+        return Ok(if action == "delete-area" {
+            UrlRequest::DeleteArea { area }
+        } else {
+            let title = get("title")
+                .filter(|t| !t.trim().is_empty())
+                .ok_or_else(|| invalid("rename-area needs a non-empty title"))?;
+            UrlRequest::RenameArea { area, title }
+        });
     }
     let title = get("title").unwrap_or_default();
     if title.trim().is_empty() {

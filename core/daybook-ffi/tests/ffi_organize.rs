@@ -403,3 +403,83 @@ fn all_projects_through_the_binding() {
     let row = &sections[1].rows[0];
     assert_eq!((row.project_open, row.project_completed), (1, 1));
 }
+
+/// L2：领域改名、删除领域（含删除前的数量），复制项目、⌘D 复制任务，侧边栏里已完成未入日志的项目。
+#[test]
+fn areas_and_projects_through_the_binding() {
+    let core = core();
+    let area = run(
+        &core,
+        FfiCommand::CreateArea {
+            title: "工作".into(),
+        },
+    )
+    .unwrap();
+    run(
+        &core,
+        FfiCommand::RenameArea {
+            id: area.clone(),
+            title: "教英语".into(),
+        },
+    );
+    assert_eq!(core.sidebar().unwrap().areas[0].title, "教英语");
+    assert_eq!(
+        command_id(FfiCommand::RenameArea {
+            id: area.clone(),
+            title: "x".into()
+        })
+        .unwrap(),
+        "area.rename"
+    );
+    let project = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "入职".into(),
+            notes: String::new(),
+            area: Some(area.clone()),
+        },
+    )
+    .unwrap();
+    let t = todo(&core, "开账号", &format!("project:{project}"));
+    let copy = run(
+        &core,
+        FfiCommand::DuplicateProject {
+            id: project.clone(),
+        },
+    )
+    .unwrap();
+    assert_ne!(copy, project);
+    assert_eq!(core.item(copy.clone()).unwrap().title, "入职");
+    let dup = run(
+        &core,
+        FfiCommand::Duplicate {
+            ids: vec![t.clone()],
+        },
+    )
+    .unwrap();
+    assert_eq!(core.item(dup).unwrap().title, "开账号");
+
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![copy.clone()],
+        },
+    );
+    let row = core
+        .sidebar()
+        .unwrap()
+        .projects
+        .into_iter()
+        .find(|p| p.id == copy)
+        .unwrap();
+    assert!(row.closed);
+
+    let preview = core.delete_preview(vec![area.clone()]).unwrap();
+    assert_eq!(preview.items, 5);
+    run(&core, FfiCommand::DeleteArea { id: area.clone() });
+    assert!(core.sidebar().unwrap().areas.is_empty());
+    assert_eq!(
+        code(core.execute(FfiCommand::DeleteArea { id: area }, vec![])),
+        "not_found"
+    );
+}

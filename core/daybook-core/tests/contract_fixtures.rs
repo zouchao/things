@@ -404,6 +404,13 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "area.create" => Command::CreateArea {
             title: text("title"),
         },
+        "area.rename" => Command::RenameArea {
+            id: text("id"),
+            title: text("title"),
+        },
+        "area.delete" => Command::DeleteArea { id: text("id") },
+        "project.duplicate" => Command::DuplicateProject { id: text("id") },
+        "todo.duplicate" => Command::Duplicate { ids: ids() },
         "heading.move" => Command::MoveHeading {
             id: text("id"),
             project: text("project"),

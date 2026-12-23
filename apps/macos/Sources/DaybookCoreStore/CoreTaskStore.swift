@@ -74,7 +74,8 @@ public final class CoreTaskStore: TaskStore {
         return SidebarSnapshot(
             counts: counts,
             projects: s.projects.map {
-                ProjectSummary(id: $0.id, title: $0.title, areaID: $0.areaId, openCount: Int($0.open), doneCount: Int($0.completed))
+                ProjectSummary(id: $0.id, title: $0.title, areaID: $0.areaId, openCount: Int($0.open), doneCount: Int($0.completed),
+                               isClosed: $0.closed)
             },
             areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
             todayDue: Int(s.todayDue))
@@ -251,6 +252,29 @@ public final class CoreTaskStore: TaskStore {
     }
 
     /// 删除前的影响说明（UX07）：项目会连同子任务和分组标题一起进垃圾箱。
+    /// 领域改名（L2）。
+    public func renameArea(_ id: String, to title: String) throws {
+        try execute(.renameArea(id: id, title: title))
+    }
+
+    /// 删除领域（L2）：项目和任务进垃圾箱。先用 `deletePreview([领域 ID])` 确认数量。
+    public func deleteArea(_ id: String) throws {
+        try execute(.deleteArea(id: id))
+    }
+
+    /// 复制项目（L2，Things 的模板做法）：返回副本 ID。
+    @discardableResult
+    public func duplicateProject(_ id: String) throws -> String {
+        guard let copy = try execute(.duplicateProject(id: id)).createdId else { throw StoreError.invalid("nothing duplicated") }
+        return copy
+    }
+
+    /// ⌘D（L2）：每项复制一份放在下面，带清单、备注、标签；返回第一份副本的 ID。
+    @discardableResult
+    public func duplicate(_ ids: [TaskID]) throws -> TaskID? {
+        try execute(.duplicate(ids: ids)).createdId
+    }
+
     public func deletePreview(_ ids: [TaskID]) throws -> (items: Int, headings: Int) {
         let p = try Self.wrap { try core.deletePreview(ids: ids) }
         return (Int(p.items), Int(p.headings))

@@ -22,7 +22,7 @@ pub enum Request {
 /// 应用的回复。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
-    /// `kind`：`created` / `show_item` / `show_view`。
+    /// `kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
     Ok {
         kind: String,
         id: Option<String>,
@@ -47,6 +47,11 @@ impl Reply {
             },
             Ok(UrlOutcome::ShowItem { id }) => Reply::Ok {
                 kind: "show_item".into(),
+                id: Some(id),
+                view: None,
+            },
+            Ok(UrlOutcome::Changed { id }) => Reply::Ok {
+                kind: "changed".into(),
                 id: Some(id),
                 view: None,
             },

@@ -270,7 +270,7 @@ final class MoveMenuTests: XCTestCase {
         let more = main.titleView.more
         XCTAssertFalse(more.isHidden, "a project's title has a ··· button")
         let items = try XCTUnwrap(main.projectMenu(from: more)).items.filter { !$0.isSeparatorItem }.map(\.title)
-        XCTAssertEqual(items, ["完成项目", "计划…", "标签…", "截止日期…", "移动…", "重复…", "删除项目"])
+        XCTAssertEqual(items, ["完成项目", "计划…", "标签…", "截止日期…", "移动…", "重复…", "复制项目", "删除项目"])
         main.showMoveProject(p, from: more)
         let menu = try XCTUnwrap(main.moveMenuForTesting)
         XCTAssertEqual(menu.titles.filter { !$0.isEmpty }, ["无领域", "家庭", "工作"])
