@@ -1,13 +1,13 @@
 # N12 报告：任务转换为项目，清单变成项目里的任务，照 Things
 
-分支 `w-n12`，从 main `84108b2` 开出。提交范围 `84108b2..` 本报告的提交，没有推送，也没有合进 main。
+分支 `w-n12`，从 main `84108b2` 开出。提交范围 `84108b2..` 最后一个提交（本报告的更正），没有推送，也没有合进 main。
 
 | 提交 | 内容 |
 |---|---|
 | `9b326a8` | 核心命令 `todo.convert`（一个撤销组）、搜索投影跟着换种类、`errand://convert-todo`、CLI `errand todo convert <id>`、FFI、契约样例 `convert_todo.json`、Things 参照图 |
 | `0db1215` | Mac：行右键菜单和「项目」菜单里的「转换为项目…」，可用条件，转换后打开项目，VoiceOver 播报；Swift、C# 的契约重放认识新命令；截图探针和截图 |
 | `fa636f0` | `docs/things-reference/README.md` 的 Things 对照 |
-| 本报告 | 撤销以后离开已经不存在的项目页（见「找到的问题」），`apps/macos/N12-REPORT.md` |
+| `f560337` | 撤销以后离开已经不存在的项目页（见「找到的问题」），`apps/macos/N12-REPORT.md` |
 
 ## Things 怎么做（2026-12-23 用 curl 取）
 
