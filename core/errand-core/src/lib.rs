@@ -741,6 +741,14 @@ impl Core {
         })
     }
 
+    /// 「有截止日期」（N17，Quick Find 的 Deadlines）：见 `views::deadlines`。标签筛选走 `list_page`
+    /// 的 `PageKey::Deadlines`。
+    pub fn deadlines(&self) -> Result<ViewResult, CoreError> {
+        Ok(ViewResult {
+            sections: views::deadlines(self.store.conn(), self.today()?)?,
+        })
+    }
+
     /// 「所有项目」（K3，Quick Find 的 All Projects / Logged Projects）：见 `views::all_projects`。
     pub fn all_projects(&self) -> Result<ViewResult, CoreError> {
         Ok(ViewResult {
@@ -875,7 +883,11 @@ impl Core {
             UrlRequest::ShowView(view) => match View::parse(&view) {
                 Some(_) => Ok(UrlOutcome::ShowView { view }),
                 // 不是系统视图、界面能打开的列表（K3）。
-                None if view == "all_projects" || view == "logged_projects" => {
+                None if matches!(
+                    view.as_str(),
+                    "all_projects" | "logged_projects" | "deadlines"
+                ) =>
+                {
                     Ok(UrlOutcome::ShowView { view })
                 }
                 None => Err(CoreError::Invalid {

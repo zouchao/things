@@ -17,6 +17,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
     case inbox, today, upcoming, anytime, someday, logbook, trash, area, project
     /// 「所有项目」（K3）：两个叠着的蓝色圆圈。
     case allProjects = "all_projects"
+    /// 「有截止日期」（N17，deadlines-list-mac-user.png）：标题前红色的截止旗标。
+    case deadlines
 
     /// 图标画在哪里：侧边栏里领域、项目是灰色，内容区里是绿色、蓝色（K3）。
     public enum Place: Sendable { case sidebar, content }
@@ -33,6 +35,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .area: self = .area
         case .project: self = .project
         case .allProjects: self = .allProjects
+        case .deadlines: self = .deadlines
         case .heading, .tag, .repeating, .loggedProjects: return nil
         }
     }
@@ -75,6 +78,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .area: Theme.listArea
         case .project: Theme.pie
         case .allProjects: Theme.projectContent
+        case .deadlines: Theme.deadlineIcon
         }
     }
 
@@ -88,6 +92,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .someday: .someday
         case .logbook: .logbook
         case .area: .area
+        case .deadlines: .deadline
         case .trash, .project, .allProjects: nil
         }
     }

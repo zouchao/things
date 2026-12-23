@@ -61,6 +61,7 @@ public final class CoreTaskStore: TaskStore {
             let sections = try Self.wrap { try core.repeatingList() }
             return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
+        if view == .deadlines { return try page(view, filter: ListFilter()).result }
         if view == .allProjects || view == .loggedProjects {
             let today = self.today
             var sections = try Self.wrap { try core.allProjects() }.map { Self.section($0, today: today) }
@@ -530,6 +531,8 @@ public final class CoreTaskStore: TaskStore {
         case "active_projects": .activeProjects
         case "upcoming": .upcoming
         case "someday": .someday
+        case "overdue": .overdue
+        case "year": day.map { .year($0) } ?? .plain
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })

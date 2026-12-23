@@ -262,7 +262,7 @@ final class CrossWindowDragTests: XCTestCase {
         let x = try store.create(title: "买菜", notes: "", in: .inbox, after: nil)
         let a = window(store, .inbox)
 
-        for view in [ViewID.logbook, .trash, .tag(tag), .repeating, .allProjects] {
+        for view in [ViewID.logbook, .trash, .tag(tag), .repeating, .deadlines, .allProjects] {
             let b = window(store, view)
             let (op, dropped) = drop(try pick(a, [x]), on: b, row: 0)
             XCTAssertEqual(op, [], "\(view) shows no insertion line")

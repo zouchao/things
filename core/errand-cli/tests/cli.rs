@@ -33,6 +33,10 @@ fn add_arguments_become_the_same_url_the_scheme_uses() {
         Request::Url("errand://show?view=all_projects".into())
     );
     assert_eq!(
+        to_url(&["show", "deadlines"]).unwrap(),
+        Request::Url("errand://show?view=deadlines".into())
+    );
+    assert_eq!(
         to_url(&["show", "--id", "0193"]).unwrap(),
         Request::Url("errand://show?id=0193".into())
     );

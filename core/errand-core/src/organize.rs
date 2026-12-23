@@ -1228,6 +1228,7 @@ pub(crate) fn list_page(
 ) -> Result<ListPage, CoreError> {
     let mut sections = match &query.key {
         PageKey::View(key) => views::query(conn, key, today)?.sections,
+        PageKey::Deadlines => views::deadlines(conn, today)?,
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let mut rows: Vec<views::Loaded> = views::load_all(conn, today)?
@@ -1313,12 +1314,15 @@ pub(crate) fn list_page(
     }
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
     // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
+    // 「有截止日期」（N17）只有有行的组。
+    let deadlines = query.key == PageKey::Deadlines;
     sections.retain(|s| {
         !s.rows.is_empty()
-            || !matches!(
-                s.kind,
-                SectionKind::Container { .. } | SectionKind::Upcoming | SectionKind::Someday
-            )
+            || !(deadlines
+                || matches!(
+                    s.kind,
+                    SectionKind::Container { .. } | SectionKind::Upcoming | SectionKind::Someday
+                ))
     });
     Ok(ListPage {
         sections,

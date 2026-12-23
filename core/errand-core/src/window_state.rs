@@ -99,7 +99,10 @@ pub(crate) fn load(conn: &Connection) -> Result<Vec<WindowState>, CoreError> {
 /// 这个视图键现在还能打开吗。
 fn can_show(conn: &Connection, view: &str) -> Result<bool, CoreError> {
     if View::parse(view).is_some()
-        || matches!(view, "repeating" | "all_projects" | "logged_projects")
+        || matches!(
+            view,
+            "repeating" | "deadlines" | "all_projects" | "logged_projects"
+        )
     {
         return Ok(true);
     }

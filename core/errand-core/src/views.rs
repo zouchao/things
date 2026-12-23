@@ -715,6 +715,52 @@ fn upcoming(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
         .collect()
 }
 
+/// 「有截止日期」列表（N17，Things 的 Deadlines：「all items with a deadline, in chronological order」）：
+/// 带截止日的任务和项目，成员同全应用的标签页：入了日志的、垃圾箱里的、重复模板和它的子树都不要；
+/// 截止日不看 When，某天的、休眠项目里的都在。按截止日、再按容器顺序。分组：已过期一组，今天起
+/// 逐日到计划的最后一天，之后本月起 12 个月按月，再往后按年；只有有行的组。
+pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let mut rows: Vec<Loaded> = load_all(conn, today)?
+        .into_iter()
+        .filter(|l| {
+            let m = l.membership(today);
+            // 模板留在所属项目、领域的列表里（`lists`），这里要单独去掉。
+            l.deadline.is_some()
+                && !l.template
+                && !l.parent.as_ref().is_some_and(|p| p.template)
+                && !m.is_empty()
+                && !m.contains(&ViewKey::System(View::Trash))
+                && !m.contains(&ViewKey::System(View::Logbook))
+        })
+        .collect();
+    sort_rows(&mut rows);
+    rows.sort_by_key(|l| l.deadline);
+    let last_daily = today.add_days(UPCOMING_DAYS);
+    let last_month = (0..12).fold(today.first_of_month(), |d, _| d.next_month());
+    let mut sections: Vec<Section> = Vec::new();
+    for l in rows {
+        let due = l.deadline.expect("filtered on deadline");
+        let kind = if due < today {
+            SectionKind::Overdue
+        } else if due <= last_daily {
+            SectionKind::Day(due.to_string())
+        } else if due < last_month {
+            SectionKind::Month(due.first_of_month().to_string())
+        } else {
+            let (y, _, _) = due.ymd();
+            SectionKind::Year(Day::from_ymd(y, 1, 1).expect("1 Jan").to_string())
+        };
+        match sections.last_mut() {
+            Some(s) if s.kind == kind => s.rows.push(l.row),
+            _ => sections.push(Section {
+                kind,
+                rows: vec![l.row],
+            }),
+        }
+    }
+    Ok(sections)
+}
+
 /// 随时、某天里一行归到哪一组（F1）：项目里的任务归项目，领域里的任务和项目行归领域，
 /// 其余（含不在领域里的项目行）在最前面不带标题的组。
 pub(crate) fn group_of(row: &ItemRow) -> Option<ListKey> {

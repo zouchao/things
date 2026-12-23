@@ -58,6 +58,8 @@ public struct TaskListModel: Sendable {
         public var showsTodayStar = false
         public var isEvening = false
         public var deadline: RowFormat.Deadline?
+        /// 还没到的截止日画灰旗（N17，「有截止日期」里 Things 的「1 day left」）；别的列表的旗总是红的。
+        public var greyFlagAhead = false
         /// 所属项目或领域，只在聚合视图里显示。
         public var containerTitle: String?
         /// 重复身份（ui-design §5.1，N13）：模板和计划里的期次标题前蓝色圆底箭头，副本小灰箭头。
@@ -92,7 +94,11 @@ public struct TaskListModel: Sendable {
             status = row.status
             showsTodayStar = row.isInToday && view != .today && row.status == .open
             isEvening = view != .today && row.isEveningToday
-            deadline = row.deadline.map { RowFormat.deadline($0, today: today) }
+            // 「有截止日期」（N17）：右边是倒数（「今天」「还剩 1 天」），别的列表照旧。
+            deadline = row.deadline.map {
+                view == .deadlines ? RowFormat.deadlineCountdown($0, today: today) : RowFormat.deadline($0, today: today)
+            }
+            greyFlagAhead = view == .deadlines
             switch view {
             // 随时、某天按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
             case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects: containerTitle = nil
@@ -133,8 +139,9 @@ public struct TaskListModel: Sendable {
             return row
         }
 
-        static func header(_ kind: TaskSection.Kind, today: LocalDay) -> Row {
-            var row = Row(id: "header:\(TaskSection(kind: kind, rows: []).id)", title: RowFormat.title(of: kind, today: today))
+        static func header(_ kind: TaskSection.Kind, today: LocalDay, view: ViewID? = nil) -> Row {
+            let title = view == .deadlines ? RowFormat.deadlinesTitle(of: kind, today: today) : RowFormat.title(of: kind, today: today)
+            var row = Row(id: "header:\(TaskSection(kind: kind, rows: []).id)", title: title)
             row.kind = .header
             row.section = kind
             return row
@@ -275,7 +282,7 @@ public struct TaskListModel: Sendable {
                 guard !expandedGroups.contains(section.id) else { return tasks }
                 return [Row.more(section.kind, hidden: tasks.count)]
             }
-            var header = Row.header(section.kind, today: today)
+            var header = Row.header(section.kind, today: today, view: result.view)
             header.sectionCount = tasks.count
             if Self.folds(section, in: result.view), !expandedGroups.contains(section.id) {
                 let hidden = tasks.count - Self.collapsedGroupLimit

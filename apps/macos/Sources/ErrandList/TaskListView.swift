@@ -316,7 +316,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     private func storeDidChange(_ change: StoreChange) {
         // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
-        let filtered = tagFilter != nil || { if case .tag = currentView { true } else { false } }()
+        // 「有截止日期」（N17）也是：截止日可能刚设在一个不在这页上的任务上。
+        let filtered = tagFilter != nil || currentView == .deadlines || { if case .tag = currentView { true } else { false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
         // 重查一个不存在的项目会报「找不到」：先让窗口换到别的列表。

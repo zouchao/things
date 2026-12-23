@@ -13,6 +13,15 @@ public enum QuickJump: String, Sendable, CaseIterable {
     case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", settings
 
     public var resourceKey: String { "jump.\(rawValue)" }
+
+    /// 名字以外也能找到它的说法（N17：用户「搜索的时候 ddl 也能搜出来」）。和名字一样折叠后按包含匹配；
+    /// 中英文名已经由各语言的资源参与匹配，这里只放两种名字都不含的。
+    public var aliases: [String] {
+        switch self {
+        case .deadlines: ["ddl"]
+        default: []
+        }
+    }
 }
 
 public enum QuickFindDestination: Hashable, Sendable {
@@ -194,7 +203,7 @@ public struct QuickFindModel: Sendable {
             var listItems = zip(lists, Self.systemLists).filter { nameMatches("command.\($1.1)") }.map(\.0)
             listItems += jumps.filter { item in
                 guard case .quickJump(let jump) = item.destination else { return false }
-                return nameMatches(jump.resourceKey)
+                return nameMatches(jump.resourceKey) || jump.aliases.contains { matches($0, needle) }
             }
             listItems += hits.filter { $0.kind == .area }.map { Item(destination: .area($0.id), title: $0.title, shortcut: nil) }
             listItems += hits.filter { $0.kind == .project }

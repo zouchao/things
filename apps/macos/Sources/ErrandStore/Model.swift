@@ -102,6 +102,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case tag(String)
     /// 「重复」列表（Quick Find 的 repeating，I4）：全部重复模板，按领域、项目分组，暂停的在最后。只读。
     case repeating
+    /// 「有截止日期」（Quick Find 的 Deadlines，N17）：带截止日的任务和项目，按截止日分组；有标签筛选。只读。
+    case deadlines
     /// 「所有项目」（Quick Find 的 All Projects，K3）：项目按领域分组，以后的、已归档的折在后面。只读。
     case allProjects
     /// 「已归档项目」（Quick Find 的 Logged Projects，K3）：只有已关闭的项目。只读。
@@ -124,6 +126,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .heading(let id): "heading:\(id)"
         case .tag(let id): "tag:\(id)"
         case .repeating: "repeating"
+        case .deadlines: "deadlines"
         case .allProjects: "all_projects"
         case .loggedProjects: "logged_projects"
         }
@@ -135,7 +138,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
             self = system
             return
         }
-        if let list = [ViewID.repeating, .allProjects, .loggedProjects].first(where: { $0.description == key }) {
+        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects].first(where: { $0.description == key }) {
             self = list
             return
         }
@@ -153,14 +156,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating, .allProjects, .loggedProjects: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating, .allProjects, .loggedProjects: false
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: false
         default: true
         }
     }
@@ -297,6 +300,10 @@ public struct TaskSection: Hashable, Sendable {
         case upcoming
         /// 领域页最后的某天的项（N8）。不能拖进来。
         case someday
+        /// 「有截止日期」（N17）最前面：截止日已经过去的项。
+        case overdue
+        /// 「有截止日期」里 12 个月以后的一年（值为该年 1 月 1 日）。
+        case year(LocalDay)
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -329,6 +336,8 @@ public struct TaskSection: Hashable, Sendable {
         case .activeProjects: "active_projects"
         case .upcoming: "upcoming"
         case .someday: "someday"
+        case .overdue: "overdue"
+        case .year(let d): "year:\(d)"
         }
     }
 }
@@ -364,7 +373,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating, .allProjects, .loggedProjects: return nil
+        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: return nil
         }
     }
 }

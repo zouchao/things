@@ -283,6 +283,10 @@ pub enum SectionKind {
     Upcoming,
     /// 领域页最后的某天的项（N8，Things 3.11.2「spacing between Someday to-dos and projects inside areas」）。
     Someday,
+    /// 「有截止日期」列表（N17）最前面：截止日已经过去的项。
+    Overdue,
+    /// 「有截止日期」列表里 12 个月以后的一年（值为该年 1 月 1 日）。
+    Year(String),
 }
 
 /// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -415,6 +419,8 @@ pub enum PasteTarget {
 pub enum PageKey {
     View(ViewKey),
     Tag(String),
+    /// 「有截止日期」列表（N17，Quick Find 的 Deadlines）。
+    Deadlines,
 }
 
 /// 列表页查询：顶部的标签筛选（T16）和隐藏以后的项（T26d）都在核心里算，两端一致。

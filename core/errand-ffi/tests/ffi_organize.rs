@@ -423,6 +423,51 @@ fn all_projects_through_the_binding() {
     assert_eq!((row.project_open, row.project_completed), (1, 1));
 }
 
+#[test]
+fn deadlines_through_the_binding() {
+    // N17：分组的 kind 是 overdue / day / month / year，`list_page("deadlines")` 带标签筛选。
+    let core = core();
+    let project = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "Launch".into(),
+            notes: String::new(),
+            area: None,
+        },
+    )
+    .unwrap();
+    let late = todo(&core, "Late", "anytime");
+    let far = todo(&core, "Far", "anytime");
+    for (id, day) in [
+        (&late, "2026-12-17"),
+        (&project, "2026-12-19"),
+        (&far, "2028-03-01"),
+    ] {
+        run(
+            &core,
+            FfiCommand::SetDeadline {
+                ids: vec![id.clone()],
+                deadline: day.into(),
+            },
+        );
+    }
+    let shape =
+        |sections: Vec<errand_ffi::FfiSection>| -> Vec<(String, Option<String>, Vec<String>)> {
+            sections
+                .into_iter()
+                .map(|s| (s.kind, s.date, s.rows.into_iter().map(|r| r.id).collect()))
+                .collect()
+        };
+    let want = vec![
+        ("overdue".into(), None, vec![late]),
+        ("day".into(), Some("2026-12-19".into()), vec![project]),
+        ("year".into(), Some("2028-01-01".into()), vec![far]),
+    ];
+    assert_eq!(shape(core.deadlines().unwrap()), want);
+    let page = core.list_page("deadlines".into(), None, false).unwrap();
+    assert_eq!(shape(page.sections), want);
+}
+
 /// L2：领域改名、删除领域（含删除前的数量），复制项目、⌘D 复制任务，侧边栏里已完成未入日志的项目。
 #[test]
 fn areas_and_projects_through_the_binding() {

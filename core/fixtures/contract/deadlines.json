@@ -1,0 +1,32 @@
+{
+  "name": "deadlines",
+  "description": "N17（Things 的 Deadlines，Quick Find「deadlines」）：带截止日的任务和项目按截止日分组：已过期一组，今天起逐日 7 天，再往后按月（12 个月内），再往后按年；同一天按容器顺序。完成后当天还在（打勾），入了日志、进了垃圾箱就不在了。D = 2026-12-18。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "view": "deadlines", "expect_sections": [] },
+    { "do": { "command": "todo.create", "title": "交税", "deadline": "2026-12-18" }, "save_created_as": "tax" },
+    { "do": { "command": "todo.create", "title": "回信", "deadline": "2026-12-19" }, "save_created_as": "mail" },
+    { "do": { "command": "todo.create", "title": "续签", "deadline": "2027-04-02" }, "save_created_as": "visa" },
+    { "do": { "command": "todo.create", "title": "护照", "deadline": "2028-06-01" }, "save_created_as": "passport" },
+    { "do": { "command": "todo.create", "title": "没有截止日" } },
+    { "set_today": "2026-12-19" },
+    {
+      "view": "deadlines",
+      "expect_sections": [
+        { "kind": "overdue", "rows": [{ "id": "$tax", "deadline": "2026-12-18" }] },
+        { "kind": "day", "date": "2026-12-19", "rows": [{ "id": "$mail" }] },
+        { "kind": "month", "date": "2027-04-01", "rows": [{ "id": "$visa" }] },
+        { "kind": "year", "date": "2028-01-01", "rows": [{ "id": "$passport" }] }
+      ]
+    },
+    { "do": { "command": "todo.delete", "ids": ["$tax"] } },
+    {
+      "view": "deadlines",
+      "expect_sections": [
+        { "kind": "day", "date": "2026-12-19", "rows": [{ "id": "$mail" }] },
+        { "kind": "month", "date": "2027-04-01", "rows": [{ "id": "$visa" }] },
+        { "kind": "year", "date": "2028-01-01", "rows": [{ "id": "$passport" }] }
+      ]
+    }
+  ]
+}

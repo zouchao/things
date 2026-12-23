@@ -228,6 +228,9 @@ impl From<Section> for FfiSection {
             // 领域页（N8）：开始日在以后的、某天的两组。
             SectionKind::Upcoming => ("upcoming", None, None, None),
             SectionKind::Someday => ("someday", None, None, None),
+            // 「有截止日期」（N17）：已过期一组；12 个月以后按年，`date` 是那年 1 月 1 日。
+            SectionKind::Overdue => ("overdue", None, None, None),
+            SectionKind::Year(d) => ("year", Some(d), None, None),
             SectionKind::Container {
                 kind,
                 id,
@@ -1316,6 +1319,7 @@ impl ErrandCore {
         let key = match key.strip_prefix("tag:") {
             Some("") => return Err(unknown("view", &key)),
             Some(id) => PageKey::Tag(id.into()),
+            None if key == "deadlines" => PageKey::Deadlines,
             None => PageKey::View(view_key(&key)?),
         };
         let page = self.core.lock().expect("core lock").list_page(&ListQuery {
@@ -1501,6 +1505,13 @@ impl ErrandCore {
     /// `project_completed` 是进度（不含已取消）。
     pub fn all_projects(&self) -> Result<Vec<FfiSection>, FfiError> {
         let result = self.core.lock().expect("core lock").all_projects()?;
+        Ok(result.sections.into_iter().map(Into::into).collect())
+    }
+
+    /// 「有截止日期」（N17）：带截止日的任务和项目，`overdue` 组、逐日 `day`、按月 `month`、按年 `year`。
+    /// 标签筛选用 `list_page("deadlines", tag, false)`。
+    pub fn deadlines(&self) -> Result<Vec<FfiSection>, FfiError> {
+        let result = self.core.lock().expect("core lock").deadlines()?;
         Ok(result.sections.into_iter().map(Into::into).collect())
     }
 

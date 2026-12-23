@@ -84,7 +84,8 @@ private final class Replayer {
                     XCTAssertEqual(got.closedDay, want["closed_day"] as? String, at)
                 }
             } else if let key = step["view"] as? String {
-                let sections = try core.view(key: resolve(key))
+                // 「有截止日期」（N17）不是视图键，有自己的查询。
+                let sections = key == "deadlines" ? try core.deadlines() : try core.view(key: resolve(key))
                 if let filter = step["expect_rows_where"] as? [String: Any] {
                     try checkDates(sections, filter, step, at)
                 } else {
