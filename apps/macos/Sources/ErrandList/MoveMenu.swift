@@ -284,8 +284,8 @@ public enum RowContextMenu {
         ["deadline.next_day", "deadline.prev_day", "deadline.next_week", "deadline.prev_week", "deadline.clear"],
     ]
 
-    /// 转换为项目（N12 的命令）：命令目录里有了才亮，这里只放在 Things 的位置上。
-    public static let convertCommand = "todo.convert_to_project"
+    /// 转换为项目（N12 的命令 `todo.convert`）：命令目录里有了才亮，这里只放在 Things 的位置上。
+    public static let convertCommand = "todo.convert"
 
     public static func items(for s: Selection) -> [Item] {
         let info = Item(title: L10n["menu.row.get_info"], command: nil, special: .getInfo)

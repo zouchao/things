@@ -138,9 +138,9 @@ final class ContextMenuThingsTests: XCTestCase {
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
         XCTAssertFalse(try item(menu, "显示简介…").isEnabled, "no created/modified dates reach the app yet")
         let convert = try item(menu, "转换为项目")
-        XCTAssertEqual(convert.representedObject as? String, "todo.convert_to_project")
-        let exists = CommandCatalog.shared["todo.convert_to_project"]?.isEnabled == true
-        XCTAssertEqual(convert.isEnabled, exists && main.handler.handles("todo.convert_to_project"),
+        XCTAssertEqual(convert.representedObject as? String, "todo.convert")
+        let exists = CommandCatalog.shared["todo.convert"]?.isEnabled == true
+        XCTAssertEqual(convert.isEnabled, exists && main.handler.handles("todo.convert"),
                        "turns on by itself once the command is in the catalog")
     }
 

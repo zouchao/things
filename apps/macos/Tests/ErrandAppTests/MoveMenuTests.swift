@@ -218,7 +218,7 @@ final class MoveMenuTests: XCTestCase {
         XCTAssertEqual(menu.items[4].submenu?.items.map(\.title), ["标为完成", "标为取消"])
         // 「转换为项目」是 N12 的命令：目录里有了才亮。
         let commands = main.list.contextMenuItems().flatMap { [$0] + $0.submenu }.compactMap(\.command)
-            .filter { $0 != "todo.convert_to_project" }
+            .filter { $0 != "todo.convert" }
         for id in commands {
             XCTAssertTrue(main.handler.handles(id), "\(id) has a handler")
             XCTAssertTrue(CommandCatalog.shared[id]?.isEnabled ?? false, "\(id) is an enabled catalog command")
