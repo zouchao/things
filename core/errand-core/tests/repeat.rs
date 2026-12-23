@@ -1236,6 +1236,69 @@ fn the_next_occurrence_skips_consumed_keys_and_trashed_or_stopped_templates_leav
     assert_eq!(ids, vec![a]);
 }
 
+/// N13 对照 Things（文章 2803564「Templates and their copies appear in the Repeating list」；
+/// 博客 2026-08「The list will show the repeating to-dos themselves, and also any upcoming copies they've generated」）：
+/// 提前生成的、排在以后的副本也在「重复」列表里，和模板一样按日期排在所属的组里；
+/// 今天的、已完成的副本，以及停止了的规则的副本不在。
+#[test]
+fn the_repeating_list_also_shows_upcoming_copies_by_date() {
+    let (core, _clock) = at("2026-12-21"); // 周一
+    let family = area(&core, "家庭");
+    let weekly = anytime(&core, "倒垃圾");
+    let monthly = new_in(&core, "交水费", CreateTarget::Area(family.clone()));
+    let daily = anytime(&core, "浇花");
+    let stopped = anytime(&core, "旧习惯");
+    set_repeat(&core, &weekly, schedule("FREQ=WEEKLY;BYDAY=TH"));
+    set_repeat(&core, &monthly, schedule("FREQ=MONTHLY;BYMONTHDAY=9"));
+    set_repeat(&core, &daily, schedule("FREQ=DAILY"));
+    set_repeat(&core, &stopped, schedule("FREQ=WEEKLY;BYDAY=FR"));
+    let next = |id: &String| {
+        run(&core, Command::CreateNextOccurrence { id: id.clone() })
+            .created_id()
+            .expect("copy")
+    };
+    let thursday = next(&weekly);
+    let ninth = next(&monthly);
+    let friday = next(&stopped);
+    run(
+        &core,
+        Command::StopRepeat {
+            ids: vec![stopped.clone()],
+        },
+    );
+    let today_copy = copies(&core, &daily).remove(0).id;
+
+    let list = core.repeating_list().unwrap();
+    let shape: Vec<Vec<String>> = list
+        .sections
+        .iter()
+        .map(|s| s.rows.iter().map(|r| r.id.clone()).collect())
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            // 浇花明天出现；倒垃圾的副本 24 日，模板的下一次是 31 日。
+            vec![daily.clone(), thursday.clone(), weekly.clone()],
+            vec![ninth.clone(), monthly.clone()],
+        ],
+        "copies sit with the templates in date order"
+    );
+    let rows: Vec<&ItemRow> = list.rows().collect();
+    let copy = rows.iter().find(|r| r.id == thursday).unwrap();
+    assert_eq!(copy.repeat.as_ref().unwrap().kind, RepeatKind::Copy);
+    assert_eq!(next_appear(copy).as_deref(), Some("2026-12-24"), "the copy's date for the chip");
+    assert!(rows.iter().all(|r| r.id != today_copy), "today's copy is in Today, not upcoming");
+    assert!(rows.iter().all(|r| r.id != friday), "a stopped rule's copies are ordinary to-dos now");
+
+    run(
+        &core,
+        Command::Complete {
+            ids: vec![thursday.clone()],
+        },
+    );
+    assert!(core.repeating_list().unwrap().rows().all(|r| r.id != thursday), "closed copies leave");
+}
+
 /// L4 对照 Things（文章 2803564「Add reminders」）：模板上设的提醒，每份副本出现那天都带着同一个时刻；
 /// 改规则里的提醒只影响以后的副本，已生成的不变。
 #[test]

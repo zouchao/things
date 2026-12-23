@@ -153,6 +153,20 @@ final class RepeatLookTests: XCTestCase {
         }
     }
 
+    /// 文章 2803564：「Templates and their copies appear in the Repeating list」。提前生成的副本：日期块 + 灰箭头 + 标题，
+    /// 排在模板前面（日期更早）。
+    func testAnUpcomingCopyIsListedInTheRepeatingListWithItsDateAndTheGreyArrow() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try weekly(store, "倒垃圾")
+        let copy = try store.createNextOccurrence(t)
+        let c = controller(store, .repeating)
+        XCTAssertEqual(c.modelForTesting.rows.filter { $0.kind == .task }.map(\.id), [copy, t])
+        let row = try cell(c, copy)
+        XCTAssertEqual(row.dateChip.stringValue, "周四")
+        XCTAssertEqual(row.repeatMark, .copy)
+        XCTAssertEqual(try cell(c, t).dateChip.stringValue, "12月31日", "the template's next one after the copy")
+    }
+
     /// 蓝色圆底箭头自己画颜色：浅色和深色下圆底的颜色不一样（跟着外观）。
     func testTheBadgeFollowsTheAppearance() throws {
         func disc(_ name: NSAppearance.Name) throws -> NSColor {
