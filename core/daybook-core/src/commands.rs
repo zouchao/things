@@ -245,8 +245,9 @@ static CATALOG: &[CommandSpec] = commands![
     "nav.back", Navigate, Window, false, false, "T02", M1;
     "nav.sidebar_prev", Navigate, Window, false, false, "T02", M1;
     "nav.sidebar_next", Navigate, Window, false, false, "T02", M1;
+    "nav.open_in_new_window", Navigate, List, false, true, "T29", M2;
 
-    "window.new", Window, Window, false, false, "T29", V1_1;
+    "window.new", Window, Window, false, false, "T29", M2;
     "window.toggle_sidebar", Window, Window, false, false, "T26c", M2;
     "window.toggle_toolbar", Window, Window, false, false, "T13", M1;
     "view.toggle_later", Window, Window, false, false, "T26d", M2;

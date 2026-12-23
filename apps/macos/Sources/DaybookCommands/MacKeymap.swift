@@ -118,20 +118,22 @@ public struct KeyBinding: Equatable, Sendable {
 public struct MacKeymap: Sendable {
     public let bindings: [KeyBinding]
     private let byID: [String: KeyBinding]
-    private let byChord: [KeyChord: String]
+    private let byChord: [KeyChord: [String]]
 
     public init(bindings: [KeyBinding]) {
         self.bindings = bindings
         byID = Dictionary(uniqueKeysWithValues: bindings.map { ($0.commandID, $0) })
-        var byChord: [KeyChord: String] = [:]
+        var byChord: [KeyChord: [String]] = [:]
         for binding in bindings where !binding.isGlobal {
-            for chord in binding.chords where byChord[chord] == nil { byChord[chord] = binding.commandID }
+            for chord in binding.chords { byChord[chord, default: []].append(binding.commandID) }
         }
         self.byChord = byChord
     }
 
     public func binding(for commandID: String) -> KeyBinding? { byID[commandID] }
-    public func commandID(for chord: KeyChord) -> String? { byChord[chord] }
+    public func commandID(for chord: KeyChord) -> String? { byChord[chord]?.first }
+    /// 一个键位在不同的分派层可以各有一条命令（⌘↩：文本框里是保存并关闭，列表里是在新窗口打开项目）。
+    public func commandIDs(for chord: KeyChord) -> [String] { byChord[chord] ?? [] }
 
     /// 目录里有、但故意没有默认键位的命令，以及原因。
     public static let unboundByDesign: [String: String] = [
@@ -253,6 +255,8 @@ public struct MacKeymap: Sendable {
         KeyBinding("nav.back", k(.left, .command)),
         KeyBinding("nav.sidebar_prev", k(.up, [.control, .option, .command])),
         KeyBinding("nav.sidebar_next", k(.down, [.control, .option, .command])),
+        // 快捷键文章「Open in new window」：选中的项目行上 ⌘Return（列表层；文本框里 ⌘↩ 仍是保存并关闭）。
+        KeyBinding("nav.open_in_new_window", k(.return, .command)),
 
         KeyBinding("window.new", c("n", [.command, .control])),
         KeyBinding("window.toggle_sidebar", c("/", .command)),

@@ -460,9 +460,10 @@ fn m1_keyboard_loop_is_enabled() {
 #[test]
 fn later_commands_are_registered_but_not_enabled() {
     // 当前阶段（M2）的命令已启用；后续阶段的命令登记在目录里但不启用，除非提前交付。
+    // 多窗口（T29）原定 V1.1，M2 交付（Things 的 New Window 按钮与 ⌃⌘N）。
     for (id, milestone, enabled) in [
         ("tags.edit", Milestone::M2, true),
-        ("window.new", Milestone::V1_1, false),
+        ("window.new", Milestone::M2, true),
     ] {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert_eq!(spec.milestone, milestone, "{id}");
