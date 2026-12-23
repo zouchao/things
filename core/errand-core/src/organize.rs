@@ -16,7 +16,7 @@ use crate::domain::{
 use crate::ops::{close, conflict, heading_project, invalid, text, Ctx};
 use crate::store::index_tag;
 use crate::views;
-use crate::{Command, CoreError, View};
+use crate::{Command, CoreError};
 
 /// 排序值的最小间隔：插值比这更密时重排整个清单或项目的分组标题（与 ops 的 MIN_GAP 一致）。
 const MIN_GAP: f64 = 1e-6;
@@ -1226,20 +1226,15 @@ pub(crate) fn list_page(
     query: &ListQuery,
     today: Day,
 ) -> Result<ListPage, CoreError> {
+    // 标签页的筛选条是全部活动的项出现过的标签，候选行只是带这个标签（含继承）的那些（N11）。
+    let mut tag_page_shown = None;
     let mut sections = match &query.key {
         PageKey::View(key) => views::query(conn, key, today)?.sections,
         PageKey::Deadlines => views::deadlines(conn, today)?,
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
-            let mut rows: Vec<views::Loaded> = views::load_all(conn, today)?
-                .into_iter()
-                .filter(|l| {
-                    let m = l.membership(today);
-                    !m.is_empty()
-                        && !m.contains(&ViewKey::System(View::Trash))
-                        && !m.contains(&ViewKey::System(View::Logbook))
-                })
-                .collect();
+            let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;
+            tag_page_shown = Some(shown);
             rows.sort_by(|a, b| {
                 a.sort_order
                     .total_cmp(&b.sort_order)
@@ -1256,13 +1251,18 @@ pub(crate) fn list_page(
     if let PageKey::Tag(tag) = &query.key {
         filter_tags.extend(family(&all_tags, tag));
     }
-    let mut shown: Vec<&str> = Vec::new();
-    for row in sections.iter().flat_map(|s| s.rows.iter()) {
-        shown.extend(all_tags_of(row));
-    }
+    let shown: std::collections::BTreeSet<String> = match tag_page_shown {
+        Some(shown) => shown,
+        None => sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .flat_map(all_tags_of)
+            .map(str::to_owned)
+            .collect(),
+    };
     let page_tags: Vec<String> = all_tags
         .iter()
-        .filter(|t| shown.contains(&t.id.as_str()))
+        .filter(|t| shown.contains(&t.id))
         .map(|t| t.id.clone())
         .collect();
     let selected = query
