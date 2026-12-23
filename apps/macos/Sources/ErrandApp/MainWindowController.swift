@@ -202,6 +202,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         list.onRevealCopy = { [weak self] id in self?.handlerReveal(id) }
         // I2 的行菜单：每一项和菜单栏用同一套可用条件（I4：副本、重复项目里的任务的「重复…」置灰）。
+        list.keymap = dispatcher.keymap
         list.isCommandEnabled = { [weak self] id in
             guard let self else { return true }
             return self.dispatcher.disabledReason(for: id, in: self.focusContext) == nil

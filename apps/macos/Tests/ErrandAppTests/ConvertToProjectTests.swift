@@ -58,13 +58,15 @@ final class ConvertToProjectTests: XCTestCase {
         let row = try XCTUnwrap(main.list.modelForApp.rows.firstIndex { $0.id == a })
         let menu = try XCTUnwrap(main.list.contextMenu(forRow: row))
         XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
-                       ["计划…", "移动…", "标签…", "截止日期…", "完成", "-", "重复…", "复制任务", "转换为项目…", "删除任务"])
+                       ["计划…", "移动…", "标签…", "截止日期…", "完成", "快捷操作", "-", "重复…", "显示简介…", "复制任务",
+                        "转换为项目", "删除任务", "-", "共享"])
         XCTAssertTrue(try menuItem(main, row: a).isEnabled)
         XCTAssertTrue(main.handler.handles("todo.convert"))
 
         L10n.current = Localizer(languages: ["en"])
         defer { L10n.current = Localizer(languages: ["zh-Hans"]) }
-        XCTAssertEqual(main.list.contextMenuItems().first { $0.command == "todo.convert" }?.title, "Convert to Project…")
+        // 右键菜单照用户的 Things 截图没有省略号（N18）；菜单栏的「项目」菜单里仍是「Convert to Project…」。
+        XCTAssertEqual(main.list.contextMenuItems().first { $0.command == "todo.convert" }?.title, "Convert to Project")
     }
 
     func testTheItemsMenuHasItWithoutAKey() throws {

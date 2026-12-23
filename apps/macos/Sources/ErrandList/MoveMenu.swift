@@ -234,46 +234,109 @@ extension MoveTarget {
     }
 }
 
-/// 行的右键菜单（⌃-点按，I2，Things 的 move-mac-removing-sheet.jpg）：每一项是一条已有的命令。
-/// Things 有、我们还没有的（快捷指令、显示简介、转换为项目、转换为笔记）不列出来。
+/// 行的右键菜单（⌃-点按，I2；N18 照 Things 补齐，context-menu-mac-user.png）：每一项是一条已有的命令。
+/// 右边的快捷键由列表按菜单栏同一张键位表填上。Things 有、我们没有的「转换为笔记」不列出来。
 public enum RowContextMenu {
     public struct Item: Equatable, Sendable {
+        /// 不是命令的项：显示简介（还没有数据，置灰）、共享（子菜单由列表按系统的共享服务生成）。
+        public enum Special: Equatable, Sendable { case getInfo, share }
+
         public let title: String
-        /// nil 是分隔线或有子菜单的项。
+        /// nil 是分隔线、有子菜单的项或 `special` 项。
         public let command: String?
         public var submenu: [Item] = []
+        public var special: Special? = nil
 
         public static let separator = Item(title: "", command: nil)
-        public var isSeparator: Bool { command == nil && submenu.isEmpty }
+        public var isSeparator: Bool { command == nil && submenu.isEmpty && special == nil }
     }
 
-    /// `inProject`：选中的项属于某个项目或领域（才有「从项目中移除」「在项目中显示」）。
-    /// `closed`：全部已完成或取消（完成 › 里变成「标为未完成」）。
-    public static func items(inProject: Bool, closed: Bool) -> [Item] {
-        var complete: [Item] = closed
+    /// 选中的是什么，菜单据此变：标题里的「任务 / 项目 / N 个任务」，垃圾箱里只有「放回原处」。
+    public struct Selection: Equatable, Sendable {
+        public enum Container: Equatable, Sendable { case project, area }
+
+        public var count = 1
+        /// 其中有几个是项目行（项目不能再转换为项目，也不从项目中移除）。
+        public var projects = 0
+        /// 选中的任务有属于项目（优先）或领域的：才有「从项目 / 领域中移除」。
+        public var container: Container? = nil
+        /// 有任务不在它所属的项目或领域里显示着：才有「在项目 / 领域中显示」（截图里在项目自己里面，没有这一项）。
+        public var revealable = false
+        /// 全部已完成或取消（完成 › 里变成「标为未完成」）。
+        public var closed = false
+        public var trashed = false
+
+        public init(count: Int = 1, projects: Int = 0, container: Container? = nil, revealable: Bool = false,
+                    closed: Bool = false, trashed: Bool = false) {
+            self.count = count
+            self.projects = projects
+            self.container = container
+            self.revealable = revealable
+            self.closed = closed
+            self.trashed = trashed
+        }
+    }
+
+    /// 快捷操作 ›：Things 快捷键文章「Edit dates」里不弹窗、直接改的那些，按文章的顺序。
+    public static let shortcutGroups: [[String]] = [
+        ["when.today", "when.evening", "when.anytime", "when.someday"],
+        ["when.next_day", "when.prev_day", "when.next_week", "when.prev_week"],
+        ["deadline.next_day", "deadline.prev_day", "deadline.next_week", "deadline.prev_week", "deadline.clear"],
+    ]
+
+    /// 转换为项目（N12 的命令 `todo.convert`）：命令目录里有了才亮，这里只放在 Things 的位置上。
+    public static let convertCommand = "todo.convert"
+
+    public static func items(for s: Selection) -> [Item] {
+        let info = Item(title: L10n["menu.row.get_info"], command: nil, special: .getInfo)
+        let share = Item(title: L10n["menu.row.share"], command: nil, special: .share)
+        if s.trashed {
+            return [Item(title: L10n["command.todo.restore"], command: "todo.restore"), .separator, info, .separator, share]
+        }
+        var complete: [Item] = s.closed
             ? [Item(title: L10n["menu.row.complete.reopen"], command: "todo.reopen")]
-            : [Item(title: L10n["menu.row.complete.done"], command: "todo.complete"),
-               Item(title: L10n["menu.row.complete.cancel"], command: "todo.cancel")]
-        if closed { complete.append(Item(title: L10n["menu.row.complete.cancel"], command: "todo.cancel")) }
+            : [Item(title: L10n["menu.row.complete.done"], command: "todo.complete")]
+        complete.append(Item(title: L10n["menu.row.complete.cancel"], command: "todo.cancel"))
+        var shortcuts: [Item] = []
+        for group in shortcutGroups {
+            if !shortcuts.isEmpty { shortcuts.append(.separator) }
+            shortcuts += group.map { Item(title: L10n["command.\($0)"], command: $0) }
+        }
         var items: [Item] = [
             Item(title: L10n["menu.row.when"], command: "when.jump_start"),
             Item(title: L10n["menu.row.move"], command: "todo.move"),
             Item(title: L10n["menu.row.tags"], command: "tags.edit"),
             Item(title: L10n["menu.row.deadline"], command: "deadline.set"),
             Item(title: L10n["menu.row.complete"], command: nil, submenu: complete),
+            Item(title: L10n["menu.row.shortcuts"], command: nil, submenu: shortcuts),
             .separator,
             Item(title: L10n["menu.row.repeat"], command: "repeat.set"),
-            Item(title: L10n["menu.row.duplicate"], command: "todo.duplicate"),
-            Item(title: L10n["command.todo.convert"], command: "todo.convert"),
-            Item(title: L10n["menu.row.delete"], command: "todo.delete"),
+            info,
+            Item(title: title("duplicate", s), command: "todo.duplicate"),
         ]
-        if inProject {
-            items += [
-                .separator,
-                Item(title: L10n["command.todo.remove_from_project"], command: "todo.remove_from_project"),
-                Item(title: L10n["menu.row.show_in_project"], command: "nav.reveal"),
-            ]
+        if s.projects == 0 { items.append(Item(title: L10n["menu.row.convert_to_project"], command: convertCommand)) }
+        items.append(Item(title: title("delete", s), command: "todo.delete"))
+        if s.projects == 0, let container = s.container {
+            let area = container == .area
+            items += [.separator, Item(title: L10n[area ? "menu.row.remove_from_area" : "command.todo.remove_from_project"],
+                                       command: "todo.remove_from_project")]
+            if s.revealable {
+                items.append(Item(title: L10n[area ? "menu.row.show_in_area" : "menu.row.show_in_project"], command: "nav.reveal"))
+            }
         }
-        return items
+        return items + [.separator, share]
+    }
+
+    /// 「复制任务」「删除项目」「删除 2 个任务」「删除 3 项」：Things 的标题跟着选中项。
+    static func title(_ verb: String, _ s: Selection) -> String {
+        let todos = s.count - s.projects
+        if s.count == 1 { return L10n["menu.row.\(verb)\(s.projects == 1 ? "_project" : "")"] }
+        let noun = s.projects == 0 ? "todos" : todos == 0 ? "projects" : "items"
+        return L10n.format("menu.row.\(verb)_\(noun)", s.count)
+    }
+
+    /// 共享的纯文本：每项标题，下面是备注；项与项之间空一行。我们没有 URL scheme，所以没有 Things 的「拷贝链接」。
+    public static func shareText(_ rows: [(title: String, notes: String)]) -> String {
+        rows.map { $0.notes.isEmpty ? $0.title : "\($0.title)\n\($0.notes)" }.joined(separator: "\n\n")
     }
 }
