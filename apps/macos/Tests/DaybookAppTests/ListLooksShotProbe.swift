@@ -3,7 +3,8 @@
 // 2. 侧边栏的项目截止日：红色「今天」、灰色「还剩 4 天」、灰色日期（sidebar-deadlines-mac.png）；
 // 3. 分组的今天：立方体 / 饼 + 粗体名字，没有 ›，组与组之间的空大（today-grouped-mac.png），含今晚；
 // 4. 项目：以后的项在现在的项下面，「隐藏以后的项」在它们前面，最后「隐藏已归档的项」和已归档的任务（project-completed-mac-dark.png）；
-// 5. 移动菜单：领域里现在的项目都在，以后的折在「显示另外 N 个以后的项目」后面，展开后某天的项目是虚线饼。
+// 5. 移动菜单：领域里现在的项目都在，以后的折在「显示另外 N 个以后的项目」后面，展开后某天的项目是虚线饼；
+// 6. 已完成的项目：打勾的任务直接列出，没有「显示已归档的项」（L2 + L3）。
 // 浅色、深色各一张。窗口放在后面（orderBack），不抢前台。
 
 import AppKit
@@ -121,6 +122,12 @@ final class ListLooksShotProbe: XCTestCase {
             main.handler.perform("todo.move")
             main.moveMenuForTesting?.clickRow(titled: L10n.format("list.show_later_projects", 2))
             try shot("5-move-later", overlay: main.moveMenuForTesting?.view)
+            // 已完成的项目（L2 + L3，project-completed-mac-dark.png）：已归档的任务直接打勾列出，没有开关。
+            try store.setStatus([later, idea, record, edit], .completed)
+            try store.setStatus([yt], .completed)
+            try store.archiveCompleted()
+            main.show(.project(yt))
+            try shot("6-project-closed")
             window.close()
         }
     }
