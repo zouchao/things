@@ -121,7 +121,7 @@ public final class DaybookMainMenu: NSMenu {
         let chord = press.chord
         return MainActor.assumeIsolated {
             // Daybook 自己的命令（菜单项带命令 ID）只经路由器：防止重复触发，组字时也不触发。
-            // 只替主窗口路由；别的窗口（快速添加、设置）里不替它们处理命令。
+            // 只替主窗口（多窗口时每一个，M2）路由；别的窗口（快速添加、设置）里不替它们处理命令。
             if router.owns(NSApp.window(withWindowNumber: number)), router.route(press) { return true }
             // 系统的标准菜单项（退出 ⌘Q、隐藏 ⌘H、关闭窗口 ⌘W）不是 Daybook 命令，键位表里没有，
             // 路由器不认领；按标准动作发给响应链（关闭窗口发给按键所在的窗口）。

@@ -215,7 +215,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             guard let main = self?.activeWindow, case .character(let key) = press.key else { return false }
             return press.modifiers.contains(.option) ? main.handler.filterTag(shortcut: key) : main.handler.toggleTag(shortcut: key)
         }
-        // 路由器只管主窗口的按键；快速添加面板、设置、帮助窗口各自处理。
+        // 路由器只管主窗口（每一个）的按键；快速添加面板、设置、帮助窗口各自处理。
         router.routesWindow = { [weak self] window in
             window == nil || (self?.windows.contains { $0.window === window } ?? false)
         }

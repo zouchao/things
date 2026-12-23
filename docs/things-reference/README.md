@@ -115,3 +115,9 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 ## Dark vs. light panels (M1)
 - Things' menus and pickers (When / Deadline, Move, Tags dropdown) are dark in both appearances. The user chose dark for dialog-type panels too, so Daybook's Repeat dialog is dark in both appearances (`daybook-darkpanels-3-repeat-*.png`); the support articles show no picture of the Repeat dialog itself.
 - Quick Find stays with the system appearance: article 2803584's Mac video poster (`quickfind-mac-poster.jpg`) shows a light, translucent popover (grey search field, blue highlight row, "Continue Search") in the light appearance. Search results and the Tags window follow it.
+
+## Several windows (M2; shortcuts article 2785159 "Control windows", article 2803580 "Using Multiple Things Windows"; `project-completed-mac-dark.png`)
+- The two small overlapping grey squares at the window's top right are the New Window button. A click opens a new window showing Today (same as ⌃⌘N); ⌥-click opens the list you're in.
+- Open in a new window: ⌘Return or ⌘-click a Quick Find result; ⌘-click a project or area; on a selected project row ⌘Return or ⌘ double-click; ⌘-click project/area headings; ⌥ + row menu "Show in Project"; ⌘-click a Things URL in notes.
+- With several windows open, Things suggests hiding the sidebar (Slim Mode). Dragging to-dos between windows is documented for iPad only. The articles say nothing about restoring extra windows on relaunch.
+- Daybook (M2): SF Symbol `square.on.square` in grey (not Things' artwork), `daybook-windows-*.png`.
