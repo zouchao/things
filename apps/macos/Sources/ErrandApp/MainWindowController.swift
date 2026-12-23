@@ -54,6 +54,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 成为 key 窗口、关掉（只有多开的窗口会真的关）：应用据此决定命令交给谁、什么时候放掉它。
     public var onBecomeKey: ((MainWindowController) -> Void)?
     public var onClose: ((MainWindowController) -> Void)?
+    /// N2：移动、缩放、换列表、收起侧边栏、拖侧边栏边缘：应用（合并后）存窗口布局。
+    public var onLayoutChange: ((MainWindowController) -> Void)?
+    /// 第一个窗口关了只是隐藏：布局里不再有它。
+    public var onHide: (() -> Void)?
     /// 关了就释放（多开的窗口）；第一个窗口关了只隐藏。
     private let releasesOnClose: Bool
     private var token: UInt64?
@@ -82,6 +86,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 560, height: 420) // ui-design §3
         window.isReleasedWhenClosed = false
+        // N2：重启后的主窗口只由 Errand 按核心里的布局建（ErrandApplication.restoreWindows），系统的窗口恢复不参与。
+        window.isRestorable = false
         super.init(window: window)
         window.delegate = self
         window.onFirstResponderChange = { [weak self] responder in self?.firstResponderChanged(responder) }
@@ -158,7 +164,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if !restored { window.center() }
         if let frameAutosaveName { window.setFrameAutosaveName(frameAutosaveName) }
 
-        sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader() }
+        sidebar.onSelect = { [weak self] view in
+            self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader()
+            if let self { self.onLayoutChange?(self) }
+        }
         sidebar.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
@@ -200,6 +209,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
+        NotificationCenter.default.addObserver(self, selector: #selector(splitDidResize(_:)),
+                                               name: NSSplitView.didResizeSubviewsNotification, object: split.splitView)
     }
 
     @available(*, unavailable)
@@ -266,6 +277,53 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     @IBAction public func toggleSidebar(_ sender: Any?) {
         split.toggleSidebar(sender)
         refreshHeader()
+        onLayoutChange?(self)
+    }
+
+    // MARK: 窗口布局（N2）
+
+    /// 侧边栏宽度（收起时是上次展开的宽度）。
+    public var sidebarWidth: CGFloat {
+        guard let side = split.splitViewItems.first else { return 0 }
+        return side.isCollapsed ? lastSidebarWidth : side.viewController.view.frame.width
+    }
+
+    private var lastSidebarWidth: CGFloat = 220
+
+    /// 恢复侧边栏宽度：限在分栏视图允许的范围里。
+    public func setSidebarWidth(_ width: CGFloat) {
+        guard let side = split.splitViewItems.first else { return }
+        let clamped = min(max(width, side.minimumThickness), side.maximumThickness)
+        lastSidebarWidth = clamped
+        guard !side.isCollapsed else { return }
+        split.splitView.setPosition(clamped, ofDividerAt: 0)
+        split.splitView.layoutSubtreeIfNeeded()
+    }
+
+    /// 收起或展开侧边栏，不动画（恢复布局时用）。
+    public func setSidebarHidden(_ hidden: Bool) {
+        guard let side = split.splitViewItems.first, side.isCollapsed != hidden else { return }
+        side.isCollapsed = hidden
+        refreshHeader()
+    }
+
+    /// 这个窗口现在的布局：列表、位置大小、屏幕、Slim Mode、侧边栏宽度。
+    public var savedWindow: SavedWindow? {
+        guard let window else { return nil }
+        let screen = (window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue
+        return SavedWindow(view: currentView, frame: window.frame, screen: screen, sidebarHidden: isSidebarCollapsed,
+                           sidebarWidth: Double(sidebarWidth))
+    }
+
+    public func windowDidMove(_ notification: Notification) { onLayoutChange?(self) }
+    public func windowDidResize(_ notification: Notification) { onLayoutChange?(self) }
+
+    /// 拖侧边栏边缘（NSSplitView 的通知；分栏视图控制器本身是分栏视图的代理，不能换）。
+    @objc private func splitDidResize(_ notification: Notification) {
+        if let side = split.splitViewItems.first, !side.isCollapsed {
+            lastSidebarWidth = side.viewController.view.frame.width
+        }
+        onLayoutChange?(self)
     }
 
     /// 关窗口（红色按钮、⌘W）只是隐藏（requirements §2.3a）：列表和侧边栏继续跟着数据源，
@@ -278,6 +336,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         closePopover()
         if releasesOnClose { return true }
         sender.orderOut(nil)
+        onHide?()
         return false
     }
 
@@ -337,6 +396,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         window?.makeFirstResponder(list.tableForFocus)
         refreshToolbar()
         refreshHeader()
+        onLayoutChange?(self)
     }
 
     public func moveSidebarSelection(by delta: Int) {
