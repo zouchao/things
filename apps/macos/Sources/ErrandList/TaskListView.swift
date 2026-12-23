@@ -1393,7 +1393,33 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if !model.selectedIDs.contains(id) { selectIDs([id]) }
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for item in contextMenuItems() { menu.addItem(menuItem(item)) }
+        for item in contextMenuItems() {
+            if item.command == "repeat.set", let sub = repeatSubmenu() {
+                // N13，Things 3.23：「Control-click the to-do and choose Repeat → Create Next Copy」。
+                let parent = NSMenuItem(title: L10n["repeat.title"], action: nil, keyEquivalent: "")
+                parent.submenu = sub
+                menu.addItem(parent)
+            } else {
+                menu.addItem(menuItem(item))
+            }
+        }
+        return menu
+    }
+
+    /// 选中的都是模板或计划里的期次时，行菜单的「重复」是子菜单：一项时和卡片的规则菜单一样，
+    /// 几项时只有暂停、恢复、停止（文章：可以一起暂停、恢复、停止，不能一起改规则）。其余情况 nil（照旧「重复…」）。
+    private func repeatSubmenu() -> NSMenu? {
+        guard let reader = store as? RepeatReading else { return nil }
+        let badges = model.orderedSelection.map { tasks[$0]?.repeatBadge }
+        guard !badges.isEmpty, badges.allSatisfy({ $0?.isTemplate == true || $0?.isForecast == true }) else { return nil }
+        let templates = model.orderedSelection.compactMap { id in tasks[id].map { $0.repeatBadge?.templateID ?? id } }
+        if templates.count == 1 { return ruleMenu(for: templates[0], reader: reader) }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for (key, command) in [("repeat.menu.pause", "repeat.pause"), ("repeat.menu.resume", "repeat.resume"),
+                               ("repeat.menu.stop", "repeat.stop")] {
+            menu.addItem(RuleMenuItem(title: L10n[key]) { [weak self] in self?.onRequestCommand?(command) })
+        }
         return menu
     }
 
