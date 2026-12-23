@@ -428,8 +428,6 @@ final class ListTitleView: NSView {
     var onMore: ((NSView) -> Void)?
     /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
     let repeatIcon = NSImageView()
-    /// 领域、项目自己的标签（K4，Things：标签跟在列表名后面，灰色小字）；没有标签时隐藏。
-    let tagLabel = NSTextField(labelWithString: "")
     /// 项目标题前的圆环可以点（L2，Things）：完成项目，已完成时重开。透明按钮盖在饼上。
     let pieButton = NSButton()
     var onTogglePie: (() -> Void)?
@@ -456,11 +454,6 @@ final class ListTitleView: NSView {
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
         pie.color = Theme.projectContent
-        tagLabel.font = Theme.Font.meta
-        tagLabel.textColor = Theme.fg2
-        tagLabel.lineBreakMode = .byTruncatingTail
-        tagLabel.isHidden = true
-        tagLabel.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
         pieButton.isBordered = false
         pieButton.title = ""
         pieButton.isTransparent = true
@@ -470,7 +463,7 @@ final class ListTitleView: NSView {
         pieButton.isHidden = true
         label.delegate = self
         label.focusRingType = .none
-        for view in [icon, pie, label, more, repeatIcon, tagLabel, pieButton] as [NSView] {
+        for view in [icon, pie, label, more, repeatIcon, pieButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -489,9 +482,6 @@ final class ListTitleView: NSView {
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
-            tagLabel.leadingAnchor.constraint(equalTo: more.trailingAnchor, constant: 8),
-            tagLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            tagLabel.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
             pieButton.centerXAnchor.constraint(equalTo: pie.centerXAnchor),
             pieButton.centerYAnchor.constraint(equalTo: pie.centerYAnchor),
             pieButton.widthAnchor.constraint(equalToConstant: ListIcon.titleSize + 6),
@@ -510,17 +500,15 @@ final class ListTitleView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// progress 只对项目有意义（饼图的份额）；`closed`：项目已完成（L2，蓝色实心勾）。
-    /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
+    /// 领域、项目自己的标签不在这一行，在下面单独一行（N15，ProjectHeaderFields）。
     /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样；圆环不能点（L2）。
     /// `dashed`：打开的是某天的项目（L3）：标题的饼画虚线（完成的勾优先）。
-    func update(view: ViewID, title: String, progress: Double?, closed: Bool = false, tags: [String] = [],
+    func update(view: ViewID, title: String, progress: Double?, closed: Bool = false,
                 repeating: Bool = false, dashed: Bool = false) {
         // 正在改名时不覆盖输入框里的字。
         if label.currentEditor() == nil { label.stringValue = title }
         label.invalidateIntrinsicContentSize()
         savedTitle = title
-        tagLabel.stringValue = tags.joined(separator: "  ")
-        tagLabel.isHidden = tags.isEmpty
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
@@ -543,7 +531,7 @@ final class ListTitleView: NSView {
         noIconLeading.isActive = !hasIcon
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
-        setAccessibilityLabel(tags.isEmpty ? title : "\(title), \(tags.joined(separator: ", "))")
+        setAccessibilityLabel(title)
     }
 
     @objc private func showMore() { onMore?(more) }

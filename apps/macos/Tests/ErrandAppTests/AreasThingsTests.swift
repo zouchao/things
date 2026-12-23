@@ -72,10 +72,11 @@ final class AreasThingsTests: XCTestCase {
         main.show(.area(a))
         try store.editTags([a], add: [tag], remove: [])
         main.refreshHeader()
-        XCTAssertEqual(main.titleView.tagLabel.stringValue, "社团")
-        XCTAssertFalse(main.titleView.tagLabel.isHidden)
+        // N15：标签在标题下面单独一行（胶囊），不再是标题后面的灰字。
+        XCTAssertEqual(main.headerFields.tagRow.titles, ["社团"])
+        XCTAssertFalse(main.headerFields.tagRow.isHidden)
         main.show(.anytime)
-        XCTAssertTrue(main.titleView.tagLabel.isHidden, "only areas and projects show their tags")
+        XCTAssertTrue(main.headerFields.tagRow.isHidden, "only areas and projects show their tags")
     }
 
     func testTodayFiltersByATagInheritedFromTheArea() throws {
