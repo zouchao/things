@@ -99,6 +99,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>errand</string>
+                <!-- 改名前（N1）的旧 scheme：已有的 daybook:// 链接照样打开 Errand，应用只生成 errand:// -->
+                <string>daybook</string>
             </array>
         </dict>
     </array>

@@ -319,14 +319,18 @@ pub(crate) fn resolve_area(conn: &Connection, area: &str) -> Result<String, Core
 
 // ---- errand:// ----
 
+/// 输入时认的 scheme（不分大小写）。`daybook://` 是改名前（N1）的旧名字：备注里、脚本里已有的链接照样能用，
+/// 但应用和 CLI 只生成 `errand://`。
+const SCHEMES: [&str; 2] = ["errand://", "daybook://"];
+
 /// 解析 `errand://add?…` 与 `errand://show?…`。参数非法时说明是哪一个。
 pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
-    let rest = url
-        .strip_prefix("errand://")
-        .or_else(|| {
-            url.get(..10)
-                .filter(|p| p.eq_ignore_ascii_case("errand://"))
-                .map(|_| &url[10..])
+    let rest = SCHEMES
+        .iter()
+        .find_map(|scheme| {
+            url.get(..scheme.len())
+                .filter(|p| p.eq_ignore_ascii_case(scheme))
+                .map(|_| &url[scheme.len()..])
         })
         .ok_or_else(|| invalid(format!("`{url}`: scheme must be errand://")))?;
     let (action, query) = rest.split_once('?').unwrap_or((rest, ""));

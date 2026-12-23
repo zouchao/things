@@ -419,6 +419,31 @@ fn show_urls_are_read_only_and_always_allowed() {
     assert_eq!(err.code().as_str(), "not_found");
 }
 
+/// N1：应用改名为 Errand。新链接是 `errand://`；备注里已有的 `daybook://` 链接照样能打开（只认输入，不再生成）。
+#[test]
+fn the_old_daybook_scheme_is_still_accepted_on_input() {
+    let (core, _) = core();
+    let id = inbox_todo(&core, "a");
+    for url in [
+        format!("daybook://show?id={id}"),
+        format!("DayBook://show?id={id}"),
+        format!("ERRAND://show?id={id}"),
+    ] {
+        assert_eq!(
+            core.open_url(&url).unwrap(),
+            UrlOutcome::ShowItem { id: id.clone() },
+            "{url}"
+        );
+    }
+    core.set_external_add_allowed(true).unwrap();
+    assert!(matches!(
+        core.open_url("daybook://add?title=old%20link").unwrap(),
+        UrlOutcome::Created { .. }
+    ));
+    let err = core.open_url("daybookx://show?view=today").unwrap_err();
+    assert!(err.to_string().contains("errand://"), "{err}");
+}
+
 #[test]
 fn malformed_urls_are_rejected_with_a_reason() {
     let (core, _) = core();

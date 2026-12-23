@@ -41,6 +41,11 @@ public struct ReminderRequest: Equatable, Sendable {
 
 /// `errand://show?id=<uuid>`：通知、外部入口（design.md §9.1）共用的定位链接。
 public enum DeepLink {
+    /// 认得的 scheme（小写）。`daybook` 是改名前（N1）的旧名字：已有的通知、备注里的链接照样能用；只生成 `errand`。
+    public static let schemes: Set<String> = ["errand", "daybook"]
+
+    public static func isOurs(_ url: URL) -> Bool { url.scheme.map { schemes.contains($0.lowercased()) } ?? false }
+
     public static func show(taskID: String) -> URL {
         var components = URLComponents()
         components.scheme = "errand"
@@ -51,7 +56,7 @@ public enum DeepLink {
 
     public static func taskID(from url: URL) -> String? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme == "errand", components.host == "show",
+              isOurs(url), components.host == "show",
               let id = components.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty
         else { return nil }
         return id

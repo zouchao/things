@@ -77,7 +77,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let window = ErrandWindow(contentRect: NSRect(origin: .zero, size: Self.defaultContentSize),
                                    styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                                    backing: .buffered, defer: false)
-        window.title = "Errand"
+        window.title = ErrandApplication.name
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 560, height: 420) // ui-design §3
@@ -312,7 +312,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 备注里的链接（M2）：`errand://` 在 Errand 里打开，按着 ⌘ 时在新窗口（Things 的 Things URL 一样）；
     /// 别的链接返回 false，照旧交给默认程序。
     public func openLink(_ url: URL, modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard url.scheme?.lowercased() == "errand" else { return false }
+        guard DeepLink.isOurs(url) else { return false }
         let target = modifiers.contains(.command) ? onNewWindow?(.today) : self
         do {
             switch try store.openURL(url.absoluteString) {

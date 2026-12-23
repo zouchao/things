@@ -67,6 +67,14 @@ final class ReminderRequestTests: XCTestCase {
         XCTAssertEqual(DeepLink.taskID(from: url), taskID)
     }
 
+    /// N1：旧通知和旧备注里的 `daybook://show?id=` 仍然认得；新生成的只有 `errand://`。
+    func testShowLinkAcceptsTheOldDaybookScheme() {
+        XCTAssertEqual(DeepLink.taskID(from: URL(string: "daybook://show?id=\(taskID)")!), taskID)
+        XCTAssertEqual(DeepLink.taskID(from: URL(string: "ERRAND://show?id=\(taskID)")!), taskID)
+        XCTAssertEqual(ReminderRequest(taskID: taskID, title: "t", fireAt: Date()).userInfo["url"],
+                       "errand://show?id=\(taskID)")
+    }
+
     func testShowLinkRejectsOtherSchemesHostsAndMissingID() {
         for string in ["https://show?id=x", "errand://open?id=x", "errand://show", "errand://show?id="] {
             XCTAssertNil(DeepLink.taskID(from: URL(string: string)!), string)

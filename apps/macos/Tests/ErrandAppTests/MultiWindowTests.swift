@@ -296,7 +296,7 @@ final class MultiWindowTests: XCTestCase {
         XCTAssertEqual(a.currentView, .today, "the window you searched in stays")
     }
 
-    func testCommandClickOnAErrandLinkInNotesOpensItInANewWindow() throws {
+    func testCommandClickOnAnErrandLinkInNotesOpensItInANewWindow() throws {
         let t = try launch()
         let store = try XCTUnwrap(t.app.store)
         let p = try store.createProject("P")
@@ -311,6 +311,19 @@ final class MultiWindowTests: XCTestCase {
         XCTAssertEqual(t.app.windows.count, 2, "a plain click opens it in the same window")
         XCTAssertEqual(a.currentView, .someday)
         XCTAssertFalse(a.openLink(URL(string: "https://example.com")!, modifiers: .command), "web links go to the browser")
+    }
+
+    /// N1：改名前拷进备注的 `daybook://` 链接照样在 Errand 里打开。
+    func testOldDaybookLinksInNotesStillOpen() throws {
+        let t = try launch()
+        let store = try XCTUnwrap(t.app.store)
+        let p = try store.createProject("P")
+        let a = try XCTUnwrap(t.app.main)
+
+        XCTAssertTrue(a.openLink(URL(string: "daybook://show?id=\(p)")!, modifiers: []))
+        XCTAssertEqual(a.currentView, .project(p))
+        XCTAssertTrue(a.openLink(URL(string: "Daybook://show?view=someday")!, modifiers: .command))
+        XCTAssertEqual(t.app.windows.last?.currentView, .someday)
     }
 
     // MARK: 关闭
