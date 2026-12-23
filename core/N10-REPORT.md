@@ -181,7 +181,7 @@ errand: day clock launch: today=2026-12-23 changed=true archived=0 snapshot=…/
 应用正常启动（没有拉到前台），每日快照照常。之后结束了这个进程、注销临时 bundle、删掉临时副本。`~/Library/Application Support/Errand/errand.sqlite` 修改时间仍是 18:07，没动过。
 
 **提醒：** 用户装上这个版本后，正式库会被移到 `errand.incompatible-….sqlite`，打开的是一个空库（数据还在旧文件里，没有删）。按约定协调者装之前先备份一份，并告诉用户。
-```
+
 
 ## 6. 没做 / 留给以后的
 
