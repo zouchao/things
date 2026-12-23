@@ -120,6 +120,28 @@ private final class Replayer {
                 let list = try core.parseDateCandidates(text: input["text"] as! String, mode: input["mode"] as! String,
                                                         dayFirst: input["day_first"] as? Bool ?? false)
                 checkCandidates(list.map(Self.json), step, at)
+            } else if let windows = step["save_window_layout"] as? [[String: Any]] {
+                try core.saveWindowLayout(windows: windows.map { w in
+                    func f(_ k: String) -> Double { (w[k] as! NSNumber).doubleValue }
+                    return FfiWindowState(view: resolve(w["view"] as! String), x: f("x"), y: f("y"), width: f("width"),
+                                          height: f("height"), screen: w["screen"] as? String,
+                                          sidebarHidden: w["sidebar_hidden"] as! Bool, sidebarWidth: f("sidebar_width"))
+                })
+            } else if step["window_layout"] != nil {
+                let got = try core.windowLayout()
+                let want = step["expect_windows"] as! [[String: Any]]
+                XCTAssertEqual(got.count, want.count, "\(at): windows \(got.map(\.view))")
+                for (i, (g, w)) in zip(got, want).enumerated() {
+                    let json: [String: Any] = [
+                        "view": g.view, "x": g.x, "y": g.y, "width": g.width, "height": g.height,
+                        "screen": g.screen ?? NSNull(), "sidebar_hidden": g.sidebarHidden, "sidebar_width": g.sidebarWidth,
+                    ]
+                    for (field, value) in w {
+                        let ok = if let n = value as? NSNumber, let d = json[field] as? Double { n.doubleValue == d }
+                            else { same(json[field], value) }
+                        XCTAssertTrue(ok, "\(at): window \(i) \(field) = \(String(describing: json[field])), expected \(value)")
+                    }
+                }
             } else if let on = step["set_group_today"] as? Bool {
                 try core.setGroupToday(on: on)
             } else if let area = step["sidebar_area"] as? String {

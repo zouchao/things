@@ -55,6 +55,23 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        // 每个窗口一行：叠放顺序（0 在最后面）、列表、位置大小、Slim Mode。
+        Reply::Windows { windows } => {
+            if !json {
+                for (i, w) in windows.iter().enumerate() {
+                    println!(
+                        "{i}\t{}\t{} {} {}x{}{}",
+                        w.view,
+                        w.x,
+                        w.y,
+                        w.width,
+                        w.height,
+                        if w.sidebar_hidden { "\tslim" } else { "" }
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
         Reply::Error { code, message } => {
             eprintln!("errand: {code}: {message}");
             ExitCode::from(1)

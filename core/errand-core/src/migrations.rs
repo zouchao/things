@@ -41,7 +41,26 @@ const MIGRATIONS: &[Migration] = &[
         name: "area_tags",
         sql: V6_AREA_TAGS,
     },
+    Migration {
+        name: "window_state",
+        sql: V7_WINDOW_STATE,
+    },
 ];
+
+/// N2：重启后恢复窗口（design.md §4.10）。每个主窗口一行，`position` 是叠放顺序（0 在最后面，
+/// key 窗口最大）。本机的界面状态：不进撤销栈、搜索和同步，存的时候整表替换（window_state.rs）。
+const V7_WINDOW_STATE: &str = "
+CREATE TABLE window_state (
+  position INTEGER PRIMARY KEY,
+  view TEXT NOT NULL,
+  x REAL NOT NULL, y REAL NOT NULL,
+  width REAL NOT NULL CHECK (width > 0), height REAL NOT NULL CHECK (height > 0),
+  screen TEXT,
+  sidebar_hidden INTEGER NOT NULL CHECK (sidebar_hidden IN (0,1)),
+  sidebar_width REAL NOT NULL CHECK (sidebar_width >= 0),
+  updated_at INTEGER NOT NULL
+);
+";
 
 /// K4：领域的标签（Things：给领域打标签，里面的任务都继承）。`item_tags.item_id` 引用 items，
 /// 放不下领域，所以单独一张表，结构同 item_tags：`id` 给撤销栈记行镜像，去掉的关系软删除、再加回复用同一行。

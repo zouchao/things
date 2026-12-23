@@ -226,3 +226,46 @@ fn area_commands_become_urls_and_reach_the_app() {
     assert!(core.lock().unwrap().sidebar().unwrap().areas.is_empty());
     server.stop();
 }
+
+/// N2：`errand windows` 读应用存下的窗口布局（只读，经同一个 socket）；`--json` 给全部字段。
+#[test]
+fn windows_prints_the_saved_window_layout() {
+    let to_url = |a: &[&str]| args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        to_url(&["windows"]).unwrap(),
+        Request::Url("errand://windows".into())
+    );
+    assert!(to_url(&["windows", "x"]).is_err());
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, server) = serve(dir.path());
+    let window = |view: &str, slim: bool| errand_core::WindowState {
+        view: view.into(),
+        x: 10.0,
+        y: 20.0,
+        width: 900.0,
+        height: 600.0,
+        screen: None,
+        sidebar_hidden: slim,
+        sidebar_width: 220.0,
+    };
+    let layout = vec![window("inbox", false), window("logbook", true)];
+    core.lock().unwrap().save_window_layout(&layout).unwrap();
+    let run = |a: &[&str]| {
+        bin()
+            .args(a)
+            .env("ERRAND_DATA_DIR", dir.path())
+            .output()
+            .unwrap()
+    };
+    let out = run(&["windows"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "0\tinbox\t10 20 900x600\n1\tlogbook\t10 20 900x600\tslim\n"
+    );
+    let out = run(&["windows", "--json"]);
+    let reply = Reply::from_line(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
+    assert_eq!(reply, Reply::Windows { windows: layout });
+    server.stop();
+}

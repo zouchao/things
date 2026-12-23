@@ -132,3 +132,11 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 - The articles don't say what a drop does in each list. Errand: the same as the Move menu or the date command for that list, then placed at the drop point (Inbox, project, heading, area without project, Today, This Evening, the Upcoming day, Anytime, Someday). A grouped Today only changes the date (Things says nothing about it; Errand's own drag inside a grouped Today also never changes the list). Logbook, Trash, tag, Repeating and All Projects refuse it, with no insertion line. Project rows still only go onto sidebar areas.
 - `errand-crosswindow-light.png`, `errand-crosswindow-dark.png`: two windows in Slim Mode, two inbox to-dos being dragged into the project 搬家, insertion line between 订车 and 退押金 (`ERRAND_CROSSWINDOW_SHOTS=<dir> swift test --filter CrossWindowShotProbe`). The insertion line and the drag image are drawn by the probe: NSTableView only draws them during a live drag.
 
+## Restoring windows after a relaunch (N2; Mac release notes, `culturedcode.com/things/releasenotes/`, fetched 2026-12-23)
+- The support articles (2803580 "Using Multiple Things Windows", 2785159 shortcuts) still say nothing about relaunch. The Mac release notes show Things does keep its window state across relaunches:
+  - 3.10.1 (Nov 5, 2019): "Fixed an issue where the visible-or-not state of the sidebar would be lost when the app was restarted."
+  - 3.13.2 (Nov 12, 2020): "Fixed an issue where slim windows could be restored to an incorrect size."
+  - 3.15.21 (Sep 14, 2022): "Fixed a bug where a window's contents wouldn't be restored if the app was relaunched while the Preferences window was open."
+  - 3.9 introduced multiple windows; 3.26 (Dec 22, 2026) lets its MCP server "Open and position Things' windows".
+- So windows come back with their list ("contents"), size and sidebar (Slim Mode) state. The notes don't say whether this uses macOS window restoration or Things' own store, or how the "Close windows when quitting an app" setting is treated; no Things install here to test.
+- Errand (N2): restores every main window from the library's `window_state` table, itself, regardless of that system setting. Nothing visible changes, so no new screenshots.

@@ -21,6 +21,7 @@ pub mod seed;
 mod store;
 mod undo;
 mod views;
+mod window_state;
 
 pub use backup::{backup_dir_for, SnapshotInfo, SnapshotKind, APP_VERSION, SNAPSHOT_KEEP};
 #[doc(hidden)]
@@ -48,6 +49,7 @@ pub use search::{
     NORMALIZATION_VERSION,
 };
 pub use undo::{History, UNDO_LIMIT};
+pub use window_state::{WindowState, DEVICE_LOCAL_TABLES, FALLBACK_VIEW};
 
 use store::Store;
 
@@ -768,6 +770,9 @@ impl Core {
                 self.execute(Command::DeleteArea { id: id.clone() })?;
                 Ok(UrlOutcome::Changed { id })
             }
+            UrlRequest::Windows => Ok(UrlOutcome::Windows {
+                layout: self.window_layout()?,
+            }),
             UrlRequest::ShowItem(id) => {
                 self.item(&id)?;
                 Ok(UrlOutcome::ShowItem { id })
@@ -1074,6 +1079,17 @@ impl Core {
     ) -> Result<SearchPage, CoreError> {
         let hits = self.store.search(query, scope)?;
         organize::search_page(self.store.conn(), hits, tag, self.today()?)
+    }
+
+    /// 存窗口布局（N2）：整体替换，`windows` 从后到前、key 窗口在最后。本机的界面状态：
+    /// 不进撤销栈、不递增 revision、不发变更通知、不进搜索，将来也不同步。
+    pub fn save_window_layout(&self, windows: &[WindowState]) -> Result<(), CoreError> {
+        window_state::save(self.store.conn(), windows)
+    }
+
+    /// 上次存下的窗口布局；列表已经不在的窗口换成今天（`FALLBACK_VIEW`）。新库是空的。
+    pub fn window_layout(&self) -> Result<Vec<WindowState>, CoreError> {
+        window_state::load(self.store.conn())
     }
 
     /// A0 契约的扁平查询：视图里的全部行，按显示顺序。

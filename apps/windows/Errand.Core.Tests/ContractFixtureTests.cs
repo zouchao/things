@@ -109,6 +109,36 @@ public class ContractFixtureTests
                         candidateInput.TryGetProperty("day_first", out var dayFirst) && dayFirst.GetBoolean());
                     CheckCandidates(candidates, step, at);
                 }
+                else if (step.TryGetProperty("save_window_layout", out var windows))
+                    core.SaveWindowLayout(windows.EnumerateArray().Select(w => new FfiWindowState(
+                        Resolve(Str(w, "view")), w.GetProperty("x").GetDouble(), w.GetProperty("y").GetDouble(),
+                        w.GetProperty("width").GetDouble(), w.GetProperty("height").GetDouble(),
+                        w.GetProperty("screen").ValueKind == JsonValueKind.Null ? null : w.GetProperty("screen").GetString(),
+                        w.GetProperty("sidebar_hidden").GetBoolean(), w.GetProperty("sidebar_width").GetDouble())).ToArray());
+                else if (step.TryGetProperty("window_layout", out _))
+                {
+                    var got = core.WindowLayout();
+                    var want = step.GetProperty("expect_windows").EnumerateArray().ToArray();
+                    Assert.True(got.Length == want.Length, $"{at}: {got.Length} windows, expected {want.Length}");
+                    for (var i = 0; i < want.Length; i++)
+                        foreach (var field in want[i].EnumerateObject())
+                        {
+                            var g = got[i];
+                            var ok = field.Name switch
+                            {
+                                "view" => Resolve(field.Value.GetString()!) == g.View,
+                                "x" => field.Value.GetDouble() == g.X,
+                                "y" => field.Value.GetDouble() == g.Y,
+                                "width" => field.Value.GetDouble() == g.Width,
+                                "height" => field.Value.GetDouble() == g.Height,
+                                "screen" => (field.Value.ValueKind == JsonValueKind.Null ? null : field.Value.GetString()) == g.Screen,
+                                "sidebar_hidden" => field.Value.GetBoolean() == g.SidebarHidden,
+                                "sidebar_width" => field.Value.GetDouble() == g.SidebarWidth,
+                                _ => throw new Xunit.Sdk.XunitException($"{at}: unknown window field {field.Name}"),
+                            };
+                            Assert.True(ok, $"{at}: window {i} {field.Name}");
+                        }
+                }
                 else if (step.TryGetProperty("set_group_today", out var groupToday))
                     core.SetGroupToday(groupToday.GetBoolean());
                 else if (step.TryGetProperty("sidebar_area", out var areaId))

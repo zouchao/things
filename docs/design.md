@@ -269,10 +269,18 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 - 归档分组写 `headings.archived_at`。项目视图默认不查询已归档分组下的任务；"已归档的分组"一栏只显示数量，展开时再加载。
 - 分组标题转换为项目：在同一事务内新建 `items(kind='project')`，把任务的 `project_id` 改到新项目并清空 `heading_id`，然后删除原分组。
 
-### 4.10 多窗口（M2 交付窗口本身，N3 交付跨窗口拖动；恢复窗口布局仍是 V1.1）
+### 4.10 多窗口（M2 交付窗口本身，N2 恢复窗口布局，N3 交付跨窗口拖动）
 - 所有窗口在同一个进程里，各自订阅核心的变更回调（§2 第 1 点），所以不需要窗口之间直接通信。
 - 跨窗口拖动：拖动开始时把任务 ID 写进系统拖放数据（macOS `NSPasteboard` 自定义类型 `app.errand.ids`，每个拖动的行一项；Windows `DataPackage` 自定义格式）。放到列表两行之间：放下的窗口发和列表内拖动同一条 `todo.reorder`，核心把不在这个列表里的任务先收进来（收件箱、项目、分组标题、领域、随时、某天照移动菜单或日期命令；今天、今晚、计划的某天照旧改日期），一个命令、一个撤销组（N3）。放到侧边栏上调用 `move` 命令。
-- 窗口布局（打开的列表、位置、大小）存到 `window_state` 表，重启时恢复。
+- 窗口布局（N2）存到 `window_state` 表（第 7 号迁移），重启时恢复：每个主窗口一行，`position` 是叠放顺序（从后到前，key 窗口最后），
+  加上视图键（同 `errand://show?view=`）、位置大小（macOS 是 AppKit 屏幕坐标）、屏幕标识、Slim Mode、侧边栏宽度。
+  - 核心 `save_window_layout`（整表替换，一个事务）/ `window_layout`（列表不在了——项目进垃圾箱或删除、领域、分组标题、标签删除、
+    认不出的键——读回来是 `today`，别的字段不变）；FFI `FfiWindowState`，CLI `errand windows`（只读），契约样例 `window_layout.json`。
+  - 本机的界面状态：不经命令管线，不进撤销栈、不递增 revision、不发变更通知、不进搜索；`DEVICE_LOCAL_TABLES` 列出它，将来的同步不带它。
+    存在库里，所以 `ERRAND_DATA_DIR` 的试用库各有各的布局。
+  - macOS：开关、隐藏、移动、缩放、换列表、收起或拖侧边栏后合并 0.5 秒写一次，退出时（关库之前）再写一次。只由 Errand 恢复：
+    主窗口 `isRestorable = false`，系统的窗口恢复不建主窗口。第一个窗口照旧有 `ErrandMain` 自动保存；有布局时用布局的位置覆盖它，
+    AppKit 随后把同样的位置写回 `ErrandMain`，两边一致（没有布局时，例如上次都关了，就用 `ErrandMain`）。
 
 ### 4.11 备注 Markdown（V1.1）
 - `items.notes` 仍存纯文本 Markdown，同步和导出不受影响。

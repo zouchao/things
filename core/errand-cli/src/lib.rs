@@ -20,13 +20,17 @@ pub enum Request {
 }
 
 /// 应用的回复。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     /// `kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
     Ok {
         kind: String,
         id: Option<String>,
         view: Option<String>,
+    },
+    /// `errand windows`（N2）：应用存下的窗口布局，从后到前，key 窗口在最后。
+    Windows {
+        windows: Vec<errand_core::WindowState>,
     },
     Error {
         code: String,
@@ -60,6 +64,7 @@ impl Reply {
                 id: None,
                 view: Some(view),
             },
+            Ok(UrlOutcome::Windows { layout }) => Reply::Windows { windows: layout },
             Err(e) => Reply::Error {
                 code: e.code().as_str().into(),
                 message: e.to_string(),
@@ -71,6 +76,10 @@ impl Reply {
         match self {
             Reply::Ok { kind, id, view } => {
                 json!({ "ok": true, "kind": kind, "id": id, "view": view })
+            }
+            Reply::Windows { windows } => {
+                let windows: Vec<Value> = windows.iter().map(window_json).collect();
+                json!({ "ok": true, "kind": "windows", "windows": windows })
             }
             Reply::Error { code, message } => {
                 json!({ "ok": false, "code": code, "message": message })
@@ -85,7 +94,12 @@ impl Reply {
     pub fn from_line(line: &str) -> Option<Reply> {
         let v: Value = serde_json::from_str(line).ok()?;
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
-        if v.get("ok")?.as_bool()? {
+        if v.get("ok")?.as_bool()? && s("kind")? == "windows" {
+            let windows = v.get("windows")?.as_array()?;
+            Some(Reply::Windows {
+                windows: windows.iter().map(window_of).collect::<Option<_>>()?,
+            })
+        } else if v.get("ok")?.as_bool()? {
             Some(Reply::Ok {
                 kind: s("kind")?,
                 id: s("id"),
@@ -98,4 +112,25 @@ impl Reply {
             })
         }
     }
+}
+
+fn window_json(w: &errand_core::WindowState) -> Value {
+    json!({
+        "view": w.view, "x": w.x, "y": w.y, "width": w.width, "height": w.height,
+        "screen": w.screen, "sidebar_hidden": w.sidebar_hidden, "sidebar_width": w.sidebar_width,
+    })
+}
+
+fn window_of(v: &Value) -> Option<errand_core::WindowState> {
+    let f = |k: &str| v.get(k).and_then(Value::as_f64);
+    Some(errand_core::WindowState {
+        view: v.get("view")?.as_str()?.to_owned(),
+        x: f("x")?,
+        y: f("y")?,
+        width: f("width")?,
+        height: f("height")?,
+        screen: v.get("screen").and_then(Value::as_str).map(str::to_owned),
+        sidebar_hidden: v.get("sidebar_hidden")?.as_bool()?,
+        sidebar_width: f("sidebar_width")?,
+    })
 }

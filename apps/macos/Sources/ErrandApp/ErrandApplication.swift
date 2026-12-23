@@ -13,6 +13,10 @@
 // M2 多窗口（Things 的 New Window）：⌃⌘N、窗口右上角的按钮和各处「在新窗口打开」再开完整的主窗口，
 // 共用一个数据源（各自订阅变更）。按键、菜单命令、链接、提醒点击交给活动窗口：最近成为 key 的那个，
 // 它关了就是别的还开着的窗口，最后是第一个窗口。第一个窗口照旧关了只隐藏；多开的窗口关了就释放。
+//
+// N2 重启后恢复窗口：开着的主窗口（列表、位置大小、屏幕、Slim Mode、侧边栏宽度、叠放顺序）存在核心的
+// window_state 表里，开关窗口、移动、缩放、换列表时合并成一次写入，退出时再写一次。启动时按它重建窗口，
+// key 窗口在最上面；跑出屏幕的挪回可见的屏幕。只有 Errand 自己恢复：主窗口不交给系统的窗口恢复。
 
 import AppKit
 import ErrandCommands
@@ -76,7 +80,18 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     private let smoke: Bool
     /// `--no-window-state`：正常启动，但不记忆窗口尺寸和侧边栏状态。冒烟脚本在后台启动应用时用它：
     /// 测试和正式应用共用 bundle ID，也就共用偏好，不能把测试时的尺寸留给用户。
+    /// 它同时关掉窗口布局的存取（N2）；布局在库里，不在偏好里，所以 `--restore-windows` 可以在临时库上单独打开它。
     private let remembersWindowState: Bool
+    /// N2：存取核心里的窗口布局。正式启动都开；`--no-window-state`（冒烟脚本、测试）关，
+    /// 测试要在自己的临时库里试恢复时加 `--restore-windows`。
+    private let restoresWindows: Bool
+    /// 布局变了以后等多久再写（秒）：拖动、缩放时只写最后一次。0 表示立即写（测试用）。
+    public var windowLayoutSaveDelay: TimeInterval = 0.5
+    private var pendingLayoutSave: DispatchWorkItem?
+    /// 正在按布局建窗口：这期间的变动不写回去。
+    private var isRestoringWindows = false
+    /// 写了几次布局（测试检查合并）。
+    public private(set) var windowLayoutSaves = 0
     /// 另一个实例已经在服务这个库：本实例什么都不打开，只把请求转过去然后退出。
     private var isSecondInstance = false
 
@@ -87,6 +102,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         self.services = services
         smoke = arguments.contains { $0.hasPrefix("--smoke") }
         remembersWindowState = !smoke && !arguments.contains("--no-window-state")
+        restoresWindows = !smoke && (remembersWindowState || arguments.contains("--restore-windows"))
         super.init()
     }
 
@@ -206,6 +222,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         self.main = main
         windows = [main]
         lastKey = main
+        main.window?.isRestorable = false
 
         // 路由器按活动窗口的焦点上下文分派，交给活动窗口执行。
         let router = CommandRouter(
@@ -241,7 +258,106 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         wire(main)
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
-        main.window?.orderFront(nil)
+        if !restoreWindows(store: store) { main.window?.orderFront(nil) }
+        scheduleWindowLayoutSave()
+    }
+
+    // MARK: 重启后恢复窗口（N2）
+
+    /// 按上次存下的布局重建窗口：第一个用已经建好的第一个窗口，其余新建；按叠放顺序依次放到前面，
+    /// 最后一个是 key 窗口。没有布局（新库、上次都关了）返回 false，照旧显示一个默认窗口。
+    private func restoreWindows(store: CoreTaskStore) -> Bool {
+        guard restoresWindows, let main else { return false }
+        let layout: [SavedWindow]
+        do {
+            layout = try store.windowLayout()
+        } catch {
+            Self.log("window layout not restored: \(error)")
+            return false
+        }
+        guard !layout.isEmpty else { return false }
+        isRestoringWindows = true
+        defer { isRestoringWindows = false }
+        for (i, saved) in layout.enumerated() {
+            guard let controller = i == 0 ? main : makeWindow() else { break }
+            controller.setSidebarHidden(saved.sidebarHidden)
+            controller.show(saved.view)
+            if let window = controller.window {
+                let screens = NSScreen.screens
+                let preferred = screens.first { Self.number(of: $0) == saved.screen }
+                window.setFrame(Self.clamp(saved.frame, into: screens.map(\.visibleFrame), preferred: preferred?.visibleFrame),
+                                display: false)
+                window.orderFront(nil)
+            }
+            controller.setSidebarWidth(saved.sidebarWidth)
+        }
+        let key = windows.last
+        lastKey = key
+        key?.window?.makeKey()
+        Self.log("restored \(layout.count) window(s)")
+        return true
+    }
+
+    private static func number(of screen: NSScreen) -> String? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue
+    }
+
+    /// 把窗口放进一块可见区域：已经整个在某块屏幕里就不动；否则放进交叠最多的那块（都不交叠时是存它时的屏幕，
+    /// 再不然是第一块），太大就缩到这块的大小，再推回里面。
+    static func clamp(_ frame: NSRect, into visible: [NSRect], preferred: NSRect?) -> NSRect {
+        guard !visible.isEmpty else { return frame }
+        if visible.contains(where: { $0.contains(frame) }) { return frame }
+        let overlap = { (v: NSRect) -> CGFloat in let i = v.intersection(frame); return i.isNull ? 0 : i.width * i.height }
+        let best = visible.max { overlap($0) < overlap($1) }!
+        let target = overlap(best) > 0 ? best : preferred ?? visible[0]
+        var out = frame
+        out.size.width = min(out.width, target.width)
+        out.size.height = min(out.height, target.height)
+        out.origin.x = min(max(out.minX, target.minX), target.maxX - out.width)
+        out.origin.y = min(max(out.minY, target.minY), target.maxY - out.height)
+        return out
+    }
+
+    /// 存布局时窗口的顺序：从后到前，key 窗口在最后（AppKit 的 orderedWindows 是从前到后）。
+    /// 看不见的（关掉、隐藏的第一个窗口）不存。
+    var openWindowsBackToFront: [MainWindowController] {
+        let open = windows.filter { $0.window?.isVisible == true }
+        let ordered = NSApp.orderedWindows
+        var result = open.sorted { a, b in
+            let i = ordered.firstIndex { $0 === a.window } ?? Int.max
+            let j = ordered.firstIndex { $0 === b.window } ?? Int.max
+            return i > j
+        }
+        if let key = lastKey, let i = result.firstIndex(where: { $0 === key }) {
+            result.append(result.remove(at: i))
+        }
+        return result
+    }
+
+    /// 测试用：要存的列表顺序。
+    var windowLayoutStackOrder: [ViewID] { openWindowsBackToFront.map(\.currentView) }
+
+    /// 布局变了：等一会儿再写，拖动、缩放、连着换列表时只写最后一次。
+    func scheduleWindowLayoutSave() {
+        guard restoresWindows, !isRestoringWindows, !isShutDown else { return }
+        pendingLayoutSave?.cancel()
+        guard windowLayoutSaveDelay > 0 else { return saveWindowLayoutNow() }
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.saveWindowLayoutNow() } }
+        pendingLayoutSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + windowLayoutSaveDelay, execute: work)
+    }
+
+    /// 立即写一次（退出时、测试）。都关了就存空布局：下次启动是一个默认窗口。
+    public func saveWindowLayoutNow() {
+        pendingLayoutSave?.cancel()
+        pendingLayoutSave = nil
+        guard restoresWindows, let store else { return }
+        do {
+            try store.saveWindowLayout(openWindowsBackToFront.compactMap(\.savedWindow))
+            windowLayoutSaves += 1
+        } catch {
+            Self.log("window layout not saved: \(error)")
+        }
     }
 
     // MARK: 多窗口（M2）
@@ -257,18 +373,25 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     /// 再开一个完整的主窗口显示 `view`：从活动窗口错开一点（Things 一样），不记忆尺寸（只有第一个窗口记）。
     @discardableResult
     public func newWindow(showing view: ViewID) -> MainWindowController? {
-        guard let store, let dispatcher = router?.dispatcher else { return nil }
         let from = activeWindow?.window
-        let controller = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher,
-                                              defaults: services.defaults, frameAutosaveName: nil, releasesOnClose: true)
-        windows.append(controller)
-        wire(controller)
+        guard let controller = makeWindow() else { return nil }
         if let from, let window = controller.window {
             window.setFrame(Self.cascaded(from: from.frame, on: from.screen ?? window.screen), display: false)
         }
         controller.show(view)
         lastKey = controller
         controller.window?.makeKeyAndOrderFront(nil)
+        scheduleWindowLayoutSave()
+        return controller
+    }
+
+    /// 多开的窗口：不记忆尺寸（只有第一个窗口记），关了就释放。
+    private func makeWindow() -> MainWindowController? {
+        guard let store, let dispatcher = router?.dispatcher else { return nil }
+        let controller = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher,
+                                              defaults: services.defaults, frameAutosaveName: nil, releasesOnClose: true)
+        windows.append(controller)
+        wire(controller)
         return controller
     }
 
@@ -291,8 +414,13 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         if let status = reminders?.status { window.showReminderStatus(status) }
         window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
-        window.onBecomeKey = { [weak self] window in self?.lastKey = window }
-        window.onClose = { [weak self] window in self?.windows.removeAll { $0 === window } }
+        window.onBecomeKey = { [weak self] window in self?.lastKey = window; self?.scheduleWindowLayoutSave() }
+        window.onClose = { [weak self] window in
+            self?.windows.removeAll { $0 === window }
+            self?.scheduleWindowLayoutSave()
+        }
+        window.onHide = { [weak self] in self?.scheduleWindowLayoutSave() }
+        window.onLayoutChange = { [weak self] _ in self?.scheduleWindowLayoutSave() }
     }
 
     /// 快速添加面板与全局快捷键、`errand://`、CLI socket（C2）。
@@ -482,6 +610,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             shutdownSteps.append(name)
         }
         if !windows.isEmpty { step("draft") { windows.forEach { $0.list.commitDraft() } } }
+        // N2：库关之前写下最后的布局。
+        if restoresWindows, store != nil { step("window_layout") { saveWindowLayoutNow() } }
         if let dayClock { step("day_clock") { dayClock.stop() } }
         if let reminders { step("reminders") { reminders.stop() } }
         if let quickAdd { step("hotkeys") { quickAdd.stop() } }

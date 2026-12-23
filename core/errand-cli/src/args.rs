@@ -4,6 +4,7 @@
 //! errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
 //! errand show <view> | errand show --id <uuid>
 //! errand area rename <area> <title> | errand area delete <area>
+//! errand windows
 //! ```
 
 use errand_core::quick_entry::encode;
@@ -12,7 +13,8 @@ use crate::Request;
 
 pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
        errand show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | errand show --id <uuid>
-       errand area rename <name|id> <new title> | errand area delete <name|id>";
+       errand area rename <name|id> <new title> | errand area delete <name|id>
+       errand windows [--json]";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
 pub fn parse(args: &[String]) -> Result<Request, String> {
@@ -23,7 +25,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     let allowed: &[&str] = match verb.as_str() {
         "add" => &["when", "deadline", "list", "notes", "tags"],
         "show" => &["id"],
-        "area" => &[],
+        "area" | "windows" => &[],
         "help" | "--help" | "-h" => return Ok(Request::Help),
         other => return Err(format!("unknown command `{other}`\n{USAGE}")),
     };
@@ -32,6 +34,9 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     }
     let mut query = Vec::new();
     match verb.as_str() {
+        // N2：应用存下的窗口布局（只读；布局由应用自己保存）。
+        "windows" if positional.is_empty() => Ok(Request::Url("errand://windows".into())),
+        "windows" => Err(format!("windows takes no arguments\n{USAGE}")),
         "add" => {
             let title = match positional.as_slice() {
                 [t] => t,

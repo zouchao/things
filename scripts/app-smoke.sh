@@ -3,6 +3,7 @@
 #   1. --smoke=write   新建 → 排期到今天 → 完成 → 撤销，然后退出
 #   2. --smoke=verify  重新打开同一个库：任务还在、撤销栈已清空；恢复启动时的每日快照
 # 再检查签名，并在后台启动一次（--no-window-state：不记忆窗口尺寸），用 pgrep 确认进程在跑。
+# 最后在一个临时库上启动、退出、再启动，确认窗口按库里的布局回来（N2）。
 # 测试和正式应用共用 bundle ID 与偏好：不加 --no-window-state 的话，测试时的窗口尺寸会留给用户。
 # 不碰 ~/Library/Application Support/Errand，也不把窗口拉到前台。
 set -euo pipefail
@@ -69,5 +70,21 @@ done
 test -f "$WORK/data-other/errand.sqlite" || { echo "the second library did not open"; exit 1; }
 [[ "$(pgrep -f "$BIN" | wc -l | tr -d ' ')" == 2 ]] || { echo "expected two instances side by side"; exit 1; }
 echo "two libraries running: $(pgrep -f "$BIN" | tr '\n' ' ')"
+pkill -f "$BIN"
+
+# N2：窗口布局存在库里。在临时库上启动、退出、再启动：第二次按库里的布局恢复窗口。
+# --no-window-state 不碰共用的偏好（第一个窗口的尺寸），--restore-windows 只读写这个临时库的布局。
+echo "==> windows come back after a relaunch (layout lives in the trial library)"
+for _ in $(seq 1 25); do pgrep -f "$BIN" >/dev/null || break; sleep 0.2; done
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" --stderr "$WORK/restore-1.log" \
+  --args --no-window-state --restore-windows
+for _ in $(seq 1 50); do test -S "$WORK/data-restore/errand.sock" && break; sleep 0.2; done
+sleep 1
+pkill -TERM -f "$BIN"
+for _ in $(seq 1 25); do pgrep -f "$BIN" >/dev/null || break; sleep 0.2; done
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" \
+  --stderr "$WORK/restore-2.log" --args --no-window-state --restore-windows
+for _ in $(seq 1 50); do grep -q "restored" "$WORK/restore-2.log" 2>/dev/null && break; sleep 0.2; done
+grep "restored 1 window(s)" "$WORK/restore-2.log" || { echo "the window was not restored"; cat "$WORK/restore-2.log"; exit 1; }
 pkill -f "$BIN"
 echo "app smoke: ok"
