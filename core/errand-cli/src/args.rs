@@ -4,6 +4,8 @@
 //! errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
 //! errand show <view> | errand show --id <uuid>
 //! errand area rename <area> <title> | errand area delete <area>
+//! errand area move <area> [--after <area>] [--before <area>]
+//! errand project move <project> [--area <area>] [--after <project>] [--before <project>]
 //! errand windows
 //! ```
 
@@ -14,6 +16,8 @@ use crate::Request;
 pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <text>] [--list <name|id>] [--notes <text>] [--tags <a,b>] [--json]
        errand show <inbox|today|upcoming|anytime|someday|logbook|trash|all_projects|logged_projects> | errand show --id <uuid>
        errand area rename <name|id> <new title> | errand area delete <name|id>
+       errand area move <name|id> [--after <area>] [--before <area>]
+       errand project move <name|id> [--area <area>, empty for none] [--after <project>] [--before <project>]
        errand windows [--json]";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
@@ -25,6 +29,12 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     let allowed: &[&str] = match verb.as_str() {
         "add" => &["when", "deadline", "list", "notes", "tags"],
         "show" => &["id"],
+        "area" | "project" if positional.first().map(String::as_str) == Some("move") => {
+            match verb.as_str() {
+                "area" => &["after", "before"],
+                _ => &["area", "after", "before"],
+            }
+        }
         "area" | "windows" => &[],
         "help" | "--help" | "-h" => return Ok(Request::Help),
         other => return Err(format!("unknown command `{other}`\n{USAGE}")),
@@ -51,6 +61,27 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             }
             Ok(Request::Url(format!("errand://add?{}", query.join("&"))))
         }
+        // 侧边栏的拖动排序（N6）：名称或 ID，由应用解析。
+        "area" | "project" if positional.first().map(String::as_str) == Some("move") => {
+            let [_, target] = positional.as_slice() else {
+                return Err(format!("{verb} move takes one {verb}\n{USAGE}"));
+            };
+            let (action, key) = if verb == "area" {
+                ("reorder-area", "area")
+            } else {
+                ("reorder-project", "project")
+            };
+            query.push(format!("{key}={}", encode(target)));
+            for key in ["area", "after", "before"] {
+                if let Some((_, v)) = flags.iter().find(|(k, _)| k == key) {
+                    query.push(format!("{key}={}", encode(v)));
+                }
+            }
+            Ok(Request::Url(format!(
+                "errand://{action}?{}",
+                query.join("&")
+            )))
+        }
         // 领域改名、删除（L2）：`area` 是名称或 ID，由应用解析。
         "area" => match positional.as_slice() {
             [op, area, title] if op == "rename" => Ok(Request::Url(format!(
@@ -63,9 +94,10 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
                 encode(area)
             ))),
             _ => Err(format!(
-                "area takes `rename <area> <title>` or `delete <area>`\n{USAGE}"
+                "area takes `rename <area> <title>`, `delete <area>` or `move <area>`\n{USAGE}"
             )),
         },
+        "project" => Err(format!("project takes `move <project>`\n{USAGE}")),
         _ => {
             let id = flags.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
             match (id, positional.as_slice()) {

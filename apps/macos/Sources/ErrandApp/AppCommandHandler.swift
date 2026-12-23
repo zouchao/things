@@ -124,6 +124,7 @@ public final class AppCommandHandler {
         "todo.reorder", "when.set",
         "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder",
         "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move",
+        "area.reorder", "project.reorder",
         "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete",
     ]
 
@@ -249,6 +250,8 @@ public final class AppCommandHandler {
             if !ids.isEmpty { list()?.move(ids, toTarget: .noProject) }
         case "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move":
             break // 分组标题行的 ··· 菜单和拖动（ui-design §5.16），作用于那个分组，不作用于选中的任务
+        case "area.reorder", "project.reorder":
+            break // 只在侧边栏里拖动（N6）
         case "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete":
             window?.showTagsWindow()
         case "trash.empty": try emptyTrash()

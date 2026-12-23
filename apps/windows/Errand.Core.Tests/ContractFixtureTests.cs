@@ -141,6 +141,17 @@ public class ContractFixtureTests
                 }
                 else if (step.TryGetProperty("set_group_today", out var groupToday))
                     core.SetGroupToday(groupToday.GetBoolean());
+                else if (step.TryGetProperty("sidebar_order", out var order))
+                {
+                    var sidebar = core.Sidebar();
+                    var got = sidebar.Projects.Where(p => p.AreaId == null).Select(p => p.Id).ToList();
+                    foreach (var a in sidebar.Areas)
+                    {
+                        got.Add(a.Id);
+                        got.AddRange(sidebar.Projects.Where(p => p.AreaId == a.Id).Select(p => p.Id));
+                    }
+                    Same(Resolve(order), got.ToArray(), $"{at}: sidebar order");
+                }
                 else if (step.TryGetProperty("sidebar_area", out var areaId))
                 {
                     var area = core.Sidebar().Areas.First(x => x.Id == Resolve(areaId.GetString()!));
@@ -341,6 +352,8 @@ public class ContractFixtureTests
                 case "heading.move": command = new FfiCommand.MoveHeading(Text("id"), Text("project")); break;
                 case "area.rename": command = new FfiCommand.RenameArea(Text("id"), Text("title")); break;
                 case "area.delete": command = new FfiCommand.DeleteArea(Text("id")); break;
+                case "area.reorder": command = new FfiCommand.ReorderArea(Text("id"), Opt("after"), Opt("before")); break;
+                case "project.reorder": command = new FfiCommand.ReorderProject(Text("id"), Opt("area"), Opt("after"), Opt("before")); break;
                 case "project.duplicate": command = new FfiCommand.DuplicateProject(Text("id")); break;
                 case "todo.duplicate": command = new FfiCommand.Duplicate(Ids()); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;

@@ -227,6 +227,62 @@ fn area_commands_become_urls_and_reach_the_app() {
     server.stop();
 }
 
+/// N6：`errand area move <领域> [--after X] [--before Y]`、`errand project move <项目> [--area A] [--after X] [--before Y]`。
+#[test]
+fn reorder_commands_become_urls_and_reach_the_app() {
+    let to_url = |a: &[&str]| args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        to_url(&["area", "move", "家", "--before", "工作"]).unwrap(),
+        Request::Url("errand://reorder-area?area=%E5%AE%B6&before=%E5%B7%A5%E4%BD%9C".into())
+    );
+    assert_eq!(
+        to_url(&["project", "move", "p1", "--area", "", "--after", "p2"]).unwrap(),
+        Request::Url("errand://reorder-project?project=p1&area=&after=p2".into())
+    );
+    assert_eq!(
+        to_url(&["area", "move", "家"]).unwrap(),
+        Request::Url("errand://reorder-area?area=%E5%AE%B6".into())
+    );
+    for bad in [
+        vec!["area", "move"],
+        vec!["project"],
+        vec!["project", "move"],
+        vec!["project", "move", "a", "b"],
+        vec!["project", "rename", "a"],
+        vec!["area", "rename", "a", "b", "--after", "c"],
+    ] {
+        assert!(to_url(&bad).is_err(), "{bad:?}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, server) = serve(dir.path());
+    core.lock().unwrap().set_external_add_allowed(true).unwrap();
+    let make = |title: &str| {
+        core.lock()
+            .unwrap()
+            .execute(errand_core::Command::CreateArea {
+                title: title.into(),
+            })
+            .unwrap()
+            .created_id()
+            .unwrap()
+    };
+    let _work = make("工作");
+    let home = make("家");
+    let run = |a: &[&str]| {
+        bin()
+            .args(a)
+            .env("ERRAND_DATA_DIR", dir.path())
+            .output()
+            .unwrap()
+    };
+    let out = run(&["area", "move", "家", "--before", "工作"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), home);
+    assert_eq!(core.lock().unwrap().sidebar().unwrap().areas[0].title, "家");
+    server.stop();
+}
+
 /// N2：`errand windows` 读应用存下的窗口布局（只读，经同一个 socket）；`--json` 给全部字段。
 #[test]
 fn windows_prints_the_saved_window_layout() {

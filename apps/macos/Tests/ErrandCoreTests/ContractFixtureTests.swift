@@ -144,6 +144,12 @@ private final class Replayer {
                 }
             } else if let on = step["set_group_today"] as? Bool {
                 try core.setGroupToday(on: on)
+            } else if let want = step["sidebar_order"] as? [String] {
+                let sidebar = try core.sidebar()
+                func projects(_ area: String?) -> [String] { sidebar.projects.filter { $0.areaId == area }.map(\.id) }
+                var got = projects(nil)
+                for a in sidebar.areas { got += [a.id] + projects(a.id) }
+                XCTAssertEqual(got, want.map(resolve), "\(at): sidebar order")
             } else if let area = step["sidebar_area"] as? String {
                 let got = try core.sidebar().areas.first { $0.id == resolve(area) }?.tagIds
                 XCTAssertEqual(got, strings(step["expect_tag_ids"]), "\(at): area tags")
@@ -366,6 +372,9 @@ private final class Replayer {
         case "heading.move": command = .moveHeading(id: text("id"), project: text("project"))
         case "area.rename": command = .renameArea(id: text("id"), title: text("title"))
         case "area.delete": command = .deleteArea(id: text("id"))
+        case "area.reorder": command = .reorderArea(id: text("id"), after: opt("after"), before: opt("before"))
+        case "project.reorder":
+            command = .reorderProject(id: text("id"), area: opt("area"), after: opt("after"), before: opt("before"))
         case "project.duplicate": command = .duplicateProject(id: text("id"))
         case "todo.duplicate": command = .duplicate(ids: ids)
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))

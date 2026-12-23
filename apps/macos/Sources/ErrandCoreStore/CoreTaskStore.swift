@@ -271,6 +271,16 @@ public final class CoreTaskStore: TaskStore {
         try execute(.renameArea(id: id, title: title))
     }
 
+    /// 侧边栏里拖动领域（N6）：项目跟着走。
+    public func reorderArea(_ id: String, after: String?, before: String?) throws {
+        try execute(.reorderArea(id: id, after: after, before: before))
+    }
+
+    /// 侧边栏里拖动项目（N6）：换领域和排序是一个命令。
+    public func reorderProject(_ id: String, area: String?, after: String?, before: String?) throws {
+        try execute(.reorderProject(id: id, area: area, after: after, before: before))
+    }
+
     /// 删除领域（L2）：项目和任务进垃圾箱。先用 `deletePreview([领域 ID])` 确认数量。
     public func deleteArea(_ id: String) throws {
         try execute(.deleteArea(id: id))

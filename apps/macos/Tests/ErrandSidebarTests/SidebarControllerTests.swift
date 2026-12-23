@@ -89,7 +89,9 @@ final class SidebarControllerTests: XCTestCase {
         let writer = try XCTUnwrap(sidebar.tableView(table, pasteboardWriterForRow: from) as? NSPasteboardItem)
         XCTAssertEqual(writer.string(forType: .errandIDs), p, "project rows can be dragged")
         let areaRow = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(work)) })
-        XCTAssertNil(sidebar.tableView(table, pasteboardWriterForRow: areaRow), "areas themselves are not dragged")
+        // N6：领域行也能拖（排序），但带的是领域自己的类型，不会被当成项目或任务放进别处。
+        let areaWriter = try XCTUnwrap(sidebar.tableView(table, pasteboardWriterForRow: areaRow) as? NSPasteboardItem)
+        XCTAssertNil(areaWriter.string(forType: .errandIDs), "an area is not dragged as a project or to-do")
         let drag = FakeDrag(pasteboard([p]))
         let onProject = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(other)) })
         XCTAssertEqual(sidebar.tableView(table, validateDrop: drag, proposedRow: onProject, proposedDropOperation: .on), [],

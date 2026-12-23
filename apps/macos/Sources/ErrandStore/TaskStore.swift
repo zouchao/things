@@ -103,6 +103,14 @@ public protocol TaskReading: AnyObject {
     func task(_ id: TaskID) throws -> TaskRow
 }
 
+/// 侧边栏里拖动排序（N6）：真实核心实现它。`after` / `before` 是放下处上下相邻的领域或项目（同一组），
+/// 都为 nil 放到这一组最后。项目换领域（`area` 为 nil 是不属于领域）在同一个命令里，一次撤销。
+@MainActor
+public protocol SidebarOrdering: AnyObject {
+    func reorderArea(_ id: String, after: String?, before: String?) throws
+    func reorderProject(_ id: String, area: String?, after: String?, before: String?) throws
+}
+
 /// 已提交命令的 revision：列表据此判断一次询问之后到底有没有写入。
 @MainActor
 public protocol RevisionReporting: AnyObject {
