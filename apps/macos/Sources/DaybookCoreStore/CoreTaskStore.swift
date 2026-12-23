@@ -73,12 +73,15 @@ public final class CoreTaskStore: TaskStore {
         for c in s.counts { if let v = ViewID(key: c.view) { counts[v] = Int(c.count) } }
         return SidebarSnapshot(
             counts: counts,
-            projects: s.projects.map {
-                ProjectSummary(id: $0.id, title: $0.title, areaID: $0.areaId, openCount: Int($0.open), doneCount: Int($0.completed),
-                               isClosed: $0.closed)
-            },
+            projects: s.projects.map(Self.project),
             areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
-            todayDue: Int(s.todayDue))
+            todayDue: Int(s.todayDue),
+            laterProjects: s.laterProjects.map(Self.project))
+    }
+
+    static func project(_ p: FfiProject) -> ProjectSummary {
+        ProjectSummary(id: p.id, title: p.title, areaID: p.areaId, openCount: Int(p.open), doneCount: Int(p.completed),
+                       deadline: p.deadline.flatMap(LocalDay.init), isSomeday: p.someday, isClosed: p.closed)
     }
 
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
@@ -496,6 +499,7 @@ public final class CoreTaskStore: TaskStore {
         case "paused": .paused
         case "later": .later(area: s.containerId)
         case "logged": .logged
+        case "active_projects": .activeProjects
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })

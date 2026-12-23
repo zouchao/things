@@ -19,7 +19,7 @@ public struct MoveMenuModel: Sendable {
     public struct Row: Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
             case target(MoveTarget)
-            /// 「显示另外 N 个项目」：点了在原地展开这个领域。
+            /// 「显示另外 N 个以后的项目」：点了在原地展开这个领域。
             case showMore(area: String, hidden: Int)
             case separator
         }
@@ -32,6 +32,8 @@ public struct MoveMenuModel: Sendable {
         public var isCurrent = false
         /// 项目行的进度饼份额（K3：移动菜单里是蓝色的真实进度，move-mac-basics-sheet.jpg）；别的行 nil。
         public var progress: Double?
+        /// 某天的项目（L3）：饼画虚线。
+        public var isSomeday = false
 
         public var target: MoveTarget? { if case .target(let t) = kind { t } else { nil } }
         public var isSelectable: Bool { kind != .separator }
@@ -49,8 +51,6 @@ public struct MoveMenuModel: Sendable {
         }
     }
 
-    /// 一个领域先显示几个项目，其余折进「显示另外 N 个项目」（move-mac-basics-sheet.jpg）。
-    public static let projectsPerArea = 3
 
     public let subject: MoveSubject
     /// 当前所在的地方：这一行打勾。
@@ -114,6 +114,9 @@ public struct MoveMenuModel: Sendable {
 
     // MARK: 行
 
+    /// 现在的和以后的项目（L3）：搜索、进度都看全部。
+    private var allProjects: [ProjectSummary] { snapshot.projects + snapshot.laterProjects }
+
     private var takesInbox: Bool { subject == .todos || subject == .quickEntry }
     private var takesNoProject: Bool { subject != .heading }
     private var takesAreas: Bool { subject != .heading }
@@ -121,8 +124,9 @@ public struct MoveMenuModel: Sendable {
 
     private func row(_ target: MoveTarget, _ title: String, depth: Int = 0, context: String? = nil) -> Row {
         var row = Row(kind: .target(target), title: title, context: context, depth: depth, isCurrent: target == current)
-        if case .project(let id) = target, let p = snapshot.projects.first(where: { $0.id == id }) {
+        if case .project(let id) = target, let p = allProjects.first(where: { $0.id == id }) {
             row.progress = ProjectProgress(open: p.openCount, done: p.doneCount).fraction
+            row.isSomeday = p.isSomeday
         }
         return row
     }
@@ -150,17 +154,20 @@ public struct MoveMenuModel: Sendable {
         }
         for area in snapshot.areas {
             let projects = takesProjects ? snapshot.projects.filter { $0.areaID == area.id } : []
-            guard takesAreas || !projects.isEmpty else { continue }
+            let later = takesProjects ? snapshot.laterProjects.filter { $0.areaID == area.id } : []
+            guard takesAreas || !projects.isEmpty || !later.isEmpty else { continue }
             if !rows.isEmpty { rows.append(Row(kind: .separator, title: "")) }
             // 移动分组标题时只能去项目：不列领域行，项目不缩进。
             if takesAreas { rows.append(row(.area(area.id), area.title)) }
             let depth = takesAreas ? 1 : 0
-            let shown = expandedAreas.contains(area.id) ? projects : Array(projects.prefix(Self.projectsPerArea))
+            // Things（move-mac-basics-sheet.jpg）：现在的项目都在；以后的（某天、开始日在以后，L3）折在
+            // 「显示另外 N 个以后的项目」后面，点了就地展开。
+            let shown = expandedAreas.contains(area.id) ? projects + later : projects
             rows += shown.map { row(.project($0.id), $0.title, depth: depth) }
-            let hidden = projects.count - shown.count
+            let hidden = projects.count + later.count - shown.count
             if hidden > 0 {
                 rows.append(Row(kind: .showMore(area: area.id, hidden: hidden),
-                                title: L10n.format("move.show_more_projects", hidden), depth: depth))
+                                title: L10n.format("list.show_later_projects", hidden), depth: depth))
             }
         }
         return rows
@@ -186,13 +193,13 @@ public struct MoveMenuModel: Sendable {
         }
         if takesProjects {
             // 按侧边栏的顺序：先不属于领域的，再按领域。
-            let ordered = snapshot.projects.filter { $0.areaID == nil }
-                + snapshot.areas.flatMap { a in snapshot.projects.filter { $0.areaID == a.id } }
+            let ordered = allProjects.filter { $0.areaID == nil }
+                + snapshot.areas.flatMap { a in allProjects.filter { $0.areaID == a.id } }
             for p in ordered where matches(p.title) {
                 rows.append(row(.project(p.id), p.title, context: p.areaID.flatMap { areaTitles[$0] }))
                 exact = exact || Self.same(p.title, needle)
             }
-            let projectTitles = Dictionary(snapshot.projects.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+            let projectTitles = Dictionary(allProjects.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
             for h in headings {
                 guard let project = projectTitles[h.projectID] else { continue }
                 let both = "\(project) \(h.title)"

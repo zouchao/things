@@ -594,7 +594,8 @@ fn duplicating_a_to_do_copies_checklist_notes_tags_dates_and_sits_right_below() 
     run(&core, Command::ToggleChecklist { id: line });
     let t = tag(&core, "Template");
     add_tags(&core, &first, &[&t]);
-    set_when(&core, &[&first], WhenInput::Someday);
+    // L3：项目里以后的项（某天）排在现在的项后面；邻居也放进某天，排序只看复制的位置。
+    set_when(&core, &[&first, &next], WhenInput::Someday);
     deadline(&core, &[&first], "2026-12-30");
 
     let out = run(

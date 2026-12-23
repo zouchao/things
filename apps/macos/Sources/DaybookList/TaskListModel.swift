@@ -45,7 +45,8 @@ public struct TaskListModel: Sendable {
     public struct Row: Equatable, Sendable {
         /// `more`：随时里折起来的长分组末尾的「显示另外 N 项」（Things 的 Show 18 more），点它展开。
         /// `notice`：移出当前列表的项原来的位置上一条「1 项已移出收件箱 [好]」（I2，Things）。
-        public enum Kind: Equatable, Sendable { case task, header, more, notice }
+        /// `toggle`：列表里的「显示 / 隐藏…」开关（L3）：以后的项（⇧⌘E）、项目里已归档的项、某天里活动项目的项。
+        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle }
 
         public let id: String
         public var title: String
@@ -65,6 +66,8 @@ public struct TaskListModel: Sendable {
         public var checklistText: String?
         /// 开始于某天：复选框画虚线（Things 一样）。
         public var isSomeday = false
+        /// 以后的项（⇧⌘E 隐藏的那些）：未完成，开始日在以后或某天（L3）。
+        public var isLater = false
         /// 标签名，行尾显示（T16）。
         public var tagTitles: [String] = []
         /// 铃铛 + HH:MM（ui-design §5.8）；只有开放的项显示，关闭的不再提醒。
@@ -97,14 +100,19 @@ public struct TaskListModel: Sendable {
             reminderTime = row.status == .open ? row.reminderTime : nil
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
             isSomeday = row.when == .someday
+            if case .on(let start, _) = row.when { isLater = row.status == .open && start > today } else {
+                isLater = row.status == .open && isSomeday
+            }
             projectProgress = row.isProject ? row.projectProgress : nil
-            dateChip = Self.dateChip(row, view: view, today: today).map { RowFormat.dateChip($0, today: today) }
+            dateChip = Self.dateChip(row, view: view, today: today, section: section).map { RowFormat.dateChip($0, today: today) }
         }
 
         /// 标题前灰色日期块上的那一天（J3，Things 的 sidebar-project-mac.png「Nov 13」）：
         /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签里是以后某天的开始日。
         /// 计划已按天分组，收件箱、今天、某天没有；今天、今晚的项照旧是 ⭐ / 🌙。
-        public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay) -> LocalDay? {
+        /// 项目页最后的已归档任务（L3，project-completed-mac-dark.png 的「today」）也是关闭日。
+        public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay, section: TaskSection.Kind = .plain) -> LocalDay? {
+            if section == .logged, case .project = view { return row.closedDay }
             switch view {
             case .repeating: return row.nextAppear
             case .logbook: return row.closedDay
@@ -142,6 +150,17 @@ public struct TaskListModel: Sendable {
             return row
         }
 
+        static func toggle(_ toggle: ListToggle, open: Bool, hidden: Int, section: TaskSection.Kind) -> Row {
+            var row = Row(id: "toggle:\(toggle.rawValue)", title: toggle.title(open: open, hidden: hidden))
+            row.kind = .toggle
+            row.section = section
+            row.toggle = toggle
+            row.hiddenCount = hidden
+            return row
+        }
+
+        /// `toggle` 行是哪个开关。
+        public var toggle: ListToggle?
         /// `more` 行折起来的行数。
         public var hiddenCount = 0
         /// 项目分组标题那一行的分组 ID；别的行为 nil。
@@ -210,17 +229,44 @@ public struct TaskListModel: Sendable {
     /// 随时里一个项目分组最多先显示几行，其余折进「显示另外 N 项」（Things 一样）。某天全部显示。
     public static let collapsedGroupLimit = 3
 
+    /// 项目、领域里以后的项（⇧⌘E，L3）：是不是正在隐藏、有几项。没有以后的项时 `count` 是 0，没有开关那一行。
+    public struct LaterItems: Equatable, Sendable {
+        public var hidden: Bool
+        public var count: Int
+
+        public init(hidden: Bool, count: Int) {
+            self.hidden = hidden
+            self.count = count
+        }
+    }
+
     /// 把数据源的查询结果铺成行：没有标题的普通组不画标题行。
-    /// `expandedGroups` 是这次会话里点过「显示另外 N 项」的分组（`TaskSection.id`）。
-    public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = []) {
+    /// `expandedGroups` 是这次会话里点过「显示另外 N 项」的分组（`TaskSection.id`），
+    /// 也记着打开了的开关（`ListToggle.logged` 等，某天的活动项目反过来：记着收起了的）。
+    public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = [],
+                later: LaterItems? = nil) {
         view = result.view
-        rows = result.sections.flatMap { section -> [Row] in
+        var sections = result.sections
+        // 某天（L3）：标记后面是活动项目里的某天任务，默认展开（Things 3.7.4），收起时整段不要。
+        var activeMarker: Row?
+        if let i = sections.firstIndex(where: { $0.kind == .activeProjects }) {
+            let open = !expandedGroups.contains(ListToggle.activeProjects.rawValue)
+            activeMarker = .toggle(.activeProjects, open: open, hidden: 0, section: .activeProjects)
+            if !open { sections.removeSubrange((i + 1)...) }
+        }
+        rows = sections.flatMap { section -> [Row] in
+            if section.kind == .activeProjects { return activeMarker.map { [$0] } ?? [] }
             var tasks = section.rows.map {
                 var row = Row($0, view: result.view, today: today, section: section.kind)
                 row.tagTitles = $0.tagIDs.compactMap { tagTitles[$0] }
                 return row
             }
             guard section.kind != .plain else { return tasks }
+            // 项目页最后的已归档任务（L3，Things 的「Show logged items」）：先收起来，打开后开关在它们上面。
+            if section.kind == .logged, case .project = result.view {
+                let open = expandedGroups.contains(ListToggle.logged.rawValue)
+                return [.toggle(.logged, open: open, hidden: tasks.count, section: .logged)] + (open ? tasks : [])
+            }
             // 「所有项目」（K3）：以后的、已归档的项目没有标题，先折在灰色的「显示…」一行后面，点了就地展开。
             if Self.foldsWhole(section.kind) {
                 guard !expandedGroups.contains(section.id) else { return tasks }
@@ -234,6 +280,17 @@ public struct TaskListModel: Sendable {
             }
             return [header] + tasks
         }
+        if let later, later.count > 0 { placeLaterToggle(later) }
+    }
+
+    /// ⇧⌘E 的开关（L3）：显示时放在第一个以后的项前面（核心把以后的项排在现在的项后面），
+    /// 隐藏时放在列表最后（已归档的项之前）。
+    private mutating func placeLaterToggle(_ later: LaterItems) {
+        let firstLater = rows.firstIndex { $0.kind == .task && $0.isLater }
+        let logged = rows.firstIndex { $0.section == .logged }
+        let at = later.hidden ? (logged ?? rows.count) : (firstLater ?? logged ?? rows.count)
+        let section = at < rows.count ? rows[at].section : rows.last?.section ?? .plain
+        rows.insert(.toggle(.later, open: !later.hidden, hidden: later.count, section: section), at: at)
     }
 
     /// 整组折起来、只留「显示…」一行的分组（所有项目里以后的、已归档的项目）。
@@ -257,6 +314,8 @@ public struct TaskListModel: Sendable {
     /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空）。
     public static let dayHeaderGap: CGFloat = 16
     public static let containerHeaderHeight: CGFloat = 46
+    /// 分组的今天（L3，today-grouped-mac.png）：组与组之间的空比随时大，标题下面的线离名字也远一点。
+    public static let todayGroupHeaderHeight: CGFloat = 58
 
     /// 「已移出」那一条的高度（Things 的灰底条比一行任务矮一点，上下留白）。
     public static let noticeHeight: CGFloat = 34
@@ -320,13 +379,14 @@ public struct TaskListModel: Sendable {
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .notice { return Self.noticeHeight }
-        if rows[index].kind == .more { return Self.rowHeight }
+        if rows[index].kind == .more || rows[index].kind == .toggle { return Self.rowHeight }
         if rows[index].kind == .header {
             switch rows[index].section {
             case .day, .month:
                 let afterTasks = index > 0 && rows[index - 1].kind != .header
                 return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
-            case .container, .eveningGroup: return Self.containerHeaderHeight
+            case .container where view == .today, .eveningGroup: return Self.todayGroupHeaderHeight
+            case .container: return Self.containerHeaderHeight
             default: return Self.headerHeight
             }
         }
@@ -581,5 +641,23 @@ public struct TaskListModel: Sendable {
         guard let index = siblings.firstIndex(where: { $0.id == id }) else { return nil }
         let group = rows.first { $0.kind == .header && $0.section == row.section }?.title ?? ""
         return L10n.format("list.position", row.title, group, index + 1, siblings.count)
+    }
+}
+
+/// 列表里的「显示 / 隐藏…」开关（L3，Things）。`rawValue` 记在 `expandedGroups` 里。
+public enum ListToggle: String, Sendable {
+    /// 项目、领域里以后的项（⇧⌘E）：全局偏好，所有项目、领域共用。
+    case later = "toggle:later"
+    /// 项目页最后的已归档任务。
+    case logged = "toggle:logged"
+    /// 某天里活动项目的某天任务。
+    case activeProjects = "toggle:active_projects"
+
+    func title(open: Bool, hidden: Int) -> String {
+        switch self {
+        case .later: open ? L10n["later.hide"] : L10n.format("later.show", hidden)
+        case .logged: L10n[open ? "list.hide_logged_items" : "list.show_logged_items"]
+        case .activeProjects: L10n[open ? "list.hide_active_projects" : "list.show_active_projects"]
+        }
     }
 }

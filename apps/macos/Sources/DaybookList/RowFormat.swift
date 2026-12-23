@@ -21,6 +21,20 @@ public enum RowFormat {
         return Deadline(text: monthDay(day), isDue: false)
     }
 
+    /// 侧边栏里项目的截止日能写成「还剩 N 天」的天数（L3）。Things 的 sidebar-deadlines-mac.png 里「4d left」旁边
+    /// 是「5/16」「5/31」，截图看不出界限；取一周，和计划里逐日显示的天数一样。
+    public static let sidebarDaysLeftLimit = 7
+
+    /// 侧边栏项目行右边的截止日（L3，sidebar-deadlines-mac.png）：今天到期红字「今天」，已过期红字「已过 N 天」，
+    /// 一周内灰字「还剩 N 天」，再往后灰色的短日期「5/16」。
+    public static func sidebarDeadline(_ day: LocalDay, today: LocalDay) -> Deadline {
+        let days = today.days(until: day)
+        if days < 0 { return Deadline(text: L10n.format("sidebar.deadline_days_ago", -days), isDue: true) }
+        if days == 0 { return Deadline(text: L10n["sidebar.deadline_today"], isDue: true) }
+        if days <= sidebarDaysLeftLimit { return Deadline(text: L10n.format("sidebar.deadline_days_left", days), isDue: false) }
+        return Deadline(text: monthDay(day), isDue: false)
+    }
+
     public static func title(of section: TaskSection.Kind, today: LocalDay) -> String {
         switch section {
         case .plain: ""
@@ -34,7 +48,7 @@ public enum RowFormat {
         case .heading(_, let title): title
         case .container(_, _, let title), .eveningGroup(_, _, let title): title
         case .paused: L10n["section.paused"]
-        case .later, .logged: ""
+        case .later, .logged, .activeProjects: ""
         }
     }
 

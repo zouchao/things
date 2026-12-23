@@ -54,6 +54,7 @@ final class GroupedListTests: XCTestCase {
             case .header: "#\($0.title)"
             case .more: "…\($0.title)"
             case .notice: "!\($0.title)"
+            case .toggle: "~\($0.title)"
             case .task: $0.title
             }
         }
@@ -117,8 +118,9 @@ final class GroupedListTests: XCTestCase {
     func testSomedayShowsEveryRow() throws {
         let w = try world()
         try w.store.setWhen(w.rome4, .someday)
+        // 罗马度假本身是活动项目：它的某天任务在「隐藏活动项目里的项」下面（L3，Things）。
         XCTAssertEqual(outline(controller(w.store, .someday)),
-                       ["#罗马度假", "参观斗兽场", "借旅行指南", "订机票", "订酒店"])
+                       ["~隐藏活动项目里的项", "#罗马度假", "参观斗兽场", "借旅行指南", "订机票", "订酒店"])
     }
 
     // MARK: 拖动

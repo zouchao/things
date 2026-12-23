@@ -218,7 +218,8 @@ final class MoveMenuListView: NSView {
             let titleY = twoLines ? r.minY + 12 : r.midY
             let iconRect = NSRect(x: x, y: titleY - 7, width: 14, height: 14)
             if let progress = row.progress {
-                ProgressPie.draw(fraction: progress, color: ListIcon.project.color(in: Self.iconPlace), in: iconRect)
+                ProgressPie.draw(fraction: progress, color: ListIcon.project.color(in: Self.iconPlace), in: iconRect,
+                                 dashed: row.isSomeday)
             } else {
                 icon(for: row)?.draw(in: iconRect)
             }

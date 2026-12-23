@@ -210,7 +210,7 @@
   "jump_start.previous_month": "上个月",
   "jump_start.preview": "→ %@  回车确认",
   "jump_start.preview.none": "没有识别出日期",
-  "later.hide": "隐藏以后的 %d 项",
+  "later.hide": "隐藏以后的项",
   "later.show": "显示以后的 %d 项",
   "list.position": "%@，%@第 %d 项，共 %d 项",
   "list.separator": "，",
@@ -253,7 +253,6 @@
   "move.placeholder": "输入列表名",
   "move.quick_entry_button": "移到别的列表",
   "move.search": "移动",
-  "move.show_more_projects": "显示另外 %d 个项目",
   "nav.popover.placeholder": "前往列表",
   "project.menu": "项目操作",
   "project.menu.move": "移动…",
@@ -576,5 +575,13 @@
   "command.area.delete": "删除领域",
   "command.project.duplicate": "复制项目",
   "title.complete_project": "完成项目",
-  "title.reopen_project": "重新打开项目"
+  "title.reopen_project": "重新打开项目",
+  "list.show_logged_items": "显示已归档的项",
+  "list.hide_logged_items": "隐藏已归档的项",
+  "list.show_active_projects": "显示活动项目里的项",
+  "list.hide_active_projects": "隐藏活动项目里的项",
+  "sidebar.deadline_today": "今天",
+  "sidebar.deadline_days_left": "还剩 %d 天",
+  "sidebar.deadline_days_ago": "已过 %d 天",
+  "sidebar.deadline_spoken": "，截止 %@"
 }

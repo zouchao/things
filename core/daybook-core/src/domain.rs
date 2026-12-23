@@ -273,8 +273,12 @@ pub enum SectionKind {
     /// 「所有项目」（K3）：一个领域（`None` 是不在领域里的）以后的项目（某天、开始日在以后），
     /// 收在「显示另外 N 个以后的项目」后面，紧跟在这个领域现在的项目之后。
     Later { area: Option<String> },
-    /// 「所有项目」最后的「显示已归档项目」：已完成、已取消的项目（Quick Find 的 Logged Projects）。
+    /// 「所有项目」最后的「显示已归档项目」：已完成、已取消的项目（Quick Find 的 Logged Projects）；
+    /// 项目页最后的已归档任务（L3，Things 的「Show logged items」），按关闭时间倒序。
     Logged,
+    /// 某天里的标记（L3，Things 的「Hide items from active projects」）：后面的组是活动项目（不在某天、
+    /// 开始日已到）里的某天任务，排在领域和不属于项目的组之后。标记本身没有行。
+    ActiveProjects,
 }
 
 /// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -318,6 +322,9 @@ pub struct Sidebar {
     pub projects: Vec<ProjectRow>,
     /// 今天里截止日期是今天或已过期的未完成任务数（H2：Things 今天旁边的红色数字）。
     pub today_due: usize,
+    /// 以后的项目（某天、开始日在以后），同样按侧边栏顺序（L3）：侧边栏不显示它们，
+    /// 移动菜单把它们折在每个领域的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
+    pub later_projects: Vec<ProjectRow>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -336,6 +343,10 @@ pub struct ProjectRow {
     /// 进度环：已完成 / (已完成 + 未完成)，不含已取消（T07）。
     pub open: usize,
     pub completed: usize,
+    /// 截止日（L3）：侧边栏右边的「today」「4d left」「5/16」（sidebar-deadlines-mac.png）。
+    pub deadline: Option<String>,
+    /// 放在某天（L3）：项目图标画虚线圈（someday-dashed-mac-dark.png）。
+    pub someday: bool,
     /// 已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾，入日志前一直在）。
     pub closed: bool,
 }

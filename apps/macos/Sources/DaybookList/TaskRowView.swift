@@ -623,6 +623,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         projectPie.fraction = progress?.fraction ?? 0
         projectPie.isClosed = progress != nil && row.status != .open
         projectPie.color = row.isSomeday ? Theme.pie : Theme.projectContent
+        projectPie.isDashed = row.isSomeday
         countBox.isHidden = (progress?.open ?? 0) == 0
         countBox.stringValue = progress.map { String($0.open) } ?? ""
 
@@ -1410,7 +1411,8 @@ final class SectionHeaderView: NSTableCellView {
         case day(number: String, detail: String)
         case month(String)
         case container(TaskSection.ContainerKind, String)
-        /// 分组的今天（K4，today-grouped-ios.jpg）：同样的图标和粗体名字，后面一个灰色的 ›，点标题打开那个列表。
+        /// 分组的今天（K4；L3 照 Mac 的 today-grouped-mac.png）：同样的图标，名字大一号，没有 ›（那是 iOS 的样子），
+        /// 点标题打开那个列表。
         case openable(TaskSection.ContainerKind, String)
         /// 今天列表的「今晚」：前面是月亮（J1，list-today.jpg 的「🌙 This Evening」）。
         case evening(String)
@@ -1425,8 +1427,6 @@ final class SectionHeaderView: NSTableCellView {
     /// 项目分组标题前的蓝色进度饼（K3）：真实进度，和侧边栏同一个口径。
     let pie = ProgressPie()
     let rule = NSBox()
-    /// 分组的今天里领域、项目标题后面的 ›（K4）。
-    let chevron = NSImageView()
     /// 点了这一行（分组的今天打开那个列表）；别的标题为 nil。
     var onClick: (() -> Void)?
     private(set) var style: Style = .plain("")
@@ -1447,13 +1447,9 @@ final class SectionHeaderView: NSTableCellView {
         rule.boxType = .custom
         rule.borderWidth = 0
         rule.fillColor = Theme.line
-        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-        chevron.contentTintColor = Theme.fg2
-        chevron.isHidden = true
         pie.color = Theme.projectContent
         pie.isHidden = true
-        for view in [number, label, icon, pie, rule, chevron] as [NSView] {
+        for view in [number, label, icon, pie, rule] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -1484,9 +1480,7 @@ final class SectionHeaderView: NSTableCellView {
             pie.heightAnchor.constraint(equalToConstant: 15),
             rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             rule.heightAnchor.constraint(equalToConstant: 1),
-            chevron.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 5),
-            chevron.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 1),
-            chevron.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
         ])
         addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(click)))
         textField = label
@@ -1498,7 +1492,7 @@ final class SectionHeaderView: NSTableCellView {
 
     @objc private func click() { onClick?() }
 
-    /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天），带 ›。
+    /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天）。
     static func style(for section: TaskSection.Kind, title: String, today: LocalDay, view: ViewID? = nil) -> Style {
         switch section {
         case .container(let kind, _, let name) where view == .today: return .openable(kind, name)
@@ -1520,7 +1514,6 @@ final class SectionHeaderView: NSTableCellView {
         NSLayoutConstraint.deactivate(ruleBesideLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
         number.isHidden = true
         icon.isHidden = true
-        chevron.isHidden = true
         pie.isHidden = true
         let tint = isDropTarget ? Theme.accent : Theme.fg
         switch style {
@@ -1540,7 +1533,6 @@ final class SectionHeaderView: NSTableCellView {
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
         case .container(let kind, let title), .openable(let kind, let title):
-            if case .openable = style { chevron.isHidden = false }
             // 内容区（K3，list-anytime.jpg）：领域是绿色立方体，项目是蓝色的真实进度饼。
             if kind == .area {
                 icon.isHidden = false
@@ -1553,7 +1545,9 @@ final class SectionHeaderView: NSTableCellView {
             // 标签在图标列后面：两种都用同一个约束（饼和图标同一个位置）。
             number.stringValue = ""
             label.stringValue = title
-            label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
+            // 分组的今天（today-grouped-mac.png）：名字比行里的字大一号。
+            let isOpenable = if case .openable = style { true } else { false }
+            label.font = NSFont.systemFont(ofSize: isOpenable ? 15 : 14, weight: .bold)
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
         case .evening(let title):

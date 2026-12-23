@@ -279,7 +279,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let editingTags = tagEditingID != nil && tagEditingID == model.expandedID && isEditingInCard
             let editingDate = dateEditing != nil && dateEditing?.id == model.expandedID && isEditingInCard
             let caret = editingTags || editingDate ? nil : editingCaret()
-            let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups)
+            let later = TaskListModel.LaterItems(hidden: header.isHidingLater, count: header.laterCount)
+            let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups,
+                                     later: later)
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
@@ -367,6 +369,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         refresh()
     }
 
+    /// 开关（L3）的展开状态记在同一个集合里，本次会话有效。
+    func flipGroup(_ id: String) {
+        if expandedGroups.remove(id) == nil { expandedGroups.insert(id) }
+    }
+
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
@@ -403,6 +410,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let group = model.rows.first { $0.kind == .header && $0.section == item.section }?.title ?? ""
             cell.configure(title: item.title, spoken: L10n.format("list.show_more_spoken", group, item.hiddenCount))
             cell.onPress = { [weak self] in self?.showMore(item.section) }
+            return cell
+        }
+        if item.kind == .toggle {
+            let id = NSUserInterfaceItemIdentifier("ShowMore")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? ShowMoreView) ?? ShowMoreView(identifier: id)
+            cell.configure(title: item.title, spoken: item.title)
+            cell.onPress = { [weak self] in self?.toggle(item) }
             return cell
         }
         let id = NSUserInterfaceItemIdentifier("TaskRow")

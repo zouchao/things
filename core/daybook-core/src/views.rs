@@ -474,6 +474,53 @@ fn sort_rows(rows: &mut [Loaded]) {
     });
 }
 
+/// 项目、领域里以后的项（某天、开始日在以后）排在现在的项后面（L3，文章 4001304：「inactive to-dos take a
+/// back seat beneath their active counterparts」）：先开始日在以后的（按开始日），最后某天的；各自保持原顺序。
+fn later_last(rows: &mut [Loaded], today: Day) {
+    let rank = |l: &Loaded| match (&l.row.when, l.start_date) {
+        _ if l.row.status != ItemStatus::Open => (0, None),
+        (When::Someday, _) => (2, None),
+        (When::On { .. }, Some(d)) if d > today => (1, Some(d)),
+        _ => (0, None),
+    };
+    rows.sort_by_key(rank);
+}
+
+/// 项目里入了日志的任务（L2、L3），最近关闭的在前；回收的、模板子树不算。只有一处规则，两种显示：
+/// - 已关闭的项目（L2，project-completed-mac-dark.png）：`query` 把它们列在项目里，打勾显示；
+/// - 未关闭的项目（L3，Things 的「Show logged items」）：列表页最后的 `Logged` 组，界面折在开关后面。
+///
+/// 都不是项目的成员（侧边栏、通知不变）。
+pub(crate) fn logged_in_project(
+    conn: &Connection,
+    project: &str,
+    today: Day,
+) -> Result<Vec<Loaded>, CoreError> {
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE project_id = ?1 AND logged_at IS NOT NULL
+               AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0",
+        )?
+        .query_map([project], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut rows = load_ids(conn, &ids, today)?;
+    rows.sort_by(|a, b| {
+        b.closed_at
+            .cmp(&a.closed_at)
+            .then_with(|| b.row.id.cmp(&a.row.id))
+    });
+    Ok(rows)
+}
+
+/// 项目是否已关闭（完成或取消）。
+pub(crate) fn project_closed(conn: &Connection, project: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT status != 'open' FROM items WHERE id = ?1",
+        [project],
+        |r| r.get(0),
+    )?)
+}
+
 /// 今天视图的顺序：独立的 `today_order`，没有的排在后面按容器顺序（T08）。
 pub(crate) fn sort_today(rows: &mut [Loaded]) {
     rows.sort_by(|a, b| {
@@ -554,7 +601,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             }
             groups
         }
-        ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v)?,
+        ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v, today)?,
         ViewKey::System(View::Trash) => {
             rows.sort_by(|a, b| {
                 b.trashed_at
@@ -564,8 +611,11 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             plain(into_rows(rows))
         }
         ViewKey::List(ListKey::Project(project)) => {
-            rows.extend(logged_children_of_closed(conn, project, today)?);
+            if project_closed(conn, project)? {
+                rows.extend(logged_in_project(conn, project, today)?);
+            }
             sort_rows(&mut rows);
+            later_last(&mut rows, today);
             let mut sections = vec![Section {
                 kind: SectionKind::Plain,
                 rows: Vec::new(),
@@ -593,37 +643,17 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             }
             sections
         }
+        ViewKey::List(ListKey::Area(_)) => {
+            sort_rows(&mut rows);
+            later_last(&mut rows, today);
+            plain(into_rows(rows))
+        }
         _ => {
             sort_rows(&mut rows);
             plain(into_rows(rows))
         }
     };
     Ok(ViewResult { sections })
-}
-
-/// 已关闭的项目（L2，project-completed-mac-dark.png）：入了日志的任务仍列在项目里，打勾显示。
-/// 打开的项目不列（「显示已记录的项」另做）；回收的、模板子树不列。
-fn logged_children_of_closed(
-    conn: &Connection,
-    project: &str,
-    today: Day,
-) -> Result<Vec<Loaded>, CoreError> {
-    let closed: bool = conn.query_row(
-        "SELECT status != 'open' FROM items WHERE id = ?1",
-        [project],
-        |r| r.get(0),
-    )?;
-    if !closed {
-        return Ok(Vec::new());
-    }
-    let ids: Vec<String> = conn
-        .prepare_cached(
-            "SELECT id FROM items WHERE project_id = ?1 AND logged_at IS NOT NULL
-               AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0",
-        )?
-        .query_map([project], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    load_ids(conn, &ids, today)
 }
 
 /// 计划视图：未来 7 天逐日，之后按月（T06、ui-design §5.14）；只有有任务的日子和月份才有分组（G2）。
@@ -704,9 +734,21 @@ fn grouped(
     conn: &Connection,
     mut rows: Vec<Loaded>,
     view: View,
+    today: Day,
 ) -> Result<Vec<Section>, CoreError> {
     sort_rows(&mut rows);
     let order = group_order(conn)?;
+    // 某天里活动项目（自己不在某天、开始日已到）的组（L3）：排在最后，前面一个 `ActiveProjects` 标记。
+    let active: BTreeSet<String> = rows
+        .iter()
+        .filter(|l| {
+            view == View::Someday
+                && l.parent
+                    .as_ref()
+                    .is_some_and(|p| p.open && !Loaded::dormant(&p.bucket, p.start_date, today))
+        })
+        .filter_map(|l| l.row.project_id.clone())
+        .collect();
     let mut loose = Vec::new();
     let mut groups: HashMap<ListKey, Vec<ItemRow>> = HashMap::new();
     for l in rows {
@@ -732,17 +774,28 @@ fn grouped(
         rows.retain(shown);
     }
     groups.retain(|_, rows| !rows.is_empty());
+    let is_active = |k: &ListKey| matches!(k, ListKey::Project(p) if active.contains(p));
     let mut keys: Vec<ListKey> = groups.keys().cloned().collect();
     keys.sort_by(|a, b| {
         let (ra, rb) = (&order[a].0, &order[b].0);
-        ra.0.cmp(&rb.0)
+        is_active(a)
+            .cmp(&is_active(b))
+            .then(ra.0.cmp(&rb.0))
             .then(ra.1.cmp(&rb.1))
             .then(ra.2.total_cmp(&rb.2))
             .then_with(|| a.cmp(b))
     });
     // 和项目视图一样总有一个普通组（可能为空）：界面在它的末尾新建，绑定层也不必判空。
     let mut sections = plain(loose);
+    let mut marked = false;
     for key in keys {
+        if !marked && is_active(&key) {
+            marked = true;
+            sections.push(Section {
+                kind: SectionKind::ActiveProjects,
+                rows: Vec::new(),
+            });
+        }
         let rows = groups.remove(&key).unwrap_or_default();
         let title = order[&key].1.clone();
         let (kind, id) = match key {
@@ -894,15 +947,13 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         }
     }
     let areas = sidebar_areas(conn)?;
-    let mut projects: Vec<(usize, f64, ProjectRow)> = Vec::new();
+    // (以后的, 领域位置, sort_order, 行)：以后的项目（某天、开始日在以后）不在侧边栏，单独给移动菜单（L3）。
+    let mut projects: Vec<(bool, usize, f64, ProjectRow)> = Vec::new();
     for p in all.iter().filter(|l| l.project) {
         let r = &p.row;
-        // 休眠项目隐藏于侧栏；入了日志、回收的项目也不在（§2.1、§2.2）。已关闭还没入日志的留着（L2）。
-        if r.logged
-            || r.trashed
-            || p.template
-            || Loaded::dormant(bucket_of(&r.when), p.start_date, today)
-        {
+        // 入了日志、回收的项目不在（§2.1、§2.2）；已关闭还没入日志的留着（L2）。
+        // 休眠项目隐藏于侧栏，放进 later_projects（L3）。
+        if r.logged || r.trashed || p.template {
             continue;
         }
         let children = all.iter().filter(|c| {
@@ -921,6 +972,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
             Some(a) => 1 + areas.iter().position(|x| &x.id == a).unwrap_or(areas.len()),
         };
         projects.push((
+            Loaded::dormant(bucket_of(&r.when), p.start_date, today),
             area_rank,
             p.sort_order,
             ProjectRow {
@@ -929,16 +981,20 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
                 area_id: r.area_id.clone(),
                 open,
                 completed,
+                deadline: r.deadline.clone(),
+                someday: r.when == When::Someday,
                 closed: r.status != ItemStatus::Open,
             },
         ));
     }
-    projects.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    projects.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)));
+    let (later, now): (Vec<_>, Vec<_>) = projects.into_iter().partition(|p| p.0);
     Ok(Sidebar {
         counts,
         areas,
-        projects: projects.into_iter().map(|p| p.2).collect(),
+        projects: now.into_iter().map(|p| p.3).collect(),
         today_due,
+        later_projects: later.into_iter().map(|p| p.3).collect(),
     })
 }
 

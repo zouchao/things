@@ -210,8 +210,8 @@
   "jump_start.previous_month": "Previous Month",
   "jump_start.preview": "→ %@  Return to confirm",
   "jump_start.preview.none": "No date recognized",
-  "later.hide": "Hide later items (%d)",
-  "later.show": "Show later items (%d)",
+  "later.hide": "Hide later items",
+  "later.show": "Show %d later items",
   "list.position": "%@, %@ item %d of %d",
   "list.separator": ", ",
   "list.show_more": "Show %d more",
@@ -253,7 +253,6 @@
   "move.placeholder": "Type a list name",
   "move.quick_entry_button": "Move to another list",
   "move.search": "Move",
-  "move.show_more_projects": "Show %d later projects",
   "nav.popover.placeholder": "Go to list",
   "project.menu": "Project actions",
   "project.menu.move": "Move…",
@@ -576,5 +575,13 @@
   "command.area.delete": "Delete Area",
   "command.project.duplicate": "Duplicate Project",
   "title.complete_project": "Complete project",
-  "title.reopen_project": "Mark project as open"
+  "title.reopen_project": "Mark project as open",
+  "list.show_logged_items": "Show logged items",
+  "list.hide_logged_items": "Hide logged items",
+  "list.show_active_projects": "Show items from active projects",
+  "list.hide_active_projects": "Hide items from active projects",
+  "sidebar.deadline_today": "today",
+  "sidebar.deadline_days_left": "%dd left",
+  "sidebar.deadline_days_ago": "%dd ago",
+  "sidebar.deadline_spoken": ", deadline %@"
 }

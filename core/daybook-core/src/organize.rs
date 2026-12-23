@@ -1232,6 +1232,24 @@ pub(crate) fn list_page(
             }
         }
     }
+    // 未关闭的项目页最后的已归档任务（L3）：照样按标签筛选，不算「以后的项」。已关闭的项目里它们已经在行里（L2）。
+    if let PageKey::View(ViewKey::List(ListKey::Project(p))) = &query.key {
+        let logged: Vec<_> = if views::project_closed(conn, p)? {
+            Vec::new()
+        } else {
+            views::logged_in_project(conn, p, today)?
+        }
+        .into_iter()
+        .map(|l| l.row)
+        .filter(|r| selected.is_empty() || all_tags_of(r).any(|t| selected.contains(&t.to_owned())))
+        .collect();
+        if !logged.is_empty() {
+            sections.push(Section {
+                kind: SectionKind::Logged,
+                rows: logged,
+            });
+        }
+    }
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
     sections.retain(|s| !s.rows.is_empty() || !matches!(s.kind, SectionKind::Container { .. }));
     Ok(ListPage {

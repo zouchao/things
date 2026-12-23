@@ -624,8 +624,9 @@ final class ListTitleView: NSView {
     /// progress 只对项目有意义（饼图的份额）；`closed`：项目已完成（L2，蓝色实心勾）。
     /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
     /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样；圆环不能点（L2）。
+    /// `dashed`：打开的是某天的项目（L3）：标题的饼画虚线（完成的勾优先）。
     func update(view: ViewID, title: String, progress: Double?, closed: Bool = false, tags: [String] = [],
-                repeating: Bool = false) {
+                repeating: Bool = false, dashed: Bool = false) {
         // 正在改名时不覆盖输入框里的字。
         if label.currentEditor() == nil { label.stringValue = title }
         label.invalidateIntrinsicContentSize()
@@ -641,6 +642,7 @@ final class ListTitleView: NSView {
         pieButton.isHidden = !isProject || repeating
         pieButton.setAccessibilityLabel(L10n[closed ? "title.reopen_project" : "title.complete_project"])
         pieButton.setAccessibilityValue(closed ? 1 : 0)
+        pie.isDashed = isProject && dashed
         let isArea = if case .area = view { true } else { false }
         label.isEditable = isProject || isArea
         label.isSelectable = isProject || isArea
@@ -768,11 +770,10 @@ final class SlimTitleButton: NSButton {
     override func mouseExited(with event: NSEvent) { isHovered = false }
 }
 
-/// 列表标题下方的一行：标签筛选条、隐藏以后的项、已归档的分组、清空垃圾箱。
+/// 列表标题下方的一行：标签筛选条、已归档的分组、清空垃圾箱（以后的项的开关在列表里，L3）。
 @MainActor
 final class ListHeaderBar: NSView {
     var onFilter: ((String?) -> Void)?
-    var onToggleLater: (() -> Void)?
     var onRestoreHeading: ((String) -> Void)?
     var onEmptyTrash: (() -> Void)?
     private let stack = NSStackView()
@@ -821,7 +822,6 @@ final class ListHeaderBar: NSView {
             stack.addArrangedSubview(tagBar)
             hasTags = true
         }
-        if let later = header.laterToggle { button(later) { [weak self] in self?.onToggleLater?() } }
         for h in header.archivedHeadings {
             button("\(localizer["heading.archived_section"]): \(h.title) ↺") { [weak self] in self?.onRestoreHeading?(h.id) }
         }

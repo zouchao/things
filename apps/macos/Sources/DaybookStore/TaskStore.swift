@@ -61,6 +61,8 @@ public extension TaskStore {
 public protocol ListOrganizing: AnyObject {
     func page(_ view: ViewID, filter: ListFilter) throws -> ListPage
     func hideLater() throws -> Bool
+    /// ⇧⌘E 的全局偏好（项目、领域共用）：列表里「显示 / 隐藏以后的项」那一行直接改它（L3）。
+    func setHideLater(_ hide: Bool) throws
     func tags() throws -> [TagInfo]
     func checklist(of item: TaskID) throws -> [ChecklistItem]
     @discardableResult

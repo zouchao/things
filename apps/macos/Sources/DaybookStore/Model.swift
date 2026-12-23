@@ -288,8 +288,11 @@ public struct TaskSection: Hashable, Sendable {
         case paused
         /// 「所有项目」里一个领域（nil 是不在领域里的）以后的项目，折在「显示另外 N 个以后的项目」后面（K3）。
         case later(area: String?)
-        /// 「所有项目」最后的已归档项目，折在「显示已归档项目」后面（K3）。
+        /// 「所有项目」最后的已归档项目，折在「显示已归档项目」后面（K3）；项目页最后的已归档任务，
+        /// 折在「显示已归档的项」后面（L3，Things 的 Show logged items）。
         case logged
+        /// 某天里活动项目的组前面的标记（L3，Things 的「Hide items from active projects」），没有行。
+        case activeProjects
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -319,6 +322,7 @@ public struct TaskSection: Hashable, Sendable {
         case .paused: "paused"
         case .later(let area): "later:\(area ?? "")"
         case .logged: "logged"
+        case .activeProjects: "active_projects"
         }
     }
 }
@@ -377,15 +381,22 @@ public struct ProjectSummary: Hashable, Sendable {
     public var areaID: String?
     public var openCount: Int
     public var doneCount: Int
+    /// 截止日（L3）：侧边栏右边的「今天」「还剩 4 天」「5/16」（Things 的 sidebar-deadlines-mac.png）。
+    public var deadline: LocalDay?
+    /// 放在某天（L3）：饼画虚线圈（someday-dashed-mac-dark.png）。
+    public var isSomeday: Bool
     /// 项目已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾）。
     public var isClosed: Bool
 
-    public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int, isClosed: Bool = false) {
+    public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int,
+                deadline: LocalDay? = nil, isSomeday: Bool = false, isClosed: Bool = false) {
         self.id = id
         self.title = title
         self.areaID = areaID
         self.openCount = openCount
         self.doneCount = doneCount
+        self.deadline = deadline
+        self.isSomeday = isSomeday
         self.isClosed = isClosed
     }
 }
@@ -411,12 +422,17 @@ public struct SidebarSnapshot: Hashable, Sendable {
     public var areas: [AreaSummary]
     /// 今天里截止日期是今天或已过期的未完成任务数：今天旁边的红色数字（H2，Things）。
     public var todayDue: Int
+    /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3）：侧边栏不显示，移动菜单折在
+    /// 每个领域末尾的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
+    public var laterProjects: [ProjectSummary]
 
-    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0) {
+    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0,
+                laterProjects: [ProjectSummary] = []) {
         self.counts = counts
         self.projects = projects
         self.areas = areas
         self.todayDue = todayDue
+        self.laterProjects = laterProjects
     }
 }
 
