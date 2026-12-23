@@ -161,4 +161,24 @@ final class AppCommandTests: XCTestCase {
         router.performMenuCommand(settings)
         XCTAssertEqual(performed, ["app.settings"])
     }
+
+    /// N1：应用菜单写的是 Errand（中文界面也不翻译），窗口标题同样。
+    func testTheAppMenuAndWindowSayErrand() throws {
+        for language in ["en", "zh-Hans"] {
+            let localizer = Localizer(languages: [language])
+            let menu = CommandMenuBuilder(catalog: .shared, keymap: .standard, localizer: localizer)
+                .buildMainMenu(appName: ErrandApplication.name)
+            let app = try XCTUnwrap(menu.items.first?.submenu)
+            XCTAssertEqual(app.title, "Errand")
+            let titles = app.items.map(\.title)
+            for key in ["menu.app.about", "menu.app.hide", "menu.app.quit"] {
+                XCTAssertTrue(titles.contains("\(localizer[key]) Errand"), "\(language): \(titles)")
+            }
+            XCTAssertFalse(titles.contains { $0.localizedCaseInsensitiveContains("daybook") }, "\(language): \(titles)")
+        }
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+        XCTAssertEqual(main.window?.title, "Errand")
+    }
 }

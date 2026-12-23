@@ -170,7 +170,7 @@
   "disabled.not_in_this_view": "Not available in this list",
   "disabled.nothing_copied": "Copy some items in a list first (⌘C)",
   "disabled.repeat_copy": "This is a copy of a repeating to-do; change its template",
-  "error.already_running": "Another Errand is already using this library.",
+  "error.already_running": "Another copy of Errand is already using this library.",
   "error.conflict": "This item was changed elsewhere. The latest version is now shown.",
   "error.external_add_disabled": "Adding from other apps is turned off. Turn on Allow external add in Settings.",
   "error.invalid_argument": "This action isn't possible here.",

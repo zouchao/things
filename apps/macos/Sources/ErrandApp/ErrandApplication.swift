@@ -90,6 +90,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    /// 应用名（N1：原来叫 Daybook）。菜单里的「关于/隐藏/退出 Errand」、窗口标题都用它；中文界面也不翻译。
+    public static let name = "Errand"
+
     public static func log(_ message: String) {
         FileHandle.standardError.write(Data("errand: \(message)\n".utf8))
     }
@@ -224,7 +227,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
-                .buildMainMenu(appName: "Errand", router: router)
+                .buildMainMenu(appName: Self.name, router: router)
             keyMonitor = router.installKeyMonitor()
         }
 

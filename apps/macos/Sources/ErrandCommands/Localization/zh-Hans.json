@@ -170,7 +170,7 @@
   "disabled.not_in_this_view": "当前列表不可用",
   "disabled.nothing_copied": "先在列表里拷贝几项（⌘C）",
   "disabled.repeat_copy": "这是重复任务的一份副本，请修改它的模板",
-  "error.already_running": "另一个 Errand 正在使用这个资料库。",
+  "error.already_running": "另一个 Errand 副本正在使用这个资料库。",
   "error.conflict": "该项目已在别处修改，现在显示的是最新内容。",
   "error.external_add_disabled": "已关闭从其他应用添加。请在设置中打开「允许外部添加」。",
   "error.invalid_argument": "这里不能执行这个操作。",
