@@ -70,7 +70,7 @@
   拒绝的位置返回空操作且没有高亮、任务放在列表上（不变、从不插入）、没有不属于领域的项目时放在垃圾箱下面、`.gap` 样式；`SidebarReorderWindowTests`：第二个窗口的侧边栏显示新顺序，撤销两边都回来。
   K4 的旧断言「领域行不能拖」改成「领域行带的不是任务 / 项目类型」。
 - `cd core && cargo test --no-fail-fast`：全部通过；`cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`：通过。
-- `scripts/swift-test.sh` 两次：8 个测试包共 940 个测试，0 失败（之后补了一个测试，第三次 941 个也全绿）；ErrandAppTests 里30 个跳过——29 个截图探针（`probe only: set ERRAND_*_SHOTS`）和 `JumpStartScreenshot`
+- `scripts/swift-test.sh` 两次：8 个测试包共 940 个测试，0 失败（之后补了一个测试，第三次 941 个也全绿）；ErrandAppTests 里 30 个跳过——29 个截图探针（`probe only: set ERRAND_*_SHOTS`）和 `JumpStartScreenshot`
   （`set ERRAND_SCREENSHOT_DIR`）。没有因为没有显示器而跳过的测试。
 - `scripts/csharp-binding-smoke.sh`：42 个通过。
 - `scripts/app-smoke.sh`：`app smoke: ok`（写入 / 校验、签名、后台启动、两个库并排、重启后窗口回来；只用临时数据目录，不碰用户数据）。
