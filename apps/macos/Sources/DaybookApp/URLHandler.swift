@@ -10,10 +10,11 @@ import DaybookStore
 @MainActor
 public final class URLHandler {
     private let store: CoreTaskStore
-    private weak var window: MainWindowController?
+    /// 在哪个窗口里显示：应用的活动窗口（M2 多窗口）。
+    private let window: () -> MainWindowController?
     private let report: (Error) -> Void
 
-    public init(store: CoreTaskStore, window: MainWindowController?, report: @escaping (Error) -> Void) {
+    public init(store: CoreTaskStore, window: @escaping () -> MainWindowController?, report: @escaping (Error) -> Void) {
         self.store = store
         self.window = window
         self.report = report
@@ -23,8 +24,8 @@ public final class URLHandler {
         DaybookApplication.log("open url \(url.prefix(200))")
         do {
             switch try store.openURL(url) {
-            case .created(let id), .showItem(let id): window?.reveal(id)
-            case .showView(let view): window?.show(view)
+            case .created(let id), .showItem(let id): window()?.reveal(id)
+            case .showView(let view): window()?.show(view)
             }
         } catch {
             report(error)

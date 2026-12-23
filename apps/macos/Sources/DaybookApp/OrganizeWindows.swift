@@ -269,6 +269,7 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
     private let localizer: Localizer
     private let table = NSTableView()
     private var tags: [TagInfo] = []
+    private var token: UInt64?
     var onError: ((Error) -> Void)?
 
     init(store: CoreTaskStore, localizer: Localizer) {
@@ -299,8 +300,14 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
         stack.orientation = .vertical
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         window.contentView = stack
-        _ = store.subscribe { [weak self] _ in self?.reload() }
+        token = store.subscribe { [weak self] _ in self?.reload() }
         reload()
+    }
+
+    /// 打开它的主窗口关掉时（M2）退订。
+    func detach() {
+        if let token { store.unsubscribe(token) }
+        token = nil
     }
 
     @available(*, unavailable)
@@ -867,6 +874,7 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     var saveDelay: Duration = .milliseconds(400)
     /// 高度变了（打字多了一行、换了项目）：窗口按 fittingHeight 改约束。
     var onHeightChange: (() -> Void)?
+    var onOpenLink: ((URL, NSEvent.ModifierFlags) -> Bool)?
     var onError: ((Error) -> Void)?
     private let store: CoreTaskStore
     private(set) var projectID: String?
@@ -961,9 +969,10 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
         commit()
     }
 
-    /// 点链接：用默认程序打开。
+    /// 点链接：`daybook://` 交给窗口（⌘ 点在新窗口打开，M2），别的用默认程序打开。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         guard let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:)) else { return false }
+        if onOpenLink?(url, NSApp.currentEvent?.modifierFlags ?? []) == true { return true }
         NSWorkspace.shared.open(url)
         return true
     }

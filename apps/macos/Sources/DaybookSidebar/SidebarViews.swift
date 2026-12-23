@@ -16,6 +16,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     private var dropRow: Int?
 
     public var onSelect: ((ViewID) -> Void)?
+    /// ⌘ 点项目、领域（M2，Things）：在新窗口打开，这个窗口的选中不变。
+    public var onOpenInNewWindow: ((ViewID) -> Void)?
     public var onError: ((Error) -> Void)?
     /// 底栏的按钮和菜单：project.create、area.create、app.settings（和菜单、快捷键同一条命令）。
     public var onCommand: ((String) -> Void)?
@@ -226,8 +228,27 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
         guard row >= 0, let item = model.rows[row].item, item.view != selectedView else { return }
-        selectedView = item.view
-        onSelect?(selectedView)
+        open(item.view, modifiers: NSApp.currentEvent?.type == .leftMouseDown ? NSApp.currentEvent?.modifierFlags ?? [] : [])
+    }
+
+    /// 点了一行：⌘ 点项目、领域在新窗口打开（选中退回原来那一行）；否则就在这个窗口切过去。
+    public func open(_ view: ViewID, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command), Self.opensInNewWindow(view), let onOpenInNewWindow {
+            applySelection()
+            onOpenInNewWindow(view)
+            return
+        }
+        guard view != selectedView else { return }
+        selectedView = view
+        applySelection()
+        onSelect?(view)
+    }
+
+    static func opensInNewWindow(_ view: ViewID) -> Bool {
+        switch view {
+        case .project, .area: true
+        default: false
+        }
     }
 
     /// ← / → 在领域上折叠 / 展开。

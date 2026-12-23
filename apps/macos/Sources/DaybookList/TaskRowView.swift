@@ -1302,10 +1302,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         delegate?.card(rowID, didChangeNotes: notesView.string)
     }
 
-    /// 点链接：用默认程序打开网址、发邮件（Things 一样）。
+    /// 点链接：用默认程序打开网址、发邮件（Things 一样）；`daybook://` 先交给窗口（⌘ 点在新窗口打开，M2）。
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
         guard let url else { return false }
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        if (delegate as? TaskListController)?.onOpenLink?(url, flags) == true { return true }
         NSWorkspace.shared.open(url)
         return true
     }

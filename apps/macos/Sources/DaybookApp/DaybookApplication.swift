@@ -9,6 +9,10 @@
 // C5 常驻（requirements §2.3a）：关掉主窗口只是隐藏它，控制器、数据源、DayClock、提醒、CLI socket 和全局
 // 快捷键都留着；Dock 图标、菜单栏图标、第二个实例、`daybook show` 都把它重新显示出来。⌘Q 才退出，
 // 退出时先停提醒和入口，最后关库。
+//
+// M2 多窗口（Things 的 New Window）：⌃⌘N、窗口右上角的按钮和各处「在新窗口打开」再开完整的主窗口，
+// 共用一个数据源（各自订阅变更）。按键、菜单命令、链接、提醒点击交给活动窗口：最近成为 key 的那个，
+// 它关了就是别的还开着的窗口，最后是第一个窗口。第一个窗口照旧关了只隐藏；多开的窗口关了就释放。
 
 import AppKit
 import DaybookCommands
@@ -41,7 +45,12 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
     public let localizer: Localizer
     public var services: AppServices
     public private(set) var store: CoreTaskStore?
+    /// 第一个窗口：只有它记忆窗口尺寸，关了只隐藏，Dock 图标重新打开它。
     public private(set) var main: MainWindowController?
+    /// 全部主窗口，第一个窗口在最前；多开的窗口关了就从这里拿掉。
+    public private(set) var windows: [MainWindowController] = []
+    /// 最近成为 key 的主窗口（快速查找、日期面板是子窗口，它们是 key 时命令仍归这个窗口）。
+    private weak var lastKey: MainWindowController?
     public private(set) var router: CommandRouter?
     private var keyMonitor: Any?
     private var dayClock: DayClockDriver?
@@ -163,7 +172,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let url = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
-        if let urls { urls.open(url) } else { pendingURLs.append(url) }
+        openURL(url)
     }
 
     func launch() throws {
@@ -192,23 +201,26 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
                                         defaults: services.defaults,
                                         frameAutosaveName: remembersWindowState ? "DaybookMain" : nil)
         self.main = main
-        main.onSettings = { [weak self] in self?.showSettings() }
-        main.onShortcutHelp = { [weak self] in self?.showHelp() }
+        windows = [main]
+        lastKey = main
 
+        // 路由器按活动窗口的焦点上下文分派，交给活动窗口执行。
         let router = CommandRouter(
             dispatcher: dispatcher,
-            context: { [weak main] in main?.focusContext ?? FocusContext(view: .today, listFocused: false) },
-            perform: { [weak main] id in main?.handler.perform(id) },
-            typeTravel: { [weak main] text in main?.openQuickFind(typing: text) })
+            context: { [weak self] in self?.activeWindow?.focusContext ?? FocusContext(view: .today, listFocused: false) },
+            perform: { [weak self] id in self?.activeWindow?.handler.perform(id) },
+            typeTravel: { [weak self] text in self?.activeWindow?.openQuickFind(typing: text) })
         // ⌃ + 标签快捷键开关选中项的标签，⌃⌥ + 快捷键按标签筛选（ui-design §7 标签分组）。
-        router.unclaimed = { [weak main] press in
-            guard let main, case .character(let key) = press.key else { return false }
+        router.unclaimed = { [weak self] press in
+            guard let main = self?.activeWindow, case .character(let key) = press.key else { return false }
             return press.modifiers.contains(.option) ? main.handler.filterTag(shortcut: key) : main.handler.toggleTag(shortcut: key)
         }
-        // 路由器按主窗口的焦点上下文分派，只管主窗口的按键；快速添加面板、设置、帮助窗口各自处理。
-        router.routesWindow = { [weak main] window in window == nil || window === main?.window }
-        // 备注有焦点时 Markdown 键归备注（J2）：只看主窗口的第一响应者。
-        router.responder = { [weak main] in main?.window?.firstResponder }
+        // 路由器只管主窗口的按键；快速添加面板、设置、帮助窗口各自处理。
+        router.routesWindow = { [weak self] window in
+            window == nil || (self?.windows.contains { $0.window === window } ?? false)
+        }
+        // 备注有焦点时 Markdown 键归备注（J2）：只看活动窗口的第一响应者。
+        router.responder = { [weak self] in self?.activeWindow?.window?.firstResponder }
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
@@ -220,26 +232,77 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         dayClock = clock
         clock.start()
 
-        startEntryPoints(store: store, main: main)
-        startReminders(store: store, main: main)
+        startEntryPoints(store: store)
+        startReminders(store: store)
         startStatusItem(store: store)
+        wire(main)
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
         main.window?.orderFront(nil)
     }
 
+    // MARK: 多窗口（M2）
+
+    /// 按键、菜单命令、链接和提醒交给它：最近成为 key 的主窗口；它关了（或隐藏了）就是别的还开着的窗口，
+    /// 最后是第一个窗口。
+    public var activeWindow: MainWindowController? {
+        let open = windows.filter { $0.window?.isVisible == true }
+        if let lastKey, open.contains(where: { $0 === lastKey }) { return lastKey }
+        return open.last ?? main
+    }
+
+    /// 再开一个完整的主窗口显示 `view`：从活动窗口错开一点（Things 一样），不记忆尺寸（只有第一个窗口记）。
+    @discardableResult
+    public func newWindow(showing view: ViewID) -> MainWindowController? {
+        guard let store, let dispatcher = router?.dispatcher else { return nil }
+        let from = activeWindow?.window
+        let controller = MainWindowController(store: store, localizer: localizer, dispatcher: dispatcher,
+                                              defaults: services.defaults, frameAutosaveName: nil, releasesOnClose: true)
+        windows.append(controller)
+        wire(controller)
+        if let from, let window = controller.window {
+            window.setFrame(Self.cascaded(from: from.frame, on: from.screen ?? window.screen), display: false)
+        }
+        controller.show(view)
+        lastKey = controller
+        controller.window?.makeKeyAndOrderFront(nil)
+        return controller
+    }
+
+    /// 往右下错开 22pt；出了屏幕就回到屏幕左上角。
+    static func cascaded(from frame: NSRect, on screen: NSScreen?) -> NSRect {
+        var next = frame.offsetBy(dx: 22, dy: -22)
+        if let visible = screen?.visibleFrame, !visible.contains(next) {
+            next.origin = NSPoint(x: visible.minX, y: visible.maxY - next.height)
+        }
+        return next
+    }
+
+    /// 每个主窗口都要的接线：设置、帮助、快速添加、提醒，新窗口和窗口的开关。
+    private func wire(_ window: MainWindowController) {
+        window.onSettings = { [weak self] in self?.showSettings() }
+        window.onShortcutHelp = { [weak self] in self?.showHelp() }
+        window.handler.showQuickAdd = { [weak quickAdd] in quickAdd?.show() }
+        window.handler.showAutofill = { [weak quickAdd] in quickAdd?.showAutofill() }
+        window.reminders = reminders
+        window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
+        if let status = reminders?.status { window.showReminderStatus(status) }
+        window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
+        window.onBecomeKey = { [weak self] window in self?.lastKey = window }
+        window.onClose = { [weak self] window in self?.windows.removeAll { $0 === window } }
+    }
+
     /// 快速添加面板与全局快捷键、`daybook://`、CLI socket（C2）。
-    private func startEntryPoints(store: CoreTaskStore, main: MainWindowController) {
+    private func startEntryPoints(store: CoreTaskStore) {
         let quickAdd = QuickAddCoordinator(store: store, localizer: localizer, defaults: services.defaults,
                                            registrar: services.hotKeys)
         quickAdd.start()
         self.quickAdd = quickAdd
-        main.handler.showQuickAdd = { [weak quickAdd] in quickAdd?.show() }
-        main.handler.showAutofill = { [weak quickAdd] in quickAdd?.showAutofill() }
         Self.log("quick add hotkey \(quickAdd.binding.combo?.display ?? "not set"), "
             + "autofill \(quickAdd.autofillBinding.combo?.display ?? "not set")")
 
-        let urls = URLHandler(store: store, window: main, report: { [weak main] in main?.report($0) })
+        let urls = URLHandler(store: store, window: { [weak self] in self?.activeWindow },
+                              report: { [weak self] in self?.activeWindow?.report($0) })
         self.urls = urls
         for url in pendingURLs { urls.open(url) }
         pendingURLs = []
@@ -260,28 +323,31 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
         case .created: return
         case .showItem(let id):
             showMainWindow()
-            main?.reveal(id)
+            activeWindow?.reveal(id)
         case .showView(let view):
             showMainWindow()
-            main?.show(view)
+            activeWindow?.show(view)
         }
     }
 
+    /// 系统交来的 `daybook://` 链接（kAEGetURL）：在活动窗口里打开。
+    public func openURL(_ url: String) {
+        if let urls { urls.open(url) } else { pendingURLs.append(url) }
+    }
+
     /// 提醒对账（C4）：启动后第一次对账不请求权限；点击通知定位到任务。
-    private func startReminders(store: CoreTaskStore, main: MainWindowController) {
+    private func startReminders(store: CoreTaskStore) {
         guard let reminders else { return }
         reminders.reveal = { [weak self] id in
             self?.showMainWindow()
-            self?.main?.reveal(id)
+            self?.activeWindow?.reveal(id)
         }
-        reminders.report = { [weak main] in main?.report($0) }
+        reminders.report = { [weak self] in self?.activeWindow?.report($0) }
         reminders.onStatus = { [weak self] status in
-            self?.main?.showReminderStatus(status)
+            self?.windows.forEach { $0.showReminderStatus(status) }
             self?.settings?.showReminderStatus(status)
             self?.statusMenu?.showReminderStatus(status)
         }
-        main.reminders = reminders
-        main.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         reminders.start(store: store)
     }
 
@@ -316,15 +382,15 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
 
     // MARK: 窗口：关掉不退出，重新打开是同一个
 
-    /// 显示主窗口并激活应用（Dock 图标、菜单栏、第二个实例、通知点击）。
+    /// 显示活动窗口（都关了就是第一个窗口）并激活应用（Dock 图标、菜单栏、第二个实例、通知点击）。
     public func showMainWindow() {
-        guard let window = main?.window else { return }
+        guard let window = activeWindow?.window else { return }
         window.makeKeyAndOrderFront(nil)
         services.activate()
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if main?.window?.isVisible != true { showMainWindow() }
+        if !windows.contains(where: { $0.window?.isVisible == true }) { showMainWindow() }
         return true
     }
 
@@ -336,7 +402,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
 
     /// 首次启用：用户切到 Daybook 时提示录制全局快捷键，可跳过（ui-design §7）。启动时不弹，免得抢前台。
     public func applicationDidBecomeActive(_ notification: Notification) {
-        guard let quickAdd, quickAdd.binding.shouldOfferFirstRecording, let window = main?.window, window.isVisible else { return }
+        guard let quickAdd, quickAdd.binding.shouldOfferFirstRecording, let window = activeWindow?.window, window.isVisible else { return }
         let alert = NSAlert()
         alert.messageText = localizer["command.quick_add.show"]
         alert.informativeText = localizer["settings.hotkey.first_run"]
@@ -368,7 +434,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
                     + (report.snapshotError.map { " snapshot_error=\($0)" } ?? ""))
             }
             if let error = report.snapshotError {
-                main?.report(StoreError(code: error, message: "daily snapshot failed", retryable: true))
+                activeWindow?.report(StoreError(code: error, message: "daily snapshot failed", retryable: true))
             }
         } catch {
             Self.log("day clock \(event.rawValue) failed: \(error)")
@@ -381,7 +447,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference)
-            settings.onError = { [weak self] in self?.main?.report($0) }
+            settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             self.settings = settings
         }
@@ -412,7 +478,7 @@ public final class DaybookApplication: NSObject, NSApplicationDelegate {
             work()
             shutdownSteps.append(name)
         }
-        if let main { step("draft") { main.list.commitDraft() } }
+        if !windows.isEmpty { step("draft") { windows.forEach { $0.list.commitDraft() } } }
         if let dayClock { step("day_clock") { dayClock.stop() } }
         if let reminders { step("reminders") { reminders.stop() } }
         if let quickAdd { step("hotkeys") { quickAdd.stop() } }

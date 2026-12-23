@@ -182,6 +182,9 @@ public final class CoreTaskStore: TaskStore {
         return token
     }
 
+    /// 订阅者个数：关掉多开的窗口后它要退订（M2 的测试）。
+    public var listenerCount: Int { listeners.count }
+
     @discardableResult
     public func unsubscribe(_ token: UInt64) -> Bool {
         let count = listeners.count

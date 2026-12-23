@@ -11,7 +11,7 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     AnchoredPanelContent {
     public let controller: QuickFindController
     private let localizer: Localizer
-    private let field = NSTextField()
+    private let field = QuickFindField()
     private let table = NSTableView()
     private var refresh: Timer?
     /// 关闭时（Esc、跳转、点到外面）通知窗口。
@@ -26,7 +26,16 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// ⌘Return：在新窗口打开选中的结果（M2，Things）。组字时交给输入法。
+    func commandReturn() -> Bool {
+        let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+        guard controller.returnPressed(composing: composing, inNewWindow: true) else { return false }
+        onClose?()
+        return true
+    }
+
     public override func loadView() {
+        field.onCommandReturn = { [weak self] in self?.commandReturn() ?? false }
         field.placeholderString = localizer["quickfind.placeholder"]
         field.delegate = self
         field.focusRingType = .none
@@ -134,7 +143,8 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     @objc private func clicked() {
         guard rows.indices.contains(table.clickedRow), case .item(let i, _) = rows[table.clickedRow] else { return }
         controller.moveSelection(by: i - controller.model.selectedIndex)
-        if controller.returnPressed(composing: false) { onClose?() }
+        let newWindow = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+        if controller.returnPressed(composing: false, inNewWindow: newWindow) { onClose?() }
     }
 
     // MARK: 表格
@@ -182,4 +192,18 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     }
 
     var tableForTesting: NSTableView { table }
+}
+
+/// 查找框：⌘Return 不是换行，字段编辑器收不到，在按键等价的阶段截住它。
+final class QuickFindField: NSTextField {
+    var onCommandReturn: (() -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           currentEditor() != nil, onCommandReturn?() == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }

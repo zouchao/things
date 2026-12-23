@@ -70,7 +70,7 @@ final class EntryWiringTests: XCTestCase {
         let p = try store.createProject("P")
         let a = try store.create(title: "A", notes: "", in: .project(p), after: nil)
         var reported: [String] = []
-        let urls = URLHandler(store: store, window: main, report: { reported.append(($0 as? StoreError)?.code ?? "?") })
+        let urls = URLHandler(store: store, window: { main }, report: { reported.append(($0 as? StoreError)?.code ?? "?") })
 
         urls.open("daybook://show?id=\(a)")
         XCTAssertEqual(main.list.currentView, .project(p))
