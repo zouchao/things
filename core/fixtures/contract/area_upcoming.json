@@ -1,0 +1,35 @@
+{
+  "name": "area_upcoming",
+  "description": "N8 领域页照 Things（用户的截图：领域里现在的项，下面带计划图标的「Upcoming」标题和开始日在以后的项）：领域视图先是普通组（现在的项，总在），然后 `upcoming` 组（开始日在以后的任务和项目，按开始日），最后 `someday` 组（某天的）；空的组不出现。完成后（次日入日志）回到普通组。项目页不这样分。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "Review" }, "save_created_as": "a" },
+    { "do": { "command": "project.create", "title": "weekly", "area": "$a" }, "save_created_as": "weekly" },
+    { "do": { "command": "project.create", "title": "monthly", "area": "$a" }, "save_created_as": "monthly" },
+    { "do": { "command": "todo.create", "title": "复盘", "target": "area:$a" }, "save_created_as": "soon" },
+    { "do": { "command": "todo.create", "title": "年度回顾", "target": "area:$a" }, "save_created_as": "idea" },
+    { "view": "area:$a", "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$weekly" }, { "id": "$monthly" }, { "id": "$soon" }, { "id": "$idea" }] }] },
+    { "do": { "command": "when.today", "ids": ["$weekly"] } },
+    { "do": { "command": "when.set", "ids": ["$monthly"], "date": "2027-03-18" } },
+    { "do": { "command": "when.set", "ids": ["$soon"], "date": "2026-12-25" } },
+    { "do": { "command": "when.someday", "ids": ["$idea"] } },
+    {
+      "view": "area:$a",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$weekly" }] },
+        { "kind": "upcoming", "rows": [{ "id": "$soon", "start_date": "2026-12-25" }, { "id": "$monthly", "start_date": "2027-03-18" }] },
+        { "kind": "someday", "rows": [{ "id": "$idea" }] }
+      ]
+    },
+    { "list_page": { "key": "area:$a" }, "expect_titles": ["weekly", "复盘", "monthly", "年度回顾"] },
+    { "do": { "command": "todo.complete", "ids": ["$soon"] } },
+    { "do": { "command": "when.anytime", "ids": ["$idea"] } },
+    {
+      "view": "area:$a",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$weekly" }, { "id": "$soon", "status": "completed" }, { "id": "$idea" }] },
+        { "kind": "upcoming", "rows": [{ "id": "$monthly" }] }
+      ]
+    }
+  ]
+}

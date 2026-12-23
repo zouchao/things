@@ -477,13 +477,42 @@ fn sort_rows(rows: &mut [Loaded]) {
 /// 项目、领域里以后的项（某天、开始日在以后）排在现在的项后面（L3，文章 4001304：「inactive to-dos take a
 /// back seat beneath their active counterparts」）：先开始日在以后的（按开始日），最后某天的；各自保持原顺序。
 fn later_last(rows: &mut [Loaded], today: Day) {
-    let rank = |l: &Loaded| match (&l.row.when, l.start_date) {
+    rows.sort_by_key(|l| later_rank(l, today));
+}
+
+/// 0 现在的项（含已关闭的），1 开始日在以后的（带开始日），2 某天的。
+fn later_rank(l: &Loaded, today: Day) -> (u8, Option<Day>) {
+    match (&l.row.when, l.start_date) {
         _ if l.row.status != ItemStatus::Open => (0, None),
         (When::Someday, _) => (2, None),
         (When::On { .. }, Some(d)) if d > today => (1, Some(d)),
         _ => (0, None),
-    };
-    rows.sort_by_key(rank);
+    }
+}
+
+/// 领域页（N8，用户的 Things 截图）：现在的项在前（普通组，总在），开始日在以后的在「Upcoming」组（按开始日，
+/// 同一天按领域里的顺序），某天的在最后的「Someday」组；没有行的组不要。项目页不这样分（Things 的以后的项
+/// 留在各自的分组标题下面，3.15「moving a scheduled to-do to a different heading」）。
+fn area_sections(mut rows: Vec<Loaded>, today: Day) -> Vec<Section> {
+    later_last(&mut rows, today);
+    let (mut now, mut upcoming, mut someday) = (Vec::new(), Vec::new(), Vec::new());
+    for l in rows {
+        match later_rank(&l, today).0 {
+            0 => now.push(l.row),
+            1 => upcoming.push(l.row),
+            _ => someday.push(l.row),
+        }
+    }
+    let mut sections = plain(now);
+    for (kind, rows) in [
+        (SectionKind::Upcoming, upcoming),
+        (SectionKind::Someday, someday),
+    ] {
+        if !rows.is_empty() {
+            sections.push(Section { kind, rows });
+        }
+    }
+    sections
 }
 
 /// 项目里入了日志的任务（L2、L3），最近关闭的在前；回收的、模板子树不算。只有一处规则，两种显示：
@@ -645,8 +674,7 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
         }
         ViewKey::List(ListKey::Area(_)) => {
             sort_rows(&mut rows);
-            later_last(&mut rows, today);
-            plain(into_rows(rows))
+            area_sections(rows, today)
         }
         _ => {
             sort_rows(&mut rows);
