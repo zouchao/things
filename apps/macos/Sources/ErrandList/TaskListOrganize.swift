@@ -218,6 +218,32 @@ extension TaskListController {
         return cell
     }
 
+    // MARK: 别的窗口拖来的任务（N3）
+
+    /// 拖放板里不在这个列表里的任务（别的窗口拖来的）。
+    private func foreignIDs(_ info: NSDraggingInfo) -> [TaskID] {
+        let known = Set(modelForTesting.taskRows.map(\.id))
+        return (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
+            .filter { !known.contains($0) }
+    }
+
+    /// 别的窗口拖来的都是还在的任务、不是项目（项目只能拖到侧边栏的领域上，K4），这个列表才接。
+    func acceptsForeign(_ info: NSDraggingInfo) -> Bool {
+        let foreign = foreignIDs(info)
+        guard !foreign.isEmpty else { return true }
+        guard let store = store as? TaskReading else { return false }
+        return foreign.allSatisfy { id in (try? store.task(id)).map { !$0.isProject } ?? false }
+    }
+
+    /// 别的窗口拖来的、不在这个列表里的任务的当前值和它们在这个列表里的行。
+    func foreignRows(_ ids: [TaskID]) -> [TaskListModel.Row] {
+        guard let store, let reader = store as? TaskReading, let currentView else { return [] }
+        let known = Set(modelForTesting.taskRows.map(\.id))
+        let foreign = ids.filter { !known.contains($0) }.compactMap { try? reader.task($0) }
+        for task in foreign { tasks[task.id] = task }
+        return foreign.map { TaskListModel.Row($0, view: currentView, today: store.today) }
+    }
+
     // MARK: 清单
 
     /// 展开的卡片里的清单项。总是属于当前展开的那一行（审查发现过：收起后新建，新卡片沿用了上一张卡片的清单）。

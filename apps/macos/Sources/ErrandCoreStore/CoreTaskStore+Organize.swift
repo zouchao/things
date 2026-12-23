@@ -211,3 +211,5 @@ extension CoreTaskStore: TargetMoving {
         return moved
     }
 }
+
+extension CoreTaskStore: TaskReading {}

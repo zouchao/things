@@ -119,3 +119,5 @@ extension RecordingTaskStore: TargetMoving {
     @discardableResult
     public func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String? { try base.move(ids, toTarget: target) }
 }
+
+extension RecordingTaskStore: TaskReading {}
