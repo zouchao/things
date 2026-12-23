@@ -297,6 +297,7 @@ dependencies = [
  "errand-cli",
  "errand-core",
  "libc",
+ "rusqlite",
  "tempfile",
  "thiserror",
  "uniffi",

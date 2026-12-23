@@ -1,6 +1,7 @@
 // CoreTaskStore 在 TaskStore 契约之外提供的入口：撤销、垃圾箱恢复、日期冲突、DayClock、快照与恢复、
 // 回调线程。
 
+import SQLite3
 import XCTest
 import ErrandStore
 @testable import ErrandCoreStore
@@ -104,5 +105,31 @@ final class CoreTaskStoreTests: XCTestCase {
 
         let reopened = try CoreTaskStore.open(at: path, today: d)
         XCTAssertEqual(try reopened.query(.inbox).rows.map(\.title), ["留着"])
+    }
+
+    /// N10：正式版之前的旧库（迁移记录对不上）移到旁边，原位置是新库；`setAsideLibrary` 报告新路径。
+    func testIncompatibleLibraryIsSetAsideAndAFreshOneOpens() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("errand-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let path = dir.appendingPathComponent("errand.sqlite")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &db), SQLITE_OK)
+        let sql = """
+            CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL);
+            INSERT INTO schema_migrations VALUES (1, 'a3_baseline', 0), (2, 'full_data_model', 0);
+            CREATE TABLE items (id TEXT PRIMARY KEY, title TEXT NOT NULL);
+            INSERT INTO items VALUES ('old', '旧任务');
+            """
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+
+        let store = try CoreTaskStore.open(at: path, today: d)
+        let aside = try XCTUnwrap(store.setAsideLibrary)
+        XCTAssertTrue(aside.lastPathComponent.hasPrefix("errand.incompatible-"), aside.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: aside.path))
+        XCTAssertEqual(try store.query(.inbox).rows.count, 0)
+        _ = try store.create(title: "新库", notes: "", in: .inbox, after: nil)
+        XCTAssertNil(try CoreTaskStore.open(at: path, today: d).setAsideLibrary)
     }
 }

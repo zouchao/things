@@ -1117,6 +1117,16 @@ impl ErrandCore {
         token
     }
 
+    /// 打开时原来的库因结构和这个版本不兼容（正式版之前的旧库）被移到了哪里；没有移就是空。
+    /// 原位置已经是一个新的空库，旧文件不删。界面层据此记日志。
+    pub fn set_aside_library(&self) -> Option<String> {
+        self.core
+            .lock()
+            .expect("core lock")
+            .set_aside_library()
+            .map(|p| p.display().to_string())
+    }
+
     /// 取消订阅。令牌不存在（已取消过）时返回 false，不报错。
     pub fn unsubscribe(&self, token: u64) -> bool {
         let mut listeners = self.listeners.lock().expect("listeners lock");

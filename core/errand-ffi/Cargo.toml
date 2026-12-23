@@ -17,6 +17,7 @@ thiserror = "2"
 uniffi = { version = "=0.31.1", features = ["cli"] }
 
 [dev-dependencies]
+rusqlite = { version = "0.38", features = ["bundled"] }
 tempfile = "3"
 
 [[bin]]

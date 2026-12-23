@@ -199,6 +199,10 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         let store = try CoreTaskStore.open(at: paths.library)
         self.store = store
         Self.log("opened \(paths.library.path) today=\(store.today)")
+        if let aside = store.setAsideLibrary {
+            // 正式版之前改了库结构（N10）：旧库打不开就清空，旧文件留在旁边。
+            Self.log("the old library is not compatible with this version; moved it to \(aside.path) and started a new one")
+        }
         if smoke {
             try SmokeRun(store: store).run()
             services.terminate()
