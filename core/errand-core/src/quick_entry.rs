@@ -33,7 +33,7 @@ pub struct EntryInput {
 }
 
 /// `errand://` 的结果。`show` 只读，由界面层负责定位。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum UrlOutcome {
     Created {
         id: String,
@@ -47,6 +47,10 @@ pub enum UrlOutcome {
     /// 改了一个已有的对象（L2：领域改名、删除领域），`id` 是它的 ID。
     Changed {
         id: String,
+    },
+    /// `errand://windows`（N2，`errand windows`）：上次存下的窗口布局，只读。
+    Windows {
+        layout: Vec<crate::WindowState>,
     },
 }
 
@@ -64,6 +68,8 @@ pub(crate) enum UrlRequest {
     DeleteArea {
         area: String,
     },
+    /// `windows`（N2）：读窗口布局。
+    Windows,
 }
 
 /// 命令在 ops 的事务里执行时需要的写入口。
@@ -349,9 +355,10 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
         "show" => &["id", "view"],
         "rename-area" => &["area", "title"],
         "delete-area" => &["area"],
+        "windows" => &[],
         other => {
             return Err(invalid(format!(
-                "unknown action `{other}`; use add, show, rename-area or delete-area"
+                "unknown action `{other}`; use add, show, rename-area, delete-area or windows"
             )))
         }
     };
@@ -370,6 +377,9 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             (None, Some(view)) => Ok(UrlRequest::ShowView(view)),
             _ => Err(invalid("show needs exactly one of id or view")),
         };
+    }
+    if action == "windows" {
+        return Ok(UrlRequest::Windows);
     }
     if action != "add" {
         let area = get("area")

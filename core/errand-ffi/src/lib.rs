@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use errand_core::WindowState;
 use errand_core::{
     commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
     DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget,
@@ -1306,6 +1307,23 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").group_today()?)
     }
 
+    /// 存窗口布局（N2）：整体替换，`windows` 从后到前、key 窗口在最后。本机的界面状态：
+    /// 不进撤销栈、不发变更通知、不进搜索，将来也不同步。
+    pub fn save_window_layout(&self, windows: Vec<FfiWindowState>) -> Result<(), FfiError> {
+        let windows: Vec<WindowState> = windows.into_iter().map(Into::into).collect();
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .save_window_layout(&windows)?)
+    }
+
+    /// 上次存下的窗口布局，顺序同上；列表已经不在的窗口换成 `today`。新库是空的。
+    pub fn window_layout(&self) -> Result<Vec<FfiWindowState>, FfiError> {
+        let windows = self.core.lock().expect("core lock").window_layout()?;
+        Ok(windows.into_iter().map(Into::into).collect())
+    }
+
     pub fn history(&self) -> FfiHistory {
         self.core.lock().expect("core lock").history().into()
     }
@@ -1949,8 +1967,59 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
     };
     match errand_cli::client::send(Path::new(&socket), &url) {
         Ok(errand_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
+        Ok(errand_cli::Reply::Windows { .. }) => Ok(FfiUrlOutcome {
+            kind: "windows".into(),
+            id: None,
+            view: None,
+        }),
         Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
         Err(e) => Err(failed("not_running", e.to_string())),
+    }
+}
+
+/// 一个主窗口的布局（N2），字段同核心的 `WindowState`。坐标是 AppKit 的屏幕坐标（左下角原点，pt）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiWindowState {
+    /// 视图键，同 `errand://show?view=`：`today`、`project:<id>`、`tag:<id>`、`all_projects` 等。
+    pub view: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// 屏幕标识（macOS 的 `NSScreenNumber`）。
+    pub screen: Option<String>,
+    /// Slim Mode：侧边栏收起。
+    pub sidebar_hidden: bool,
+    pub sidebar_width: f64,
+}
+
+impl From<FfiWindowState> for WindowState {
+    fn from(w: FfiWindowState) -> Self {
+        WindowState {
+            view: w.view,
+            x: w.x,
+            y: w.y,
+            width: w.width,
+            height: w.height,
+            screen: w.screen,
+            sidebar_hidden: w.sidebar_hidden,
+            sidebar_width: w.sidebar_width,
+        }
+    }
+}
+
+impl From<WindowState> for FfiWindowState {
+    fn from(w: WindowState) -> Self {
+        FfiWindowState {
+            view: w.view,
+            x: w.x,
+            y: w.y,
+            width: w.width,
+            height: w.height,
+            screen: w.screen,
+            sidebar_hidden: w.sidebar_hidden,
+            sidebar_width: w.sidebar_width,
+        }
     }
 }
 
@@ -1969,6 +2038,8 @@ impl From<UrlOutcome> for FfiUrlOutcome {
             UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
             UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
             UrlOutcome::Changed { id } => ("changed", Some(id), None),
+            // 布局本身经 `window_layout` 读；链接只说「这是布局」。
+            UrlOutcome::Windows { .. } => ("windows", None, None),
         };
         FfiUrlOutcome {
             kind: kind.into(),

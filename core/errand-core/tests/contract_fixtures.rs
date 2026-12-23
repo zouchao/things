@@ -27,6 +27,9 @@
 //!   `remove` 是键列表，其余是数量或时刻；`beyond_capacity_at_least` 是下限。
 //!   `save_added_keys_as` 把新增的键依次存成别名。
 //!
+//! - `save_window_layout`（N2）：窗口布局，数组里每个窗口有 `view`、`x`、`y`、`width`、`height`、
+//!   `screen`（可为 null）、`sidebar_hidden`、`sidebar_width`；整体替换。通常带 `expect_no_change`。
+//! - `window_layout`（N2）：读布局，`expect_windows` 个数相同，逐个只比较列出的字段（数字按数值比）。
 //! - `set_group_today`（K4）：「在今天列表中分组」开或关。
 //! - `sidebar_area`（K4）：侧边栏里这个领域的 `tag_ids`，和 `expect_tag_ids` 比较。
 //! - `list_page`（K4）：`key`（视图键或 `tag:<id>`）、可选 `tag`（筛选）；`expect_titles` 按显示顺序比较行标题，
@@ -185,6 +188,41 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 .and_then(Value::as_u64)
                 .map_or(usize::MAX, |n| n as usize);
             hand_to_system(&mut system, &plan, accept);
+        } else if let Some(windows) = step.get("save_window_layout") {
+            let layout = windows
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| window_of(&resolve_value(w, &aliases)))
+                .collect::<Vec<_>>();
+            core.save_window_layout(&layout)
+                .map_err(|e| at(e.to_string()))?;
+        } else if step.get("window_layout").is_some() {
+            let got = core.window_layout().map_err(|e| at(e.to_string()))?;
+            let want = step["expect_windows"].as_array().unwrap();
+            if got.len() != want.len() {
+                return Err(at(format!(
+                    "{} windows, expected {}",
+                    got.len(),
+                    want.len()
+                )));
+            }
+            for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                let g = window_json(g);
+                for (field, value) in w.as_object().unwrap() {
+                    let value = resolve_value(value, &aliases);
+                    let same = match (&g[field], &value) {
+                        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+                        (a, b) => a == b,
+                    };
+                    if !same {
+                        return Err(at(format!(
+                            "window {i} {field} = {}, expected {value}",
+                            g[field]
+                        )));
+                    }
+                }
+            }
         } else if let Some(on) = step.get("set_group_today") {
             core.set_group_today(on.as_bool().unwrap())
                 .map_err(|e| at(e.to_string()))?;
@@ -1006,4 +1044,25 @@ fn check_candidates(step: &Value, list: &[DateCandidate]) -> Result<(), String> 
         }
     }
     Ok(())
+}
+
+fn window_of(w: &Value) -> errand_core::WindowState {
+    let f = |k: &str| w[k].as_f64().unwrap_or_else(|| panic!("window {k}"));
+    errand_core::WindowState {
+        view: str_of(&w["view"]).to_owned(),
+        x: f("x"),
+        y: f("y"),
+        width: f("width"),
+        height: f("height"),
+        screen: w["screen"].as_str().map(str::to_owned),
+        sidebar_hidden: w["sidebar_hidden"].as_bool().unwrap(),
+        sidebar_width: f("sidebar_width"),
+    }
+}
+
+fn window_json(w: &errand_core::WindowState) -> Value {
+    serde_json::json!({
+        "view": w.view, "x": w.x, "y": w.y, "width": w.width, "height": w.height,
+        "screen": w.screen, "sidebar_hidden": w.sidebar_hidden, "sidebar_width": w.sidebar_width,
+    })
 }

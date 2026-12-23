@@ -1,0 +1,56 @@
+{
+  "name": "window_layout",
+  "description": "N2 窗口布局（design.md §4.10）：存下每个主窗口的列表、位置、大小、屏幕和侧边栏，按叠放顺序（key 窗口最后）原样读回；再存是整体替换。存布局不进撤销栈、不发变更通知。列表不在了（项目进垃圾箱、领域删除）的窗口读回来是今天，别的字段不变。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "window_layout": true, "expect_windows": [] },
+    {
+      "do": { "command": "project.create", "title": "装修" },
+      "save_created_as": "p"
+    },
+    {
+      "do": { "command": "area.create", "title": "家" },
+      "save_created_as": "a"
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "area.create", "redo_label": null } },
+    {
+      "save_window_layout": [
+        { "view": "inbox", "x": 0, "y": 0, "width": 960, "height": 640, "screen": "1", "sidebar_hidden": false, "sidebar_width": 220 },
+        { "view": "project:$p", "x": 22, "y": -22, "width": 700, "height": 500, "screen": null, "sidebar_hidden": true, "sidebar_width": 200 },
+        { "view": "area:$a", "x": 44, "y": -44, "width": 800, "height": 600, "screen": "2", "sidebar_hidden": false, "sidebar_width": 260.5 },
+        { "view": "all_projects", "x": 66, "y": -66, "width": 800, "height": 600, "screen": "2", "sidebar_hidden": false, "sidebar_width": 240 }
+      ],
+      "expect_no_change": true
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "area.create", "redo_label": null } },
+    {
+      "window_layout": true,
+      "expect_windows": [
+        { "view": "inbox", "x": 0, "y": 0, "width": 960, "height": 640, "screen": "1", "sidebar_hidden": false, "sidebar_width": 220 },
+        { "view": "project:$p", "x": 22, "y": -22, "width": 700, "height": 500, "screen": null, "sidebar_hidden": true, "sidebar_width": 200 },
+        { "view": "area:$a", "sidebar_width": 260.5 },
+        { "view": "all_projects" }
+      ]
+    },
+    { "do": { "command": "todo.delete", "ids": ["$p"] } },
+    { "do": { "command": "area.delete", "id": "$a" } },
+    {
+      "window_layout": true,
+      "expect_windows": [
+        { "view": "inbox" },
+        { "view": "today", "x": 22, "y": -22, "width": 700, "height": 500, "sidebar_hidden": true },
+        { "view": "today", "screen": "2" },
+        { "view": "all_projects" }
+      ]
+    },
+    {
+      "save_window_layout": [
+        { "view": "logbook", "x": 5, "y": 5, "width": 600, "height": 450, "screen": null, "sidebar_hidden": false, "sidebar_width": 220 }
+      ],
+      "expect_no_change": true
+    },
+    { "window_layout": true, "expect_windows": [{ "view": "logbook" }] },
+    { "save_window_layout": [], "expect_no_change": true },
+    { "window_layout": true, "expect_windows": [] }
+  ]
+}
