@@ -1,6 +1,6 @@
 # Errand 需求文档（受 Things 3 启发，macOS 优先，兼容 Windows）
 
-> 工作名 Errand。交互模型参考 Things 3，不使用其名称、图标、素材与品牌资产。
+> 产品名 Errand（原工作名 Daybook，N1 改名，见 README）。交互模型参考 Things 3，不使用其名称、图标、素材与品牌资产。
 
 ## 1. 产品目标
 一款个人任务管理桌面应用：录入快、整理清晰、视觉低干扰、键盘优先。首版 macOS，同一代码库产出 Windows 版本，两端信息架构与交互一致。

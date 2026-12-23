@@ -292,7 +292,7 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 | 菜单栏 / 托盘 | `NSStatusItem`（可选） | 托盘图标（关闭窗口 = 最小化到托盘，可配置） |
 | 签名 | Developer ID + notarytool + stapler | Authenticode（EV 或 Azure Trusted Signing），MSI |
 | 更新 | Sparkle 2（EdDSA 签名） | 校验发布清单和 MSI 签名后升级，失败回滚 |
-| 数据位置 | `~/Library/Application Support/Errand/` | `%APPDATA%\Errand\` |
+| 数据位置 | `~/Library/Application Support/Errand/`（`errand.sqlite`；改名前的 `Daybook/` 首次启动时整个搬过来，见 README） | `%APPDATA%\Errand\` |
 
 ## 6. 仓库结构
 

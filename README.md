@@ -1,8 +1,18 @@
-# Errand（暂定名）
+# Errand
 
 一款复刻 [Things 3](https://culturedcode.com/things/) 交互模型的桌面任务管理应用，macOS 优先，同一套代码兼容 Windows。
 
-> 名字还没定，"Errand" 只是工作代号。正式发布前会改名（Mac App Store 上已有同名应用）。
+> **旧名字 Daybook。** 这个项目原来的工作代号是 Daybook，N1 起正式定名 Errand（中文界面也叫 Errand，不翻译）。
+> 改名后：
+> - 应用是 `Errand.app`，bundle ID `app.errand.dev`（原来是 `app.daybook.dev`）；
+> - 数据在 `~/Library/Application Support/Errand/errand.sqlite`，可以用 `ERRAND_DATA_DIR` 改到别处（原来是 `DAYBOOK_DATA_DIR`）；
+> - URL scheme 是 `errand://`，命令行工具叫 `errand`。
+>
+> 第一次启动新版本时，如果只有旧的 `Application Support/Daybook/`，应用会把它整个搬到 `Errand/`，库文件改成 `errand.*` 的名字，
+> 再把 `app.daybook.dev` 的偏好（窗口位置、设置、快速添加快捷键……）复制一次。两个目录都在时用 `Errand/`，`Daybook/` 原样留着。
+> 迁移不删除任何文件；设置了 `ERRAND_DATA_DIR` 时不迁移。已经预约的提醒属于旧应用，新应用会从资料库重新预约，系统会重新询问一次通知权限。
+> 旧的 `daybook://` 链接（比如备注里存的）照样能打开，应用只生成 `errand://`。
+> 默认标签「Errand / 跑腿」是 Things 自带的五个标签之一，和应用名无关。
 
 ## 与 Things 3 的关系
 
