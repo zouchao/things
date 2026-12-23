@@ -6,6 +6,7 @@
 //! errand area rename <area> <title> | errand area delete <area>
 //! errand area move <area> [--after <area>] [--before <area>]
 //! errand project move <project> [--area <area>] [--after <project>] [--before <project>]
+//! errand todo convert <id>
 //! errand windows
 //! ```
 
@@ -18,6 +19,7 @@ pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <
        errand area rename <name|id> <new title> | errand area delete <name|id>
        errand area move <name|id> [--after <area>] [--before <area>]
        errand project move <name|id> [--area <area>, empty for none] [--after <project>] [--before <project>]
+       errand todo convert <id>
        errand windows [--json]";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
@@ -35,7 +37,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
                 _ => &["area", "after", "before"],
             }
         }
-        "area" | "windows" => &[],
+        "area" | "windows" | "todo" => &[],
         "help" | "--help" | "-h" => return Ok(Request::Help),
         other => return Err(format!("unknown command `{other}`\n{USAGE}")),
     };
@@ -98,6 +100,14 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             )),
         },
         "project" => Err(format!("project takes `move <project>`\n{USAGE}")),
+        // 任务转换为项目（N12）：只认 ID，任务没有唯一的名字。
+        "todo" => match positional.as_slice() {
+            [op, id] if op == "convert" => Ok(Request::Url(format!(
+                "errand://convert-todo?id={}",
+                encode(id)
+            ))),
+            _ => Err(format!("todo takes `convert <id>`\n{USAGE}")),
+        },
         _ => {
             let id = flags.iter().find(|(k, _)| k == "id").map(|(_, v)| v);
             match (id, positional.as_slice()) {

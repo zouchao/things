@@ -479,6 +479,7 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             before: opt_str(action, "before", aliases),
         },
         "project.duplicate" => Command::DuplicateProject { id: text("id") },
+        "todo.convert" => Command::ConvertTodo { id: text("id") },
         "todo.duplicate" => Command::Duplicate { ids: ids() },
         "heading.move" => Command::MoveHeading {
             id: text("id"),

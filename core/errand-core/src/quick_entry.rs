@@ -81,6 +81,10 @@ pub(crate) enum UrlRequest {
         after: Option<String>,
         before: Option<String>,
     },
+    /// `convert-todo`（N12）：任务转换为项目。只认 ID。
+    ConvertTodo {
+        id: String,
+    },
     /// `windows`（N2）：读窗口布局。
     Windows,
 }
@@ -393,10 +397,11 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
         "delete-area" => &["area"],
         "reorder-area" => &["area", "after", "before"],
         "reorder-project" => &["project", "area", "after", "before"],
+        "convert-todo" => &["id"],
         "windows" => &[],
         other => {
             return Err(invalid(format!(
-                "unknown action `{other}`; use add, show, rename-area, delete-area, reorder-area, reorder-project or windows"
+                "unknown action `{other}`; use add, show, rename-area, delete-area, reorder-area, reorder-project, convert-todo or windows"
             )))
         }
     };
@@ -429,6 +434,11 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             area: required("area")?,
             after: get("after"),
             before: get("before"),
+        });
+    }
+    if action == "convert-todo" {
+        return Ok(UrlRequest::ConvertTodo {
+            id: required("id")?,
         });
     }
     if action == "reorder-project" {

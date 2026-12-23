@@ -191,6 +191,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
         list.onOpenList = { [weak self] view in self?.show(view) }
+        // 撤销「转换为项目」（N12）：它又是任务了，回到它所在的列表并选中它；整个没了（撤销新建项目）就去随时。
+        list.onProjectGone = { [weak self] id in
+            guard let self, (try? self.store.task(id))?.isProject != true else { return false }
+            if (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
+            return true
+        }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
@@ -238,7 +244,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
+        context.selectionIsConvertible = list.selection.count == 1 && isConvertible(list.selection[0])
         return context
+    }
+
+    /// 能转换为项目（N12，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
+    /// 垃圾箱里的行只在垃圾箱里选得中。
+    func isConvertible(_ id: TaskID) -> Bool {
+        guard currentView != .trash, CoreTaskStore.forecastKey(id) == nil, let row = try? store.task(id),
+              !row.isProject, row.status == .open, row.repeatBadge == nil else { return false }
+        if case .project(let p) = row.container, (try? store.task(p))?.repeatBadge?.isTemplate == true { return false }
+        return true
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
@@ -1021,6 +1037,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let code = (error as? StoreError)?.code ?? "unknown"
         // 空白新建没有入库不是错误（UX01）。
         guard code != "unchanged" else { return }
+        lastReportedErrorForTesting = code
         NSLog("errand: %@ (%@)", String(describing: error), code)
         let key = "error.\(code)"
         let text = localizer[key] == key ? localizer["error.unknown"] : localizer[key]
@@ -1182,6 +1199,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private let panel = AnchoredPanel()
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    /// 最近一次报给用户的错误码（测试看有没有弹出错误）。
+    private(set) var lastReportedErrorForTesting: String?
     var panelForTesting: AnchoredPanel? { panel.controller == nil ? nil : panel }
     var datePanelForTesting: NSPanel? { panelForTesting }
     var popoverControllerForTesting: NSViewController? { panel.controller }

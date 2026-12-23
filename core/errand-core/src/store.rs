@@ -529,6 +529,11 @@ pub(crate) fn index_item(conn: &Connection, id: &str) -> Result<(), CoreError> {
         })?;
     let (notes, mut lines, tags) = body_parts(conn, id)?;
     lines.extend(tags);
+    // 任务转成项目（N12）或撤销回来：投影按 (kind, entity_id) 唯一，旧种类的那一行要先移走。
+    conn.execute(
+        "DELETE FROM search_docs WHERE entity_id = ?1 AND kind IN ('todo', 'project') AND kind != ?2",
+        [id, &kind],
+    )?;
     upsert_doc(conn, id, &kind, &title, &body_text(&notes, &lines))
 }
 

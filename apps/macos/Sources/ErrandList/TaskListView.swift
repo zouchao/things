@@ -115,6 +115,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistPending: String??
     /// 「所有项目」里回车、双击一个项目（K3），分组的今天里点了领域、项目标题（K4）：窗口打开这个列表。
     public var onOpenList: ((ViewID) -> Void)?
+    /// 打开的项目页有改动、重查之前问一句：项目已经不是项目了（N12：撤销「转换为项目」，它变回任务），
+    /// 窗口换到别的列表并返回 true；返回 false 照常重查。
+    public var onProjectGone: ((TaskID) -> Bool)?
     /// 同上但在新窗口（M2，Things）：⌘ 点分组标题、⌘ 双击项目行。
     public var onOpenInNewWindow: ((ViewID) -> Void)?
     /// 卡片备注里点了链接：返回 true 表示窗口处理了（`errand://`），否则交给默认程序（M2）。
@@ -316,6 +319,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let filtered = tagFilter != nil || { if case .tag = currentView { true } else { false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
+        // 重查一个不存在的项目会报「找不到」：先让窗口换到别的列表。
+        if case .project(let p) = currentView, onProjectGone?(p) == true { return }
         // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。
         // 推迟到组字结束：上屏后的停输保存、收起、切列表都会经 commitDraft 补上。
         if isComposingInCard {

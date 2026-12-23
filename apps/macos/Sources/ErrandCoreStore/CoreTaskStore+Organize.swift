@@ -113,6 +113,11 @@ public extension CoreTaskStore {
         return project
     }
 
+    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项按顺序变成里面的任务（勾过的已完成），一个撤销组。
+    func convertToProject(_ id: TaskID) throws {
+        try execute(.convertTodo(id: id))
+    }
+
     // MARK: 关闭项目（requirements §2.3 末尾）
 
     /// 关闭这些项会留下的未关闭子项合计；批量时只问一次。

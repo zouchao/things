@@ -149,7 +149,7 @@ public final class AppCommandHandler {
         "when.jump_start", "deadline.set", "nav.quick_find", "nav.reveal", "nav.enter", "nav.back",
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
-        "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project",
+        "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project", "todo.convert",
         "window.new", "nav.open_in_new_window",
     ]
 
@@ -244,6 +244,13 @@ public final class AppCommandHandler {
         case "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder":
             // 清单的操作在打开的卡片里：菜单项把焦点放到清单（没有打开的卡片时什么都不做）。
             list()?.addChecklistToOpenCard()
+        case "todo.convert":
+            // 行菜单和「项目」菜单的「转换为项目…」（N12，Things）：清单项变成里面的任务，然后打开这个项目。
+            guard let id = selection.first, selection.count == 1, CoreTaskStore.forecastKey(id) == nil else { return }
+            let title = try store.task(id).title
+            try store.convertToProject(id)
+            window?.show(.project(id))
+            list()?.announce(L10n.format("announce.converted", title))
         case "todo.remove_from_project":
             // 行的右键菜单「从项目中移除」（I2，Things）：移动菜单的「无项目」，计划日期不变。
             let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
