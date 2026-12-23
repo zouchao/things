@@ -205,6 +205,8 @@ enum RepeatMarkImage {
             return true
         }
         image.cacheMode = .never
+        // 画的是 Things 的 repeat 符号：ThingsSymbol.symbol(of:) 认得它。
+        image.accessibilityDescription = ThingsSymbol.descriptionPrefix + ThingsSymbol.repeat.rawValue
         return image
     }
 }
