@@ -1058,28 +1058,67 @@ pub(crate) fn place(
             }
         }
         OrderList::Heading(h) => {
-            // 项目里拖进另一个分组（G2，分组还没有任务时也一样）：先移进这个分组，再在组内排序。
-            // 只接受同一个项目里的行，别的项目的任务走 `Move`。
-            let p = heading_project(ctx.conn, h)?;
+            // 项目里拖进另一个分组（G2，分组还没有任务时也一样），或从别的窗口拖进来（N3）：
+            // 先移进这个分组，再在组内排序。
             for id in ids {
                 let item = ctx.item(id)?;
-                if item.row.project_id.as_deref() == Some(&p)
-                    && item.row.heading_id.as_deref() != Some(h)
-                {
+                if item.row.heading_id.as_deref() != Some(h) {
                     move_to(ctx, &item, &ListTarget::Heading(h.clone()))?;
                 }
             }
         }
         OrderList::Project(p) => {
-            // 从分组拖到项目顶部不带分组的那一组：离开分组。
+            // 从分组拖到项目顶部不带分组的那一组：离开分组。别的列表拖来的（N3）：移进这个项目。
             for id in ids {
                 let item = ctx.item(id)?;
-                if item.row.project_id.as_deref() == Some(p) && item.row.heading_id.is_some() {
+                if item.row.project_id.as_deref() != Some(p) || item.row.heading_id.is_some() {
                     move_to(ctx, &item, &ListTarget::Project(p.clone()))?;
                 }
             }
         }
+        OrderList::Inbox | OrderList::Area(_) => {
+            // 别的窗口拖来的（N3）：和移动菜单一样移到收件箱或领域（领域里不在项目中）。
+            let (key, to) = match list {
+                OrderList::Inbox => (ViewKey::System(View::Inbox), ListTarget::Inbox),
+                OrderList::Area(a) => (
+                    ViewKey::List(ListKey::Area(a.clone())),
+                    ListTarget::Area(a.clone()),
+                ),
+                _ => unreachable!(),
+            };
+            for id in ids {
+                let item = ctx.item(id)?;
+                if !item.membership(ctx.today).contains(&key) {
+                    move_to(ctx, &item, &to)?;
+                }
+            }
+        }
         _ => {}
+    }
+    if let OrderList::Anytime
+    | OrderList::AnytimeGroup(_)
+    | OrderList::Someday
+    | OrderList::SomedayGroup(_) = list
+    {
+        // 别的窗口拖来的（N3）：不在随时（或某天）里的先改成随时（或某天），和日期命令一样清掉提醒。
+        let (view, bucket) = match list {
+            OrderList::Anytime | OrderList::AnytimeGroup(_) => (View::Anytime, "anytime"),
+            _ => (View::Someday, "someday"),
+        };
+        for id in ids {
+            let item = ctx.item(id)?;
+            if !item.membership(ctx.today).contains(&ViewKey::System(view)) {
+                ctx.set(
+                    id,
+                    &[
+                        ("start_bucket", text(bucket)),
+                        ("start_date", Value::Null),
+                        ("evening", Value::Integer(0)),
+                        ("reminder_time", Value::Null),
+                    ],
+                )?;
+            }
+        }
     }
     let order = views::ordered(ctx.conn, list, ctx.today)?;
     for id in ids {
