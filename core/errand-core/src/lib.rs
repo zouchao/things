@@ -76,6 +76,15 @@ pub enum Command {
         project: String,
         title: String,
     },
+    /// 原地新建分组标题（N4，Things 的 ⇧⌘N / ⌥⇧⌘N）：名字回车时才建，放在 `before` 这个分组前面
+    /// （`None` 放在最后），再把 `ids` 移进去；一个命令、一个撤销组。命令 ID 同 `CreateHeading`。
+    /// 空名字返回 `invalid_argument`，什么都不写。
+    CreateHeadingAt {
+        project: String,
+        title: String,
+        before: Option<String>,
+        ids: Vec<String>,
+    },
     /// 改标题或备注；`None` 的字段不变。
     Edit {
         id: String,
@@ -350,7 +359,7 @@ impl Command {
             Command::CreateTodo { .. } | Command::Create(_) => "todo.create",
             Command::CreateProject { .. } => "project.create",
             Command::CreateArea { .. } => "area.create",
-            Command::CreateHeading { .. } => "heading.create",
+            Command::CreateHeading { .. } | Command::CreateHeadingAt { .. } => "heading.create",
             Command::Edit { .. } => "todo.save_close",
             Command::Complete { .. } => "todo.complete",
             Command::Cancel { .. } => "todo.cancel",

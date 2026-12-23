@@ -1582,3 +1582,84 @@ fn moving_a_heading_takes_its_to_dos_to_the_other_project_in_one_undo_step() {
         "moving into its own project changes nothing"
     );
 }
+
+// MARK: 原地新建分组标题（N4）
+
+/// ⇧⌘N 在选中的任务下面（Things：「选中最后一项再新建」）：分组插在下一个分组前面，名字回车时才建，
+/// 选中任务下面同组的任务进新分组；⌥⇧⌘N 把选中的任务移进去。都是一个撤销组。
+#[test]
+fn creating_a_heading_in_place_inserts_it_before_the_next_heading_in_one_undo_step() {
+    let (core, _) = core();
+    let p = project(&core, "罗马度假");
+    let loose = new_in(&core, "订机票", CreateTarget::Project(p.clone()));
+    let hotel = new_in(&core, "订酒店", CreateTarget::Project(p.clone()));
+    let plan = heading(&core, &p, "要做的");
+    let walk = new_in(&core, "逛古罗马广场", CreateTarget::Heading(plan.clone()));
+    let before_history = core.history().undo_label().map(str::to_owned);
+
+    // 选中「订机票」：新分组插在它下面、「要做的」前面，「订酒店」跟着进新分组。
+    let out = run(
+        &core,
+        Command::CreateHeadingAt {
+            project: p.clone(),
+            title: "  准备 ".into(),
+            before: Some(plan.clone()),
+            ids: vec![hotel.clone()],
+        },
+    );
+    let h = out.created_id().unwrap();
+    assert_eq!(
+        project_sections(&core, &p),
+        vec![
+            (String::new(), vec!["订机票".to_string()]),
+            ("准备".to_string(), vec!["订酒店".to_string()]),
+            ("要做的".to_string(), vec!["逛古罗马广场".to_string()]),
+        ]
+    );
+    assert_eq!(row(&core, &hotel).heading_id.as_deref(), Some(h.as_str()));
+    assert_eq!(core.history().undo_label(), Some("heading.create"));
+    run(&core, Command::Undo);
+    assert!(
+        core.headings(&p).unwrap().iter().all(|x| x.id != h),
+        "one undo removes it"
+    );
+    assert_eq!(
+        row(&core, &hotel).heading_id,
+        None,
+        "and puts the to-do back"
+    );
+    assert_eq!(
+        core.history().undo_label().map(str::to_owned),
+        before_history
+    );
+    let _ = (loose, walk);
+
+    // 没有 before：放在最后。
+    let end = run(
+        &core,
+        Command::CreateHeadingAt {
+            project: p.clone(),
+            title: "回来以后".into(),
+            before: None,
+            ids: vec![],
+        },
+    )
+    .created_id()
+    .unwrap();
+    assert_eq!(
+        core.headings(&p).unwrap().last().map(|x| x.id.clone()),
+        Some(end)
+    );
+
+    // 空名字不建、不占撤销。
+    let err = core
+        .execute(Command::CreateHeadingAt {
+            project: p.clone(),
+            title: "   ".into(),
+            before: None,
+            ids: vec![],
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::InvalidArgument);
+    assert_eq!(core.history().undo_label(), Some("heading.create"));
+}

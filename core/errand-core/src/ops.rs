@@ -169,6 +169,7 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::ToggleTag { ids, .. }
         | Command::CreateTagOn { ids, .. }
         | Command::CreateProjectWith { ids, .. }
+        | Command::CreateHeadingAt { ids, .. }
         | Command::Duplicate { ids } => ids.clone(),
         Command::DuplicateProject { id } => vec![id.clone()],
         Command::AddChecklist { item, .. } => vec![item.clone()],
@@ -334,6 +335,51 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             ctx.lists.push(ListKey::Heading(id.clone()));
             ctx.lists.push(ListKey::Project(project.clone()));
             Ok(Some(id))
+        }
+        Command::CreateHeadingAt {
+            project,
+            title,
+            before,
+            ids,
+        } => {
+            let title = title.trim();
+            if title.is_empty() {
+                return Err(invalid("a heading needs a title".into()));
+            }
+            for id in ids {
+                ctx.item(id)?;
+            }
+            let created = apply(
+                ctx,
+                &Command::CreateHeading {
+                    project: project.clone(),
+                    title: title.to_owned(),
+                },
+            )?;
+            let Some(heading) = created.clone() else {
+                return Ok(None);
+            };
+            // 新分组建在最后；有 `before` 时挪到它前面（只改分组顺序）。
+            if let Some(before) = before {
+                apply(
+                    ctx,
+                    &Command::ReorderHeading {
+                        id: heading.clone(),
+                        after: None,
+                        before: Some(before.clone()),
+                    },
+                )?;
+            }
+            if !ids.is_empty() {
+                apply(
+                    ctx,
+                    &Command::Move {
+                        ids: ids.clone(),
+                        to: ListTarget::Heading(heading),
+                    },
+                )?;
+            }
+            Ok(created)
         }
         Command::Edit { id, title, notes } => {
             ctx.item(id)?;
