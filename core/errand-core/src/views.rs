@@ -79,6 +79,8 @@ pub(crate) struct Loaded {
     closed_at: Option<i64>,
     trashed_at: Option<i64>,
     log_mode: Option<String>,
+    /// 父项目所在的领域：继承的标签（K4）用。
+    parent_area: Option<String>,
 }
 
 impl Loaded {
@@ -259,6 +261,8 @@ pub(crate) fn parse_day(s: &str) -> Result<Day, CoreError> {
     })
 }
 
+/// 一行的列。标签、清单计数、项目进度、继承的标签不在这里（以前是每行 4 个相关子查询）：
+/// 先按视图缩小候选、按成员规则筛完，再由 `enrich` 每种一次批量查询合到行上（N11）。
 const SELECT: &str = "
 SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i.evening,
        i.reminder_time, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
@@ -272,37 +276,23 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        COALESCE(p.is_template, 0),
        CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
          WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END,
-       (SELECT group_concat(it.tag_id, ',' ORDER BY COALESCE(tp.sort_order, t.sort_order),
-                            t.parent_id IS NOT NULL, t.sort_order, t.id)
-          FROM item_tags it JOIN tags t ON t.id = it.tag_id LEFT JOIN tags tp ON tp.id = t.parent_id
-         WHERE it.item_id = i.id AND it.deleted_at IS NULL AND t.deleted_at IS NULL),
-       (SELECT COUNT(*) FROM checklist_items c WHERE c.item_id = i.id AND c.deleted_at IS NULL),
-       (SELECT COUNT(*) FROM checklist_items c
-         WHERE c.item_id = i.id AND c.deleted_at IS NULL AND c.done = 1),
-       CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
-         WHERE k.project_id = i.id AND k.status = 'open' AND k.trashed_at IS NULL
-           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
-       CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
-         WHERE k.project_id = i.id AND k.status = 'completed' AND k.trashed_at IS NULL
-           AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
-       -- K4：继承的标签 = 所在领域（直接的，或项目所在的）的标签 + 所在项目的标签，去掉自己已有的。
-       CASE WHEN COALESCE(i.area_id, p.area_id, i.project_id) IS NOT NULL THEN
-         (SELECT group_concat(t.id, ',' ORDER BY COALESCE(tp.sort_order, t.sort_order),
-                              t.parent_id IS NOT NULL, t.sort_order, t.id)
-            FROM tags t LEFT JOIN tags tp ON tp.id = t.parent_id
-           WHERE t.deleted_at IS NULL
-             AND (EXISTS(SELECT 1 FROM area_tags at WHERE at.tag_id = t.id
-                           AND at.area_id = COALESCE(i.area_id, p.area_id) AND at.deleted_at IS NULL)
-                  OR EXISTS(SELECT 1 FROM item_tags pt WHERE pt.tag_id = t.id
-                           AND pt.item_id = i.project_id AND pt.deleted_at IS NULL))
-             AND NOT EXISTS(SELECT 1 FROM item_tags it WHERE it.tag_id = t.id
-                           AND it.item_id = i.id AND it.deleted_at IS NULL)) END
+       p.area_id
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
+/// 只为推导成员（侧边栏、DayClock 的快照）：同样的列位置，备注、提醒、所属名字、重复这些换成空值，
+/// 不连领域表。读出来的行只用来算成员和侧边栏，不交给界面。
+const SLIM: &str = "
+SELECT i.id, i.kind, i.title, '', i.status, i.start_bucket, i.start_date, i.evening,
+       NULL, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
+       i.logged_at IS NOT NULL, i.trashed_at, i.deleted_at IS NOT NULL, i.is_template,
+       i.sort_order, NULL, i.closed_at, 0,
+       p.id IS NOT NULL, p.status = 'open',
+       (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
+       NULL, NULL, NULL, NULL, NULL, COALESCE(p.is_template, 0), NULL, p.area_id
+FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
+
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
-    #[cfg(test)]
-    FULL_ROWS.with(|c| c.set(c.get() + 1));
     let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
     let bucket: String = r.get(5)?;
     let start: Option<String> = r.get(6)?;
@@ -357,18 +347,12 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             overdue: false,
             version: r.get(21)?,
             repeat,
-            tag_ids: r
-                .get::<_, Option<String>>(34)?
-                .map(|s| s.split(',').map(str::to_owned).collect())
-                .unwrap_or_default(),
-            inherited_tag_ids: r
-                .get::<_, Option<String>>(39)?
-                .map(|s| s.split(',').map(str::to_owned).collect())
-                .unwrap_or_default(),
-            checklist_total: r.get::<_, i64>(35)? as usize,
-            checklist_done: r.get::<_, i64>(36)? as usize,
-            project_open: r.get::<_, i64>(37)? as usize,
-            project_completed: r.get::<_, i64>(38)? as usize,
+            tag_ids: Vec::new(),
+            inherited_tag_ids: Vec::new(),
+            checklist_total: 0,
+            checklist_done: 0,
+            project_open: 0,
+            project_completed: 0,
         },
         deleted: r.get(16)?,
         template,
@@ -382,17 +366,217 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
         closed_at: r.get(20)?,
         trashed_at,
         log_mode: r.get(27)?,
+        parent_area: r.get(34)?,
     })
 }
 
-/// 全部未永久删除的行。视图在 Rust 里按 `membership` 过滤：规则只有一份。
-pub(crate) fn load_all(conn: &Connection, today: Day) -> Result<Vec<Loaded>, CoreError> {
-    legacy!(load_all(conn, today));
-    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
-    let rows = stmt.query_map([], read)?;
-    Ok(rows
-        .map(|r| r.map(|l| l.finish(today)))
-        .collect::<Result<_, _>>()?)
+/// 满足 `filter` 的行（`?1` 是 `arg`）；只留 `keep` 的，再补上标签和计数。
+/// `filter` 只负责先缩小候选，成员仍由 `keep`（`membership`）判定。
+fn select(
+    conn: &Connection,
+    filter: &str,
+    arg: &str,
+    today: Day,
+    keep: impl Fn(&Loaded) -> bool,
+) -> Result<Vec<Loaded>, CoreError> {
+    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE {filter}"))?;
+    let rows = if stmt.parameter_count() == 0 {
+        stmt.query_map([], read)?
+    } else {
+        stmt.query_map([arg], read)?
+    };
+    let mut out = Vec::new();
+    for r in rows {
+        let l = r?.finish(today);
+        if keep(&l) {
+            out.push(l);
+        }
+    }
+    enrich(conn, &mut out)?;
+    Ok(out)
+}
+
+/// 推导成员用的瘦行（`SLIM`）：没有标签和计数，`?1` 是 `arg`。
+fn slim(conn: &Connection, filter: &str, arg: &str) -> Result<Vec<Loaded>, CoreError> {
+    let mut stmt = conn.prepare_cached(&format!("{SLIM} WHERE {filter}"))?;
+    let rows = if stmt.parameter_count() == 0 {
+        stmt.query_map([], read)?
+    } else {
+        stmt.query_map([arg], read)?
+    };
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// 标签窗口的顺序：标签 → 位置。行上的标签、继承的标签都按它排。
+fn tag_rank(conn: &Connection) -> Result<HashMap<String, usize>, CoreError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.id FROM tags t LEFT JOIN tags tp ON tp.id = t.parent_id
+         WHERE t.deleted_at IS NULL
+         ORDER BY COALESCE(tp.sort_order, t.sort_order), t.parent_id IS NOT NULL, t.sort_order, t.id",
+    )?;
+    let ids = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut rank = HashMap::new();
+    for (n, id) in ids.enumerate() {
+        rank.insert(id?, n);
+    }
+    Ok(rank)
+}
+
+/// `(键, 值)` 两列的查询结果按键收成列表，`?1` 是 JSON 数组。
+fn pairs(
+    conn: &Connection,
+    sql: &str,
+    keys: &[String],
+) -> Result<HashMap<String, Vec<String>>, CoreError> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map([serde_json_array(keys)], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for r in rows {
+        let (k, v) = r?;
+        out.entry(k).or_default().push(v);
+    }
+    Ok(out)
+}
+
+/// 补上行的标签、继承的标签、清单计数和项目进度：每种一次按 ID 批量的查询（GROUP BY），在 Rust 里合。
+/// 和旧的每行相关子查询同一个口径：已删除的标签、关系、清单项不算；项目进度不含回收的、模板。
+fn enrich(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
+    #[cfg(test)]
+    FULL_ROWS.with(|c| c.set(c.get() + rows.len()));
+    if rows.is_empty() {
+        return Ok(());
+    }
+    add_tags(conn, rows)?;
+    let ids: Vec<String> = rows.iter().map(|l| l.row.id.clone()).collect();
+    let mut checklist: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT item_id, COUNT(*), SUM(done) FROM checklist_items
+         WHERE deleted_at IS NULL AND item_id IN (SELECT value FROM json_each(?1))
+         GROUP BY item_id",
+    )?;
+    for r in stmt.query_map([serde_json_array(&ids)], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })? {
+        let (id, total, done) = r?;
+        checklist.insert(id, (total as usize, done as usize));
+    }
+    let projects: Vec<String> = rows
+        .iter()
+        .filter(|l| l.project)
+        .map(|l| l.row.id.clone())
+        .collect();
+    let progress = project_progress(conn, Some(&projects))?;
+    for l in rows.iter_mut() {
+        let r = &mut l.row;
+        if let Some((total, done)) = checklist.get(&r.id) {
+            r.checklist_total = *total;
+            r.checklist_done = *done;
+        }
+        if l.project {
+            let (open, completed) = progress.get(&r.id).copied().unwrap_or_default();
+            r.project_open = open;
+            r.project_completed = completed;
+        }
+    }
+    Ok(())
+}
+
+/// 行上自己的标签和继承的标签（K4：所在领域——直接的，或项目所在的——的标签 + 所在项目的标签，
+/// 去掉自己已有的），都按标签窗口的顺序。
+fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
+    let rank = tag_rank(conn)?;
+    let by_rank = |tags: &mut Vec<String>| {
+        tags.sort_by_key(|t| rank.get(t).copied().unwrap_or(usize::MAX));
+    };
+    // 自己的标签；所在项目的标签也一起取（继承用），项目不一定在这批行里。
+    let mut tagged: Vec<String> = rows.iter().map(|l| l.row.id.clone()).collect();
+    tagged.extend(rows.iter().filter_map(|l| l.row.project_id.clone()));
+    tagged.sort();
+    tagged.dedup();
+    let mut own = pairs(
+        conn,
+        "SELECT it.item_id, it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
+         WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL
+           AND it.item_id IN (SELECT value FROM json_each(?1))",
+        &tagged,
+    )?;
+    own.values_mut().for_each(by_rank);
+    let area_of = |l: &Loaded| l.row.area_id.clone().or_else(|| l.parent_area.clone());
+    let mut areas: Vec<String> = rows.iter().filter_map(area_of).collect();
+    areas.sort();
+    areas.dedup();
+    let area_tags = pairs(
+        conn,
+        "SELECT at.area_id, at.tag_id FROM area_tags at JOIN tags t ON t.id = at.tag_id
+         WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL
+           AND at.area_id IN (SELECT value FROM json_each(?1))",
+        &areas,
+    )?;
+    for l in rows.iter_mut() {
+        let area = area_of(l);
+        let r = &mut l.row;
+        r.tag_ids = own.get(&r.id).cloned().unwrap_or_default();
+        let mut inherited: Vec<String> = area
+            .and_then(|a| area_tags.get(&a))
+            .into_iter()
+            .flatten()
+            .chain(
+                r.project_id
+                    .as_ref()
+                    .and_then(|p| own.get(p))
+                    .into_iter()
+                    .flatten(),
+            )
+            .filter(|t| !r.tag_ids.contains(t))
+            .cloned()
+            .collect();
+        inherited.sort();
+        inherited.dedup();
+        by_rank(&mut inherited);
+        r.inherited_tag_ids = inherited;
+    }
+    Ok(())
+}
+
+/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板。`None` 是全部项目。
+fn project_progress(
+    conn: &Connection,
+    projects: Option<&[String]>,
+) -> Result<HashMap<String, (usize, usize)>, CoreError> {
+    let mut out = HashMap::new();
+    let (filter, arg) = match projects {
+        Some([]) => return Ok(out),
+        Some(ids) => (
+            "project_id IN (SELECT value FROM json_each(?1))",
+            serde_json_array(ids),
+        ),
+        None => ("project_id IS NOT NULL AND ?1 IS NOT NULL", String::new()),
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
+         WHERE {filter} AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
+         GROUP BY project_id"
+    ))?;
+    for r in stmt.query_map([arg], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })? {
+        let (id, open, completed) = r?;
+        out.insert(id, (open as usize, completed as usize));
+    }
+    Ok(out)
 }
 
 /// 指定的行（含已永久删除的，它们不属于任何视图）。
@@ -402,14 +586,13 @@ pub(crate) fn load_ids(
     today: Day,
 ) -> Result<Vec<Loaded>, CoreError> {
     legacy!(load_ids(conn, ids, today));
-    let json = serde_json_array(ids);
-    let mut stmt = conn.prepare_cached(&format!(
-        "{SELECT} WHERE i.id IN (SELECT value FROM json_each(?1))"
-    ))?;
-    let rows = stmt.query_map([json], read)?;
-    Ok(rows
-        .map(|r| r.map(|l| l.finish(today)))
-        .collect::<Result<_, _>>()?)
+    select(
+        conn,
+        "i.id IN (SELECT value FROM json_each(?1))",
+        &serde_json_array(ids),
+        today,
+        |_| true,
+    )
 }
 
 pub(crate) fn load_one(conn: &Connection, id: &str, today: Day) -> Result<Loaded, CoreError> {
@@ -458,7 +641,12 @@ pub(crate) fn membership_map(
     all.sort();
     all.dedup();
     let mut map = HashMap::new();
-    for loaded in load_ids(conn, &all, today)? {
+    let rows = slim(
+        conn,
+        "i.id IN (SELECT value FROM json_each(?1))",
+        &serde_json_array(&all),
+    )?;
+    for loaded in rows {
         let mut keys = loaded.membership(today);
         // 项目自己就是一个列表：新建、改名、回收都要刷新它。
         if loaded.project {
@@ -603,10 +791,120 @@ pub(crate) fn members(
     today: Day,
 ) -> Result<Vec<Loaded>, CoreError> {
     legacy!(members(conn, key, today));
-    Ok(load_all(conn, today)?
+    let (filter, arg) = candidates(key, today);
+    select(conn, &filter, &arg, today, |l| {
+        l.membership(today).contains(key)
+    })
+}
+
+/// 一个视图的候选行（N11）：只缩小范围，不判定成员。每条都是 `membership` 的必要条件，
+/// 所以不会漏掉成员规则会收进来的行；多出来的由调用方用 `membership` 筛掉。
+/// `d` 是行的推导日：已关闭的冻结在关闭日，其余是今天（`Loaded::day`）。
+fn candidates(key: &ViewKey, today: Day) -> (String, String) {
+    const LIVE: &str = "i.deleted_at IS NULL AND i.is_template = 0";
+    const ACTIVE: &str =
+        "i.deleted_at IS NULL AND i.is_template = 0 AND i.trashed_at IS NULL AND i.logged_at IS NULL";
+    const D: &str = "COALESCE(i.closed_day, ?1)";
+    let today = today.to_string();
+    let (filter, arg) = match key {
+        ViewKey::System(View::Trash) => (format!("{LIVE} AND i.trashed_at IS NOT NULL"), ""),
+        ViewKey::System(View::Logbook) => (
+            format!("{LIVE} AND i.logged_at IS NOT NULL AND i.trashed_at IS NULL"),
+            "",
+        ),
+        ViewKey::System(View::Inbox) => (format!("{ACTIVE} AND i.start_bucket = 'inbox'"), ""),
+        ViewKey::System(View::Someday) => (format!("{ACTIVE} AND i.start_bucket = 'someday'"), ""),
+        // 开始日已到，或截止日已到（到期优先，任何 When 都进今天）。
+        ViewKey::System(View::Today) => (
+            format!(
+                "{ACTIVE} AND ((i.start_bucket = 'dated' AND i.start_date <= {D})
+                              OR i.deadline <= {D})"
+            ),
+            today.as_str(),
+        ),
+        // 开始日在以后，或收件箱、随时的项带截止日。
+        ViewKey::System(View::Upcoming) => (
+            format!(
+                "{ACTIVE} AND ((i.start_bucket = 'dated' AND i.start_date > {D})
+                              OR (i.start_bucket IN ('inbox', 'anytime') AND i.deadline IS NOT NULL))"
+            ),
+            today.as_str(),
+        ),
+        ViewKey::System(View::Anytime) => (
+            format!(
+                "{ACTIVE} AND (i.start_bucket = 'anytime'
+                              OR (i.start_bucket = 'dated' AND i.start_date <= {D}))"
+            ),
+            today.as_str(),
+        ),
+        // 列表：模板留在所属容器里（`lists` 不看模板）。
+        ViewKey::List(ListKey::Area(a)) => {
+            return (
+                "i.area_id = ?1 AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL"
+                    .into(),
+                a.clone(),
+            )
+        }
+        ViewKey::List(ListKey::Project(p)) => {
+            return (
+                "i.project_id = ?1 AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL"
+                    .into(),
+                p.clone(),
+            )
+        }
+        ViewKey::List(ListKey::Heading(h)) => {
+            return (
+                "i.heading_id = ?1 AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL"
+                    .into(),
+                h.clone(),
+            )
+        }
+    };
+    (filter, if arg.is_empty() { String::new() } else { today })
+}
+
+/// 活动的项：属于某个视图，不在垃圾箱和日志（全应用的标签视图列的就是它们）。
+fn active(l: &Loaded, today: Day) -> bool {
+    let m = l.membership(today);
+    !m.is_empty()
+        && !m.contains(&ViewKey::System(View::Trash))
+        && !m.contains(&ViewKey::System(View::Logbook))
+}
+
+/// 全应用的标签视图（快速查找的标签结果）：活动的项里自己、所在项目或所在领域（直接的，或项目所在的）
+/// 带 `tags` 里的一个的（SQL 只缩小候选，是否真的带由调用方按行上的标签再筛）；
+/// 和全部活动的项出现过的标签（页面顶上的筛选条，N11 之前就是这个口径）。
+pub(crate) fn tag_page(
+    conn: &Connection,
+    tags: &[String],
+    today: Day,
+) -> Result<(Vec<Loaded>, BTreeSet<String>), CoreError> {
+    legacy!(tag_page(conn, tags, today));
+    let rows = select(
+        conn,
+        "i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL
+         AND (EXISTS(SELECT 1 FROM item_tags it WHERE it.item_id IN (i.id, i.project_id)
+                       AND it.deleted_at IS NULL AND it.tag_id IN (SELECT value FROM json_each(?1)))
+              OR EXISTS(SELECT 1 FROM area_tags at WHERE at.area_id = COALESCE(i.area_id, p.area_id)
+                       AND at.deleted_at IS NULL AND at.tag_id IN (SELECT value FROM json_each(?1))))",
+        &serde_json_array(tags),
+        today,
+        |l| active(l, today),
+    )?;
+    let mut all: Vec<Loaded> = slim(
+        conn,
+        "i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL",
+        "",
+    )?
+    .into_iter()
+    .filter(|l| active(l, today))
+    .collect();
+    add_tags(conn, &mut all)?;
+    let shown = all
         .into_iter()
-        .filter(|l| l.membership(today).contains(key))
-        .collect())
+        .flat_map(|l| l.row.tag_ids.into_iter().chain(l.row.inherited_tag_ids))
+        .collect();
+    Ok((rows, shown))
 }
 
 /// 今天视图拆成普通组与今晚组，各自按 `today_order`。
@@ -997,7 +1295,9 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
 /// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
     legacy!(sidebar(conn, today));
-    let all = load_all(conn, today)?;
+    // 全部行，但只要推导成员的列（N11）；项目进度一次 GROUP BY。
+    let all = slim(conn, "i.deleted_at IS NULL", "")?;
+    let progress = project_progress(conn, None)?;
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
     for l in all
@@ -1021,17 +1321,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         if r.logged || r.trashed || p.template {
             continue;
         }
-        let children = all.iter().filter(|c| {
-            c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed && !c.template
-        });
-        let (mut open, mut completed) = (0, 0);
-        for c in children {
-            match c.row.status {
-                ItemStatus::Open => open += 1,
-                ItemStatus::Completed => completed += 1,
-                ItemStatus::Canceled => {}
-            }
-        }
+        let (open, completed) = progress.get(&r.id).copied().unwrap_or_default();
         let area_rank = match &r.area_id {
             None => 0,
             Some(a) => 1 + areas.iter().position(|x| &x.id == a).unwrap_or(areas.len()),
@@ -1094,12 +1384,15 @@ pub(crate) fn sidebar_areas(conn: &Connection) -> Result<Vec<AreaRow>, CoreError
 /// 回收的、重复模板不在里面。行的 `project_open` / `project_completed` 和侧边栏同一个口径（不含已取消）。
 pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
     legacy!(all_projects(conn, today));
-    let all = load_all(conn, today)?;
+    let all = select(
+        conn,
+        "i.kind = 'project' AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.is_template = 0",
+        "",
+        today,
+        |_| true,
+    )?;
     let order = group_order(conn)?;
-    let mut projects: Vec<&Loaded> = all
-        .iter()
-        .filter(|l| l.project && !l.row.trashed && !l.template)
-        .collect();
+    let mut projects: Vec<&Loaded> = all.iter().collect();
     projects.sort_by(|a, b| {
         let rank = |l: &Loaded| match &l.row.area_id {
             Some(a) => order
@@ -1267,11 +1560,8 @@ pub(crate) fn all_memberships(
     day: Day,
 ) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
     legacy!(all_memberships(conn, day));
-    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
-    let rows = stmt.query_map([], read)?;
     let mut map = HashMap::new();
-    for l in rows {
-        let l = l?;
+    for l in slim(conn, "i.deleted_at IS NULL", "")? {
         map.insert(l.row.id.clone(), l.membership(day));
     }
     Ok(map)

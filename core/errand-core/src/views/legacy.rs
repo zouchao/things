@@ -3,7 +3,7 @@
 //! 下面的函数是 N11 之前的原样（只把对兄弟函数的调用改成本模块的）。
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use rusqlite::Connection;
 
@@ -142,6 +142,7 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
         closed_at: r.get(20)?,
         trashed_at,
         log_mode: r.get(27)?,
+        parent_area: None,
     })
 }
 
@@ -350,4 +351,32 @@ pub(crate) fn all_memberships(
         map.insert(l.row.id.clone(), l.membership(day));
     }
     Ok(map)
+}
+
+/// N11 之前的标签页：全部行按成员筛（`organize::list_page` 原来就地这样写），筛选条取这些行的标签。
+pub(crate) fn tag_page(
+    conn: &Connection,
+    _tags: &[String],
+    today: Day,
+) -> Result<(Vec<Loaded>, BTreeSet<String>), CoreError> {
+    let rows: Vec<Loaded> = load_all(conn, today)?
+        .into_iter()
+        .filter(|l| {
+            let m = l.membership(today);
+            !m.is_empty()
+                && !m.contains(&ViewKey::System(View::Trash))
+                && !m.contains(&ViewKey::System(View::Logbook))
+        })
+        .collect();
+    let shown = rows
+        .iter()
+        .flat_map(|l| {
+            l.row
+                .tag_ids
+                .iter()
+                .chain(&l.row.inherited_tag_ids)
+                .cloned()
+        })
+        .collect();
+    Ok((rows, shown))
 }

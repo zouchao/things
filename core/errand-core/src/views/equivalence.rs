@@ -84,7 +84,7 @@ struct Lib {
     tags: Vec<String>,
 }
 
-fn pick<'a>(v: &'a [String], n: u8) -> Option<&'a String> {
+fn pick(v: &[String], n: u8) -> Option<&String> {
     (!v.is_empty()).then(|| &v[n as usize % v.len()])
 }
 
@@ -235,8 +235,17 @@ impl Lib {
             Op::Checklist(n, done) => {
                 let item = item(n)?;
                 if *done {
-                    let first = self.core.checklist(&item).ok()?.into_iter().next()?;
-                    Command::ToggleChecklist { id: first.id }
+                    // 勾第一项；单数的再删掉最后一项（删掉的清单项不算进计数）。
+                    let list = self.core.checklist(&item).ok()?;
+                    if n % 2 == 1 && list.len() > 1 {
+                        Command::DeleteChecklist {
+                            id: list.last()?.id.clone(),
+                        }
+                    } else {
+                        Command::ToggleChecklist {
+                            id: list.first()?.id.clone(),
+                        }
+                    }
                 } else {
                     Command::AddChecklist {
                         item,

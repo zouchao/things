@@ -1,0 +1,12 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 79ff025c5ed6b7d91bfeda79afbb89e9ef98d35b949733723aefec9c97a7b56e # shrinks to ops = [Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Tag(7, 0), Todo(0, 0), Todo(0, 0), Deadline(0, 5), When(79, 110), LogMode(246), Project(83), Heading(42), Deadline(134, 111), Reorder(226), Tag(61, 116), Log, Cancel(172), Reorder(38), Project(227), Todo(107, 212)]
+cc d1426305c125ccc94c266a59e45c0d46c4226bd4976587cab50911b51348a892 # shrinks to ops = [Todo(0, 0), Todo(0, 54), Todo(0, 0), Todo(0, 9), Todo(0, 0), Todo(0, 45), Todo(0, 27), Todo(0, 0), Todo(0, 63), Todo(0, 0), Todo(0, 81), Todo(0, 3), Todo(0, 9), Todo(0, 0), Todo(0, 0), Delete(21), Todo(134, 236), Deadline(25, 14), Log, Checklist(77, true)]
+cc 45bd5c4fb422430b2761f24675c84f15d55d28aa131cc26708e0ebba9d3204ca # shrinks to ops = [Todo(0, 0), Project(0), Todo(0, 117), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Deadline(0, 96), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Todo(16, 162), Todo(96, 31), Todo(125, 109), Project(65)]
+cc 8a6b6ffc2d44a4afe34258d830f6b7c42e5ca8822fef33254e090c8b1d6514b8 # shrinks to ops = [Todo(0, 18), Area, Area, Area, Deadline(0, 200), Heading(136), Move(1, 99), Todo(131, 156), Complete(93), Restore(159), LogMode(49), Heading(208), Day, Tag(206, 62), TagArea(176, 44), Move(74, 68), Tag(254, 22), When(150, 19), Repeat(100, false), When(180, 232)]
+cc c63dd6d732ef2cc5ac304672739e0daee03650ce79fc026d3ce3a593fae9fcd0 # shrinks to ops = [Project(0), Todo(0, 99), Todo(0, 0), Todo(0, 9), Reminder(0), Move(235, 33), Todo(0, 0), Repeat(38, false), Todo(0, 0), Todo(0, 0), Todo(0, 0), When(54, 235), Reorder(102), Complete(91), Reopen(128), Shift(213, false), Deadline(200, 115), Todo(137, 121), Deadline(137, 39), Todo(110, 146)]
+cc 65713a96b026a2f300fa4a8774175ae0d0838ed85fc0daabf05b1dcfa354946d # shrinks to ops = [Todo(0, 0), Todo(0, 0), Area, Todo(0, 0), Project(32), Heading(0), Todo(0, 0), Todo(0, 0), Todo(0, 0), Heading(0), Todo(0, 0), Move(84, 51), Restore(0), Delete(215), ArchiveHeading(127), Complete(33), Move(10, 223), Day, TagArea(227, 102), Checklist(117, true)]
