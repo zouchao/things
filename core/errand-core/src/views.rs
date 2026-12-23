@@ -422,18 +422,41 @@ fn tag_rank(conn: &Connection) -> Result<HashMap<String, usize>, CoreError> {
     Ok(rank)
 }
 
-/// `(键, 值)` 两列的查询结果按键收成列表，`?1` 是 JSON 数组。
+/// 批量补数据时，键超过这么多就整表扫一遍、在 Rust 里按键挑，不再用 `IN (json_each(…))`：
+/// 1 万条的库上整表 GROUP BY 不到 1 ms，几千个键的 JSON 列表反而要好几 ms（N11 报告）。
+/// 测试里取 8：等价测试的小库也走到整表那条路。
+const BIG: usize = if cfg!(test) { 8 } else { 500 };
+
+/// 把 `sql` 里的 `{keys}` 换成「键在 `?1` 这个 JSON 数组里」，键多时换成恒真（整表）。
+/// 返回语句和参数；调用方按键过滤结果。
+fn keyed(sql: &str, column: &str, keys: &[String]) -> (String, String) {
+    if keys.len() > BIG {
+        (sql.replace("{keys}", "?1 IS NOT NULL"), String::new())
+    } else {
+        (
+            sql.replace(
+                "{keys}",
+                &format!("{column} IN (SELECT value FROM json_each(?1))"),
+            ),
+            serde_json_array(keys),
+        )
+    }
+}
+
+/// `(键, 值)` 两列的查询结果按键收成列表。整表扫时会多出别的键：调用方只按自己的键取，多的不碍事。
 fn pairs(
     conn: &Connection,
     sql: &str,
+    column: &str,
     keys: &[String],
 ) -> Result<HashMap<String, Vec<String>>, CoreError> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     if keys.is_empty() {
         return Ok(out);
     }
-    let mut stmt = conn.prepare_cached(sql)?;
-    let rows = stmt.query_map([serde_json_array(keys)], |r| {
+    let (sql, arg) = keyed(sql, column, keys);
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([arg], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
     })?;
     for r in rows {
@@ -454,12 +477,14 @@ fn enrich(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     add_tags(conn, rows)?;
     let ids: Vec<String> = rows.iter().map(|l| l.row.id.clone()).collect();
     let mut checklist: HashMap<String, (usize, usize)> = HashMap::new();
-    let mut stmt = conn.prepare_cached(
+    let (sql, arg) = keyed(
         "SELECT item_id, COUNT(*), SUM(done) FROM checklist_items
-         WHERE deleted_at IS NULL AND item_id IN (SELECT value FROM json_each(?1))
-         GROUP BY item_id",
-    )?;
-    for r in stmt.query_map([serde_json_array(&ids)], |r| {
+         WHERE deleted_at IS NULL AND {keys} GROUP BY item_id",
+        "item_id",
+        &ids,
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    for r in stmt.query_map([arg], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, i64>(1)?,
@@ -474,7 +499,7 @@ fn enrich(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
         .filter(|l| l.project)
         .map(|l| l.row.id.clone())
         .collect();
-    let progress = project_progress(conn, Some(&projects))?;
+    let progress = project_progress(conn, &projects)?;
     for l in rows.iter_mut() {
         let r = &mut l.row;
         if let Some((total, done)) = checklist.get(&r.id) {
@@ -505,8 +530,8 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     let mut own = pairs(
         conn,
         "SELECT it.item_id, it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
-         WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL
-           AND it.item_id IN (SELECT value FROM json_each(?1))",
+         WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL AND {keys}",
+        "it.item_id",
         &tagged,
     )?;
     own.values_mut().for_each(by_rank);
@@ -517,8 +542,8 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     let area_tags = pairs(
         conn,
         "SELECT at.area_id, at.tag_id FROM area_tags at JOIN tags t ON t.id = at.tag_id
-         WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL
-           AND at.area_id IN (SELECT value FROM json_each(?1))",
+         WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL AND {keys}",
+        "at.area_id",
         &areas,
     )?;
     for l in rows.iter_mut() {
@@ -547,25 +572,21 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板。`None` 是全部项目。
+/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板。
 fn project_progress(
     conn: &Connection,
-    projects: Option<&[String]>,
+    projects: &[String],
 ) -> Result<HashMap<String, (usize, usize)>, CoreError> {
     let mut out = HashMap::new();
-    let (filter, arg) = match projects {
-        Some([]) => return Ok(out),
-        Some(ids) => (
-            "project_id IN (SELECT value FROM json_each(?1))",
-            serde_json_array(ids),
-        ),
-        None => ("project_id IS NOT NULL AND ?1 IS NOT NULL", String::new()),
-    };
-    let mut stmt = conn.prepare_cached(&format!(
-        "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
-         WHERE {filter} AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
-         GROUP BY project_id"
-    ))?;
+    let sql = "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
+         WHERE project_id IS NOT NULL AND {keys}
+           AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
+         GROUP BY project_id";
+    if projects.is_empty() {
+        return Ok(out);
+    }
+    let (sql, arg) = keyed(sql, "project_id", projects);
+    let mut stmt = conn.prepare_cached(&sql)?;
     for r in stmt.query_map([arg], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -891,19 +912,45 @@ pub(crate) fn tag_page(
         today,
         |l| active(l, today),
     )?;
-    let mut all: Vec<Loaded> = slim(
+    // 筛选条只要标签的集合，不要每行的顺序：活动的项自己的、所在项目的和所在领域的标签。
+    let mut owners: BTreeSet<String> = BTreeSet::new();
+    let mut areas: BTreeSet<String> = BTreeSet::new();
+    for l in slim(
         conn,
         "i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL",
         "",
-    )?
-    .into_iter()
-    .filter(|l| active(l, today))
-    .collect();
-    add_tags(conn, &mut all)?;
-    let shown = all
-        .into_iter()
-        .flat_map(|l| l.row.tag_ids.into_iter().chain(l.row.inherited_tag_ids))
-        .collect();
+    )? {
+        if !active(&l, today) {
+            continue;
+        }
+        if let Some(a) = l.row.area_id.as_ref().or(l.parent_area.as_ref()) {
+            areas.insert(a.clone());
+        }
+        owners.extend(l.row.project_id);
+        owners.insert(l.row.id);
+    }
+    let mut shown = BTreeSet::new();
+    for (sql, keep) in [
+        (
+            "SELECT it.item_id, it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
+             WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL",
+            &owners,
+        ),
+        (
+            "SELECT at.area_id, at.tag_id FROM area_tags at JOIN tags t ON t.id = at.tag_id
+             WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL",
+            &areas,
+        ),
+    ] {
+        let mut stmt = conn.prepare_cached(sql)?;
+        let pairs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for pair in pairs {
+            let (owner, tag) = pair?;
+            if keep.contains(&owner) {
+                shown.insert(tag);
+            }
+        }
+    }
     Ok((rows, shown))
 }
 
@@ -1295,9 +1342,19 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
 /// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
     legacy!(sidebar(conn, today));
-    // 全部行，但只要推导成员的列（N11）；项目进度一次 GROUP BY。
+    // 全部行，但只要推导成员的列（N11）。项目进度在这些行上数：口径同 `project_progress`。
     let all = slim(conn, "i.deleted_at IS NULL", "")?;
-    let progress = project_progress(conn, None)?;
+    let mut progress: HashMap<&str, (usize, usize)> = HashMap::new();
+    for c in all.iter().filter(|c| !c.row.trashed && !c.template) {
+        if let Some(p) = c.row.project_id.as_deref() {
+            let entry = progress.entry(p).or_default();
+            match c.row.status {
+                ItemStatus::Open => entry.0 += 1,
+                ItemStatus::Completed => entry.1 += 1,
+                ItemStatus::Canceled => {}
+            }
+        }
+    }
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
     for l in all
@@ -1321,7 +1378,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         if r.logged || r.trashed || p.template {
             continue;
         }
-        let (open, completed) = progress.get(&r.id).copied().unwrap_or_default();
+        let (open, completed) = progress.get(r.id.as_str()).copied().unwrap_or_default();
         let area_rank = match &r.area_id {
             None => 0,
             Some(a) => 1 + areas.iter().position(|x| &x.id == a).unwrap_or(areas.len()),

@@ -516,6 +516,56 @@ fn a_hand_built_library_reads_the_same_on_both_paths() {
     compare(&lib).unwrap();
 }
 
+/// 项目已入日志、里面重开了一个任务：这个任务还是活动的（在项目列表里），项目不是。标签页的筛选条
+/// 只能从任务经父项目找到领域的标签（瘦行的 `parent_area`）。随机生成碰不到：关闭有未完成子项的项目要带
+/// `remaining`，子项跟着关。
+#[test]
+fn a_reopened_task_in_a_logged_area_project_keeps_the_area_tag_in_the_tag_bar() {
+    let lib = Lib::new();
+    let core = &lib.core;
+    let run = |c: Command| core.execute(c).unwrap().created_id();
+    let area = run(Command::CreateArea {
+        title: "家".into()
+    })
+    .unwrap();
+    run(Command::SetTags {
+        ids: vec![area.clone()],
+        add: vec![lib.tags[1].clone()],
+        remove: vec![],
+    });
+    let project = run(Command::CreateProject {
+        title: "搬家".into(),
+        notes: String::new(),
+        area: Some(area),
+    })
+    .unwrap();
+    let todo = run(Command::Create(NewTodo {
+        title: "装箱".into(),
+        target: CreateTarget::Project(project.clone()),
+        ..NewTodo::default()
+    }))
+    .unwrap();
+    run(Command::Close {
+        ids: vec![project.clone()],
+        status: crate::ItemStatus::Completed,
+        remaining: Some(crate::Remaining::CompleteAll),
+    });
+    run(Command::LogCompleted);
+    run(Command::Reopen { ids: vec![todo] });
+    let mut lib = lib;
+    lib.projects.push(project);
+    compare(&lib).unwrap();
+    let page = lib
+        .core
+        .list_page(&ListQuery {
+            key: PageKey::Tag(lib.tags[0].clone()),
+            tag: None,
+            hide_later: false,
+        })
+        .unwrap();
+    assert_eq!(page.tags, vec![lib.tags[1].clone()]);
+}
+
 /// 小视图只读自己的行（N11）：1000 个任务的库里，项目、领域、分组、收件箱、垃圾箱、今天读进来的完整行
 /// （带清单计数、标签的那种）不超过视图里的行数加上少量父项目；侧边栏和成员快照一行完整行都不读。
 #[test]
