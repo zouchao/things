@@ -1,0 +1,70 @@
+{
+  "name": "convert_todo",
+  "description": "N12：任务转换为项目（Things 的 Convert to Project…，文章 8491676：「instantly turning each checklist item into its own to-do」）。`todo.convert` 让同一个 ID 原地变成项目，返回这个 ID；标题、备注、标签、日期、提醒、截止日都还在。项目里的任务变成那个项目所在领域里的项目。清单项按清单顺序变成项目里的任务，勾过的是已完成的任务（按入日志模式）。一个撤销组：撤销后任务回到原来的项目和分组，清单项的 ID、顺序、勾选都和以前一样，子任务消失；重做再转一次。重复模板（Things 3.17 禁用）、已完成的任务拒绝，不写入。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "家" }, "save_created_as": "a" },
+    { "do": { "command": "project.create", "title": "搬家", "area": "$a" }, "save_created_as": "p" },
+    { "do": { "command": "heading.create", "project": "$p", "title": "证件" }, "save_created_as": "h" },
+    { "do": { "command": "todo.create", "title": "换护照", "target": "heading:$h" }, "save_created_as": "t" },
+    { "do": { "command": "checklist.add", "item": "$t", "titles": ["收集材料", "预约", "取护照"] }, "save_created_as": "c1" },
+    { "do": { "command": "checklist.toggle", "id": "$c1" } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [] },
+        { "kind": "heading", "rows": [{ "id": "$t", "kind": "todo", "checklist_done": 1, "checklist_total": 3 }] }
+      ]
+    },
+    {
+      "do": { "command": "todo.convert", "id": "$t" },
+      "save_created_as": "same",
+      "expect_change": { "views": ["anytime"], "lists": ["area:$a", "project:$p", "project:$t", "heading:$h"] }
+    },
+    { "item": "$same", "expect_item": { "id": "$t" } },
+    {
+      "item": "$t",
+      "expect_item": {
+        "kind": "project", "title": "换护照", "area_id": "$a", "project_id": null, "heading_id": null,
+        "start_bucket": "anytime", "checklist_total": 0
+      }
+    },
+    { "view": "project:$p", "expect_sections": [{ "kind": "plain", "rows": [] }, { "kind": "heading", "rows": [] }] },
+    {
+      "view": "project:$t",
+      "expect_sections": [
+        {
+          "kind": "plain",
+          "rows": [
+            { "title": "收集材料", "kind": "todo", "status": "completed", "project_id": "$t" },
+            { "title": "预约", "status": "open" },
+            { "title": "取护照", "status": "open" }
+          ]
+        }
+      ]
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.convert", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [] },
+        { "kind": "heading", "rows": [{ "id": "$t", "kind": "todo", "heading_id": "$h", "checklist_done": 1, "checklist_total": 3 }] }
+      ]
+    },
+    { "do": { "command": "edit.redo" } },
+    { "item": "$t", "expect_item": { "kind": "project", "area_id": "$a" } },
+    {
+      "do": { "command": "todo.convert", "id": "$p" },
+      "expect_error": { "code": "invalid_argument", "retryable": false },
+      "expect_no_change": true
+    },
+    { "do": { "command": "todo.create", "title": "做完了", "target": "anytime" }, "save_created_as": "d" },
+    { "do": { "command": "todo.complete", "ids": ["$d"] } },
+    {
+      "do": { "command": "todo.convert", "id": "$d" },
+      "expect_error": { "code": "invalid_argument", "retryable": false },
+      "expect_no_change": true
+    }
+  ]
+}

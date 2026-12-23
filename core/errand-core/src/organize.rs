@@ -291,6 +291,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::ConvertHeading { id } => convert_heading(ctx, id).map(Some),
+        Command::ConvertTodo { id } => convert_todo(ctx, id).map(Some),
         Command::MoveHeading { id, project } => move_heading(ctx, id, project),
         Command::Close {
             ids,
@@ -1060,6 +1061,92 @@ fn convert_heading(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
     heading_lists(ctx, id, &h.project_id);
     ctx.lists.push(ListKey::Project(project.clone()));
     Ok(project)
+}
+
+/// 任务原地变成项目（N12）：先改任务这一行，再新建子任务、删清单项。撤销倒序执行：清单项先回来，
+/// 子任务删掉，最后这一行变回任务（有子任务的项目不能改回任务，触发器守着）。
+fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
+    let item = ctx.item(id)?;
+    if item.project() {
+        return Err(invalid(format!("`{id}` is already a project")));
+    }
+    // Things 3.17：「Disabled the Convert to Project command in a repeating to-do's ••• menu」。
+    if item.template() || item.row.repeat.is_some() || in_template(ctx.conn, id)? {
+        return Err(invalid(format!(
+            "`{id}` repeats; stop the repeat before converting it"
+        )));
+    }
+    if item.row.trashed {
+        return Err(invalid(format!("`{id}` is in the Trash")));
+    }
+    if item.row.status != ItemStatus::Open {
+        return Err(invalid(format!("`{id}` is closed; reopen it first")));
+    }
+    let (project, area, bucket): (Option<String>, Option<String>, String) = ctx.conn.query_row(
+        "SELECT i.project_id, COALESCE(p.area_id, i.area_id), i.start_bucket
+         FROM items i LEFT JOIN items p ON p.id = i.project_id WHERE i.id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    // 项目不在收件箱里（schema 的约束）：收件箱里的任务变成随时的项目。
+    let bucket = if bucket == "inbox" {
+        "anytime"
+    } else {
+        &bucket
+    };
+    ctx.set(
+        id,
+        &[
+            ("kind", text("project")),
+            ("project_id", Value::Null),
+            ("heading_id", Value::Null),
+            (
+                "area_id",
+                area.clone().map(Value::Text).unwrap_or(Value::Null),
+            ),
+            ("start_bucket", text(bucket)),
+            ("sort_order", Value::Real(ctx.next_sort()?)),
+        ],
+    )?;
+    let lines: Vec<(String, String, bool)> = ctx
+        .conn
+        .prepare(
+            "SELECT id, title, done FROM checklist_items WHERE item_id = ?1 AND deleted_at IS NULL
+             ORDER BY sort_order, id",
+        )?
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut done = Vec::new();
+    for (n, (_, title, checked)) in lines.iter().enumerate() {
+        let child = uuid::Uuid::now_v7().to_string();
+        ctx.touch(&child)?;
+        ctx.conn.execute(
+            "INSERT INTO items (id, kind, title, project_id, start_bucket, sort_order, created_at, updated_at)
+             VALUES (?1, 'todo', ?2, ?3, 'anytime', ?4, ?5, ?5)",
+            params![child, title, id, n as f64 + 1.0, ctx.now],
+        )?;
+        if *checked {
+            done.push(child);
+        }
+    }
+    // 勾过的清单项是做完的步骤：按入日志模式关闭，和平常完成一个任务一样。
+    close(ctx, &done, ItemStatus::Completed)?;
+    for (line, _, _) in &lines {
+        set_row(
+            ctx,
+            "checklist_items",
+            line,
+            &[("deleted_at", Value::Integer(ctx.now))],
+        )?;
+    }
+    ctx.lists.push(ListKey::Project(id.to_owned()));
+    if let Some(p) = project {
+        ctx.lists.push(ListKey::Project(p));
+    }
+    if let Some(a) = area {
+        ctx.lists.push(ListKey::Area(a));
+    }
+    Ok(id.to_owned())
 }
 
 // MARK: 关闭项目、垃圾箱

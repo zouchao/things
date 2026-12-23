@@ -285,6 +285,13 @@ pub enum Command {
     ConvertHeading {
         id: String,
     },
+    /// 任务转换为项目（N12，Things 的 Convert to Project…）：同一个 ID 原地变成项目，标题、备注、标签、
+    /// 日期、提醒、截止日都留着；项目里的任务变成那个项目所在领域里的项目，收件箱里的放到随时。
+    /// 清单项按顺序变成项目里的任务，勾过的是已完成的任务。返回这个 ID。
+    /// 重复模板、副本、重复项目里的任务和已关闭、回收的任务返回 `invalid_argument`。
+    ConvertTodo {
+        id: String,
+    },
     /// 完成或取消，带上项目剩余子项的处理（requirements.md §2.3 末尾）：先用
     /// `Core::open_children` 查数量，有剩余时必须带 `remaining`。命令 ID 同 `Complete` / `Cancel`。
     Close {
@@ -441,6 +448,7 @@ impl Command {
             Command::ArchiveHeading { .. } => "heading.archive",
             Command::RestoreHeading { .. } => "heading.restore",
             Command::ConvertHeading { .. } => "heading.convert",
+            Command::ConvertTodo { .. } => "todo.convert",
             Command::Close { status, .. } => match status {
                 ItemStatus::Canceled => "todo.cancel",
                 _ => "todo.complete",
@@ -768,7 +776,7 @@ impl Core {
         reminder::plan(self.store.conn(), now, zone, capacity, pending)
     }
 
-    /// 外部入口（design.md §9.1）。`add`、`rename-area`、`delete-area`（L2）、`reorder-area`、`reorder-project`（N6）需要先打开「允许外部添加」，否则返回
+    /// 外部入口（design.md §9.1）。`add`、`rename-area`、`delete-area`（L2）、`reorder-area`、`reorder-project`（N6）、`convert-todo`（N12）需要先打开「允许外部添加」，否则返回
     /// `external_add_disabled`、不写入；`show` 只读，校验目标存在后交给界面层定位。
     pub fn open_url(&self, url: &str) -> Result<quick_entry::UrlOutcome, CoreError> {
         use quick_entry::{UrlOutcome, UrlRequest};
@@ -847,6 +855,14 @@ impl Core {
                     after: resolve(after)?,
                     before: resolve(before)?,
                 })?;
+                Ok(UrlOutcome::Changed { id })
+            }
+            UrlRequest::ConvertTodo { id } => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let id = id.trim().to_owned();
+                self.execute(Command::ConvertTodo { id: id.clone() })?;
                 Ok(UrlOutcome::Changed { id })
             }
             UrlRequest::Windows => Ok(UrlOutcome::Windows {

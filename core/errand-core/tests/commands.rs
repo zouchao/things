@@ -64,6 +64,7 @@ fn every_core_command() -> Vec<Command> {
             | Command::ArchiveHeading { .. }
             | Command::RestoreHeading { .. }
             | Command::ConvertHeading { .. }
+            | Command::ConvertTodo { .. }
             | Command::Close { .. }
             | Command::EmptyTrash
             | Command::Undo
@@ -232,6 +233,7 @@ fn every_core_command() -> Vec<Command> {
         },
         Command::RestoreHeading { id: String::new() },
         Command::ConvertHeading { id: String::new() },
+        Command::ConvertTodo { id: String::new() },
         Command::Close {
             ids: ids(),
             status: ItemStatus::Completed,
