@@ -99,6 +99,18 @@ final class ChecklistRowView: NSView {
     let handle: ChecklistDragHandle?
     var drawsSeparator = true { didSet { needsDisplay = true } }
     private(set) var isHovering = false
+    /// 拖动中（N5）：这一行离它在清单栈里的位置往下挪了多少（往上为负）。只挪画出来的样子（图层的位移），
+    /// 清单栈的排版、卡片高度都不变；松手、取消后回到 0。
+    private(set) var dragOffset: CGFloat = 0
+    /// 被拖着的那一项：浮在别的项上面（不透明底和淡阴影），不变淡。
+    var isLifted = false {
+        didSet {
+            guard isLifted != oldValue else { return }
+            layer?.zPosition = isLifted ? 1 : 0
+            layer?.shadowOpacity = isLifted ? 0.18 : 0
+            needsDisplay = true
+        }
+    }
 
     init(box: ChecklistCheckbox?, field: NSTextField) {
         self.box = box
@@ -106,6 +118,10 @@ final class ChecklistRowView: NSView {
         handle = box == nil ? nil : ChecklistDragHandle()
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        wantsLayer = true
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowRadius = 4
+        layer?.shadowOffset = CGSize(width: 0, height: -1)
         for view in [box, field, handle].compactMap({ $0 }) as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -169,7 +185,50 @@ final class ChecklistRowView: NSView {
 
     var separatorColor: NSColor { Theme.line.withAlphaComponent(Self.separatorAlpha) }
 
+    /// 挪到 `offset`；`animated` 时 0.2 秒缓入缓出滑过去（和表格拖动时让开的行一样）。
+    func setDragOffset(_ offset: CGFloat, animated: Bool) {
+        dragOffset = offset
+        guard let layer else { return }
+        let to = dragTransform
+        if animated {
+            let slide = CABasicAnimation(keyPath: "transform")
+            slide.fromValue = layer.presentation()?.transform ?? layer.transform
+            slide.toValue = to
+            slide.duration = ChecklistDragLayout.duration
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(slide, forKey: "checklistDrag")
+        } else {
+            layer.removeAnimation(forKey: "checklistDrag")
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = to
+        CATransaction.commit()
+    }
+
+    /// 图层在清单栈的图层里：栈不翻转时 y 朝上，往下挪是负的。
+    private var dragTransform: CATransform3D {
+        CATransform3DMakeTranslation(0, superview?.isFlipped == true ? dragOffset : -dragOffset, 0)
+    }
+
+    // AppKit 重新排版时会重设图层的几何，位移要再放回去。
+    override func layout() {
+        super.layout()
+        if dragOffset != 0, let layer, !CATransform3DEqualToTransform(layer.transform, dragTransform) {
+            layer.transform = dragTransform
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        if isLifted {
+            // 不透明底盖住让开的行；深色下阴影看不出来，再加一圈很淡的线。
+            let lift = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
+            Theme.bg.setFill()
+            lift.fill()
+            Theme.line.setStroke()
+            lift.lineWidth = 1
+            lift.stroke()
+        }
         if box == nil {
             // 正在新建的那一项：空心圆，比真的复选框淡。
             ChecklistCheckbox.drawRing(in: circleRect, color: Theme.controlBorder.withAlphaComponent(0.45))
@@ -203,4 +262,44 @@ extension NSView {
         }
         return nil
     }
+}
+
+/// 拖动清单项的位置计算（N5）：被拖的项从第 `from` 格出发、跟着指针挪了 `translation`（往下为正，不出清单的两头），
+/// 过了半格就换落点 `target`；出发格和落点之间的项各让开一格，空出落点。只算数，不碰视图，测试直接驱动。
+struct ChecklistDragLayout {
+    /// 让开、落下、回原位的动画时长（和 NSTableView 拖动时让开的行差不多）。
+    static let duration: TimeInterval = 0.2
+
+    let count: Int
+    let from: Int
+    let rowHeight: CGFloat
+    private(set) var translation: CGFloat = 0
+
+    init(count: Int, from: Int, rowHeight: CGFloat) {
+        self.count = count
+        self.from = from
+        self.rowHeight = rowHeight
+    }
+
+    /// 指针离按下的地方往下 `dy`。
+    mutating func drag(by dy: CGFloat) {
+        translation = min(max(dy, -CGFloat(from) * rowHeight), CGFloat(count - 1 - from) * rowHeight)
+    }
+
+    /// 松手会落在第几格（按移动后的顺序）。
+    var target: Int {
+        let slots = (translation / rowHeight).rounded(.toNearestOrAwayFromZero)
+        return min(max(from + Int(slots), 0), count - 1)
+    }
+
+    /// 第 `i` 格的项现在往下挪多少：被拖的项跟着指针，落点和出发格之间的项让开一格。
+    func offset(of i: Int) -> CGFloat {
+        if i == from { return translation }
+        if from < i, i <= target { return -rowHeight }
+        if target <= i, i < from { return rowHeight }
+        return 0
+    }
+
+    /// 落下时被拖的项要去的位置（正好在空出的那一格）。
+    var landingOffset: CGFloat { CGFloat(target - from) * rowHeight }
 }

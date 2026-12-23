@@ -260,11 +260,16 @@ final class CardDateRow: NSView {
     }
 }
 
-/// 清单项右端的拖动把手 ☰：悬停在这一行时出现，按住上下拖改顺序（松手时交给 onDrop）。
+/// 清单项右端的拖动把手 ☰：悬停在这一行时出现，按住上下拖改顺序（N5：项跟着指针在卡片里移动，别的项让开）。
+/// 位置都是清单栈（checklistStack）坐标。按下 onBegin，拖动 onDrag，松开 onDrop；拖动中按 Esc 是 onCancel
+/// （之后到松开为止都不再理会拖动）。
 final class ChecklistDragHandle: NSImageView {
-    /// 拖动中：y 是在清单栈（checklistStack）坐标里的位置。
-    var onDrag: ((CGFloat) -> Void)?
-    var onDrop: ((CGFloat) -> Void)?
+    var onBegin: ((NSPoint) -> Void)?
+    var onDrag: ((NSPoint) -> Void)?
+    var onDrop: ((NSPoint) -> Void)?
+    var onCancel: (() -> Void)?
+    /// 测试用：跟踪循环每取到一个事件先交给它（设了才顺带取 applicationDefined 事件，测试拿它在拖动中间看一眼）。
+    static var onTrackingEventForTesting: ((NSEvent) -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -285,20 +290,44 @@ final class ChecklistDragHandle: NSImageView {
         NSCursor.closedHand.push()
         defer { NSCursor.pop() }
         guard let window else { return }
+        beginTracking(event)
+        var mask: NSEvent.EventTypeMask = [.leftMouseDragged, .leftMouseUp, .keyDown]
+        if Self.onTrackingEventForTesting != nil { mask.insert(.applicationDefined) }
         // 自己跟踪鼠标直到松开（和系统的拖动排序一样，一次松手一次命令）。
-        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            let y = stackY(next)
-            if next.type == .leftMouseUp {
-                onDrop?(y)
-                return
-            }
-            onDrag?(y)
+        while let next = window.nextEvent(matching: mask) {
+            Self.onTrackingEventForTesting?(next)
+            if track(next) { return }
         }
     }
 
-    private func stackY(_ event: NSEvent) -> CGFloat {
+    /// 拖动中按过 Esc：到松开为止不再理会拖动。
+    private var cancelled = false
+
+    func beginTracking(_ event: NSEvent) {
+        cancelled = false
+        onBegin?(stackPoint(event))
+    }
+
+    /// 跟踪循环里的一个事件；返回 true 表示拖动结束（松开了）。
+    func track(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .leftMouseUp:
+            if !cancelled { onDrop?(stackPoint(event)) }
+            return true
+        case .keyDown where event.keyCode == 53 && !cancelled:
+            cancelled = true
+            onCancel?()
+        case .leftMouseDragged where !cancelled:
+            onDrag?(stackPoint(event))
+        default:
+            break
+        }
+        return false
+    }
+
+    private func stackPoint(_ event: NSEvent) -> NSPoint {
         let space = superview?.superview ?? self
-        return space.convert(event.locationInWindow, from: nil).y
+        return space.convert(event.locationInWindow, from: nil)
     }
 }
 

@@ -985,8 +985,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             (row.field.superview as? ChecklistRowView) ?? ChecklistRowView(box: row.box, field: row.field)
         }
         for (view, row) in zip(views, checklistRows) {
-            view.handle?.onDrag = { [weak self, weak view] y in if let view { self?.dragChecklist(view, to: y) } }
-            view.handle?.onDrop = { [weak self] y in self?.dropChecklist(row.id, at: y) }
+            view.handle?.onBegin = { [weak self] p in self?.beginChecklistDrag(row.id, at: p) }
+            view.handle?.onDrag = { [weak self] p in self?.moveChecklistDrag(to: p) }
+            view.handle?.onDrop = { [weak self] p in self?.endChecklistDrag(at: p) }
+            view.handle?.onCancel = { [weak self] in self?.cancelChecklistDrag() }
         }
         if let p = pendingChecklist {
             let view = (p.field.superview as? ChecklistRowView) ?? ChecklistRowView(box: nil, field: p.field)
@@ -1125,26 +1127,104 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         onPendingChecklistChange?(.none)
     }
 
-    /// 清单栈里的位置 `y`（栈的坐标）对应插在第几项之前。
-    private func checklistIndex(at y: CGFloat) -> Int {
-        let rows = checklistRows.compactMap { $0.field.superview }
-        for (i, row) in rows.enumerated() {
-            let frame = row.frame
-            let above = checklistStack.isFlipped ? y < frame.midY : y > frame.midY
-            if above { return i }
+    // MARK: 拖动清单项（N5）
+
+    /// 「减少动态效果」打开时直接挪到位、不播动画。测试里换掉。
+    static var checklistReducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// 正在拖的项：按下时指针在清单栈里的 y、位置计算、按下时清单栈里的行（含正在新建的那一格，它也让位）。
+    private var checklistDrag: (id: String, startY: CGFloat, layout: ChecklistDragLayout, views: [ChecklistRowView])?
+    /// 落下 / 回原位的动画走完之前，同一次拖动的收尾只做一次。
+    private var checklistDragGeneration = 0
+    /// 拖动中，或者松手后落下、回原位的动画还没走完。
+    var isDraggingChecklist: Bool { checklistDrag != nil }
+
+    private var checklistAnimates: Bool { !Self.checklistReducesMotion() }
+
+    /// 按住 ☰：这一项抬起来（不变淡），之后跟着指针走。`point` 在清单栈坐标里。
+    func beginChecklistDrag(_ id: String, at point: NSPoint) {
+        if checklistDrag != nil { finishChecklistDrag() }
+        let views = checklistStack.arrangedSubviews.compactMap { $0 as? ChecklistRowView }
+        guard let row = checklistRows.first(where: { $0.id == id })?.field.superview as? ChecklistRowView,
+              let from = views.firstIndex(where: { $0 === row }) else { return }
+        checklistDragGeneration += 1
+        checklistDrag = (id, point.y, ChecklistDragLayout(count: views.count, from: from, rowHeight: TaskListModel.checklistRowHeight),
+                         views)
+        row.isLifted = true
+    }
+
+    /// 拖动中：被拖的项跟着指针（不出清单的两头），别的项滑开，在落点空出一格。
+    func moveChecklistDrag(to point: NSPoint) {
+        guard var drag = checklistDrag else { return }
+        drag.layout.drag(by: checklistStack.isFlipped ? point.y - drag.startY : drag.startY - point.y)
+        checklistDrag = drag
+        for (i, view) in drag.views.enumerated() {
+            let offset = drag.layout.offset(of: i)
+            guard offset != view.dragOffset else { continue }
+            view.setDragOffset(offset, animated: i != drag.layout.from && checklistAnimates)
         }
-        return rows.count
     }
 
-    private func dragChecklist(_ view: ChecklistRowView, to y: CGFloat) {
-        // 拖动中只给一点反馈：把手所在的行跟着变淡，松手时才发命令（一次撤销）。
-        view.alphaValue = 0.6
+    /// 松手：在卡片里就落进空位，然后发一次 checklist.reorder（一次撤销）；在卡片外面松手和 Esc 一样取消。
+    func endChecklistDrag(at point: NSPoint) {
+        guard let drag = checklistDrag else { return }
+        guard card.bounds.contains(card.convert(point, from: checklistStack)) else {
+            cancelChecklistDrag()
+            return
+        }
+        moveChecklistDrag(to: point)
+        guard let final = checklistDrag else { return }
+        let move = checklistMove(for: final.layout, views: final.views, id: drag.id)
+        settleChecklistDrag(landing: final.layout.landingOffset) { [weak self] in
+            if let move { self?.onChecklistMove?(move.id, move.after, move.before) }
+        }
     }
 
-    /// 拖动把手松开：把 `id` 放到 y 处（清单栈坐标）。
-    func dropChecklist(_ id: String, at y: CGFloat) {
-        checklistRows.compactMap { $0.field.superview }.forEach { $0.alphaValue = 1 }
-        moveChecklist(id, toIndex: checklistIndex(at: y))
+    /// Esc、在卡片外面松手：全部回到原位，不发命令。
+    func cancelChecklistDrag() {
+        guard checklistDrag != nil else { return }
+        for view in checklistDrag?.views ?? [] where view.dragOffset != 0 {
+            view.setDragOffset(0, animated: checklistAnimates)
+        }
+        settleChecklistDrag(landing: nil, then: nil)
+    }
+
+    /// 被拖的项滑到 `landing`（nil：已经在回原位），动画走完后收尾、再执行 `then`。
+    private func settleChecklistDrag(landing: CGFloat?, then: (() -> Void)?) {
+        guard let drag = checklistDrag else { return }
+        let dragged = drag.views[drag.layout.from]
+        guard checklistAnimates else {
+            finishChecklistDrag()
+            then?()
+            return
+        }
+        if let landing { dragged.setDragOffset(landing, animated: true) }
+        let generation = checklistDragGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + ChecklistDragLayout.duration) { [weak self] in
+            guard let self, checklistDragGeneration == generation, checklistDrag != nil else { return }
+            finishChecklistDrag()
+            then?()
+        }
+    }
+
+    /// 所有行回到排版的位置（不动画），放下被拖的项。紧接着发的 reorder 会按新顺序重排清单栈，中间不会闪一下。
+    private func finishChecklistDrag() {
+        guard let drag = checklistDrag else { return }
+        checklistDrag = nil
+        for view in drag.views {
+            view.setDragOffset(0, animated: false)
+            view.isLifted = false
+        }
+    }
+
+    /// 按落点排出新顺序（正在新建的那一格不算），求被拖的项的新邻居；顺序没变是 nil。
+    private func checklistMove(for layout: ChecklistDragLayout, views: [ChecklistRowView],
+                               id: String) -> (id: String, after: String?, before: String?)? {
+        var order = views
+        order.insert(order.remove(at: layout.from), at: layout.target)
+        let ids = order.compactMap { view in checklistRows.first { $0.field.superview === view }?.id }
+        guard ids != checklistRows.map(\.id), let to = ids.firstIndex(of: id) else { return nil }
+        return (id, to > 0 ? ids[to - 1] : nil, to + 1 < ids.count ? ids[to + 1] : nil)
     }
 
     /// 把 `id` 移到第 `index` 项之前（index 按移动前的顺序，可以等于项数），交给核心的 checklist.reorder。
