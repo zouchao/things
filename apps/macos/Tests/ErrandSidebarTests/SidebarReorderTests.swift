@@ -199,6 +199,22 @@ final class SidebarReorderTests: XCTestCase {
                                    proposedDropOperation: .on), [])
     }
 
+    /// 没有不属于领域的项目时，那一组的位置在垃圾箱下面：项目放在那里就拿出领域。
+    func testWithNoLooseProjectsAProjectDroppedUnderTrashLeavesItsArea() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let report = try store.createProject("周报", area: work)
+        let s = SidebarController(store: store, defaults: scratchDefaults())
+        _ = s.view
+        let underTrash = try row(s, .trash) + 1
+        XCTAssertTrue(drop(s, try drag(s, .project(report)), above: underTrash).1)
+        XCTAssertEqual(try projects(store, in: nil), ["周报"])
+        XCTAssertEqual(try projects(store, in: work), [])
+        // 有了不属于领域的项目之后，垃圾箱下面就不再是落点（那一组有自己的行）。
+        let other = try store.createProject("年会", area: work)
+        XCTAssertEqual(drop(s, try drag(s, .project(other)), above: try row(s, .trash) + 1).0, [])
+    }
+
     func testTheValidLineUsesTheGapStyle() throws {
         let f = try fixture()
         XCTAssertEqual(f.sidebar.tableForTesting.draggingDestinationFeedbackStyle, .gap)
