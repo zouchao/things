@@ -126,8 +126,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     public let fields = QuickEntryFieldsView()
     /// 底栏：「丢弃」（草稿不为空时才显示，没有快捷键：⌘⌫ 是输入框的删到行首）、「取消」、「保存」。
     let discardButton = NSButton()
-    let cancelButton = NSButton()
-    let saveButton = NSButton()
+    let cancelButton = FooterButton(fill: Theme.filterPill, text: Theme.onFilterPill)
+    let saveButton = FooterButton(fill: Theme.pickerSelection, text: Theme.onAccent)
     /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
     /// 没有设置 `onChooseDestination` 时不显示。
     public let destinationButton = NSButton()
@@ -311,22 +311,17 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         discardButton.setAccessibilityLabel(self.texts.discard)
         discardButton.setAccessibilityIdentifier("quickadd.discard")
         discardButton.isHidden = true
-        // 「取消」灰色、「保存」蓝色（Things 的两个圆角按钮）：系统的推按钮，「保存」是默认按钮（回车）。
+        // 「取消」灰色、「保存」蓝色（Things 的两个圆角按钮）。自己画：非激活面板常常不是 key（别的应用在前台），
+        // 系统默认按钮的蓝色只在 key 窗口里画。「保存」也是回车键（默认按钮）。
         cancelButton.title = self.texts.cancel
-        cancelButton.bezelStyle = .push
         cancelButton.target = self
         cancelButton.action = #selector(cancelClicked)
         cancelButton.setAccessibilityIdentifier("quickadd.cancel")
         saveButton.title = self.texts.save
-        saveButton.bezelStyle = .push
         saveButton.keyEquivalent = "\r"
         saveButton.target = self
         saveButton.action = #selector(saveClicked)
         saveButton.setAccessibilityIdentifier("quickadd.save")
-        for button in [cancelButton, saveButton] {
-            button.controlSize = .regular
-            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
-        }
         let buttons = NSStackView(views: [discardButton, cancelButton, saveButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
@@ -707,6 +702,45 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             let painted = ProcessInfo.processInfo.systemUptime - requestedAt
             MainActor.assumeIsolated { onLatency(Latency(focus: focus, painted: painted)) }
         }
+    }
+}
+
+/// 底栏的「取消」「保存」（Things 的 Quick Entry：灰底白字、蓝底白字的圆角按钮），颜色是 Theme 的 token，按当时的外观画。
+final class FooterButton: NSButton {
+    private let fill: NSColor
+    private let text: NSColor
+
+    init(fill: NSColor, text: NSColor) {
+        self.fill = fill
+        self.text = text
+        super.init(frame: .zero)
+        isBordered = false
+        bezelStyle = .regularSquare
+        setButtonType(.momentaryPushIn)
+        font = .systemFont(ofSize: 13, weight: .semibold)
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 96),
+            heightAnchor.constraint(equalToConstant: 26),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let color = isHighlighted ? fill.blended(withFraction: 0.2, of: .black) ?? fill : fill
+        color.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        let attrs: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 13), .foregroundColor: text]
+        let size = (title as NSString).size(withAttributes: attrs)
+        (title as NSString).draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
+                                 withAttributes: attrs)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 
