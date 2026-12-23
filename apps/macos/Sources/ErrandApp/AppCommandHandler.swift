@@ -6,6 +6,7 @@
 import ErrandCommands
 import ErrandCoreStore
 import ErrandList
+import ErrandSidebar
 import ErrandStore
 import AppKit
 import Foundation
@@ -35,8 +36,8 @@ public protocol AppWindowActions: AnyObject {
     /// 开始日晚于截止日（§2.2：提示冲突，两个值都保留）。
     func warnDateConflict(_ conflict: DateConflict, title: String)
     func report(_ error: Error)
-    /// 新建项目、领域后进入标题编辑：M1 用一个输入框代替。
-    func askTitle(prompt: String) -> String?
+    /// 新建项目、领域（N4，不弹窗）：侧边栏在它的位置放一行，在那一行里起名；回车才建，空名字、Esc 什么都不留。
+    func beginNewList(_ draft: SidebarModel.Draft)
     /// RepeatPicker（⇧⌘R，§5.7）：设置或修改一项的重复。
     func pickRepeat(for id: TaskID)
     /// 停止重复前说明模板将转为普通项（§5.7）；返回 true 表示确认。
@@ -74,6 +75,7 @@ public extension AppWindowActions {
     func newRepeatingToDo() {}
     func renameArea(_ id: String) {}
     func deleteArea(_ id: String) {}
+    func beginNewList(_ draft: SidebarModel.Draft) {}
     func confirmClose(remaining: Int) -> RemainingChoice?? { .some(nil) }
     func confirmEmptyTrash(items: Int, headings: Int) -> Bool { false }
     func toggleSidebar() {}
@@ -205,21 +207,19 @@ public final class AppCommandHandler {
             guard let target else { return }
             window?.show(.project(try store.duplicateProject(target)))
         case "project.create":
-            guard let title = window?.askTitle(prompt: "project.create") else { return }
-            let area: String? = if case .area(let a) = window?.currentView { a } else { nil }
-            window?.show(.project(try store.createProject(title, area: area)))
+            // 放进当前的领域，或当前项目所在的领域（N4）；名字在侧边栏那一行里起。
+            let area: String? = switch window?.currentView {
+            case .area(let a): a
+            case .project(let p): (try? store.task(p)).flatMap { if case .area(let a) = $0.container { a } else { nil } }
+            default: nil
+            }
+            window?.beginNewList(.project(area: area))
         case "area.create":
-            guard let title = window?.askTitle(prompt: "area.create") else { return }
-            window?.show(.area(try store.createArea(title)))
-        case "heading.create":
-            guard case .project(let p) = window?.currentView, let title = window?.askTitle(prompt: "heading.create") else { return }
-            try store.createHeading(title, in: p)
-        case "heading.create_from_selection":
-            guard case .project(let p) = window?.currentView, !selection.isEmpty,
-                  let title = window?.askTitle(prompt: "heading.create") else { return }
-            let ids = selection
-            let heading = try store.createHeading(title, in: p)
-            try store.move(ids, toHeading: heading)
+            window?.beginNewList(.area)
+        case "heading.create", "heading.create_from_selection":
+            // 在列表里插入一行、原地起名（N4，Things 的 New Heading）：回车才建，⌥⇧⌘N 把选中的任务放进去。
+            guard case .project = window?.currentView else { return }
+            list()?.beginNewHeading(withSelection: id == "heading.create_from_selection")
         case "when.jump_start", "when.set":
             // 打开的那张卡片：在卡片里原地编辑（I3，Things）；收起的行、多选：在选中的行下面弹出。
             if list()?.editDateInOpenCard(.when) == true { break }

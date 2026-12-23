@@ -68,5 +68,4 @@ final class KeyRouting: AppWindowActions {
     func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? { nil }
     func warnDateConflict(_ conflict: DateConflict, title: String) {}
     func report(_ error: Error) { errors.append(error); controller.onError?(error) }
-    func askTitle(prompt: String) -> String? { nil }
 }

@@ -216,6 +216,14 @@ public final class CoreTaskStore: TaskStore {
         return id
     }
 
+    /// 原地新建的分组标题（N4）：名字回车时才建，放在 `before` 前面（nil 在最后），`ids` 移进去；一次撤销。
+    @discardableResult
+    public func createHeading(_ title: String, in project: String, before: String?, moving ids: [TaskID]) throws -> String {
+        let outcome = try execute(.createHeadingAt(project: project, title: title, before: before, ids: ids))
+        guard let id = outcome.createdId else { throw StoreError.invalid("blank heading title") }
+        return id
+    }
+
     /// 移到项目里的某个分组标题下（放在末尾）。
     public func move(_ ids: [TaskID], toHeading heading: String) throws {
         try execute(.move(ids: ids, to: "heading:\(heading)"))

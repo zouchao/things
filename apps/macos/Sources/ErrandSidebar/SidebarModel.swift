@@ -78,6 +78,22 @@ public struct SidebarModel {
         rebuild()
     }
 
+    /// 侧边栏里正在起名的新列表（N4）：名字提交前只是一行，不在库里。
+    public enum Draft: Equatable, Sendable {
+        /// 新项目，放在这个领域（nil 是不属于领域的项目）的最后。
+        case project(area: String?)
+        /// 新领域，放在最后。
+        case area
+    }
+
+    /// 起名那一行的占位视图（不是真实的 ID）。
+    public static let draftProject = ViewID.project("new:project")
+    public static let draftArea = ViewID.area("new:area")
+
+    public var draft: Draft? {
+        didSet { if draft != oldValue { rebuild() } }
+    }
+
     public mutating func update(_ snapshot: SidebarSnapshot, today: LocalDay? = nil) {
         self.snapshot = snapshot
         if let today { self.today = today }
@@ -150,20 +166,31 @@ public struct SidebarModel {
             item.isClosed = p.isClosed
             return item
         }
+        func draftProject(depth: Int) -> Item {
+            Item(view: Self.draftProject, title: "", count: nil, depth: depth, progress: 0, isCollapsed: false, icon: .project)
+        }
+        var loose = snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) }
+        if draft == .project(area: nil) { loose.append(draftProject(depth: 0)) }
         var groups: [[Item]] = [
             [system(.inbox)],
             [system(.today), system(.upcoming), system(.anytime), system(.someday)],
             [system(.logbook), system(.trash)],
-            snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) },
+            loose,
         ]
         for area in snapshot.areas {
-            let collapsed = collapse.isCollapsed(area.id)
+            // 在折叠的领域里新建项目：展开它，新的一行才看得见。
+            let collapsed = collapse.isCollapsed(area.id) && draft != .project(area: area.id)
             var group = [Item(view: .area(area.id), title: area.title, count: nil, depth: 0, progress: nil,
                               isCollapsed: collapsed, icon: .area)]
             if !collapsed {
                 group += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
+                if draft == .project(area: area.id) { group.append(draftProject(depth: 1)) }
             }
             groups.append(group)
+        }
+        if draft == .area {
+            groups.append([Item(view: Self.draftArea, title: "", count: nil, depth: 0, progress: nil, isCollapsed: false,
+                                icon: .area)])
         }
         groups = groups.filter { !$0.isEmpty }
         items = groups.flatMap { $0 }

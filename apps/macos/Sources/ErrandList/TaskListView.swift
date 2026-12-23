@@ -140,8 +140,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onHeaderChange: ((ListHeader) -> Void)?
     /// 分组 ··· 菜单的「移动」（I2）：窗口打开只列项目的移动菜单，挂在给出的 ··· 按钮下面。
     public var onMoveHeading: ((String, NSView?) -> Void)?
-    /// 重命名分组标题：给出当前名字，返回新名字；nil 取消。
-    public var onAskHeadingTitle: ((String) -> String?)?
+    /// 正在原地起名、改名的分组标题（N4，见 TaskListHeadingEditing.swift）：重载后按它还原输入框。
+    var headingEditing: HeadingEditing?
     /// 归档还有未关闭任务的分组：给出数量，外层 nil 取消（与关闭项目同一套询问）。
     public var onConfirmRemaining: ((Int) -> RemainingChoice??)?
     /// 当前列表的头部状态（C3，见 TaskListOrganize.swift）。
@@ -156,7 +156,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 正在卡片里编辑标签的那一行（H3）：重载后输入框、焦点、下拉列表按它还原；收起、换卡片时清掉。
     private(set) var tagEditingID: TaskID?
     /// 重查、重载期间输入框会暂时失去焦点：这不是「点了别处」，不结束编辑。
-    private var reloadingCard = false
+    private(set) var reloadingCard = false
     /// 标签输入框下面的下拉列表，整个列表共用一个。
     private lazy var tagPanel = TagSuggestionPanel()
     /// 正在卡片里编辑日期的那一行和哪个日期（I3）：重载后输入框、焦点、下拉列表按它还原；收起、换卡片时清掉。
@@ -293,7 +293,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             reloadingCard = true
             defer { reloadingCard = false }
             reloadCardChecklist()
+            let headingText = headingEditorForTesting?.stringValue
             reloadPreservingScroll()
+            if headingEditing != nil { restoreHeadingEditor(text: headingText) }
             if editingTags, model.expandedID == tagEditingID {
                 focusTagField()
             } else if editingDate, let editing = dateEditing, model.expandedID == editing.id {
@@ -531,6 +533,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 双击或回车展开；再次触发时收起（ui-design.md §5.2）。
     @objc func toggleExpanded() {
         let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
+        // 双击分组标题（N4）：原地改名。
+        if row >= 0, row < model.rows.count, let heading = model.rows[row].headingID {
+            beginRenamingHeading(heading)
+            return
+        }
         // 双击的第一下可能已经把这一行移出了列表（勾选完成、删除、移动），第二下的双击动作还带着原来的行号：
         // 用户遇到的崩溃（Index out of range）就是这里。行号必须在当前模型的范围内。
         guard row >= 0, row < model.rows.count, model.rows[row].kind == .task else { return }
@@ -1536,6 +1543,15 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     // MARK: 测试入口
 
     var modelForTesting: TaskListModel { model }
+
+    /// 原地编辑分组标题（N4）改模型：改完重载表格、还原选择，卡片要提交的修改照常提交。
+    func updateModel(_ change: (inout TaskListModel) -> TaskEdit?) {
+        if let edit = change(&model) { submit(edit) }
+        syncCardChecklist()
+        reloadPreservingScroll()
+        onModelChange(model)
+        onSelectionChange?()
+    }
     var tableForTesting: NSTableView { table }
     /// 应用层测试：现在的行 ID、打开的卡片、某一行的单元格。
     public var rowIDsForTesting: [String] { model.rows.map(\.id) }

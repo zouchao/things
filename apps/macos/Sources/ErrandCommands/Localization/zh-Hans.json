@@ -1,5 +1,4 @@
 {
-  "alert.create": "创建",
   "alert.delete_project": "把 %d 项和 %d 个分组标题移到垃圾箱？",
   "alert.start_after_deadline": "“%@”开始于 %@，晚于截止日期 %@。",
   "alert.start_after_deadline.kept": "两个日期都已保留。如果不是你想要的，请改其中一个。",
@@ -195,6 +194,7 @@
   "heading.archived_count": "%@ · %d 项",
   "heading.archived_section": "已归档的分组",
   "heading.menu": "分组标题操作",
+  "heading.new_placeholder": "新分组标题",
   "jump.all_projects": "所有项目",
   "jump.deadlines": "有截止日期",
   "jump.logged_projects": "已归档项目",

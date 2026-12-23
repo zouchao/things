@@ -26,6 +26,16 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 领域行右键菜单的「重命名」「删除领域…」（L2）：窗口打开领域、开始编辑标题，或确认后删除。
     public var onRenameArea: ((String) -> Void)?
     public var onDeleteArea: ((String) -> Void)?
+    /// 新建项目、领域（N4）：名字回车后交给窗口写进库（这时才建，一次撤销）。空名字、Esc 不调。
+    public var onCreate: ((SidebarModel.Draft, String) -> Void)?
+    /// 原地改名（N4，双击项目、领域行，领域右键「重命名」）：名字变了才调。
+    public var onRename: ((ViewID, String) -> Void)?
+    /// 正在原地编辑的那一行：新建时是占位行，改名时是那个项目、领域；`original` 是原名（新建为空）。
+    private var editing: (view: ViewID, original: String)?
+    /// 回车、Esc 已经在处理：随后的结束编辑通知不再处理一次。
+    private var finishingEdit = false
+    /// 编辑期间到达的数据变更：结束后再重载（重载会重建正在编辑的单元格）。
+    private var reloadDeferred = false
     public private(set) var selectedView: ViewID = .inbox
 
     /// Things：组内一行约 21pt；组之间的空行。
@@ -70,6 +80,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.dataSource = self
         table.delegate = self
         table.owner = self
+        table.target = self
+        table.doubleAction = #selector(doubleClicked)
         table.registerForDraggedTypes([.errandIDs])
         // 项目行可以拖到别的领域上（K4，Things）。
         table.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -165,6 +177,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     @objc private func openSettings() { onCommand?("app.settings") }
 
     private func reload() {
+        if editing != nil {
+            reloadDeferred = true
+            return
+        }
+        reloadDeferred = false
         guard let snapshot = try? store.sidebar() else { return }
         model.update(snapshot, today: store.today)
         guard isViewLoaded else { return }
@@ -227,7 +244,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     public func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
-        guard row >= 0, let item = model.rows[row].item, item.view != selectedView else { return }
+        guard row >= 0, let item = model.rows[row].item, item.view != selectedView, !Self.isDraft(item.view) else { return }
         open(item.view, modifiers: NSApp.currentEvent?.type == .leftMouseDown ? NSApp.currentEvent?.modifierFlags ?? [] : [])
     }
 
@@ -264,6 +281,100 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             return false
         }
     }
+
+    // MARK: 原地新建、改名（N4）
+
+    static func isDraft(_ view: ViewID) -> Bool {
+        view == SidebarModel.draftProject || view == SidebarModel.draftArea
+    }
+
+    /// 新建项目（放在这个领域最后，nil 是不属于领域的项目的最后）或领域（最后）：在那个位置放一行并选中，
+    /// 光标放进这一行的名字里。名字回车时才经 `onCreate` 写进库。
+    public func beginCreating(_ draft: SidebarModel.Draft) {
+        _ = view
+        endEditingQuietly()
+        model.draft = draft
+        table.reloadData()
+        let view = draft == .area ? SidebarModel.draftArea : SidebarModel.draftProject
+        guard let row = row(of: view) else { return }
+        table.selectRowIndexes([row], byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+        startEditing(row: row, view: view, original: "")
+    }
+
+    /// 双击项目、领域行，领域右键「重命名」：在这一行里改名。返回 false 表示这一行不能改（系统列表）。
+    @discardableResult
+    public func beginRenaming(_ view: ViewID) -> Bool {
+        _ = self.view
+        guard Self.opensInNewWindow(view), !Self.isDraft(view), let row = row(of: view),
+              let item = model.rows[row].item else { return false }
+        endEditingQuietly()
+        table.scrollRowToVisible(row)
+        startEditing(row: row, view: view, original: item.title)
+        return true
+    }
+
+    /// 测试与双击：这一行是项目或领域时开始改名。
+    func doubleClick(row: Int) {
+        guard model.rows.indices.contains(row), let item = model.rows[row].item else { return }
+        // ⌘ 双击照旧是新窗口（单击已经处理了）。
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true { return }
+        beginRenaming(item.view)
+    }
+
+    @objc private func doubleClicked() { doubleClick(row: table.clickedRow) }
+
+    private func startEditing(row: Int, view: ViewID, original: String) {
+        guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView else { return }
+        editing = (view, original)
+        let placeholder: String? = switch view {
+        case SidebarModel.draftProject: L10n["command.project.create"]
+        case SidebarModel.draftArea: L10n["command.area.create"]
+        default: nil
+        }
+        cell.beginEditing(placeholder: placeholder, delegate: self)
+        self.view.window?.makeFirstResponder(cell.titleField)
+        cell.titleField.currentEditor()?.selectAll(nil)
+    }
+
+    /// 回车或离开：提交；Esc：放弃。新建时空名字等于放弃（什么都不留，没有撤销）；改名时空名字保留原名。
+    private func finishEditing(commit: Bool) {
+        guard let (view, original) = editing,
+              let row = row(of: view),
+              let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView else {
+            editing = nil
+            return
+        }
+        let title = cell.titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        finishingEdit = true
+        if cell.titleField.currentEditor() != nil { self.view.window?.makeFirstResponder(table) }
+        finishingEdit = false
+        cell.endEditing()
+        editing = nil
+        let draft = model.draft
+        model.draft = nil
+        if let draft {
+            table.reloadData()
+            applySelection()
+            if commit, !title.isEmpty { onCreate?(draft, title) }
+        } else {
+            cell.titleField.stringValue = original
+            if commit, !title.isEmpty, title != original { onRename?(view, title) }
+        }
+        if reloadDeferred { reload() }
+    }
+
+    /// 换成别的编辑前：之前那一行照提交处理（和点到别处一样）。
+    private func endEditingQuietly() {
+        if editing != nil { finishEditing(commit: true) }
+    }
+
+    var editingFieldForTesting: NSTextField? {
+        guard let editing, let row = row(of: editing.view) else { return nil }
+        return (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarCellView)?.titleField
+    }
+
+    var editingRowForTesting: Int? { editing.flatMap { row(of: $0.view) } }
 
     // MARK: 右键菜单
 
@@ -353,6 +464,27 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     var tableForTesting: NSTableView { table }
     var dropRowForTesting: Int? { dropRow }
     var rowsForTesting: [SidebarModel.Row] { model.rows }
+}
+
+extension SidebarController: NSTextFieldDelegate {
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        guard !finishingEdit, editing != nil else { return }
+        finishEditing(commit: true)
+    }
+
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard editing != nil, !textView.hasMarkedText() else { return false }
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            finishEditing(commit: true)
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            finishEditing(commit: false)
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 final class SidebarTableView: NSTableView {
@@ -466,6 +598,29 @@ final class SidebarCellView: NSTableCellView {
 
     @objc private func toggle() { onToggle?() }
 
+    var titleField: NSTextField { label }
+
+    /// 原地编辑名字（N4）：就用这一行的标签，字体、缩进不变，没有边框（和 L2 的标题一样）。
+    func beginEditing(placeholder: String?, delegate: NSTextFieldDelegate) {
+        label.isEditable = true
+        label.isSelectable = true
+        label.focusRingType = .none
+        label.placeholderString = placeholder
+        label.delegate = delegate
+        label.lineBreakMode = .byClipping
+        // 名字后面的数字、截止日在编辑时让开，免得挡住输入。
+        for view in [badge, duePill, deadline] as [NSView] { view.alphaValue = 0 }
+    }
+
+    func endEditing() {
+        label.isEditable = false
+        label.isSelectable = false
+        label.placeholderString = nil
+        label.delegate = nil
+        label.lineBreakMode = .byTruncatingTail
+        for view in [badge, duePill, deadline] as [NSView] { view.alphaValue = 1 }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -485,6 +640,7 @@ final class SidebarCellView: NSTableCellView {
     private var disclosureCollapsed = false
 
     func configure(_ item: SidebarModel.Item, isDropTarget: Bool) {
+        if label.isEditable { endEditing() }
         label.stringValue = item.title
         isArea = if case .area = item.view { true } else { false }
         let isProject = if case .project = item.view { true } else { false }

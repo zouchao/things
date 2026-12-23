@@ -64,7 +64,6 @@ private final class PickerWindow: AppWindowActions {
     func chooseRestoreTarget(for ids: [TaskID]) -> RestoreTarget? { nil }
     func warnDateConflict(_ conflict: DateConflict, title: String) {}
     func report(_ error: Error) {}
-    func askTitle(prompt: String) -> String? { nil }
 }
 
 @MainActor

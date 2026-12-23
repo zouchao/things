@@ -1,5 +1,4 @@
 {
-  "alert.create": "Create",
   "alert.delete_project": "Move %d items and %d headings to the Trash?",
   "alert.start_after_deadline": "“%@” starts on %@, after its deadline %@.",
   "alert.start_after_deadline.kept": "Both dates were kept. Change one of them if this isn't what you meant.",
@@ -195,6 +194,7 @@
   "heading.archived_count": "%@ · %d to-dos",
   "heading.archived_section": "Archived Headings",
   "heading.menu": "Heading Actions",
+  "heading.new_placeholder": "New Heading",
   "jump.all_projects": "All Projects",
   "jump.deadlines": "Deadlines",
   "jump.logged_projects": "Logged Projects",

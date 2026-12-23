@@ -82,6 +82,13 @@ public protocol ListOrganizing: AnyObject {
     func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]?
 }
 
+/// 分组标题入库：名字回车时一次写进库（放在 `before` 前面，把 `ids` 移进去）。N4 的原地新建；CoreTaskStore 实现。
+@MainActor
+public protocol HeadingCreating: AnyObject {
+    @discardableResult
+    func createHeading(_ title: String, in project: String, before: String?, moving ids: [TaskID]) throws -> String
+}
+
 /// 移动菜单的目标（I2）：无项目、分组标题、新建项目也在这里，各是一个命令、一个撤销组。
 @MainActor
 public protocol TargetMoving: AnyObject {
