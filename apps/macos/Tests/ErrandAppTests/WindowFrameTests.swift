@@ -36,7 +36,7 @@ final class WindowFrameTests: XCTestCase {
         let main = MainWindowController(store: try CoreTaskStore.inMemory(today: d),
                                         localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!,
+                                        defaults: scratchDefaults(),
                                         frameAutosaveName: restoresFrame ? autosaveName : nil)
         opened.append(main)
         main.window?.orderFront(nil)
@@ -75,7 +75,7 @@ final class WindowFrameTests: XCTestCase {
         let main = MainWindowController(store: try CoreTaskStore.inMemory(today: d),
                                         localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!,
+                                        defaults: scratchDefaults(),
                                         frameAutosaveName: autosaveName)
         opened.append(main)
         main.window?.layoutIfNeeded()

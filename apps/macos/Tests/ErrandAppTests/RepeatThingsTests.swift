@@ -27,7 +27,7 @@ final class RepeatThingsTests: XCTestCase {
     }
 
     private func window(_ store: CoreTaskStore, stopAnswer: Bool = true) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults,
                                         frameAutosaveName: nil)

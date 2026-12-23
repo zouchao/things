@@ -34,7 +34,7 @@ final class InPlaceNamingTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         main.window?.setFrame(NSRect(x: 0, y: 0, width: 900, height: 640), display: false)
         main.window?.contentView?.layoutSubtreeIfNeeded()
         mains.append(main)

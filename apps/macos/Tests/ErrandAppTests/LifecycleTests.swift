@@ -110,10 +110,7 @@ final class LifecycleTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "errand.lifecycle.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        scratchDefaults()
     }
 
     private func launched(_ dir: URL? = nil) throws -> TestApp {

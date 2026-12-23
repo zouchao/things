@@ -21,7 +21,7 @@ final class CopyMoveAutofillTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> (MainWindowController, NSPasteboard) {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!)
+                                        defaults: scratchDefaults())
         let board = NSPasteboard(name: .init("errand.test.\(UUID())"))
         board.clearContents()
         main.handler.pasteboard = board
@@ -194,7 +194,7 @@ final class CopyMoveAutofillTests: XCTestCase {
 
     func testAutofillHotKeyAndMenuOpenThePanelWithTheFrontmostContent() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         let hotKeys = FakeHotKeys()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults,
                                         registrar: hotKeys)
@@ -225,7 +225,7 @@ final class CopyMoveAutofillTests: XCTestCase {
 
     func testTheAutofillHotKeyCanBeRecordedInSettings() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults,
                                         registrar: FakeHotKeys())
         quick.start()

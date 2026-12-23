@@ -17,7 +17,7 @@ final class JumpStartPickerTests: XCTestCase {
     private let zh = Localizer(languages: ["zh-Hans"])
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         return MainWindowController(store: store, localizer: zh,
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }
@@ -334,7 +334,7 @@ final class DateSuggestionPickerTests: XCTestCase {
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         MainWindowController(store: store, localizer: zh, dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                             defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!)
+                             defaults: scratchDefaults())
     }
 
     private func host(_ picker: DatePickerController) -> NSWindow {

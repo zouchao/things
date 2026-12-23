@@ -158,9 +158,6 @@ final class StatusMenuTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "errand.status.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        scratchDefaults()
     }
 }

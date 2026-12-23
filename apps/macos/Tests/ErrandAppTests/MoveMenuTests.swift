@@ -35,7 +35,7 @@ final class MoveMenuTests: XCTestCase {
     private func open(_ store: CoreTaskStore, _ view: ViewID) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "move.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         main.window?.orderFront(nil)
@@ -287,9 +287,7 @@ final class MoveMenuTests: XCTestCase {
     func testQuickEntryDestinationButtonOpensTheMenuAndSavesIntoTheProject() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("Build a treehouse")
-        let name = "errand.test.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         let button = quick.panel.destinationButton
         XCTAssertFalse(button.isHidden)

@@ -10,10 +10,7 @@ final class HotKeyBindingTests: XCTestCase {
     private let cmdShiftK = HotKeyCombo(keyCode: UInt32(kVK_ANSI_K), modifiers: [.command, .shift])
 
     private func defaults() -> UserDefaults {
-        let name = "hotkey-tests-\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        scratchDefaults()
     }
 
     /// 测试替身：记录注册了哪些组合键，`taken` 里的组合键注册失败（系统或别的应用占用）。
@@ -170,9 +167,8 @@ final class CarbonHotKeyConflictTests: XCTestCase {
         let rare = HotKeyCombo(keyCode: UInt32(kVK_F12), modifiers: [.control, .option, .shift, .command])
         let other = HotKeyCombo(keyCode: UInt32(kVK_F11), modifiers: [.control, .option, .shift, .command])
         let holder = try CarbonHotKeyRegistrar().register(rare) { _ in }
-        let name = "hotkey-carbon-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name); _ = holder }
+        let defaults = scratchDefaults()
+        defer { _ = holder }
 
         let binding = HotKeyBinding(defaults: defaults) { _ in }
         XCTAssertEqual(binding.record(other), .bound(other))

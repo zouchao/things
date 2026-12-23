@@ -32,7 +32,7 @@ final class AreasThingsTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         mains.append(main)
         return main
     }

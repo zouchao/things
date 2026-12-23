@@ -62,7 +62,7 @@ final class CrossWindowShotProbe: XCTestCase {
             for (i, view) in [ViewID.inbox, .project(p)].enumerated() {
                 let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                                 dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                                defaults: UserDefaults(suiteName: "shot.\(UUID())")!, frameAutosaveName: nil)
+                                                defaults: scratchDefaults(), frameAutosaveName: nil)
                 let window = try XCTUnwrap(main.window)
                 window.appearance = NSAppearance(named: appearance)
                 window.setFrame(NSRect(origin: NSPoint(x: 80 + CGFloat(i) * 660, y: 120), size: size), display: true)

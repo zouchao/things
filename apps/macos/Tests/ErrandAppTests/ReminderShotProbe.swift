@@ -57,7 +57,7 @@ final class ReminderShotProbe: XCTestCase {
             try store.setReminder([c], time: "15:00")
             let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                            defaults: UserDefaults(suiteName: "shot.\(UUID())")!, frameAutosaveName: nil)
+                                            defaults: scratchDefaults(), frameAutosaveName: nil)
             let window = try XCTUnwrap(main.window)
             window.appearance = NSAppearance(named: appearance)
             NSApp.appearance = NSAppearance(named: appearance)

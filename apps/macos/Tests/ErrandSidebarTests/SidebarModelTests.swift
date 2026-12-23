@@ -30,10 +30,7 @@ final class SidebarModelTests: XCTestCase {
     }
 
     private func defaults() -> UserDefaults {
-        let name = "errand.test.\(UUID())"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        scratchDefaults()
     }
 
     func testItemsFollowTheSidebarOrderWithCounts() throws {

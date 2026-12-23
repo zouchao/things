@@ -39,7 +39,7 @@ final class PopoverAnchorTests: XCTestCase {
         }
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "anchor.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         main.window?.orderFront(nil)

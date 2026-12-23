@@ -35,7 +35,7 @@ final class ArrowlessPanelTests: XCTestCase {
     private func open(_ store: CoreTaskStore, _ view: ViewID) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "arrowless.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 600), display: true)
         main.window?.orderFront(nil)
@@ -223,9 +223,7 @@ final class ArrowlessPanelTests: XCTestCase {
 
     func testQuickEntryDestinationMenuIsAnArrowlessPanelUnderTheButton() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let name = "errand.test.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         let button = quick.panel.destinationButton
         let window = NSWindow(contentRect: NSRect(x: 200, y: 400, width: 300, height: 100), styleMask: [], backing: .buffered, defer: false)

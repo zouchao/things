@@ -64,7 +64,7 @@ final class DatesShotProbe: XCTestCase {
             try store.setDeadline([ids["确认时间"]!], today.adding(days: 5))
             let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                            defaults: UserDefaults(suiteName: "shot.\(UUID())")!, frameAutosaveName: nil)
+                                            defaults: scratchDefaults(), frameAutosaveName: nil)
             let window = try XCTUnwrap(main.window)
             window.appearance = NSAppearance(named: appearance)
             NSApp.appearance = NSAppearance(named: appearance)
@@ -95,9 +95,8 @@ final class DatesShotProbe: XCTestCase {
 
             window.close()
             // 快速添加的目标菜单：只画菜单本身（深色，和主窗口的移动菜单同一个）。
-            let suite = "shot.quick.\(UUID())"
             let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                            defaults: UserDefaults(suiteName: suite)!)
+                                            defaults: scratchDefaults())
             let host = NSWindow(contentRect: NSRect(x: 1200, y: 300, width: 200, height: 60), styleMask: [.borderless],
                                 backing: .buffered, defer: false)
             host.isReleasedWhenClosed = false
@@ -116,7 +115,6 @@ final class DatesShotProbe: XCTestCase {
                 .write(to: URL(fileURLWithPath: "\(dir)/errand-dates-4-quickentry-\(name).png"))
             quick.destinationMenu?.hide()
             host.close()
-            UserDefaults().removePersistentDomain(forName: suite)
         }
         NSApp.appearance = nil
     }

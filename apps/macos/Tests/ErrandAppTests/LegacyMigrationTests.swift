@@ -163,9 +163,7 @@ final class LegacyMigrationTests: XCTestCase {
     // MARK: - 偏好
 
     private func suite() -> (UserDefaults, String) {
-        let name = "errand.tests.migration.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
-        return (UserDefaults(suiteName: name)!, name)
+        scratchSuite()
     }
 
     func testPreferencesAreCopiedOnceWithTheirNamesRenamed() throws {

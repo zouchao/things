@@ -15,7 +15,7 @@ final class AppCommandTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         return MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }

@@ -31,7 +31,7 @@ final class SlimModeTests: XCTestCase {
     private func open(_ store: CoreTaskStore, _ view: ViewID) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "slim.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         main.window?.orderFront(nil)

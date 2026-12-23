@@ -38,7 +38,7 @@ final class CardLayoutTests: XCTestCase {
         try store.setDeadline([a], LocalDay(year: 2026, month: 12, day: 24))
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "card.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.orderFront(nil)
         main.show(.today)

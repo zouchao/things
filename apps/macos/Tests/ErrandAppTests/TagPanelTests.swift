@@ -51,7 +51,7 @@ final class TagPanelTests: XCTestCase {
         try store.editTags([b], add: [tags["家"]!, tags["办公室"]!], remove: [])
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "tagpanel.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.appearance = appearance.flatMap(NSAppearance.init(named:))
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 600), display: true)
@@ -202,7 +202,7 @@ final class TagPanelTests: XCTestCase {
         main?.window?.close()
         let other = MainWindowController(store: empty, localizer: Localizer(languages: ["zh-Hans"]),
                                          dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                         defaults: UserDefaults(suiteName: "tagpanel.\(UUID())")!, frameAutosaveName: nil)
+                                         defaults: scratchDefaults(), frameAutosaveName: nil)
         main = other
         other.window?.orderFront(nil)
         other.show(.anytime)

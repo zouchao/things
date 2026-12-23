@@ -51,7 +51,7 @@ final class NewTaskUserPathTests: XCTestCase {
         _ = try store.create(title: "读苏轼传", notes: "", in: .inbox, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         let window = try XCTUnwrap(main.window)
         window.makeKeyAndOrderFront(nil)

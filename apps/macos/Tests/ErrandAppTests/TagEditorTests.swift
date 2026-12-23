@@ -49,7 +49,7 @@ final class TagEditorTests: XCTestCase {
         let b = try store.create(title: "B", notes: "", in: .today, after: a)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "tags.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         main.window?.orderFront(nil)

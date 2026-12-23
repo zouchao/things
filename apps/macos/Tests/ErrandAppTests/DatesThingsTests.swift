@@ -34,7 +34,7 @@ final class DatesThingsTests: XCTestCase {
     private func open(_ store: CoreTaskStore, _ view: ViewID) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "dates.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         self.main = main
         main.window?.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         main.window?.orderFront(nil)
@@ -159,9 +159,7 @@ final class DatesThingsTests: XCTestCase {
     func testQuickEntryDestinationOffersNoProjectAndSavesIntoAnytime() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         _ = try store.createProject("Build a treehouse")
-        let name = "errand.test.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         let button = quick.panel.destinationButton
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [], backing: .buffered, defer: false)

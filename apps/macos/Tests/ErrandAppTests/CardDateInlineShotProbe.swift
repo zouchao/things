@@ -29,7 +29,7 @@ final class CardDateInlineShotProbe: XCTestCase {
             _ = try store.create(title: "交报销单", notes: "", in: .inbox, after: b)
             let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                            defaults: UserDefaults(suiteName: "shot.\(UUID())")!, frameAutosaveName: nil)
+                                            defaults: scratchDefaults(), frameAutosaveName: nil)
             let window = try XCTUnwrap(main.window)
             window.appearance = NSAppearance(named: appearance)
             window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)

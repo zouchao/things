@@ -36,9 +36,7 @@ final class WindowRestoreTests: XCTestCase {
     }
 
     private func launch() -> TestApp {
-        let name = "errand.restore.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
+        let defaults = scratchDefaults()
         let t = TestApp(directory: dir, defaults: defaults, restoresWindows: true)
         t.app.windowLayoutSaveDelay = 0
         t.launch()
@@ -261,8 +259,7 @@ final class WindowRestoreTests: XCTestCase {
         try store.saveWindowLayout([SavedWindow(view: .logbook, frame: NSRect(x: 0, y: 0, width: 700, height: 500),
                                                 screen: nil, sidebarHidden: true, sidebarWidth: 220)])
         store.close()
-        let name = "errand.restore.\(UUID().uuidString)"
-        let t = TestApp(directory: dir, defaults: UserDefaults(suiteName: name)!)
+        let t = TestApp(directory: dir, defaults: scratchDefaults())
         t.launch()
         apps.append(t)
         XCTAssertEqual(t.app.windows.map(\.currentView), [.today], "--no-window-state ignores the saved layout")

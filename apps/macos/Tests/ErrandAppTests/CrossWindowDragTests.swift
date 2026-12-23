@@ -36,7 +36,7 @@ final class CrossWindowDragTests: XCTestCase {
     private func window(_ store: CoreTaskStore, _ view: ViewID) -> MainWindowController {
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                        defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         mains.append(main)
         main.show(view)
         return main

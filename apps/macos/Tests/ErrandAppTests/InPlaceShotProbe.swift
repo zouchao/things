@@ -35,7 +35,7 @@ final class InPlaceShotProbe: XCTestCase {
             NSApp.appearance = NSAppearance(named: appearance)
             let main = MainWindowController(store: store, localizer: localizer,
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                                            defaults: UserDefaults(suiteName: "shot.\(UUID())")!, frameAutosaveName: nil)
+                                            defaults: scratchDefaults(), frameAutosaveName: nil)
             let window = try XCTUnwrap(main.window)
             window.appearance = NSAppearance(named: appearance)
             window.setFrame(NSRect(x: 80, y: 120, width: 860, height: 560), display: true)

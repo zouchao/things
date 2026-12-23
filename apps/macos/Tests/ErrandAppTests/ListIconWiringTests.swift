@@ -24,7 +24,7 @@ final class ListIconWiringTests: XCTestCase {
     private func window(_ store: CoreTaskStore) -> MainWindowController {
         MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                              dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
-                             defaults: UserDefaults(suiteName: "errand.test.\(UUID())")!, frameAutosaveName: nil)
+                             defaults: scratchDefaults(), frameAutosaveName: nil)
     }
 
     private func icons(in view: NSView) -> [ListIconView] {

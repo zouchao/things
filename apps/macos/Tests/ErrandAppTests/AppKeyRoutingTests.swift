@@ -37,9 +37,7 @@ final class AppKeyRoutingTests: XCTestCase {
         let dir = URL(fileURLWithPath: "/tmp/dbk-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.dir = dir
-        let name = "errand.keys.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
+        let defaults = scratchDefaults()
         let t = TestApp(directory: dir, defaults: defaults, installsMenu: true)
         t.launch()
         t.app.quickAdd?.presenter = nil // 用真实面板

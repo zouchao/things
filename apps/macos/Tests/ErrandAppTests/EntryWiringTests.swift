@@ -16,7 +16,7 @@ final class EntryWiringTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func window(_ store: CoreTaskStore) -> MainWindowController {
-        let defaults = UserDefaults(suiteName: "errand.test.\(UUID())")!
+        let defaults = scratchDefaults()
         return MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), defaults: defaults)
     }
@@ -122,9 +122,7 @@ final class EntryWiringTests: XCTestCase {
     /// 应用里的快速添加：预览用核心的 parse_date，回车用 QuickEntry。
     func testQuickAddCoordinatorCreatesThroughTheCore() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let name = "errand.test.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         XCTAssertTrue(quick.binding.shouldOfferFirstRecording)
         let preview = try XCTUnwrap(quick.preview("明天 下午3点 取快递", []))
@@ -139,9 +137,7 @@ final class EntryWiringTests: XCTestCase {
     func testSettingsToggleExternalAdd() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("db-\(UUID())")
-        let name = "errand.test.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: dir),
                                                 localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick)

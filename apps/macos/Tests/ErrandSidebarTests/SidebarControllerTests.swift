@@ -19,10 +19,7 @@ final class SidebarControllerTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
 
     private func defaults() -> UserDefaults {
-        let name = "errand.test.\(UUID())"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
-        return d
+        scratchDefaults()
     }
 
     private func pasteboard(_ ids: [TaskID]) -> NSPasteboard {
@@ -346,8 +343,7 @@ final class SidebarDeadlineTests: XCTestCase {
         _ = try store.createProject("Logo Design", area: a)
         try store.setDeadline([gtd], d)
         try store.setDeadline([roam], d.adding(days: 4))
-        let name = "errand.test.\(UUID())"
-        let sidebar = SidebarController(store: store, defaults: UserDefaults(suiteName: name)!)
+        let sidebar = SidebarController(store: store, defaults: scratchDefaults())
         _ = sidebar.view
         func cell(_ id: String) throws -> SidebarCellView {
             let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.project(id)) })
