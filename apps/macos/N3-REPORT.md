@@ -72,7 +72,7 @@
 - `cd core && cargo test --no-fail-fast`：全绿。`cargo clippy --all-targets -- -D warnings`：通过。`cargo fmt --check`：第一遍新测试文件有格式差异，`cargo fmt` 后通过（只改了排版）。
 - `scripts/swift-test.sh` 跑了两遍，都全绿：320 个测试，34 个跳过，0 失败。跳过的显示类测试（屏幕锁着）：`CardLayoutTests` 5 个、
   `NewTaskUserPathTests.testNewTasksEndedBySidebarClickOrReturnKeepTheirCellsFullHeight`、`PopoverAnchorTests.testOnScreenTheDatePanelTouchesTheSelectedRow`、
-  `ChecklistInteractionTests` 2 个（L1 的清单拖动守卫，这两个要醒着的屏幕；非显示的 `testDraggingTheHandleReordersTheChecklistAndNeverStartsARowDrag` 同样在这一组里跳过）、
+  `ChecklistInteractionTests` 2 个（L1 的清单拖动守卫：`testDraggingTheHandleReordersTheChecklistAndNeverStartsARowDrag`、`testTheTableRefusesARowDragThatStartsInsideTheChecklist`，要醒着的屏幕，这次没能在真实屏幕上验证 L1 没有回退）、
   `JumpStartScreenshot`；其余跳过的是截图探针（含新的 `CrossWindowShotProbe`）。
 - `scripts/csharp-binding-smoke.sh`：40/40 通过（多了新的契约样例）。`scripts/app-smoke.sh`：ok（临时数据目录、`open -g -n`，不碰用户数据）。
 
