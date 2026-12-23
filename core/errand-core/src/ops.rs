@@ -171,7 +171,7 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::CreateProjectWith { ids, .. }
         | Command::CreateHeadingAt { ids, .. }
         | Command::Duplicate { ids } => ids.clone(),
-        Command::DuplicateProject { id } => vec![id.clone()],
+        Command::DuplicateProject { id } | Command::ReorderProject { id, .. } => vec![id.clone()],
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -654,6 +654,25 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             crate::containers::delete_area(ctx, id)?;
             Ok(None)
         }
+        Command::ReorderArea { id, after, before } => {
+            crate::containers::reorder_area(ctx, id, after.as_deref(), before.as_deref())?;
+            Ok(None)
+        }
+        Command::ReorderProject {
+            id,
+            area,
+            after,
+            before,
+        } => {
+            crate::containers::reorder_project(
+                ctx,
+                id,
+                area.as_deref(),
+                after.as_deref(),
+                before.as_deref(),
+            )?;
+            Ok(None)
+        }
         Command::DuplicateProject { id } => crate::containers::duplicate_project(ctx, id).map(Some),
         Command::Duplicate { ids } => crate::containers::duplicate(ctx, ids),
         Command::Undo | Command::Redo => unreachable!("undo runs through Store::undo_step"),
@@ -915,7 +934,11 @@ fn check_destination(ctx: &Ctx<'_>, to: &ListTarget) -> Result<(), CoreError> {
 }
 
 /// 移动到另一个列表，放在末尾。移入领域或项目且没有排期时改为随时（§2.2）。
-fn move_to(ctx: &mut Ctx<'_>, item: &views::Loaded, to: &ListTarget) -> Result<(), CoreError> {
+pub(crate) fn move_to(
+    ctx: &mut Ctx<'_>,
+    item: &views::Loaded,
+    to: &ListTarget,
+) -> Result<(), CoreError> {
     let id = item.row.id.clone();
     let is_project = item.project();
     let inbox = item.row.when == crate::When::Inbox;

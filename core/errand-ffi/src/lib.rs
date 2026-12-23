@@ -597,6 +597,20 @@ pub enum FfiCommand {
     DeleteArea {
         id: String,
     },
+    /// 侧边栏里拖动领域（N6）：放在相邻两个领域之间，都不传放到最后；项目跟着走。命令 ID `area.reorder`。
+    ReorderArea {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// 侧边栏里拖动项目（N6）：在 `area`（`None` 是不属于领域）的项目之间排序，换领域同一个撤销组。
+    /// 命令 ID `project.reorder`。
+    ReorderProject {
+        id: String,
+        area: Option<String>,
+        after: Option<String>,
+        before: Option<String>,
+    },
     /// 复制项目（L2，模板）：返回副本 ID。命令 ID `project.duplicate`。
     DuplicateProject {
         id: String,
@@ -1880,6 +1894,18 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
         FfiCommand::RenameArea { id, title } => Command::RenameArea { id, title },
         FfiCommand::DeleteArea { id } => Command::DeleteArea { id },
+        FfiCommand::ReorderArea { id, after, before } => Command::ReorderArea { id, after, before },
+        FfiCommand::ReorderProject {
+            id,
+            area,
+            after,
+            before,
+        } => Command::ReorderProject {
+            id,
+            area,
+            after,
+            before,
+        },
         FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
         FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
     })

@@ -483,7 +483,7 @@ fn add_checklist(
 }
 
 /// 拖拽或键盘挪动一行：放在相邻的 `after` 与 `before` 之间；两个都不传表示放到末尾。
-fn reorder(
+pub(crate) fn reorder(
     ctx: &mut Ctx<'_>,
     table: &'static str,
     order: Vec<(String, f64)>,

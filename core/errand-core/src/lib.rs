@@ -342,6 +342,21 @@ pub enum Command {
     DeleteArea {
         id: String,
     },
+    /// 侧边栏里拖动领域（N6，article 2803582：拖动领域时它的项目跟着走）：放在相邻两个领域之间，
+    /// 两个都不传放到最后。只改领域的 `sort_order`。
+    ReorderArea {
+        id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    /// 侧边栏里拖动项目（N6）：在 `area`（`None` 是不属于领域的那一组）的侧边栏项目里排序；
+    /// 和项目现在的领域不同时先移进去，一个命令、一个撤销组。邻居不在这一组或不相邻返回冲突。
+    ReorderProject {
+        id: String,
+        area: Option<String>,
+        after: Option<String>,
+        before: Option<String>,
+    },
     /// 复制项目（L2，Things 的 More → Duplicate Project，模板就靠它）：分组、未关闭的任务、清单（勾选清空）、
     /// 备注、标签都复制，日期照旧。返回副本 ID。重复项目、回收的项目、不是项目返回 `invalid_argument`。
     DuplicateProject {
@@ -441,6 +456,8 @@ impl Command {
             Command::MoveHeading { .. } => "heading.move",
             Command::RenameArea { .. } => "area.rename",
             Command::DeleteArea { .. } => "area.delete",
+            Command::ReorderArea { .. } => "area.reorder",
+            Command::ReorderProject { .. } => "project.reorder",
             Command::DuplicateProject { .. } => "project.duplicate",
             Command::Duplicate { .. } => "todo.duplicate",
         }
@@ -745,7 +762,7 @@ impl Core {
         reminder::plan(self.store.conn(), now, zone, capacity, pending)
     }
 
-    /// 外部入口（design.md §9.1）。`add`、`rename-area`、`delete-area`（L2）需要先打开「允许外部添加」，否则返回
+    /// 外部入口（design.md §9.1）。`add`、`rename-area`、`delete-area`（L2）、`reorder-area`、`reorder-project`（N6）需要先打开「允许外部添加」，否则返回
     /// `external_add_disabled`、不写入；`show` 只读，校验目标存在后交给界面层定位。
     pub fn open_url(&self, url: &str) -> Result<quick_entry::UrlOutcome, CoreError> {
         use quick_entry::{UrlOutcome, UrlRequest};
@@ -777,6 +794,53 @@ impl Core {
                 }
                 let id = quick_entry::resolve_area(self.store.conn(), &area)?;
                 self.execute(Command::DeleteArea { id: id.clone() })?;
+                Ok(UrlOutcome::Changed { id })
+            }
+            UrlRequest::ReorderArea {
+                area,
+                after,
+                before,
+            } => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let conn = self.store.conn();
+                let id = quick_entry::resolve_area(conn, &area)?;
+                let resolve =
+                    |a: Option<String>| a.map(|a| quick_entry::resolve_area(conn, &a)).transpose();
+                self.execute(Command::ReorderArea {
+                    id: id.clone(),
+                    after: resolve(after)?,
+                    before: resolve(before)?,
+                })?;
+                Ok(UrlOutcome::Changed { id })
+            }
+            UrlRequest::ReorderProject {
+                project,
+                area,
+                after,
+                before,
+            } => {
+                if !self.external_add_allowed()? {
+                    return Err(CoreError::ExternalAddDisabled);
+                }
+                let conn = self.store.conn();
+                let id = quick_entry::resolve_project(conn, &project)?;
+                let area = match area {
+                    None => self.item(&id)?.area_id,
+                    Some(a) if a.trim().is_empty() => None,
+                    Some(a) => Some(quick_entry::resolve_area(conn, &a)?),
+                };
+                let resolve = |p: Option<String>| {
+                    p.map(|p| quick_entry::resolve_project(conn, &p))
+                        .transpose()
+                };
+                self.execute(Command::ReorderProject {
+                    id: id.clone(),
+                    area,
+                    after: resolve(after)?,
+                    before: resolve(before)?,
+                })?;
                 Ok(UrlOutcome::Changed { id })
             }
             UrlRequest::Windows => Ok(UrlOutcome::Windows {

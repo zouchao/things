@@ -68,6 +68,19 @@ pub(crate) enum UrlRequest {
     DeleteArea {
         area: String,
     },
+    /// `reorder-area` / `reorder-project`（N6）：侧边栏的拖动排序。名称或 ID 原样交给核心解析；
+    /// `area` 为 `None` 是留在原来的领域，`Some("")` 是不属于领域。
+    ReorderArea {
+        area: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    ReorderProject {
+        project: String,
+        area: Option<String>,
+        after: Option<String>,
+        before: Option<String>,
+    },
     /// `windows`（N2）：读窗口布局。
     Windows,
 }
@@ -323,6 +336,29 @@ pub(crate) fn resolve_area(conn: &Connection, area: &str) -> Result<String, Core
     }
 }
 
+/// 项目 ID 或不分大小写的完整名称（N6 的 `reorder-project`）：只认侧边栏里会出现的项目（未删除、未回收）。
+pub(crate) fn resolve_project(conn: &Connection, project: &str) -> Result<String, CoreError> {
+    let project = project.trim();
+    let found: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE kind = 'project' AND deleted_at IS NULL AND trashed_at IS NULL
+               AND id = ?1
+             UNION ALL
+             SELECT id FROM items WHERE kind = 'project' AND deleted_at IS NULL AND trashed_at IS NULL
+               AND id != ?1 AND lower(trim(title)) = lower(?1)",
+        )?
+        .query_map([project], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    match found.as_slice() {
+        [] => Err(CoreError::NotFound { id: project.into() }),
+        [id] => Ok(id.clone()),
+        [id, ..] if id == project => Ok(id.clone()),
+        _ => Err(invalid(format!(
+            "`{project}` names more than one project; pass its id"
+        ))),
+    }
+}
+
 // ---- errand:// ----
 
 /// 输入时认的 scheme（不分大小写）。`daybook://` 是改名前（N1）的旧名字：备注里、脚本里已有的链接照样能用，
@@ -355,10 +391,12 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
         "show" => &["id", "view"],
         "rename-area" => &["area", "title"],
         "delete-area" => &["area"],
+        "reorder-area" => &["area", "after", "before"],
+        "reorder-project" => &["project", "area", "after", "before"],
         "windows" => &[],
         other => {
             return Err(invalid(format!(
-                "unknown action `{other}`; use add, show, rename-area, delete-area or windows"
+                "unknown action `{other}`; use add, show, rename-area, delete-area, reorder-area, reorder-project or windows"
             )))
         }
     };
@@ -380,6 +418,26 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
     }
     if action == "windows" {
         return Ok(UrlRequest::Windows);
+    }
+    let required = |key: &str| {
+        get(key)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| invalid(format!("{action} needs {key}")))
+    };
+    if action == "reorder-area" {
+        return Ok(UrlRequest::ReorderArea {
+            area: required("area")?,
+            after: get("after"),
+            before: get("before"),
+        });
+    }
+    if action == "reorder-project" {
+        return Ok(UrlRequest::ReorderProject {
+            project: required("project")?,
+            area: get("area"),
+            after: get("after"),
+            before: get("before"),
+        });
     }
     if action != "add" {
         let area = get("area")

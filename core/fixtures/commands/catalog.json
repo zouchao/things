@@ -562,6 +562,28 @@
       "scope": "list"
     },
     {
+      "batch": false,
+      "enabled": true,
+      "group": "move",
+      "id": "area.reorder",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.area.reorder",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "move",
+      "id": "project.reorder",
+      "milestone": "m2",
+      "requirement": "T07",
+      "requires_selection": false,
+      "resource_key": "command.project.reorder",
+      "scope": "window"
+    },
+    {
       "batch": true,
       "enabled": true,
       "group": "move",

@@ -67,6 +67,74 @@ pub(crate) fn area_members(
         .collect::<Result<_, _>>()?)
 }
 
+/// 侧边栏里拖动领域（N6）：在显示顺序里放到 `after` 与 `before` 之间，它的项目跟着走（不用改）。
+/// 领域里的任务、项目在分组的列表（随时、某天、分组的今天）里换了位置：那些视图也要刷新。
+pub(crate) fn reorder_area(
+    ctx: &mut Ctx<'_>,
+    id: &str,
+    after: Option<&str>,
+    before: Option<&str>,
+) -> Result<(), CoreError> {
+    live_area(ctx, id)?;
+    let order: Vec<(String, f64)> = ctx
+        .conn
+        .prepare_cached(
+            "SELECT id, sort_order FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    crate::organize::reorder(ctx, "areas", order, id, after, before)?;
+    ctx.tagged_areas.push(id.to_owned());
+    Ok(())
+}
+
+/// 侧边栏里拖动项目（N6）：`area` 和项目现在的领域不同时先移进去（同一个撤销组），
+/// 再在那一组侧边栏里看得见的项目之间排序（邻居就是界面上相邻的两行）。
+pub(crate) fn reorder_project(
+    ctx: &mut Ctx<'_>,
+    id: &str,
+    area: Option<&str>,
+    after: Option<&str>,
+    before: Option<&str>,
+) -> Result<(), CoreError> {
+    if let Some(a) = area {
+        live_area(ctx, a)?;
+    }
+    let item = ctx.item(id)?;
+    if !item.project() || item.row.trashed {
+        return Err(invalid(format!("`{id}` is not a project in the sidebar")));
+    }
+    let from = item.row.area_id.clone();
+    if from.as_deref() != area {
+        let to = match area {
+            Some(a) => crate::ListTarget::Area(a.to_owned()),
+            None => crate::ListTarget::NoList,
+        };
+        crate::ops::move_to(ctx, &item, &to)?;
+    }
+    let visible: Vec<String> = crate::views::sidebar(ctx.conn, ctx.today)?
+        .projects
+        .into_iter()
+        .filter(|p| p.area_id.as_deref() == area && p.id != id)
+        .map(|p| p.id)
+        .collect();
+    let mut order = Vec::with_capacity(visible.len() + 1);
+    for p in visible.iter().map(String::as_str).chain([id]) {
+        let sort: f64 =
+            ctx.conn
+                .query_row("SELECT sort_order FROM items WHERE id = ?1", [p], |r| {
+                    r.get(0)
+                })?;
+        order.push((p.to_owned(), sort));
+    }
+    order.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    crate::organize::reorder(ctx, "items", order, id, after, before)?;
+    ctx.touch(id)?;
+    ctx.tagged_areas
+        .extend(from.into_iter().chain(area.map(str::to_owned)));
+    Ok(())
+}
+
 fn live_area(ctx: &Ctx<'_>, id: &str) -> Result<(), CoreError> {
     crate::views::ensure_list_exists(ctx.conn, &ListKey::Area(id.to_owned()))
 }

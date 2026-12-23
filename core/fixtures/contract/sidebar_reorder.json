@@ -1,0 +1,39 @@
+{
+  "name": "sidebar_reorder",
+  "description": "N6：侧边栏里拖动排序。`area.reorder` 把领域放在 `after` / `before` 两个相邻领域之间（都不传放到最后），它的项目跟着走；`project.reorder` 在 `area`（省略或 null 是不属于领域的那一组）里排序，`area` 和项目现在的领域不同时先移进去，一个命令、一次撤销。邻居不相邻或不在这一组是 conflict。步骤 `sidebar_order`：侧边栏的显示顺序，不属于领域的项目在前，然后每个领域后面跟着它的项目（ID 列表，整体比较）。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "工作" }, "save_created_as": "work" },
+    { "do": { "command": "area.create", "title": "家" }, "save_created_as": "home" },
+    { "do": { "command": "area.create", "title": "爱好" }, "save_created_as": "hobby" },
+    { "do": { "command": "project.create", "title": "周报", "area": "$work" }, "save_created_as": "report" },
+    { "do": { "command": "project.create", "title": "入职", "area": "$work" }, "save_created_as": "onboard" },
+    { "do": { "command": "project.create", "title": "装修", "area": "$home" }, "save_created_as": "reno" },
+    { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "loose" },
+    { "sidebar_order": ["$loose", "$work", "$report", "$onboard", "$home", "$reno", "$hobby"] },
+
+    { "do": { "command": "area.reorder", "id": "$hobby", "before": "$work" }, "expect_change": { "views": [], "lists": ["area:$hobby"] } },
+    { "sidebar_order": ["$loose", "$hobby", "$work", "$report", "$onboard", "$home", "$reno"] },
+    { "do": { "command": "area.reorder", "id": "$work", "after": "$home" } },
+    { "sidebar_order": ["$loose", "$hobby", "$home", "$reno", "$work", "$report", "$onboard"] },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "area.reorder", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    { "sidebar_order": ["$loose", "$hobby", "$work", "$report", "$onboard", "$home", "$reno"] },
+
+    { "do": { "command": "project.reorder", "id": "$onboard", "area": "$work", "before": "$report" } },
+    { "sidebar_order": ["$loose", "$hobby", "$work", "$onboard", "$report", "$home", "$reno"] },
+    { "do": { "command": "project.reorder", "id": "$report", "area": "$home", "before": "$reno" } },
+    { "sidebar_order": ["$loose", "$hobby", "$work", "$onboard", "$home", "$report", "$reno"] },
+    { "item": "$report", "expect_item": { "area_id": "$home" } },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "project.reorder", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    { "sidebar_order": ["$loose", "$hobby", "$work", "$onboard", "$report", "$home", "$reno"] },
+    { "do": { "command": "project.reorder", "id": "$reno", "area": null, "before": "$loose" } },
+    { "sidebar_order": ["$reno", "$loose", "$hobby", "$work", "$onboard", "$report", "$home"] },
+
+    { "do": { "command": "area.reorder", "id": "$home", "after": "$hobby", "before": "$home" }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+    { "do": { "command": "area.reorder", "id": "$hobby", "after": "$home", "before": "$work" }, "expect_error": { "code": "conflict", "retryable": false } },
+    { "do": { "command": "project.reorder", "id": "$onboard", "area": "$work", "after": "$loose" }, "expect_error": { "code": "conflict", "retryable": false } },
+    { "do": { "command": "project.reorder", "id": "$onboard", "area": "nope" }, "expect_error": { "code": "not_found", "retryable": false } }
+  ]
+}
