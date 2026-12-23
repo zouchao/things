@@ -44,7 +44,7 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var pasteboardHasItems: Bool
     /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
     public var repeatUnavailable: RepeatUnavailable?
-    /// 选中的全是重复模板：「修改规则」只对一个模板可用。
+    /// 选中的全是重复模板（或计划里它的期次，N13）：「修改规则」只对一个可用。
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
     public var isRepeatingList = false

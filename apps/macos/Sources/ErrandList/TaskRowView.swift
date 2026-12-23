@@ -26,8 +26,6 @@ final class TaskTableRowView: NSTableRowView {
     }
 
     var isCard = false { didSet { needsDisplay = true } }
-    /// 计划中的重复期次（§5.1）：预测行虚线框，副本实线框。
-    var repeatStyle: RepeatStyle? { didSet { needsDisplay = true } }
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func updateTrackingAreas() {
@@ -41,19 +39,9 @@ final class TaskTableRowView: NSTableRowView {
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        drawRepeatFrame()
         guard hovering, !isSelected, !isCard else { return }
         Theme.line.withAlphaComponent(0.3).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
-    }
-
-    private func drawRepeatFrame() {
-        guard !isCard, let style = repeatStyle, style != .template else { return }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 4.5, dy: 2.5), xRadius: 6, yRadius: 6)
-        path.lineWidth = 1
-        if style == .forecast { path.setLineDash([4, 3], count: 2, phase: 0) }
-        Theme.controlBorder.setStroke()
-        path.stroke()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
@@ -270,8 +258,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         icon(starIcon, .today)
         icon(eveningIcon, .evening)
-        // Things：模板标题前是蓝色的循环箭头。
-        icon(repeatIcon, .repeat, Theme.repeatArrow, size: 14)
+        // 标题前的重复标记（N13，Things 3.23）：图在 configure 里按种类换（徽章或灰箭头）。
+        constrain(repeatIcon, nil, 16)
+        repeatIcon.imageScaling = .scaleProportionallyUpOrDown
         icon(projectRepeatIcon, .repeat, Theme.repeatArrow, size: 16)
         projectRepeatIcon.isHidden = true
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
@@ -586,6 +575,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 这一行是重复模板：清单不能勾（Things：只能在副本里勾）。
     private(set) var isTemplateRow = false
+    /// 标题前画的是哪种重复标记（N13）；没有时为 nil。
+    private(set) var repeatMark: RepeatMark?
 
     func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
         isTemplateRow = row.repeatStyle == .template
@@ -628,12 +619,22 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         countBox.stringValue = progress.map { String($0.open) } ?? ""
 
         // 标题前：「重复」列表的日期块、⭐（今天的项，不在今天列表里）、🌙（今晚的项，同上）、
-        // 蓝色循环箭头（只有模板，Things；副本是普通的一行）。
+        // 重复标记（N13，Things 3.23）：模板和计划里的期次是蓝色圆底箭头，生成的副本是小灰箭头。
         dateChip.isHidden = row.dateChip == nil
         dateChip.stringValue = row.dateChip ?? ""
         starIcon.isHidden = !row.showsTodayStar || row.isEvening
         eveningIcon.isHidden = !row.isEvening
-        repeatIcon.isHidden = row.repeatStyle != .template || repeatingProject
+        repeatMark = repeatingProject ? nil : row.repeatStyle.map { $0 == .copy ? .copy : .badge }
+        switch repeatMark {
+        case .badge:
+            repeatIcon.image = RepeatMarkImage.badge(size: 16)
+            repeatIcon.contentTintColor = nil
+        case .copy:
+            repeatIcon.image = ThingsSymbol.repeat.image(size: 13)
+            repeatIcon.contentTintColor = Theme.repeatCopyIcon
+        case nil: repeatIcon.image = nil
+        }
+        repeatIcon.isHidden = repeatMark == nil
         leadingIcons.isHidden = dateChip.isHidden && starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
         let titleAfterIcons = leadingIcons.isHidden ? checkbox.trailingAnchor : leadingIcons.trailingAnchor
         titleLeading?.isActive = false
@@ -670,12 +671,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         // 读屏：标题、状态、日期、所属项目一起读（§9 第 2 条）
         let repeatLabel: String? = switch row.repeatStyle {
-        case .template: L10n["repeat.badge.template"]
-        case .copy: L10n["repeat.badge.copy"]
-        case .forecast: L10n["repeat.badge.forecast"]
+        case .template: row.dateChip.map { L10n.format("repeat.spoken.next", $0) } ?? L10n["repeat.spoken.template"]
+        case .copy: L10n["repeat.spoken.copy"]
+        case .forecast: row.occurrence.map { L10n.format("repeat.spoken.forecast", RowFormat.monthDay($0)) }
+            ?? L10n["repeat.spoken.template"]
         case nil: nil
         }
-        let parts = [row.dateChip, title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+        let parts = [row.repeatStyle == .template ? nil : row.dateChip, title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
                      row.reminderTime.map { L10n.format("row.reminder_spoken", $0) },
                      row.projectProgress.flatMap { $0.open > 0 ? String(L10n.format("row.project_remaining", $0.open).dropFirst()) : nil },
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle,

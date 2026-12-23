@@ -60,7 +60,8 @@ final class ThingsSymbolWiringTests: XCTestCase {
         XCTAssertEqual(flag.contentTintColor, Theme.deadlineIcon, "the flag is tinted from the token")
         let arrow = try cell(controller(store, .project(italian)), repeating).repeatIcon
         XCTAssertEqual(ThingsSymbol.symbol(of: arrow.image), .repeat)
-        XCTAssertEqual(arrow.contentTintColor, Theme.repeatArrow)
+        // N13：模板是蓝色圆底的徽章（Things 3.23），颜色画在图里，不靠 tint。
+        XCTAssertNil(arrow.contentTintColor)
     }
 
     func testCardDateRowsAndAddButtonsUseThingsSymbols() throws {

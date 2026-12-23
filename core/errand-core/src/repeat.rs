@@ -1795,6 +1795,8 @@ pub(crate) fn templates(conn: &Connection, today: Day) -> Result<Vec<ItemRow>, C
 /// 「重复」列表（I4，Things 的 Repeating）：未回收的模板，分组像随时——先是不属于领域和项目的，
 /// 再按侧栏顺序每个领域、项目一组；组内按下一次出现日（最近的在前），没有下一次的排在组尾。
 /// 暂停的、等待中的（完成后模式等当前副本完成）在最后的「已暂停」组，按标题。
+/// N13：提前生成、排在以后的未完成副本也列进来（Things：「Templates and their copies appear in the Repeating list」），
+/// 按它的开始日和模板一起排；`next_appear` 是它的开始日（行首的日期块）。
 pub(crate) fn repeating_list(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
     let mut active: Vec<(Option<Day>, ItemRow)> = Vec::new();
     let mut paused: Vec<ItemRow> = Vec::new();
@@ -1803,6 +1805,9 @@ pub(crate) fn repeating_list(conn: &Connection, today: Day) -> Result<Vec<Sectio
             continue;
         };
         let rule = load_rule(conn, &info.rule_id)?;
+        if rule.state != RepeatState::Stopped {
+            active.extend(upcoming_copies(conn, &rule.id, today)?);
+        }
         match (rule.state, rule.mode) {
             (RepeatState::Active, RepeatMode::Schedule) => {
                 let next = next_unconsumed(conn, &rule)?.map(|k| rule.appear(k));
@@ -1828,6 +1833,33 @@ pub(crate) fn repeating_list(conn: &Connection, today: Day) -> Result<Vec<Sectio
         });
     }
     Ok(sections)
+}
+
+/// 一条规则开始日在今天以后、还没关闭的副本（「重复」列表，N13），带上开始日。
+fn upcoming_copies(
+    conn: &Connection,
+    rule_id: &str,
+    today: Day,
+) -> Result<Vec<(Option<Day>, ItemRow)>, CoreError> {
+    let ids = open_copies(conn, rule_id)?;
+    let mut out = Vec::new();
+    for loaded in views::load_ids(conn, &ids, today)? {
+        let mut row = loaded.row;
+        let When::On { date, .. } = &row.when else {
+            continue;
+        };
+        let Some(start) = Day::parse(date).filter(|d| *d > today) else {
+            continue;
+        };
+        if row.logged {
+            continue;
+        }
+        if let Some(info) = row.repeat.as_mut() {
+            info.next_appear = Some(start.to_string());
+        }
+        out.push((Some(start), row));
+    }
+    Ok(out)
 }
 
 /// 游标起第一个尚未消费（没有副本、没被跳过）的名义期次。

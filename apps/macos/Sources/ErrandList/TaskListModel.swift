@@ -60,8 +60,10 @@ public struct TaskListModel: Sendable {
         public var deadline: RowFormat.Deadline?
         /// 所属项目或领域，只在聚合视图里显示。
         public var containerTitle: String?
-        /// 重复样式（ui-design §5.1）：预测行虚线框、副本实线框、模板循环箭头。
+        /// 重复身份（ui-design §5.1，N13）：模板和计划里的期次标题前蓝色圆底箭头，副本小灰箭头。
         public var repeatStyle: RepeatStyle?
+        /// 副本和期次是哪一期（读屏「12月24日这一期」）。
+        public var occurrence: LocalDay?
         /// 清单进度「2/5」（T15），行上只显示清单图标，进度给读屏；没有清单时为 nil。
         public var checklistText: String?
         /// 开始于某天：复选框画虚线（Things 一样）。
@@ -97,6 +99,7 @@ public struct TaskListModel: Sendable {
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
+            occurrence = row.repeatBadge?.occurrence
             reminderTime = row.status == .open ? row.reminderTime : nil
             checklistText = row.checklist.map { L10n.format("row.checklist_progress", $0.done, $0.total) }
             isSomeday = row.when == .someday

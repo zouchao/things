@@ -236,7 +236,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                                    pasteboardHasItems: handler?.pasteboardHasCopiedItems ?? false)
         context.repeatUnavailable = repeatUnavailable(for: list.selection)
         context.selectionIsAllTemplates = !list.selection.isEmpty
-            && list.selection.allSatisfy { (try? store.task($0))?.repeatBadge?.isTemplate == true }
+            && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
         return context
     }
