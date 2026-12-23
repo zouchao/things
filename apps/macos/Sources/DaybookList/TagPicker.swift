@@ -164,7 +164,14 @@ public final class TagPickerController: NSViewController, NSTextFieldDelegate, A
         focusInitialResponder()
     }
 
-    public func focusInitialResponder() { view.window?.makeFirstResponder(field) }
+    public func focusInitialResponder() {
+        view.window?.makeFirstResponder(field)
+        // 字段编辑器默认画一块文本背景：输入框透明，只有光标和字（同卡片的 TagTokenField）。
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.drawsBackground = false
+            editor.insertionPointColor = Self.text
+        }
+    }
 
     public var titles: [String] { model.titles }
     public var marks: [TagPickerModel.Mark?] { model.rowMarks }

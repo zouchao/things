@@ -353,7 +353,11 @@ final class SuggestionListView: NSView {
             case .mixed: Self.symbol("minus", 11, color: color)
             case .off, nil: nil
             }
-            mark?.draw(in: NSRect(x: r.maxX - 18, y: r.midY - 6, width: 12, height: 12))
+            // 按符号自己的长宽比画（横线又扁又宽，塞进正方形会变成一块）。
+            if let mark {
+                mark.draw(in: NSRect(x: r.maxX - 12 - mark.size.width / 2, y: r.midY - mark.size.height / 2,
+                                     width: mark.size.width, height: mark.size.height))
+            }
         }
     }
 
