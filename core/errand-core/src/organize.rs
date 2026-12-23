@@ -93,8 +93,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             let id = uuid::Uuid::now_v7().to_string();
             ctx.group.touch(ctx.conn, "tags", &id)?;
             ctx.conn.execute(
-                "INSERT INTO tags (id, title, parent_id, sort_order, updated_at)
-                 VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags), ?4)",
+                "INSERT INTO tags (id, title, parent_id, sort_order, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM tags), ?4, ?4)",
                 params![id, title, parent, ctx.now],
             )?;
             index_tag(ctx.conn, &id)?;
@@ -354,8 +354,7 @@ fn remaining_status(r: Remaining) -> ItemStatus {
     }
 }
 
-/// 改清单、标签、分组标题表里的一行：值都没变时不写；否则 `updated_at = now`，
-/// 分组标题另外 `version + 1`。
+/// 改清单、标签、分组标题、标签关系表里的一行：规则见 `store::update_row`。
 fn set_row(
     ctx: &mut Ctx<'_>,
     table: &'static str,
@@ -363,40 +362,14 @@ fn set_row(
     cols: &[(&str, Value)],
 ) -> Result<(), CoreError> {
     ctx.group.touch(ctx.conn, table, id)?;
-    let sets: Vec<String> = cols
-        .iter()
-        .enumerate()
-        .map(|(n, (c, _))| format!("{c} = ?{}", n + 3))
-        .collect();
-    let differs: Vec<String> = cols
-        .iter()
-        .enumerate()
-        .map(|(n, (c, _))| format!("{c} IS NOT ?{}", n + 3))
-        .collect();
-    let version = if table == "headings" {
-        ", version = version + 1"
-    } else {
-        ""
-    };
-    let sql = format!(
-        "UPDATE {table} SET {}{version}, updated_at = ?2 WHERE id = ?1 AND ({})",
-        sets.join(", "),
-        differs.join(" OR ")
-    );
-    let mut values = vec![Value::Text(id.to_owned()), Value::Integer(ctx.now)];
-    values.extend(cols.iter().map(|(_, v)| v.clone()));
-    ctx.conn.execute(&sql, rusqlite::params_from_iter(values))?;
+    crate::store::update_row(ctx.conn, table, id, cols, ctx.now)?;
     Ok(())
 }
 
 /// 清单或标签变了：任务行跟着刷新（版本号 + 1），也进撤销组，撤销时搜索投影随之重算。
 fn bump_item(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CoreError> {
     ctx.touch(id)?;
-    ctx.conn.execute(
-        "UPDATE items SET version = version + 1, updated_at = ?2 WHERE id = ?1",
-        params![id, ctx.now],
-    )?;
-    Ok(())
+    crate::store::bump_row(ctx.conn, "items", id, ctx.now)
 }
 
 // MARK: 清单
@@ -472,8 +445,8 @@ fn add_checklist(
         let id = uuid::Uuid::now_v7().to_string();
         ctx.group.touch(ctx.conn, "checklist_items", &id)?;
         ctx.conn.execute(
-            "INSERT INTO checklist_items (id, item_id, title, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO checklist_items (id, item_id, title, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             params![id, item, title, value, ctx.now],
         )?;
         first.get_or_insert(id);
@@ -638,7 +611,8 @@ pub(crate) fn copy_tags(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), C
         let link = uuid::Uuid::now_v7().to_string();
         ctx.group.touch(ctx.conn, "item_tags", &link)?;
         ctx.conn.execute(
-            "INSERT INTO item_tags (id, item_id, tag_id, updated_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO item_tags (id, item_id, tag_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
             params![link, to, tag, ctx.now],
         )?;
     }
@@ -830,8 +804,8 @@ fn set_tags(
                     ctx.group.touch(ctx.conn, table, &link)?;
                     ctx.conn.execute(
                         &format!(
-                            "INSERT INTO {table} (id, {owner}, tag_id, updated_at)
-                             VALUES (?1, ?2, ?3, ?4)"
+                            "INSERT INTO {table} (id, {owner}, tag_id, created_at, updated_at)
+                             VALUES (?1, ?2, ?3, ?4, ?4)"
                         ),
                         params![link, id, tag, ctx.now],
                     )?;
@@ -1023,9 +997,9 @@ fn move_heading(ctx: &mut Ctx<'_>, id: &str, project: &str) -> Result<Option<Str
     let moved = uuid::Uuid::now_v7().to_string();
     ctx.group.touch(ctx.conn, "headings", &moved)?;
     ctx.conn.execute(
-        "INSERT INTO headings (id, project_id, title, sort_order, archived_at, updated_at)
+        "INSERT INTO headings (id, project_id, title, sort_order, archived_at, created_at, updated_at)
          VALUES (?1, ?2, ?3,
-                 (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4, ?5)",
+                 (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4, ?5, ?5)",
         params![moved, project, title, archived, ctx.now],
     )?;
     let tasks: Vec<String> = ctx

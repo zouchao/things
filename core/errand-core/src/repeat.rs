@@ -872,24 +872,7 @@ fn template_gone(conn: &Connection, template_id: &str) -> Result<bool, CoreError
 
 fn set_rule(ctx: &mut Ctx<'_>, rule_id: &str, cols: &[(&str, Value)]) -> Result<(), CoreError> {
     ctx.group.touch(ctx.conn, "repeat_rules", rule_id)?;
-    let sets: Vec<String> = cols
-        .iter()
-        .enumerate()
-        .map(|(n, (c, _))| format!("{c} = ?{}", n + 3))
-        .collect();
-    let differs: Vec<String> = cols
-        .iter()
-        .enumerate()
-        .map(|(n, (c, _))| format!("{c} IS NOT ?{}", n + 3))
-        .collect();
-    let sql = format!(
-        "UPDATE repeat_rules SET {}, updated_at = ?2 WHERE id = ?1 AND ({})",
-        sets.join(", "),
-        differs.join(" OR ")
-    );
-    let mut values = vec![Value::Text(rule_id.to_owned()), Value::Integer(ctx.now)];
-    values.extend(cols.iter().map(|(_, v)| v.clone()));
-    ctx.conn.execute(&sql, rusqlite::params_from_iter(values))?;
+    crate::store::update_row(ctx.conn, "repeat_rules", rule_id, cols, ctx.now)?;
     Ok(())
 }
 
@@ -1064,8 +1047,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             let skip_id = uuid::Uuid::now_v7().to_string();
             ctx.group.touch(ctx.conn, "skipped_occurrences", &skip_id)?;
             ctx.conn.execute(
-                "INSERT INTO skipped_occurrences (id, rule_id, occurrence_date, updated_at)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO skipped_occurrences (id, rule_id, occurrence_date, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?4)",
                 params![skip_id, rule_id, key.to_string(), ctx.now],
             )?;
             Ok(None)
@@ -1155,8 +1138,8 @@ fn set_repeat(ctx: &mut Ctx<'_>, id: &str, spec: &RepeatSpec) -> Result<(), Core
     ctx.group.touch(ctx.conn, "repeat_rules", &rule_id)?;
     ctx.conn.execute(
         "INSERT INTO repeat_rules (id, template_item_id, state, mode, rrule, anchor_date,
-                                   lead_days, reminder_time, until_date, updated_at)
-         VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                   lead_days, reminder_time, until_date, created_at, updated_at)
+         VALUES (?1, ?2, 'active', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
         params![
             rule_id,
             id,
@@ -1547,8 +1530,8 @@ pub(crate) fn copy_checklist(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<
         let cid = uuid::Uuid::now_v7().to_string();
         ctx.group.touch(ctx.conn, "checklist_items", &cid)?;
         ctx.conn.execute(
-            "INSERT INTO checklist_items (id, item_id, title, done, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+            "INSERT INTO checklist_items (id, item_id, title, done, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?5)",
             params![cid, to, title, order, ctx.now],
         )?;
     }
@@ -1576,8 +1559,8 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
         let hid = uuid::Uuid::now_v7().to_string();
         ctx.group.touch(ctx.conn, "headings", &hid)?;
         ctx.conn.execute(
-            "INSERT INTO headings (id, project_id, title, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO headings (id, project_id, title, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             params![hid, to, title, order, ctx.now],
         )?;
         mapped.insert(old, hid);

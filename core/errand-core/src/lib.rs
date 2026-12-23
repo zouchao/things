@@ -38,7 +38,7 @@ pub use domain::{
     TagRow, TagState,
 };
 pub use error::{CoreError, ErrorCode};
-pub use migrations::SCHEMA_VERSION;
+pub use migrations::{SCHEMA_VERSION, SYNCED_TABLES};
 pub use organize::checklist_lines_from_paste;
 pub use repeat::{
     repeat_dates, Occurrence, RepeatInfo, RepeatKind, RepeatMode, RepeatPreview, RepeatRule,
@@ -608,6 +608,12 @@ impl Core {
         })
     }
 
+    /// 这次打开时，原来的库因结构和这个版本不兼容（正式版之前的旧库）被移到了哪里；
+    /// 原位置已经是一个新的空库。平台层据此记日志或提示用户，旧文件不删。
+    pub fn set_aside_library(&self) -> Option<&std::path::Path> {
+        self.store.set_aside()
+    }
+
     pub fn subscribe(&self, listener: Listener) {
         self.listeners
             .lock()
@@ -698,7 +704,7 @@ impl Core {
     #[doc(hidden)]
     pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
         self.store.conn().execute(
-            "UPDATE items SET deleted_at = ?2 WHERE id = ?1",
+            "UPDATE items SET deleted_at = ?2, version = version + 1, updated_at = ?2 WHERE id = ?1",
             (id, store::now_ms()),
         )?;
         Ok(())
@@ -1183,5 +1189,3 @@ impl Core {
             .collect())
     }
 }
-#[doc(hidden)]
-pub use migrations::create_library_at_version;

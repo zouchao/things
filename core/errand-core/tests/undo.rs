@@ -270,8 +270,8 @@ fn undo_create_conflicts_when_another_window_attached_children() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute(
-            "INSERT INTO checklist_items (id, item_id, title, sort_order, updated_at)
-             VALUES ('c1', ?1, '子项', 0, 0)",
+            "INSERT INTO checklist_items (id, item_id, title, sort_order, created_at, updated_at)
+             VALUES ('c1', ?1, '子项', 0, 0, 0)",
             [&id],
         )
         .unwrap();
