@@ -683,3 +683,39 @@ fn areas_and_projects_can_be_reordered_from_a_url() {
         );
     }
 }
+
+/// N12：`convert-todo?id=…`（`errand todo convert`）。和别的写入口一样要先打开「允许外部添加」；
+/// 只认 ID（任务没有唯一的名字）。
+#[test]
+fn a_todo_can_be_converted_to_a_project_from_a_url() {
+    let (core, _) = core();
+    let t = anytime(&core, "换护照");
+    let url = format!("errand://convert-todo?id={t}");
+    assert_eq!(
+        core.open_url(&url).unwrap_err().code().as_str(),
+        "external_add_disabled"
+    );
+    assert_eq!(row(&core, &t).kind, "todo");
+    core.set_external_add_allowed(true).unwrap();
+    assert_eq!(
+        core.open_url(&url).unwrap(),
+        UrlOutcome::Changed { id: t.clone() }
+    );
+    assert_eq!(row(&core, &t).kind, "project");
+    assert_eq!(core.history().undo_label(), Some("todo.convert"));
+    for (url, code) in [
+        ("errand://convert-todo".to_string(), "invalid_argument"),
+        ("errand://convert-todo?id=nope".to_string(), "not_found"),
+        (format!("errand://convert-todo?id={t}"), "invalid_argument"),
+        (
+            format!("errand://convert-todo?id={t}&title=x"),
+            "invalid_argument",
+        ),
+    ] {
+        assert_eq!(
+            core.open_url(&url).unwrap_err().code().as_str(),
+            code,
+            "{url}"
+        );
+    }
+}

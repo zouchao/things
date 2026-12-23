@@ -147,6 +147,64 @@ final class SidebarControllerTests: XCTestCase {
         }
     }
 
+    /// N16：别的窗口删东西、清空垃圾箱，这个窗口的垃圾箱行跟着出现、消失；选中的那一行不跳。
+    func testTrashRowFollowsChangesFromAnyWindowWithoutMovingTheSelection() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let p = try store.createProject("P")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        sidebar.select(.project(p))
+        let table = sidebar.tableForTesting
+        func trashRow() -> Int? { sidebar.rowsForTesting.firstIndex { $0.shape == .item(.trash) } }
+        func selected() -> ViewID? { table.selectedRow >= 0 ? sidebar.rowsForTesting[table.selectedRow].item?.view : nil }
+        XCTAssertNil(trashRow())
+        XCTAssertEqual(table.numberOfRows, sidebar.rowsForTesting.count)
+
+        let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
+        try store.delete([a])
+        XCTAssertNotNil(trashRow(), "appears at once")
+        XCTAssertEqual(table.numberOfRows, sidebar.rowsForTesting.count)
+        XCTAssertEqual(selected(), .project(p), "the selection stays on the project")
+
+        try store.base.emptyTrash()
+        XCTAssertNil(trashRow(), "gone after Empty Trash")
+        XCTAssertEqual(selected(), .project(p))
+    }
+
+    /// N16：垃圾箱打开着时清空，行留着、选中不变；切走之后收起。藏起来时不能当放置目标。
+    func testAnOpenTrashStaysUntilNavigatingAwayAndAHiddenTrashTakesNoDrops() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
+        try store.delete([a])
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        let table = sidebar.tableForTesting
+        func trashRow() -> Int? { sidebar.rowsForTesting.firstIndex { $0.shape == .item(.trash) } }
+        sidebar.select(.trash)
+        try store.base.emptyTrash()
+        let row = try XCTUnwrap(trashRow(), "kept while open")
+        XCTAssertEqual(table.selectedRow, row)
+        XCTAssertEqual(sidebar.selectedView, .trash)
+
+        var opened: [ViewID] = []
+        sidebar.onSelect = { opened.append($0) }
+        let inbox = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.inbox) })
+        table.selectRowIndexes([inbox], byExtendingSelection: false)
+        XCTAssertEqual(opened, [.inbox])
+        XCTAssertNil(trashRow(), "collapses once the user leaves")
+        XCTAssertEqual(table.numberOfRows, sidebar.rowsForTesting.count)
+        XCTAssertEqual(sidebar.rowsForTesting[table.selectedRow].item?.view, .inbox)
+
+        // 没有垃圾箱这一行：任务拖到日志下面任何一行都不会放进垃圾箱。
+        let b = try store.create(title: "b", notes: "", in: .inbox, after: nil)
+        let drag = FakeDrag(pasteboard([b]))
+        for r in 0..<sidebar.rowsForTesting.count {
+            _ = sidebar.tableView(table, validateDrop: drag, proposedRow: r, proposedDropOperation: .on)
+            _ = sidebar.tableView(table, acceptDrop: drag, row: r, dropOperation: .on)
+        }
+        XCTAssertTrue(try store.query(.trash).rows.isEmpty, "nothing could be dropped on a hidden Trash")
+    }
+
     /// H2：组间的空行不能选、不能放；行高按 Things（组内紧凑，空行更矮）。
     func testGapRowsAreNotSelectableAndRowsAreCompact() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
@@ -188,13 +246,11 @@ final class SidebarControllerTests: XCTestCase {
         var commands: [String] = []
         sidebar.onCommand = { commands.append($0) }
         _ = sidebar.view
-        let menu = sidebar.newListMenu
-        XCTAssertEqual(menu.items.map(\.title), ["新建项目", "新建领域"])
-        XCTAssertEqual(menu.items[0].keyEquivalent, "n")
-        XCTAssertEqual(menu.items[0].keyEquivalentModifierMask, [.command, .option])
-        for item in menu.items { menu.performActionForItem(at: menu.index(of: item)) }
+        // 「+ 新建列表」的弹窗（N14）：两行，点哪一行执行哪个命令，见 NewListMenuTests。
+        XCTAssertEqual(sidebar.newListRows.map(\.command), ["project.create", "area.create"])
+        XCTAssertEqual(sidebar.newListRows.map(\.title), ["新建项目", "新建领域"])
         sidebar.settingsButton.performClick(nil)
-        XCTAssertEqual(commands, ["project.create", "area.create", "app.settings"])
+        XCTAssertEqual(commands, ["app.settings"])
         XCTAssertEqual(sidebar.newListButton.title, "新建列表")
     }
 

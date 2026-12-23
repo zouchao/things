@@ -15,7 +15,8 @@ public struct CommandMenuBuilder {
     static let menus: [MenuSpec] = [
         MenuSpec(titleKey: "menu.file", groups: ["create"], extra: ["window.new"]),
         MenuSpec(titleKey: "menu.edit", groups: ["edit", "select"], extra: []),
-        MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"], extra: []),
+        // 转换为项目在 Things 的 Items 菜单里（文章 2803577：Items → Convert to Project），目录里它属于编辑组。
+        MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"], extra: ["todo.convert"]),
         MenuSpec(titleKey: "menu.view", groups: ["navigate"],
                  extra: ["window.toggle_sidebar", "window.toggle_toolbar", "view.toggle_later"]),
         MenuSpec(titleKey: "menu.help", groups: [], extra: ["help.shortcuts"]),

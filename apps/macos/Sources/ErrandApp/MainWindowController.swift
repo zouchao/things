@@ -31,7 +31,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     let titleView = ListTitleView()
     /// Slim Mode 时标题栏正中的「列表名 ⌃⌄」（K1）。
     let slimTitle = SlimTitleButton()
-    /// 项目标题下面的备注（J2）；别的列表藏起来、不占高度。
+    /// 项目标题下面的 When、截止日、标签各一行（N15，Things）；领域只有标签行，别的列表不占高度。
+    let headerFields = ProjectHeaderFields()
+    /// 项目标题下面的备注（J2），在 headerFields 下面；别的列表藏起来、不占高度。
     let projectNotes: ProjectNotesView
     private var tagsWindow: TagsWindowController?
     private var split: NSSplitViewController!
@@ -112,6 +114,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         content.header = headerBar
         content.titleView = titleView
         content.projectNotes = projectNotes
+        content.headerFields = headerFields
+        headerFields.onWhen = { [weak self] row in self?.editCurrentList(from: row) { self?.pickWhen(for: $0, anchor: $1) } }
+        headerFields.onDeadline = { [weak self] row in
+            self?.editCurrentList(from: row) { self?.pickDeadline(for: $0, anchor: $1) }
+        }
+        headerFields.onTags = { [weak self] row in self?.editCurrentList(from: row) { self?.editTags(for: $0, anchor: $1) } }
         projectNotes.onError = { [weak self] in self?.report($0) }
         projectNotes.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         content.banner = reminderBanner
@@ -183,6 +191,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
         list.onOpenList = { [weak self] view in self?.show(view) }
+        // 撤销「转换为项目」（N12）：它又是任务了，回到它所在的列表并选中它；整个没了（撤销新建项目）就去随时。
+        list.onProjectGone = { [weak self] id in
+            guard let self, (try? self.store.task(id))?.isProject != true else { return false }
+            if (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
+            return true
+        }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
@@ -229,9 +243,19 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                                    pasteboardHasItems: handler?.pasteboardHasCopiedItems ?? false)
         context.repeatUnavailable = repeatUnavailable(for: list.selection)
         context.selectionIsAllTemplates = !list.selection.isEmpty
-            && list.selection.allSatisfy { (try? store.task($0))?.repeatBadge?.isTemplate == true }
+            && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
+        context.selectionIsConvertible = list.selection.count == 1 && isConvertible(list.selection[0])
         return context
+    }
+
+    /// 能转换为项目（N12，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
+    /// 垃圾箱里的行只在垃圾箱里选得中。
+    func isConvertible(_ id: TaskID) -> Bool {
+        guard currentView != .trash, CoreTaskStore.forecastKey(id) == nil, let row = try? store.task(id),
+              !row.isProject, row.status == .open, row.repeatBadge == nil else { return false }
+        if case .project(let p) = row.container, (try? store.task(p))?.repeatBadge?.isTemplate == true { return false }
+        return true
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
@@ -636,10 +660,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public func pickWhen(for ids: [TaskID]) { pickWhen(for: ids, reminder: false) }
 
     /// `reminder`：⇧⌘A（K2），Jump Start 停在「添加提醒」那一步，打时间设日期 + 提醒。
-    public func pickWhen(for ids: [TaskID], reminder: Bool) {
+    public func pickWhen(for ids: [TaskID], reminder: Bool) { pickWhen(for: ids, reminder: reminder, anchor: nil) }
+
+    /// `anchor`：挂在这个视图下面、左边对齐（项目表头的 When 行，N15）；nil 照常挂在选中的行或列表顶部。
+    func pickWhen(for ids: [TaskID], reminder: Bool = false, anchor: PopoverAnchor?) {
         let picker = makeWhenPicker(for: ids, reminder: reminder)
         _ = picker.view
-        present(picker, kind: .jumpStart)
+        present(picker, kind: .jumpStart, anchor: anchor)
     }
 
     /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
@@ -709,10 +736,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         reminderBanner.show(text)
     }
 
-    public func pickDeadline(for ids: [TaskID]) {
+    public func pickDeadline(for ids: [TaskID]) { pickDeadline(for: ids, anchor: nil) }
+
+    func pickDeadline(for ids: [TaskID], anchor: PopoverAnchor?) {
         let picker = makeDeadlinePicker(for: ids)
         _ = picker.view
-        present(picker, kind: .deadline)
+        present(picker, kind: .deadline, anchor: anchor)
     }
 
     /// 截止日弹窗：输入框（I3）、月历 + 已有截止日期时的「清除」。打字后是建议行，不带时间。
@@ -852,7 +881,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 标签面板（M1）：⇧⌘T、行的右键、多选、项目和分组、侧边栏领域的「标签…」。和卡片的标签输入一样是深色的，
     /// 混合态由核心算（UX09）；点一行立即写库，一次一个撤销（Things 没有「应用」按钮）。
-    public func editTags(for ids: [TaskID]) {
+    public func editTags(for ids: [TaskID]) { editTags(for: ids, anchor: nil) }
+
+    func editTags(for ids: [TaskID], anchor: PopoverAnchor?) {
         guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return }
         closePopover()
         let picker = TagPickerController(model: TagPickerModel(tags: tags, states: states), perform: { [weak self] action in
@@ -869,7 +900,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return nil }
             return (tags, states)
         }, onCancel: { [weak self] in self?.closePopover() })
-        present(picker, kind: .tags)
+        present(picker, kind: .tags, anchor: anchor)
+    }
+
+    /// 表头的一行被点了（N15）：对当前的项目或领域打开面板，挂在那一行下面。
+    private func editCurrentList(from row: NSView, _ open: ([TaskID], PopoverAnchor) -> Void) {
+        let id: String
+        switch currentView {
+        case .project(let p): id = p
+        case .area(let a): id = a
+        default: return
+        }
+        open([id], PopoverAnchor(view: row, rect: row.bounds))
     }
 
     /// ⌃⌘T：标签窗口。
@@ -924,11 +966,19 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     func refreshHeader() {
         let title = currentTitle
         titleView.update(view: currentView, title: title, progress: currentProgress, closed: currentProjectClosed,
-                         tags: currentListTags, repeating: isRepeatingProject, dashed: currentIsSomedayProject)
+                         repeating: isRepeatingProject, dashed: currentIsSomedayProject)
+        refreshHeaderFields()
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
         headerBar.update(header: list.header, isTrash: currentView == .trash, tagNames: [:])
+    }
+
+    /// 标题下面的几行（N15）：项目的 When、截止日、标签，领域只有标签。
+    private func refreshHeaderFields() {
+        let project: TaskRow? = if case .project(let id) = currentView { try? store.task(id) } else { nil }
+        headerFields.update(when: project?.when, deadline: project?.deadline, tags: currentListTags, today: store.today,
+                            notesFollow: project != nil)
     }
 
     /// 领域、项目自己的标签名（K4），按标签窗口的顺序；别的视图为空。
@@ -988,6 +1038,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let code = (error as? StoreError)?.code ?? "unknown"
         // 空白新建没有入库不是错误（UX01）。
         guard code != "unchanged" else { return }
+        lastReportedErrorForTesting = code
         NSLog("errand: %@ (%@)", String(describing: error), code)
         let key = "error.\(code)"
         let text = localizer[key] == key ? localizer["error.unknown"] : localizer[key]
@@ -1149,6 +1200,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private let panel = AnchoredPanel()
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    /// 最近一次报给用户的错误码（测试看有没有弹出错误）。
+    private(set) var lastReportedErrorForTesting: String?
     var panelForTesting: AnchoredPanel? { panel.controller == nil ? nil : panel }
     var datePanelForTesting: NSPanel? { panelForTesting }
     var popoverControllerForTesting: NSViewController? { panel.controller }
@@ -1180,8 +1233,10 @@ final class ContentViewController: NSViewController {
     var header: ListHeaderBar!
     var titleView: ListTitleView!
     var projectNotes: ProjectNotesView!
+    var headerFields: ProjectHeaderFields!
     var banner: ReminderBanner!
     private var notesHeight: NSLayoutConstraint?
+    private var fieldsHeight: NSLayoutConstraint?
 
     override func loadView() {
         // 背景跟着深色 / 浅色切换（固定的 cgColor 在切外观后不会变，深色模式下外围会留白）。
@@ -1193,6 +1248,8 @@ final class ContentViewController: NSViewController {
         header.translatesAutoresizingMaskIntoConstraints = false
         titleView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(titleView)
+        headerFields.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(headerFields)
         projectNotes.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(projectNotes)
         root.addSubview(header)
@@ -1211,7 +1268,10 @@ final class ContentViewController: NSViewController {
             titleView.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             titleView.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             titleView.heightAnchor.constraint(equalToConstant: ListTitleView.height),
-            projectNotes.topAnchor.constraint(equalTo: titleView.bottomAnchor),
+            headerFields.topAnchor.constraint(equalTo: titleView.bottomAnchor),
+            headerFields.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
+            headerFields.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
+            projectNotes.topAnchor.constraint(equalTo: headerFields.bottomAnchor),
             projectNotes.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             projectNotes.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             header.topAnchor.constraint(equalTo: projectNotes.bottomAnchor, constant: 6),
@@ -1240,6 +1300,14 @@ final class ContentViewController: NSViewController {
         projectNotes.onHeightChange = { [weak self] in
             guard let self, let notes = self.projectNotes, let c = self.notesHeight else { return }
             let h = notes.fittingHeight
+            if abs(c.constant - h) > 0.5 { c.constant = h }
+        }
+        let fields = headerFields.heightAnchor.constraint(equalToConstant: 0)
+        fields.isActive = true
+        fieldsHeight = fields
+        headerFields.onHeightChange = { [weak self] in
+            guard let self, let fields = self.headerFields, let c = self.fieldsHeight else { return }
+            let h = fields.fittingHeight
             if abs(c.constant - h) > 0.5 { c.constant = h }
         }
         view = root

@@ -329,6 +329,8 @@ pub struct Sidebar {
     /// 以后的项目（某天、开始日在以后），同样按侧边栏顺序（L3）：侧边栏不显示它们，
     /// 移动菜单把它们折在每个领域的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
     pub later_projects: Vec<ProjectRow>,
+    /// 垃圾箱视图的行数，不论完成与否（N16）：为 0 时侧边栏不显示垃圾箱。
+    pub trash_items: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]

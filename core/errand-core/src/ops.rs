@@ -153,7 +153,9 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::CreateProjectWith { ids, .. }
         | Command::CreateHeadingAt { ids, .. }
         | Command::Duplicate { ids } => ids.clone(),
-        Command::DuplicateProject { id } | Command::ReorderProject { id, .. } => vec![id.clone()],
+        Command::DuplicateProject { id }
+        | Command::ReorderProject { id, .. }
+        | Command::ConvertTodo { id } => vec![id.clone()],
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }
@@ -624,6 +626,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::ArchiveHeading { .. }
         | Command::RestoreHeading { .. }
         | Command::ConvertHeading { .. }
+        | Command::ConvertTodo { .. }
         | Command::Close { .. }
         | Command::EmptyTrash => crate::organize::apply(ctx, command),
         Command::RenameArea { id, title } => {

@@ -587,3 +587,59 @@ fn day_clock_state_survives_a_restart() {
         "archived on the first launch of the next day"
     );
 }
+
+fn trash_items(core: &Core) -> usize {
+    core.sidebar().unwrap().trash_items
+}
+
+/// N16：侧边栏的垃圾箱只在里面有东西时显示。`trash_items` 是垃圾箱视图的行数：
+/// 未完成、已完成的任务和项目都算；跟着项目进去的子项和分组标题不单算。
+#[test]
+fn sidebar_counts_everything_in_the_trash_through_empty_restore_undo_and_redo() {
+    let (core, _) = core();
+    assert_eq!(trash_items(&core), 0, "a new library has an empty trash");
+    let done = anytime(&core, "已完成");
+    complete(&core, &[&done]);
+    let p = project(&core, "搬家");
+    heading(&core, &p, "打包");
+    new_in(&core, "装箱", CreateTarget::Project(p.clone()));
+    assert_eq!(trash_items(&core), 0);
+
+    delete(&core, &[&done]);
+    assert_eq!(trash_items(&core), 1, "a completed to-do counts");
+    delete(&core, &[&p]);
+    assert_eq!(
+        trash_items(&core),
+        2,
+        "the project is one row; its children and headings ride along"
+    );
+    assert_eq!(
+        trash_items(&core),
+        titles(&core, &ViewKey::System(View::Trash)).len(),
+        "same as the Trash list"
+    );
+
+    run(&core, Command::EmptyTrash);
+    assert_eq!(trash_items(&core), 0, "empty trash");
+    undo(&core);
+    assert_eq!(trash_items(&core), 2, "undo empty trash");
+    run(&core, Command::Redo);
+    assert_eq!(trash_items(&core), 0, "redo empty trash");
+    undo(&core);
+
+    run(
+        &core,
+        Command::Restore {
+            ids: vec![done.clone(), p.clone()],
+            to: None,
+        },
+    );
+    assert_eq!(trash_items(&core), 0, "restoring the last item");
+    undo(&core);
+    assert_eq!(trash_items(&core), 2);
+    undo(&core);
+    undo(&core);
+    assert_eq!(trash_items(&core), 0, "undoing both deletes");
+    run(&core, Command::Redo);
+    assert_eq!(trash_items(&core), 1, "redo brings it back");
+}

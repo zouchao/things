@@ -131,17 +131,29 @@ final class ContextMenuThingsTests: XCTestCase {
 
     // MARK: 显示简介、转换为项目、共享
 
-    func testGetInfoIsShownButDisabledAndConvertFollowsItsCommand() throws {
+    func testGetInfoIsShownButDisabledAndConvertRunsN12sCommand() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
         let main = open(store, .anytime)
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
         XCTAssertFalse(try item(menu, "显示简介…").isEnabled, "no created/modified dates reach the app yet")
+        XCTAssertEqual(menu.items.filter { $0.representedObject as? String == "todo.convert" }.count, 1, "one Convert item")
         let convert = try item(menu, "转换为项目")
-        XCTAssertEqual(convert.representedObject as? String, "todo.convert")
-        let exists = CommandCatalog.shared["todo.convert"]?.isEnabled == true
-        XCTAssertEqual(convert.isEnabled, exists && main.handler.handles("todo.convert"),
-                       "turns on by itself once the command is in the catalog")
+        XCTAssertTrue(convert.isEnabled)
+        _ = convert.target?.perform(convert.action, with: convert)
+        XCTAssertTrue(try store.task(a).isProject)
+    }
+
+    func testRepeatSubmenuOnATemplateShowsCommandShiftROnEditRule() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        let main = open(store, .repeating)
+        let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(t, main)))
+        XCTAssertTrue(titles(menu).contains("重复"), "\(titles(menu))")
+        XCTAssertFalse(titles(menu).contains("重复…"))
+        let edit = try XCTUnwrap(try item(menu, "重复").submenu?.items.first)
+        XCTAssertEqual(KeyChordDisplay.string(edit.keyEquivalent, edit.keyEquivalentModifierMask), "⇧⌘R")
     }
 
     func testShareSubmenuSharesTitleAndNotesAsPlainText() throws {

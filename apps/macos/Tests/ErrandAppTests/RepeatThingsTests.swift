@@ -381,3 +381,84 @@ final class RepeatThingsTests: XCTestCase {
         XCTAssertTrue(title.repeatIcon.isHidden)
     }
 }
+
+/// N13：行的右键菜单里的「重复」（Things 3.23 发布说明：「Control-click the to-do and choose Repeat → Create Next Copy」）。
+/// 模板和计划里的期次：「重复」是子菜单，和卡片的规则菜单一样（修改规则…、创建下一份、显示上一份、暂停 / 恢复、停止）；
+/// 普通任务：「重复…」打开对话框；副本：「重复…」置灰（文章：副本不能再设重复）。
+@MainActor
+final class RepeatRowMenuTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 18) // 周五
+    private var mains: [MainWindowController] = []
+
+    override func tearDown() async throws {
+        for main in mains { main.window?.close() }
+        mains = []
+    }
+
+    private func window(_ store: CoreTaskStore) -> MainWindowController {
+        let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
+        main.confirmStopOverride = { true }
+        mains.append(main)
+        return main
+    }
+
+    private func rowMenu(_ main: MainWindowController, _ id: TaskID) throws -> NSMenu {
+        let row = try XCTUnwrap(main.list.rowIDsForTesting.firstIndex(of: id), "row \(id)")
+        return try XCTUnwrap(main.list.contextMenuForTesting(row: row))
+    }
+
+    private func repeatSubmenu(_ menu: NSMenu) -> NSMenu? { menu.items.first { $0.title == "重复" }?.submenu }
+
+    func testATemplateRowMenuHasARepeatSubmenuWithTheRuleCommands() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        main.show(.repeating)
+        let menu = try rowMenu(main, t)
+        XCTAssertFalse(menu.items.contains { $0.title == "重复…" }, "no plain Repeat… on a template")
+        let sub = try XCTUnwrap(repeatSubmenu(menu), "Repeat ›")
+        XCTAssertEqual(sub.items.filter { !$0.isSeparatorItem }.map(\.title), ["修改规则…", "创建下一份", "显示上一份", "暂停", "停止"])
+        let create = try XCTUnwrap(sub.items.first { $0.title == "创建下一份" })
+        sub.performActionForItem(at: sub.index(of: create))
+        XCTAssertEqual(try store.repeatCopies(of: t).count, 1, "Repeat › Create Next Copy")
+
+        let pause = try XCTUnwrap(try repeatSubmenu(rowMenu(main, t))?.items.first { $0.title == "暂停" })
+        pause.menu?.performActionForItem(at: pause.menu!.index(of: pause))
+        XCTAssertEqual(try store.repeatRule(t).state, .paused)
+        XCTAssertTrue(try XCTUnwrap(repeatSubmenu(try rowMenu(main, t))).items.contains { $0.title == "恢复" })
+    }
+
+    func testAnUpcomingOccurrenceRowMenuActsOnItsTemplate() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        main.show(.upcoming)
+        let forecast = try XCTUnwrap(try store.query(.upcoming).rows.first { $0.repeatBadge?.isForecast == true })
+        let sub = try XCTUnwrap(repeatSubmenu(try rowMenu(main, forecast.id)))
+        let stop = try XCTUnwrap(sub.items.first { $0.title == "停止" })
+        sub.performActionForItem(at: sub.index(of: stop))
+        XCTAssertNil(try store.task(t).repeatBadge, "Stop on the occurrence stops its template")
+    }
+
+    func testCopiesAndPlainToDosKeepRepeatEllipsis() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let t = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        let copy = try store.createNextOccurrence(t)
+        main.show(.upcoming)
+        let copyMenu = try rowMenu(main, copy)
+        XCTAssertNil(repeatSubmenu(copyMenu))
+        XCTAssertEqual(copyMenu.items.first { $0.title == "重复…" }?.isEnabled, false, "a copy can't repeat")
+
+        let plain = try store.create(title: "普通", notes: "", in: .anytime, after: nil)
+        main.show(.anytime)
+        let plainMenu = try rowMenu(main, plain)
+        XCTAssertEqual(plainMenu.items.first { $0.title == "重复…" }?.isEnabled, true)
+        XCTAssertNil(repeatSubmenu(plainMenu))
+    }
+}

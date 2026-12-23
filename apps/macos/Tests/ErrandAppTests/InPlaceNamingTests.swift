@@ -168,6 +168,23 @@ final class InPlaceNamingTests: XCTestCase {
 
     // MARK: 侧边栏原地改名
 
+    /// N14：底栏「+ 新建列表」弹窗里点一行，和菜单命令一样在侧边栏里原地起名。
+    func testTheNewListPopupRowsStartTheInlineDrafts() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        main.window?.orderFront(nil)
+        main.sidebar.newListButton.performClick(nil)
+        let menu = try XCTUnwrap(main.sidebar.newListPanel.controller as? NewListMenuController)
+        XCTAssertTrue(main.sidebar.newListPanel.parent === main.window)
+        menu.runRow(1)
+        XCTAssertEqual(try XCTUnwrap(main.sidebar.editingFieldForTesting).placeholderString, "新建领域")
+        try press(escKey, in: main.sidebar.editingFieldForTesting)
+        main.sidebar.newListButton.performClick(nil)
+        try XCTUnwrap(main.sidebar.newListPanel.controller as? NewListMenuController).runRow(0)
+        XCTAssertEqual(try XCTUnwrap(main.sidebar.editingFieldForTesting).placeholderString, "新建项目")
+        try press(escKey, in: main.sidebar.editingFieldForTesting)
+    }
+
     func testDoubleClickingASidebarProjectOrAreaRenamesItInPlace() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let work = try store.createArea("工作")

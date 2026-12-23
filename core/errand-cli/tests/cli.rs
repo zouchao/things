@@ -283,6 +283,47 @@ fn reorder_commands_become_urls_and_reach_the_app() {
     server.stop();
 }
 
+/// N12：`errand todo convert <id>` 把任务转换为项目（`errand://convert-todo?id=…`），打印这个 ID。
+#[test]
+fn todo_convert_becomes_a_url_and_reaches_the_app() {
+    let to_url = |a: &[&str]| args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        to_url(&["todo", "convert", "t1"]).unwrap(),
+        Request::Url("errand://convert-todo?id=t1".into())
+    );
+    for bad in [
+        vec!["todo"],
+        vec!["todo", "convert"],
+        vec!["todo", "convert", "a", "b"],
+        vec!["todo", "rename", "a"],
+        vec!["todo", "convert", "a", "--area", "b"],
+    ] {
+        assert!(to_url(&bad).is_err(), "{bad:?}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, server) = serve(dir.path());
+    core.lock().unwrap().set_external_add_allowed(true).unwrap();
+    let t = core
+        .lock()
+        .unwrap()
+        .execute(errand_core::Command::CreateTodo {
+            title: "换护照".into(),
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let out = bin()
+        .args(["todo", "convert", &t])
+        .env("ERRAND_DATA_DIR", dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), t);
+    assert_eq!(core.lock().unwrap().item(&t).unwrap().kind, "project");
+    server.stop();
+}
+
 /// N2：`errand windows` 读应用存下的窗口布局（只读，经同一个 socket）；`--json` 给全部字段。
 #[test]
 fn windows_prints_the_saved_window_layout() {

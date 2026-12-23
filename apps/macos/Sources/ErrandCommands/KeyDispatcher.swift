@@ -44,10 +44,12 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var pasteboardHasItems: Bool
     /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
     public var repeatUnavailable: RepeatUnavailable?
-    /// 选中的全是重复模板：「修改规则」只对一个模板可用。
+    /// 选中的全是重复模板（或计划里它的期次，N13）：「修改规则」只对一个可用。
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
     public var isRepeatingList = false
+    /// 选中的这一项能转换为项目（N12）：一个未关闭、不重复、不在垃圾箱里的任务。窗口按选中的行算好。
+    public var selectionIsConvertible = false
 
     public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
                 isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil,
@@ -89,6 +91,8 @@ public enum DisabledReason: String, Sendable {
     case insideRepeatingProject = "inside_repeating_project"
     /// 修改规则：选中的不是一个重复模板。
     case notATemplate = "not_a_template"
+    /// 转换为项目（N12）：项目、重复的、已关闭的或垃圾箱里的任务。
+    case cannotConvert = "cannot_convert"
 
     public var resourceKey: String { "disabled.\(rawValue)" }
 }
@@ -180,6 +184,8 @@ public struct KeyDispatcher: Sendable {
             if let why = context.repeatUnavailable { return why == .repeatCopy ? .repeatCopy : .insideRepeatingProject }
         case "repeat.edit":
             if !context.selectionIsAllTemplates { return .notATemplate }
+        case "todo.convert":
+            if !context.selectionIsConvertible { return .cannotConvert }
         default: break
         }
         return nil

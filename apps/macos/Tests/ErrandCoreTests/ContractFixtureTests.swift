@@ -376,6 +376,7 @@ private final class Replayer {
         case "project.reorder":
             command = .reorderProject(id: text("id"), area: opt("area"), after: opt("after"), before: opt("before"))
         case "project.duplicate": command = .duplicateProject(id: text("id"))
+        case "todo.convert": command = .convertTodo(id: text("id"))
         case "todo.duplicate": command = .duplicate(ids: ids)
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
         case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))

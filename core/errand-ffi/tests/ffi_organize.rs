@@ -230,6 +230,22 @@ fn headings_close_and_empty_trash() {
     let converted = run(&core, FfiCommand::ConvertHeading { id: h2 }).unwrap();
     assert_eq!(core.item(converted).unwrap().kind, "project");
 
+    // 任务转换为项目（N12）：同一个 ID，清单变成里面的任务。
+    let todo = todo(&core, "换护照", "anytime");
+    core.execute(
+        FfiCommand::AddChecklist {
+            item: todo.clone(),
+            after: None,
+            titles: vec!["预约".into(), "取件".into()],
+        },
+        vec![],
+    )
+    .unwrap();
+    let same = run(&core, FfiCommand::ConvertTodo { id: todo.clone() }).unwrap();
+    assert_eq!(same, todo);
+    assert_eq!(core.item(todo.clone()).unwrap().kind, "project");
+    assert!(core.checklist(todo).unwrap().is_empty());
+
     // 关闭项目：先查数量，再带剩余处理关闭。
     core.execute(
         FfiCommand::Reopen {
@@ -269,8 +285,11 @@ fn headings_close_and_empty_trash() {
     .unwrap();
     let preview = core.empty_trash_preview().unwrap();
     assert_eq!((preview.items, preview.headings), (2, 1));
+    // 侧边栏的垃圾箱行数（N16）：关闭的项目是一行，子项跟着走。
+    assert_eq!(core.sidebar().unwrap().trash_items, 1);
     run(&core, FfiCommand::EmptyTrash);
     assert!(core.item(p).is_err());
+    assert_eq!(core.sidebar().unwrap().trash_items, 0);
 }
 
 #[test]
