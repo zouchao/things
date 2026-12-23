@@ -1286,9 +1286,19 @@ fn the_repeating_list_also_shows_upcoming_copies_by_date() {
     let rows: Vec<&ItemRow> = list.rows().collect();
     let copy = rows.iter().find(|r| r.id == thursday).unwrap();
     assert_eq!(copy.repeat.as_ref().unwrap().kind, RepeatKind::Copy);
-    assert_eq!(next_appear(copy).as_deref(), Some("2026-12-24"), "the copy's date for the chip");
-    assert!(rows.iter().all(|r| r.id != today_copy), "today's copy is in Today, not upcoming");
-    assert!(rows.iter().all(|r| r.id != friday), "a stopped rule's copies are ordinary to-dos now");
+    assert_eq!(
+        next_appear(copy).as_deref(),
+        Some("2026-12-24"),
+        "the copy's date for the chip"
+    );
+    assert!(
+        rows.iter().all(|r| r.id != today_copy),
+        "today's copy is in Today, not upcoming"
+    );
+    assert!(
+        rows.iter().all(|r| r.id != friday),
+        "a stopped rule's copies are ordinary to-dos now"
+    );
 
     run(
         &core,
@@ -1296,7 +1306,13 @@ fn the_repeating_list_also_shows_upcoming_copies_by_date() {
             ids: vec![thursday.clone()],
         },
     );
-    assert!(core.repeating_list().unwrap().rows().all(|r| r.id != thursday), "closed copies leave");
+    assert!(
+        core.repeating_list()
+            .unwrap()
+            .rows()
+            .all(|r| r.id != thursday),
+        "closed copies leave"
+    );
 }
 
 /// L4 对照 Things（文章 2803564「Add reminders」）：模板上设的提醒，每份副本出现那天都带着同一个时刻；
