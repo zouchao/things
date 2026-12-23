@@ -126,3 +126,12 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 - The app's own name is Errand (it was Daybook; screenshots made before N1 keep their `daybook-*` names). Things' app menu carries the app's name (shortcuts article 2785159: "Things → Settings → Quick Entry"), the standard macOS About / Hide / Quit items under it; Errand's reads "About Errand / Hide Errand / Quit Errand", and the zh-Hans menu also says Errand («关于 Errand», «退出 Errand»): the name is not translated.
 - Things' default tag "Errand" is a tag, not the app name: it stays (zh-Hans 「跑腿」).
 - `errand-main-light.png`, `errand-main-dark.png`: the main window after the rename (`ERRAND_MAIN_SHOTS=<dir> swift test --filter ErrandShotProbe`).
+
+## Restoring windows after a relaunch (N2; Mac release notes, `culturedcode.com/things/releasenotes/`, fetched 2026-12-23)
+- The support articles (2803580 "Using Multiple Things Windows", 2785159 shortcuts) still say nothing about relaunch. The Mac release notes show Things does keep its window state across relaunches:
+  - 3.10.1 (Nov 5, 2019): "Fixed an issue where the visible-or-not state of the sidebar would be lost when the app was restarted."
+  - 3.13.2 (Nov 12, 2020): "Fixed an issue where slim windows could be restored to an incorrect size."
+  - 3.15.21 (Sep 14, 2022): "Fixed a bug where a window's contents wouldn't be restored if the app was relaunched while the Preferences window was open."
+  - 3.9 introduced multiple windows; 3.26 (Dec 22, 2026) lets its MCP server "Open and position Things' windows".
+- So windows come back with their list ("contents"), size and sidebar (Slim Mode) state. The notes don't say whether this uses macOS window restoration or Things' own store, or how the "Close windows when quitting an app" setting is treated; no Things install here to test.
+- Errand (N2): restores every main window from the library's `window_state` table, itself, regardless of that system setting. Nothing visible changes, so no new screenshots.
