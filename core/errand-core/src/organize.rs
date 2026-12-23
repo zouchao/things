@@ -1251,7 +1251,14 @@ pub(crate) fn list_page(
         }
     }
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
-    sections.retain(|s| !s.rows.is_empty() || !matches!(s.kind, SectionKind::Container { .. }));
+    // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
+    sections.retain(|s| {
+        !s.rows.is_empty()
+            || !matches!(
+                s.kind,
+                SectionKind::Container { .. } | SectionKind::Upcoming | SectionKind::Someday
+            )
+    });
     Ok(ListPage {
         sections,
         tags: page_tags,

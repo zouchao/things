@@ -225,6 +225,9 @@ impl From<Section> for FfiSection {
             SectionKind::Logged => ("logged", None, None, None),
             // 某天里「活动项目里的项」的标记（L3），没有行。
             SectionKind::ActiveProjects => ("active_projects", None, None, None),
+            // 领域页（N8）：开始日在以后的、某天的两组。
+            SectionKind::Upcoming => ("upcoming", None, None, None),
+            SectionKind::Someday => ("someday", None, None, None),
             SectionKind::Container {
                 kind,
                 id,

@@ -279,6 +279,10 @@ pub enum SectionKind {
     /// 某天里的标记（L3，Things 的「Hide items from active projects」）：后面的组是活动项目（不在某天、
     /// 开始日已到）里的某天任务，排在领域和不属于项目的组之后。标记本身没有行。
     ActiveProjects,
+    /// 领域页里开始日在以后的项（N8，Things：现在的项下面一个带计划图标的「Upcoming」标题），按开始日。
+    Upcoming,
+    /// 领域页最后的某天的项（N8，Things 3.11.2「spacing between Someday to-dos and projects inside areas」）。
+    Someday,
 }
 
 /// `SectionKind::Container` 是领域还是项目：标题前的图标不同（立方体 / 进度饼）。

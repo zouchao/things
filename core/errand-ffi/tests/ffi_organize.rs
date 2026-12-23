@@ -566,3 +566,49 @@ fn sidebar_reorder_through_the_binding() {
         "project.reorder"
     );
 }
+
+/// N8：领域页的分组 kind 是 plain / upcoming / someday；隐藏以后的项时后两组不要。
+#[test]
+fn area_upcoming_and_someday_through_the_binding() {
+    let core = core();
+    let area = run(
+        &core,
+        FfiCommand::CreateArea {
+            title: "Review".into(),
+        },
+    )
+    .unwrap();
+    let key = format!("area:{area}");
+    let now = todo(&core, "now", &key);
+    let soon = todo(&core, "soon", &key);
+    let idea = todo(&core, "idea", &key);
+    let when = |id: &String, when: &str, date: Option<&str>| {
+        run(
+            &core,
+            FfiCommand::SetWhen {
+                ids: vec![id.clone()],
+                when: when.into(),
+                date: date.map(Into::into),
+            },
+        );
+    };
+    when(&soon, "on", Some("2027-03-18"));
+    when(&idea, "someday", None);
+    let shape = |hide: bool| -> Vec<(String, Vec<String>)> {
+        core.list_page(key.clone(), None, hide)
+            .unwrap()
+            .sections
+            .into_iter()
+            .map(|s| (s.kind, s.rows.into_iter().map(|r| r.id).collect()))
+            .collect()
+    };
+    assert_eq!(
+        shape(false),
+        vec![
+            ("plain".into(), vec![now.clone()]),
+            ("upcoming".into(), vec![soon]),
+            ("someday".into(), vec![idea]),
+        ]
+    );
+    assert_eq!(shape(true), vec![("plain".into(), vec![now])]);
+}

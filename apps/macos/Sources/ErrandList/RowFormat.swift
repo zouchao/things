@@ -48,6 +48,9 @@ public enum RowFormat {
         case .heading(_, let title): title
         case .container(_, _, let title), .eveningGroup(_, _, let title): title
         case .paused: L10n["section.paused"]
+        // 领域页（N8）：和侧边栏的列表同名（Things 截图里就是「Upcoming」）。
+        case .upcoming: L10n["view.upcoming"]
+        case .someday: L10n["view.someday"]
         case .later, .logged, .activeProjects: ""
         }
     }

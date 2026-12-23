@@ -48,6 +48,23 @@ public class DomainTests
         Assert.Equal((rome, 1UL, 1UL), (row.Id, row.ProjectOpen, row.ProjectCompleted));
     }
 
+    /// N8：领域页里开始日在以后的在 upcoming 组，某天的在 someday 组；隐藏以后的项时两组都不要。
+    [Fact]
+    public void AreaPageGroupsUpcomingAndSomeday()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var area = core.Execute(new FfiCommand.CreateArea("Review"), []).CreatedId!;
+        var now = Create(core, "now", $"area:{area}");
+        var soon = Create(core, "soon", $"area:{area}");
+        var idea = Create(core, "idea", $"area:{area}");
+        core.Execute(new FfiCommand.SetWhen([soon], "on", "2027-03-18"), []);
+        core.Execute(new FfiCommand.SetWhen([idea], "someday", null), []);
+        var page = core.ListPage($"area:{area}", null, false);
+        Assert.Equal([("plain", now), ("upcoming", soon), ("someday", idea)],
+                     page.Sections.Select(s => (s.Kind, s.Rows.Single().Id)));
+        Assert.Equal(["plain"], core.ListPage($"area:{area}", null, true).Sections.Select(s => s.Kind));
+    }
+
     [Fact]
     public void ChangeCarriesLists()
     {

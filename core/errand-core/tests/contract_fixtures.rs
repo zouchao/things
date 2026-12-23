@@ -780,6 +780,8 @@ fn section_kind(kind: &SectionKind) -> (&'static str, Option<&str>) {
         SectionKind::Later { .. } => ("later", None),
         SectionKind::Logged => ("logged", None),
         SectionKind::ActiveProjects => ("active_projects", None),
+        SectionKind::Upcoming => ("upcoming", None),
+        SectionKind::Someday => ("someday", None),
         SectionKind::Container { kind, .. } => match kind {
             ContainerKind::Area => ("area", None),
             ContainerKind::Project => ("project", None),

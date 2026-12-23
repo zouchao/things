@@ -293,6 +293,10 @@ public struct TaskSection: Hashable, Sendable {
         case logged
         /// 某天里活动项目的组前面的标记（L3，Things 的「Hide items from active projects」），没有行。
         case activeProjects
+        /// 领域页里开始日在以后的项（N8，Things：带计划图标的「Upcoming」标题），按开始日。不能拖进来。
+        case upcoming
+        /// 领域页最后的某天的项（N8）。不能拖进来。
+        case someday
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -323,6 +327,8 @@ public struct TaskSection: Hashable, Sendable {
         case .later(let area): "later:\(area ?? "")"
         case .logged: "logged"
         case .activeProjects: "active_projects"
+        case .upcoming: "upcoming"
+        case .someday: "someday"
         }
     }
 }
