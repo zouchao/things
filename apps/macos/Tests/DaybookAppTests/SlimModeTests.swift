@@ -1,6 +1,6 @@
 // K1：Slim Mode（⌘/ 收起侧边栏）照 Things 3 的 Mac 版（文章 3238254「Show and Hide Things' Sidebar」的视频）：
 // 大标题不变，窗口标题栏正中出现灰色的「列表名 ⌃⌄」，点它打开导航弹窗；标题下面不再有重复列表名的小按钮。
-// 导航弹窗和移动菜单一样是没有箭头的深色面板（J3 的 DatePanel），上边贴着标题、左边和标题对齐；⇧⌘O 也挂在标题上。
+// 导航弹窗和移动菜单一样是没有箭头的深色面板（J3，L4 起所有弹窗都是 AnchoredPanel），上边贴着标题、左边和标题对齐；⇧⌘O 也挂在标题上。
 
 import AppKit
 import DaybookCommands

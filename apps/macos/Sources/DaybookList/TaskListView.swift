@@ -167,6 +167,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private var movedOutTimer: Task<Void, Never>?
     /// 「已移出」自己消失前停留多久（Things 的视频里大约 4 秒）。
     public var movedOutDuration: Duration = .seconds(4)
+    /// 立即移入日志时，勾上的行停留多久再淡出收起（L4，Things 大约 1 秒）。测试注入短的。
+    public var logDelay: Duration = .seconds(1)
+    private var leavingTimer: Task<Void, Never>?
+    /// 降低动态效果（系统设置）：到时间直接移走，不淡出、不收起。测试可替换。
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// 测试：离开的行被移走时调用，参数是有没有动画。
+    var onRowsLeaveForTesting: ((Bool) -> Void)?
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -239,6 +246,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func show(_ view: ViewID) {
         commitDraft()
         dismissMovedOut(reload: false)
+        leavingTimer?.cancel()
+        leavingTimer = nil
+        _ = model.finishLeaving()
         model.collapse()
         model.select([])
         syncCardChecklist()
@@ -255,7 +265,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         reloadDeferred = false
         do {
             let (result, tagTitles) = try loadPage(currentView, store: store)
-            tasks = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var fresh = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // 等着离开的行（L4）：重查结果里已经没有，留着它关闭后的样子（复选框、菜单照常读到它）。
+            for row in model.leaving where fresh[row.id] == nil {
+                guard var closed = tasks[row.id] else { continue }
+                closed.status = row.status
+                fresh[row.id] = closed
+            }
+            tasks = fresh
             headerProgress = Self.progress(store: store, result: result)
             // 重载会重建正在编辑的单元格：先记下光标所在字段和选区，重建后原样还回去。
             // 正在编辑标签时（H3）还回标签输入框，光标在末尾，下拉列表跟着新的标签走。
@@ -1137,14 +1154,23 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let allDone = ids.allSatisfy { tasks[$0]?.status == target }
         // 命令提交后列表立刻重查，预测行会被副本替换：先记下第一行。
         let firstRow = ids.first.flatMap { tasks[$0] }
+        // 立即移入日志：勾上的行先留在原处（显示勾和划线），等一会儿再淡出收起（L4，Things）。
+        // 等的时候再点一下（重开）：重查结果里又有它，restoreLeaving 就不再让它离开。
+        if !allDone, (try? (store as? LogModeReading)?.logMode()) == .immediate {
+            model.beginLeaving(ids, as: target)
+        }
         if !allDone, let onConfirmClose {
             let revision = (store as? RevisionReporting)?.revision
             onConfirmClose(ids, target)
-            // 询问框里选了「取消操作」：什么都没写，也不播报。
-            if let revision, revision == (store as? RevisionReporting)?.revision { return }
+            // 询问框里选了「取消操作」：什么都没写，也不播报，也不离开。
+            if let revision, revision == (store as? RevisionReporting)?.revision {
+                _ = model.finishLeaving()
+                return
+            }
         } else {
             run { try store.setStatus(ids, allDone ? .open : target) }
         }
+        if !model.leaving.isEmpty { scheduleLeaving() }
         if let firstRow {
             let title = firstRow.title
             // 计划里勾选副本、预测行：提示提前完成了哪一期（§5.1），可撤销。
@@ -1163,6 +1189,37 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             announce(text)
         }
     }
+
+    /// 等 `logDelay` 后把离开的行移走；再勾一行时从头计时，几行一起走（Things 连着勾几项也是一起收起）。
+    private func scheduleLeaving() {
+        leavingTimer?.cancel()
+        let delay = logDelay
+        leavingTimer = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.finishLeaving()
+        }
+    }
+
+    private func finishLeaving() {
+        leavingTimer = nil
+        let indexes = model.finishLeaving()
+        guard !indexes.isEmpty else { return }
+        let animated = !reduceMotion()
+        onRowsLeaveForTesting?(animated)
+        if table.numberOfRows == model.rows.count + indexes.count {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = animated ? 0.25 : 0
+                table.removeRows(at: IndexSet(indexes), withAnimation: animated ? [.effectFade, .slideUp] : [])
+            }
+            applySelection()
+        } else {
+            reloadPreservingScroll()
+        }
+        onSelectionChange?()
+    }
+
+    func isLeavingForTesting(_ id: TaskID) -> Bool { model.leaving.contains { $0.id == id } }
 
     /// ⌫ 删除选中项（移到垃圾箱），选中下一行。
     public func deleteSelection() {

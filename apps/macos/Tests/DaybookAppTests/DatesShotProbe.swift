@@ -105,7 +105,7 @@ final class DatesShotProbe: XCTestCase {
             host.contentView?.addSubview(button)
             host.orderFront(nil)
             quick.chooseDestination(from: button)
-            let menu = try XCTUnwrap(quick.destinationMenu?.contentViewController)
+            let menu = try XCTUnwrap(quick.destinationMenu?.controller)
             RunLoop.main.run(until: Date().addingTimeInterval(0.5))
             let v = menu.view
             if v.bounds.isEmpty { v.setFrameSize(menu.preferredContentSize) }
@@ -114,7 +114,7 @@ final class DatesShotProbe: XCTestCase {
             v.cacheDisplay(in: v.bounds, to: rep)
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
                 .write(to: URL(fileURLWithPath: "\(dir)/daybook-dates-4-quickentry-\(name).png"))
-            quick.destinationMenu?.close()
+            quick.destinationMenu?.hide()
             host.close()
             UserDefaults().removePersistentDomain(forName: suite)
         }

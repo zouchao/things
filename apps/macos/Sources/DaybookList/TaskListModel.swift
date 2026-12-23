@@ -273,6 +273,49 @@ public struct TaskListModel: Sendable {
 
     public mutating func removeNotice() { rows.removeAll { $0.kind == .notice } }
 
+    // MARK: 勾上后稍等再离开（L4）
+
+    /// 刚勾上、马上要离开当前列表的行（立即移入日志，Things：勾上后约 1 秒才收起）：重查结果里已经没有它们，
+    /// 这期间仍放在原来的位置，显示为已完成。
+    public private(set) var leaving: [Row] = []
+
+    /// 记下这几行（勾上之前在列表里的样子），之后重查时放回原位。
+    public mutating func beginLeaving(_ ids: [TaskID], as status: TaskStatus = .completed) {
+        for id in ids where !leaving.contains(where: { $0.id == id }) {
+            guard var row = rows.first(where: { $0.id == id && $0.kind == .task }) else { continue }
+            row.status = status
+            row.reminderTime = nil
+            row.showsTodayStar = false
+            leaving.append(row)
+        }
+    }
+
+    /// 等待结束：不再放回去，返回它们现在的下标（由大到小，表格按这个删）。
+    public mutating func finishLeaving() -> [Int] {
+        let ids = Set(leaving.map(\.id))
+        leaving = []
+        let indexes = rows.indices.filter { ids.contains(rows[$0].id) && !rowsFromQuery.contains(rows[$0].id) }
+        for i in indexes.reversed() { rows.remove(at: i) }
+        selectedIDs.subtract(ids)
+        return indexes.reversed()
+    }
+
+    /// 最近一次重查时核心给的行（不含放回去的离开行）。
+    private var rowsFromQuery: Set<String> = []
+
+    /// 重查后：核心又给了、而且是未完成的离开行（等的时候重开了）不再离开；核心已不再给的按勾上前的位置放回去。
+    mutating func restoreLeaving(previous: [Row]) {
+        rowsFromQuery = Set(rows.map(\.id))
+        leaving.removeAll { row in rowsFromQuery.contains(row.id) && rows.first { $0.id == row.id }?.status == .open }
+        for row in leaving where !rowsFromQuery.contains(row.id) {
+            // 放在它原来上一行的后面；上一行也不在了就放在原来的下标。
+            let old = previous.firstIndex { $0.id == row.id }
+            let before = old.flatMap { i in previous[..<i].last { r in rows.contains { $0.id == r.id } } }
+            let at = before.flatMap { b in rows.firstIndex { $0.id == b.id }.map { $0 + 1 } } ?? min(old ?? rows.count, rows.count)
+            rows.insert(row, at: at)
+        }
+    }
+
     public var notice: Row? { rows.first { $0.kind == .notice } }
 
     public func height(ofRowAt index: Int) -> CGFloat {
@@ -437,8 +480,10 @@ public struct TaskListModel: Sendable {
     public mutating func replace(with other: TaskListModel) -> TaskEdit? {
         // 还没入库的新任务行在重查结果里没有：放回原位置，卡片不动。
         let pendingRow = pending.flatMap { p in rows.firstIndex { $0.id == p.id }.map { (p, $0, rows[$0]) } }
+        let previous = rows
         rows = other.rows
         view = other.view
+        restoreLeaving(previous: previous)
         if let (p, _, row) = pendingRow {
             // `after` 也可能是分组标题的 ID（在分组最前面新建，G2）。
             let at = p.after.flatMap { a in rows.firstIndex { $0.id == a || $0.headingID == a }.map { $0 + 1 } }

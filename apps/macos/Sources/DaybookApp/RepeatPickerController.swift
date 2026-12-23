@@ -181,6 +181,7 @@ final class RepeatPickerController: NSViewController {
         footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28).isActive = true
         view = stack
         syncControls()
+        preferredContentSize = preferredSize
     }
 
     /// 弹窗的大小：按内容算，行数随日期规则变。
@@ -307,8 +308,8 @@ final class RepeatPickerController: NSViewController {
         syncControls()
     }
 
-    var onResize: ((NSSize) -> Void)?
-    private func resizePopover() { onResize?(preferredSize) }
+    /// 日期规则多了、少了：面板跟着变高、变矮（AnchoredPanel 看 preferredContentSize）。
+    private func resizePopover() { preferredContentSize = preferredSize }
 
     // MARK: 日期换算
 

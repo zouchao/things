@@ -149,7 +149,8 @@ public struct TagEditorModel: Equatable, Sendable {
 }
 
 @MainActor
-final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate,
+    AnchoredPanelContent {
     private(set) var model: TagEditorModel
     private let localizer: Localizer
     private let table = NSTableView()
@@ -195,13 +196,16 @@ final class TagEditorController: NSViewController, NSTableViewDataSource, NSTabl
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 260, height: 300)
+        preferredContentSize = view.frame.size
         refreshEmpty()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(field)
+        focusInitialResponder()
     }
+
+    func focusInitialResponder() { view.window?.makeFirstResponder(field) }
 
     private func refreshEmpty() {
         emptyLabel.isHidden = !model.visibleRows.isEmpty
@@ -483,6 +487,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 420)
+        preferredContentSize = view.frame.size
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
@@ -598,20 +603,21 @@ final class ListTitleView: NSView {
 
     /// progress 只对项目有意义（饼图的份额）。
     /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
-    func update(view: ViewID, title: String, progress: Double?, tags: [String] = []) {
+    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样。
+    func update(view: ViewID, title: String, progress: Double?, tags: [String] = [], repeating: Bool = false) {
         label.stringValue = title
         tagLabel.stringValue = tags.joined(separator: "  ")
         tagLabel.isHidden = tags.isEmpty
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
-        pie.isHidden = !isProject
+        pie.isHidden = !isProject || repeating
         pie.fraction = progress ?? 0
         let isArea = if case .area = view { true } else { false }
         // 领域也有 ···（K4）：只有标签、重命名、删除，没有完成（领域是长期的）。
         more.isHidden = !isProject && !isArea
         more.setAccessibilityLabel(L10n[isArea ? "area.menu" : "project.menu"])
-        repeatIcon.isHidden = view != .repeating
+        repeatIcon.isHidden = view != .repeating && !(isProject && repeating)
         let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
