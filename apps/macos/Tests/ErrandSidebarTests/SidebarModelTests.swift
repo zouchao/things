@@ -37,9 +37,9 @@ final class SidebarModelTests: XCTestCase {
         let (store, work, p1, p2, loose) = try store()
         let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
         XCTAssertEqual(model.items.map(\.view), [
-            .inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash,
+            .inbox, .today, .upcoming, .anytime, .someday, .logbook,
             .project(loose), .area(work), .project(p1), .project(p2),
-        ])
+        ], "no Trash row while the trash is empty (N16)")
         XCTAssertEqual(model.items[0].count, 1)
         XCTAssertEqual(model.items[1].count, 1)
         XCTAssertNil(model.items[2].count, "only inbox and today show a count badge")
@@ -124,19 +124,19 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.shape), [
             .item(.inbox), .gap,
             .item(.today), .item(.upcoming), .item(.anytime), .item(.someday), .gap,
-            .item(.logbook), .item(.trash), .gap,
+            .item(.logbook), .gap,
             .item(.project(loose)), .gap,
             .item(.area(work)), .item(.project(p1)), .item(.project(p2)), .gap,
             .item(.area(home)), .item(.project(trip)),
         ])
-        XCTAssertEqual(model.items.map(\.view).count, 13, "items stay the selectable rows, without gaps")
+        XCTAssertEqual(model.items.map(\.view).count, 12, "items stay the selectable rows, without gaps")
     }
 
     func testNoTrailingOrDoubleGapsWithoutProjectsOrAreas() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let work = try store.createArea("工作")
         let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
-        XCTAssertEqual(model.rows.map(\.shape).suffix(3), [.item(.trash), .gap, .item(.area(work))])
+        XCTAssertEqual(model.rows.map(\.shape).suffix(3), [.item(.logbook), .gap, .item(.area(work))])
         XCTAssertNotEqual(model.rows.last?.shape, .gap)
     }
 
@@ -162,6 +162,58 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertEqual(model.items.first { $0.view == .project(p1) }?.progress, 0.25)
         XCTAssertEqual(ProgressPie.fraction(open: 3, done: 1), 0.25)
         XCTAssertEqual(ProgressPie.fraction(open: 0, done: 0), 0)
+    }
+
+    /// N16：垃圾箱空着时侧边栏不显示它（Things：sidebar-project-mac.png 日志下面没有垃圾箱，
+    /// sidebar-deadlines-mac.png 有）。有东西就出现；清空、恢复最后一项、撤销重做到 0 又消失。
+    func testTrashRowOnlyShowsWhenTheTrashHoldsSomething() throws {
+        let (store, _, p1, _, _) = try store()
+        var model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        func shown() throws -> Bool {
+            model.update(try store.sidebar())
+            return model.items.contains { $0.view == .trash }
+        }
+        XCTAssertFalse(try shown(), "nothing trashed yet")
+        XCTAssertEqual(model.rows.map(\.shape).prefix(9), [
+            .item(.inbox), .gap,
+            .item(.today), .item(.upcoming), .item(.anytime), .item(.someday), .gap,
+            .item(.logbook), .gap,
+        ], "the Logbook group closes without it")
+
+        let done = try store.create(title: "旧事", notes: "", in: .anytime, after: nil)
+        try store.setStatus([done], .completed)
+        try store.delete([done])
+        XCTAssertTrue(try shown(), "a completed to-do in the trash counts")
+        try store.base.undo()
+        XCTAssertFalse(try shown(), "undo the delete")
+        try store.base.redo()
+        XCTAssertTrue(try shown(), "redo the delete")
+        try store.base.restore([done], to: nil)
+        XCTAssertFalse(try shown(), "restoring the last item")
+
+        try store.delete([p1])
+        XCTAssertTrue(try shown(), "a trashed project counts")
+        try store.base.emptyTrash()
+        XCTAssertFalse(try shown(), "empty trash")
+        try store.base.undo()
+        XCTAssertTrue(try shown(), "undo empty trash")
+    }
+
+    /// N16：垃圾箱正打开着时变空，那一行留着（选中不跳），切到别处才收起。
+    func testAnEmptyTrashStaysWhileItIsTheOpenList() throws {
+        let (store, _, _, _, _) = try store()
+        let a = try store.create(title: "x", notes: "", in: .inbox, after: nil)
+        try store.delete([a])
+        var model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        model.showing = .trash
+        try store.base.emptyTrash()
+        model.update(try store.sidebar())
+        XCTAssertTrue(model.items.contains { $0.view == .trash }, "still the open list")
+        model.showing = .inbox
+        XCTAssertFalse(model.items.contains { $0.view == .trash }, "gone after navigating away")
+        // ⌘7 打开空的垃圾箱：这一行跟着出现，选中有地方落。
+        model.showing = .trash
+        XCTAssertTrue(model.items.contains { $0.view == .trash })
     }
 
     func testCommandNumberShortcutsGoToTheSevenViews() {

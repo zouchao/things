@@ -35,6 +35,8 @@ final class ListIconWiringTests: XCTestCase {
         let store = try CoreTaskStore.inMemory(today: d)
         let area = try store.createArea("工作")
         let project = try store.createProject("发布", area: area)
+        // 垃圾箱有东西才在侧边栏（N16）。
+        try store.delete([try store.create(title: "旧", notes: "", in: .inbox, after: nil)])
         let main = window(store)
         let sidebar = main.sidebar
         _ = sidebar.view

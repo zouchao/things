@@ -94,6 +94,11 @@ public struct SidebarModel {
         didSet { if draft != oldValue { rebuild() } }
     }
 
+    /// 窗口正打开的列表。垃圾箱空着时不显示（N16，Things）；正打开着的垃圾箱变空了也留着，切走才收起。
+    public var showing: ViewID? {
+        didSet { if showing != oldValue { rebuild() } }
+    }
+
     public mutating func update(_ snapshot: SidebarSnapshot, today: LocalDay? = nil) {
         self.snapshot = snapshot
         if let today { self.today = today }
@@ -198,7 +203,9 @@ public struct SidebarModel {
             case (_, .project(let b)?) where !Self.isDraftView(.project(b)):
                 group = areaOf(project: b)
                 before = b
-            case (.trash?, _) where projects(in: nil).allSatisfy { $0 == id }:
+            // 日志那一组下面的空行（垃圾箱空着不显示时是日志，N16）：不属于领域的那一组还没有行。
+            case (.logbook?, _) where projects(in: nil).allSatisfy { $0 == id },
+                 (.trash?, _) where projects(in: nil).allSatisfy { $0 == id }:
                 group = nil
             default:
                 return nil
@@ -224,7 +231,7 @@ public struct SidebarModel {
 
     private static func isDraftView(_ view: ViewID) -> Bool { view == draftProject || view == draftArea }
 
-    /// Things 的分组（sidebar-project-mac.png）：[收件箱] · [今天、计划、随时、某天] · [日志、垃圾箱] ·
+    /// Things 的分组（sidebar-project-mac.png）：[收件箱] · [今天、计划、随时、某天] · [日志、垃圾箱（有东西才有）] ·
     /// 不属于领域的项目 · 每个领域和它的项目各一组。组之间空一行，组里紧挨着。
     private mutating func rebuild() {
         func system(_ view: ViewID) -> Item {
@@ -250,7 +257,7 @@ public struct SidebarModel {
         var groups: [[Item]] = [
             [system(.inbox)],
             [system(.today), system(.upcoming), system(.anytime), system(.someday)],
-            [system(.logbook), system(.trash)],
+            [system(.logbook)] + (snapshot.trashCount > 0 || showing == .trash ? [system(.trash)] : []),
             loose,
         ]
         for area in snapshot.areas {

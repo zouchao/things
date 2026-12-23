@@ -431,14 +431,17 @@ public struct SidebarSnapshot: Hashable, Sendable {
     /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3）：侧边栏不显示，移动菜单折在
     /// 每个领域末尾的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
     public var laterProjects: [ProjectSummary]
+    /// 垃圾箱视图的行数，不论完成与否（N16）：为 0 时侧边栏不显示垃圾箱。
+    public var trashCount: Int
 
     public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0,
-                laterProjects: [ProjectSummary] = []) {
+                laterProjects: [ProjectSummary] = [], trashCount: Int = 0) {
         self.counts = counts
         self.projects = projects
         self.areas = areas
         self.todayDue = todayDue
         self.laterProjects = laterProjects
+        self.trashCount = trashCount
     }
 }
 
