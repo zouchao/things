@@ -493,6 +493,31 @@ fn disk_library_snapshots_and_restores() {
     );
 }
 
+/// N10：正式版之前的旧库移到旁边、原位置建新库；句柄报告移到了哪里，新库照常可写。
+#[test]
+fn incompatible_library_is_set_aside_and_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("errand.sqlite");
+    let path_str = path.to_string_lossy().into_owned();
+    {
+        let core = ErrandCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
+        assert_eq!(core.set_aside_library(), None);
+        create(&core, "旧库里的", "inbox");
+    }
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE schema_migrations SET name = 'a3_baseline'", [])
+        .unwrap();
+
+    let core = ErrandCore::open(path_str, Some("2026-12-18".into())).unwrap();
+    let aside = core.set_aside_library().expect("reported");
+    assert!(aside.contains("errand.incompatible-"), "{aside}");
+    assert!(std::path::Path::new(&aside).exists());
+    assert!(ids(&core, "inbox").is_empty(), "a fresh library");
+    create(&core, "新库", "inbox");
+    assert_eq!(ids(&core, "inbox").len(), 1);
+}
+
 #[test]
 fn in_memory_library_has_no_snapshots() {
     let core = core();

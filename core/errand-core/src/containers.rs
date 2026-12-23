@@ -10,6 +10,7 @@
 //!   放在原任务下面，同一个撤销组；项目行的 ⌘D 等于复制项目。
 
 use rusqlite::params;
+use rusqlite::types::Value;
 
 use crate::domain::{ListKey, OrderList, ViewKey};
 use crate::ops::{invalid, Ctx};
@@ -22,9 +23,12 @@ pub(crate) fn rename_area(ctx: &mut Ctx<'_>, id: &str, title: &str) -> Result<()
     }
     live_area(ctx, id)?;
     ctx.group.touch(ctx.conn, "areas", id)?;
-    ctx.conn.execute(
-        "UPDATE areas SET title = ?2, updated_at = ?3 WHERE id = ?1 AND title IS NOT ?2",
-        params![id, title, ctx.now],
+    crate::store::update_row(
+        ctx.conn,
+        "areas",
+        id,
+        &[("title", Value::Text(title.to_owned()))],
+        ctx.now,
     )?;
     ctx.lists.push(ListKey::Area(id.to_owned()));
     // 领域里的行显示领域名（聚合列表的灰字）：它们所在的视图也要刷新。
@@ -38,15 +42,15 @@ pub(crate) fn delete_area(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CoreError> 
     let members = area_members(ctx.conn, id)?;
     for m in &members {
         ctx.touch(m)?;
-        ctx.set(
-            m,
-            &[("trashed_at", rusqlite::types::Value::Integer(ctx.now))],
-        )?;
+        ctx.set(m, &[("trashed_at", Value::Integer(ctx.now))])?;
     }
     ctx.group.touch(ctx.conn, "areas", id)?;
-    ctx.conn.execute(
-        "UPDATE areas SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
-        params![id, ctx.now],
+    crate::store::update_row(
+        ctx.conn,
+        "areas",
+        id,
+        &[("deleted_at", Value::Integer(ctx.now))],
+        ctx.now,
     )?;
     ctx.lists.push(ListKey::Area(id.to_owned()));
     ctx.views.push(View::Trash);
@@ -223,8 +227,8 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
         let hid = uuid::Uuid::now_v7().to_string();
         ctx.group.touch(ctx.conn, "headings", &hid)?;
         ctx.conn.execute(
-            "INSERT INTO headings (id, project_id, title, sort_order, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO headings (id, project_id, title, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             params![hid, to, title, order, ctx.now],
         )?;
         ctx.lists.push(ListKey::Heading(hid.clone()));

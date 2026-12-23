@@ -290,8 +290,8 @@ fn snapshot_with_dangling_references_is_rejected() {
         .unwrap()
         .execute_batch(
             "PRAGMA foreign_keys = OFF;
-             INSERT INTO checklist_items (id, item_id, title, sort_order, updated_at)
-             VALUES ('c', 'no-such-item', 'x', 0, 0);",
+             INSERT INTO checklist_items (id, item_id, title, sort_order, created_at, updated_at)
+             VALUES ('c', 'no-such-item', 'x', 0, 0, 0);",
         )
         .unwrap();
     assert_eq!(
@@ -301,45 +301,50 @@ fn snapshot_with_dangling_references_is_rejected() {
     assert_original_intact(&core, &path, dir.path());
 }
 
+/// 正式版之前的旧快照（N10）：迁移记录对不上，不迁移、不切换，原库不动。
 #[test]
-fn old_schema_snapshot_is_migrated_before_switching() {
+fn old_schema_snapshot_is_refused_not_migrated() {
     let (dir, path) = library();
     let legacy = dir.path().join("legacy.sqlite");
     {
         let raw = Connection::open(&legacy).unwrap();
         raw.execute_batch(
-            "CREATE TABLE meta (revision INTEGER NOT NULL, search_norm_version INTEGER NOT NULL);
-             CREATE TABLE items (
-               id TEXT PRIMARY KEY, kind TEXT NOT NULL DEFAULT 'todo', title TEXT NOT NULL,
-               notes TEXT NOT NULL DEFAULT '', project_id TEXT REFERENCES items(id),
-               start_bucket TEXT NOT NULL DEFAULT 'inbox', status TEXT NOT NULL DEFAULT 'open',
-               closed_day TEXT);
-             CREATE TABLE checklist_items (id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items(id),
-               title TEXT NOT NULL, sort_order REAL NOT NULL);
-             CREATE TABLE search_docs (doc_id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL,
-               kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(kind, entity_id));
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at INTEGER NOT NULL);
+             INSERT INTO schema_migrations VALUES (1, 'a3_baseline', 0), (2, 'full_data_model', 0);
+             CREATE TABLE meta (revision INTEGER NOT NULL, search_norm_version INTEGER NOT NULL);
+             CREATE TABLE items (id TEXT PRIMARY KEY, title TEXT NOT NULL);
              INSERT INTO meta VALUES (7, 1);
              INSERT INTO items (id, title) VALUES ('old', '旧版快照');",
         )
         .unwrap();
     }
+    let unversioned = dir.path().join("unversioned.sqlite");
+    Connection::open(&unversioned)
+        .unwrap()
+        .execute_batch("CREATE TABLE items (id TEXT PRIMARY KEY);")
+        .unwrap();
     let mut core = open(&path);
     create(&core, "原库");
-    core.restore(&legacy).expect("legacy snapshot migrates");
-    assert_eq!(titles(&core), vec!["旧版快照"]);
-    assert_eq!(
-        core.search("旧版", SearchScope::QuickFind).unwrap().len(),
-        1
-    );
-    let has_migrations: bool = Connection::open(&legacy)
+    let before = core.snapshots().unwrap();
+    for snap in [&legacy, &unversioned] {
+        let err = core.restore(snap).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::SnapshotInvalid, "{snap:?}: {err}");
+        assert_eq!(core.snapshots().unwrap(), before, "no pre-restore snapshot");
+    }
+    assert_original_intact(&core, &path, dir.path());
+    let names: Vec<String> = Connection::open(&legacy)
         .unwrap()
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'schema_migrations')",
-            [],
-            |r| r.get(0),
-        )
+        .prepare("SELECT name FROM schema_migrations ORDER BY version")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
         .unwrap();
-    assert!(!has_migrations, "the source snapshot is never modified");
+    assert_eq!(
+        names,
+        ["a3_baseline", "full_data_model"],
+        "the source snapshot is never modified"
+    );
 }
 
 #[test]

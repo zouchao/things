@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use rusqlite::types::Value;
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::date::Day;
 use crate::domain::{
@@ -77,25 +77,7 @@ impl<'a> Ctx<'a> {
     /// 改一行的若干列：值都没变时不写，版本号也不动；否则 `version + 1`、`updated_at = now`。
     pub(crate) fn set(&mut self, id: &str, cols: &[(&str, Value)]) -> Result<(), CoreError> {
         self.touch(id)?;
-        let sets: Vec<String> = cols
-            .iter()
-            .enumerate()
-            .map(|(n, (c, _))| format!("{c} = ?{}", n + 3))
-            .collect();
-        let differs: Vec<String> = cols
-            .iter()
-            .enumerate()
-            .map(|(n, (c, _))| format!("{c} IS NOT ?{}", n + 3))
-            .collect();
-        let sql = format!(
-            "UPDATE items SET {}, version = version + 1, updated_at = ?2
-             WHERE id = ?1 AND ({})",
-            sets.join(", "),
-            differs.join(" OR ")
-        );
-        let mut values = vec![Value::Text(id.to_owned()), Value::Integer(self.now)];
-        values.extend(cols.iter().map(|(_, v)| v.clone()));
-        self.conn.execute(&sql, params_from_iter(values))?;
+        crate::store::update_row(self.conn, "items", id, cols, self.now)?;
         Ok(())
     }
 
@@ -327,9 +309,9 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             let id = uuid::Uuid::now_v7().to_string();
             ctx.group.touch(ctx.conn, "headings", &id)?;
             ctx.conn.execute(
-                "INSERT INTO headings (id, project_id, title, sort_order, updated_at)
+                "INSERT INTO headings (id, project_id, title, sort_order, created_at, updated_at)
                  VALUES (?1, ?2, ?3,
-                         (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4)",
+                         (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4, ?4)",
                 rusqlite::params![id, project, title, ctx.now],
             )?;
             ctx.lists.push(ListKey::Heading(id.clone()));
@@ -533,14 +515,12 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         }
         Command::Delete { ids } => {
             for id in ids {
-                ctx.item(id)?;
+                let trashed = ctx.item(id)?.row.trashed;
                 ctx.touch(id)?;
                 // 已在垃圾箱的不改回收时间。项目只标记自己：子项随项目不可见，恢复时原样回来。
-                ctx.conn.execute(
-                    "UPDATE items SET trashed_at = ?2, version = version + 1, updated_at = ?2
-                     WHERE id = ?1 AND trashed_at IS NULL",
-                    rusqlite::params![id, ctx.now],
-                )?;
+                if !trashed {
+                    ctx.set(id, &[("trashed_at", Value::Integer(ctx.now))])?;
+                }
             }
             Ok(None)
         }
@@ -1317,16 +1297,23 @@ fn nudge(ctx: &mut Ctx<'_>, list: &OrderList, ids: &[String], dir: Nudge) -> Res
 /// DayClock 的补归档：`next_day` 模式、关闭日早于今天的未归档项。系统维护，不进撤销栈。
 pub(crate) fn archive_due(conn: &Connection, today: Day) -> Result<Vec<String>, CoreError> {
     let now = now_ms();
-    let ids: Vec<String> = conn
+    let mut ids: Vec<String> = conn
         .prepare_cached(
-            "UPDATE items SET logged_at = ?2, version = version + 1, updated_at = ?2
+            "SELECT id FROM items
              WHERE log_mode = 'next_day' AND logged_at IS NULL AND closed_day < ?1
-               AND deleted_at IS NULL
-             RETURNING id",
+               AND deleted_at IS NULL",
         )?
-        .query_map(rusqlite::params![today.to_string(), now], |r| r.get(0))?
+        .query_map([today.to_string()], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    let mut ids = ids;
+    for id in &ids {
+        crate::store::update_row(
+            conn,
+            "items",
+            id,
+            &[("logged_at", Value::Integer(now))],
+            now,
+        )?;
+    }
     ids.sort();
     Ok(ids)
 }

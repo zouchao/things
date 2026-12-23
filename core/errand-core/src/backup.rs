@@ -230,7 +230,36 @@ pub(crate) fn verify(path: &Path) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// 结构不兼容的旧库移到哪里：`/x/errand.sqlite` → `/x/errand.incompatible-20261223-080910.sqlite`，
+/// 同一秒里已有同名文件时加 `-2`、`-3`。
+pub(crate) fn incompatible_path(db: &Path, now_ms: i64) -> PathBuf {
+    let stem = db
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let ext = db
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "sqlite".into());
+    let stamp = crate::date::utc_stamp(now_ms);
+    let mut n = 1;
+    loop {
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let candidate = db.with_file_name(format!("{stem}.incompatible-{stamp}{suffix}.{ext}"));
+        if db_files(&candidate).iter().all(|f| !f.exists()) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 /// 把快照复制成候选库并校验、检查版本。迁移和试开由调用方用正常的打开流程完成。
+/// 结构对不上的快照（正式版之前的旧快照）不迁移，直接拒绝。
 pub(crate) fn prepare_candidate(snapshot: &Path, candidate: &Path) -> Result<(), CoreError> {
     remove_db_files(candidate)?;
     let invalid = |e: rusqlite::Error| CoreError::SnapshotInvalid {
@@ -243,14 +272,17 @@ pub(crate) fn prepare_candidate(snapshot: &Path, candidate: &Path) -> Result<(),
     drop(source);
     verify(candidate)?;
     let conn = Connection::open(candidate)?;
-    let found = migrations::current_version(&conn)?;
-    if found > migrations::SCHEMA_VERSION {
-        return Err(CoreError::SchemaTooNew {
+    match migrations::check(&conn)? {
+        migrations::Compat::TooNew { found } => Err(CoreError::SchemaTooNew {
             found,
             supported: migrations::SCHEMA_VERSION,
-        });
+        }),
+        migrations::Compat::Incompatible { reason } => Err(CoreError::SnapshotInvalid { reason }),
+        migrations::Compat::Empty => Err(CoreError::SnapshotInvalid {
+            reason: "the snapshot is an empty database".into(),
+        }),
+        migrations::Compat::Current { .. } => Ok(()),
     }
-    Ok(())
 }
 
 /// 主库与 WAL/SHM 三个文件。

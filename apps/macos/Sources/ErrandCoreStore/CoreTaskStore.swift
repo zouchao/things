@@ -31,6 +31,12 @@ public final class CoreTaskStore: TaskStore {
         try wrap { CoreTaskStore(core: try ErrandCore.open(path: url.path, day: today?.description)) }
     }
 
+    /// 打开时原来的库因结构和这个版本不兼容（正式版之前的旧库）被移到了哪里（N10）；没有移是 nil。
+    /// 原位置已经是一个新的空库，旧文件留着不删。
+    public var setAsideLibrary: URL? {
+        core.setAsideLibrary().map { URL(fileURLWithPath: $0) }
+    }
+
     /// 内存库，时钟停在 `today`：测试用；`advance(to:)` 推进。
     public static func inMemory(today: LocalDay) throws -> CoreTaskStore {
         try wrap { CoreTaskStore(core: try ErrandCore.openInMemory(day: today.description, time: "09:00")) }

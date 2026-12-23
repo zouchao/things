@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::backup;
@@ -27,6 +28,8 @@ pub(crate) struct Store {
     conn: Connection,
     /// 磁盘库路径；内存库为 `None`，不做快照。
     path: Option<PathBuf>,
+    /// 这次打开时因结构不兼容被移到旁边的旧库（主库文件的新路径）。
+    set_aside: Option<PathBuf>,
 }
 
 impl Store {
@@ -35,10 +38,14 @@ impl Store {
     }
 
     /// 打开或新建磁盘库：WAL 让读快照不阻塞写，写者遇锁等待 `BUSY_TIMEOUT`。
-    /// 先收尾被打断的恢复，再按 `schema_migrations` 补跑迁移（有数据时先做迁移前快照）。
+    /// 先收尾被打断的恢复；库的结构和代码对不上（正式版之前的旧库）时把它移到旁边、另建新库；
+    /// 再按 `schema_migrations` 补跑迁移（有数据时先做迁移前快照）。
     pub(crate) fn open(path: &Path) -> Result<Self, CoreError> {
         backup::recover_interrupted_restore(path)?;
-        Self::open_file(path, Some(path))
+        let set_aside = set_aside_if_incompatible(path)?;
+        let mut store = Self::open_file(path, Some(path))?;
+        store.set_aside = set_aside;
+        Ok(store)
     }
 
     /// `snapshot_to`：迁移前快照写到哪个库的快照目录；恢复试开候选库时为 `None`。
@@ -57,32 +64,26 @@ impl Store {
     fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, CoreError> {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         migrations::migrate(&conn, path.as_deref())?;
-        // IMMEDIATE：两个连接同时首次打开时，初始行只写一次。
+        // IMMEDIATE：两个连接同时打开时，搜索投影只重建一次。
         let tx =
             rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
-        let version: Option<i64> = tx
-            .query_row("SELECT search_norm_version FROM meta", [], |r| r.get(0))
-            .optional()?;
-        match version {
-            None => {
-                tx.execute(
-                    "INSERT INTO meta (revision, search_norm_version) VALUES (0, ?1)",
-                    [NORMALIZATION_VERSION],
-                )?;
-            }
-            Some(v) if v != NORMALIZATION_VERSION => {
-                rebuild_search(&tx)?;
-                tx.execute(
-                    "UPDATE meta SET search_norm_version = ?1",
-                    [NORMALIZATION_VERSION],
-                )?;
-            }
-            Some(_) => {}
+        let version: i64 =
+            tx.query_row("SELECT search_norm_version FROM meta", [], |r| r.get(0))?;
+        if version != NORMALIZATION_VERSION {
+            rebuild_search(&tx)?;
+            tx.execute(
+                "UPDATE meta SET search_norm_version = ?1",
+                [NORMALIZATION_VERSION],
+            )?;
         }
         tx.commit()?;
         // 撤销栈是这个连接的 TEMP 表：每次打开都是空的。
         conn.execute_batch(undo::UNDO_SCHEMA)?;
-        Ok(Self { conn, path })
+        Ok(Self {
+            conn,
+            path,
+            set_aside: None,
+        })
     }
 
     /// 写事务一开始就拿写锁（IMMEDIATE）：撤销组要先读前镜像再写，
@@ -96,6 +97,10 @@ impl Store {
 
     pub(crate) fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    pub(crate) fn set_aside(&self) -> Option<&Path> {
+        self.set_aside.as_deref()
     }
 
     pub(crate) fn conn(&self) -> &Connection {
@@ -233,7 +238,8 @@ impl Store {
                 }
                 let id = uuid::Uuid::now_v7().to_string();
                 tx.execute(
-                    "INSERT INTO tags (id, title, sort_order, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    "INSERT INTO tags (id, title, sort_order, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?4)",
                     params![id, title, (n + 1) as f64, now],
                 )?;
                 index_tag(&tx, &id)?;
@@ -294,8 +300,8 @@ impl Store {
                          (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM items), ?7, ?7)",
             )?;
             let mut check = tx.prepare(
-                "INSERT INTO checklist_items (id, item_id, title, sort_order, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO checklist_items (id, item_id, title, sort_order, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             )?;
             let mut doc = tx.prepare(
                 "INSERT INTO search_docs (entity_id, kind, title, body) VALUES (?1, ?2, ?3, ?4)",
@@ -612,6 +618,32 @@ fn rebuild_search(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// 库文件的结构和代码的迁移列表对不上（正式版之前的旧库、别的程序写的库）：连同 -wal、-shm
+/// 改名成旁边的 `<名字>.incompatible-<UTC yyyyMMdd-HHmmss>.sqlite`，让 `open` 另建一个新库。
+/// 用户的规则（N10）：正式版之前不为旧数据妥协，打不开就清空；旧文件留着，不删。
+/// 只读检查，不碰原库：更新版本写的库照旧返回 `SchemaTooNew`，什么都不移。
+fn set_aside_if_incompatible(path: &Path) -> Result<Option<PathBuf>, CoreError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let reason = {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        match migrations::check(&conn)? {
+            migrations::Compat::Incompatible { reason } => reason,
+            _ => return Ok(None),
+        }
+    };
+    let aside = backup::incompatible_path(path, now_ms());
+    backup::move_db_files(path, &aside)?;
+    eprintln!(
+        "errand-core: {} is not compatible with this build ({reason}); moved it to {} and created a new library",
+        path.display(),
+        aside.display()
+    );
+    Ok(Some(aside))
+}
+
 pub(crate) fn setting(conn: &Connection, key: &str) -> Result<Option<String>, CoreError> {
     Ok(conn
         .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
@@ -657,6 +689,54 @@ pub(crate) fn bump_revision(conn: &Connection) -> Result<u64, CoreError> {
         |r| r.get(0),
     )?;
     Ok(revision as u64)
+}
+
+/// 改同步表（`migrations::SYNCED_TABLES`）的一行：所有表同一规则（N10）。值都没变时不写，
+/// 版本号也不动，返回 false；否则 `version + 1`、`updated_at = now`，返回 true。
+/// 表名和列名来自代码，不来自用户输入。
+pub(crate) fn update_row(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    cols: &[(&str, Value)],
+    now: i64,
+) -> Result<bool, CoreError> {
+    debug_assert!(migrations::SYNCED_TABLES.contains(&table), "{table}");
+    let sets: Vec<String> = cols
+        .iter()
+        .enumerate()
+        .map(|(n, (c, _))| format!("{c} = ?{}", n + 3))
+        .collect();
+    let differs: Vec<String> = cols
+        .iter()
+        .enumerate()
+        .map(|(n, (c, _))| format!("{c} IS NOT ?{}", n + 3))
+        .collect();
+    let sql = format!(
+        "UPDATE {table} SET {}, version = version + 1, updated_at = ?2
+         WHERE id = ?1 AND ({})",
+        sets.join(", "),
+        differs.join(" OR ")
+    );
+    let mut values = vec![Value::Text(id.to_owned()), Value::Integer(now)];
+    values.extend(cols.iter().map(|(_, v)| v.clone()));
+    Ok(conn.execute(&sql, rusqlite::params_from_iter(values))? > 0)
+}
+
+/// 行自己的列没变、显示的内容变了（任务的清单项、标签）：只递增版本号和 `updated_at`，
+/// 界面按版本号刷新这一行。
+pub(crate) fn bump_row(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    now: i64,
+) -> Result<(), CoreError> {
+    debug_assert!(migrations::SYNCED_TABLES.contains(&table), "{table}");
+    conn.execute(
+        &format!("UPDATE {table} SET version = version + 1, updated_at = ?2 WHERE id = ?1"),
+        params![id, now],
+    )?;
+    Ok(())
 }
 
 /// 当前 UTC 毫秒：写入 `created_at`、`updated_at`、`closed_at` 和快照元数据。
