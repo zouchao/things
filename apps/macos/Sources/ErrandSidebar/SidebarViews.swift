@@ -334,6 +334,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
         cell.beginEditing(placeholder: placeholder, delegate: self)
         self.view.window?.makeFirstResponder(cell.titleField)
+        // 字段编辑器默认画白底：去掉，和这一行的底色一样（没有边框，L2 的标题也是这样）。
+        (cell.titleField.currentEditor() as? NSTextView)?.drawsBackground = false
         cell.titleField.currentEditor()?.selectAll(nil)
     }
 

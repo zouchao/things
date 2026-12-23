@@ -48,6 +48,8 @@ extension TaskListController: NSTextFieldDelegate {
         tableForTesting.scrollRowToVisible(tableForTesting.row(for: cell))
         guard cell.label.currentEditor() == nil else { return }
         view.window?.makeFirstResponder(cell.label)
+        // 字段编辑器默认画白底：去掉，看起来就是那一行的标题。
+        (cell.label.currentEditor() as? NSTextView)?.drawsBackground = false
         if let text { cell.label.stringValue = text }
         if selectAll { cell.label.currentEditor()?.selectAll(nil) }
     }

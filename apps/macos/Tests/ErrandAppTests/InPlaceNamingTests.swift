@@ -91,6 +91,7 @@ final class InPlaceNamingTests: XCTestCase {
         XCTAssertFalse(field.isBordered)
         XCTAssertFalse(field.isBezeled)
         XCTAssertEqual(field.font, Theme.Font.sidebar, "the row's own font")
+        XCTAssertEqual((field.currentEditor() as? NSTextView)?.drawsBackground, false, "no white editor box")
         XCTAssertTrue(try store.sidebar().projects.count == 1, "nothing is written while naming")
         XCTAssertEqual(store.history.undoCommandID, undoBefore)
 
@@ -233,6 +234,7 @@ final class InPlaceNamingTests: XCTestCase {
         XCTAssertEqual(field.placeholderString, "新分组标题")
         XCTAssertEqual(field.font, Theme.Font.heading, "the heading row's style")
         XCTAssertFalse(field.isBezeled)
+        XCTAssertEqual((field.currentEditor() as? NSTextView)?.drawsBackground, false, "no editor box")
         XCTAssertEqual(listTitles(main), ["订机票", "#", "订酒店", "#要做的", "逛广场"], "right under the selected to-do")
         XCTAssertEqual(store.history.undoCommandID, undoBefore, "nothing written yet")
 
