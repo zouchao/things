@@ -163,7 +163,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             return
         }
         let side = AnchoredPanel.margin
-        let width = max(view.bounds.width - 2 * side, 200)
+        let width = view.bounds.width - 2 * side
         let menu = NewListMenuController(rows: newListRows, width: width, onPick: { [weak self] id in
             self?.newListPanel.hide()
             self?.onCommand?(id)

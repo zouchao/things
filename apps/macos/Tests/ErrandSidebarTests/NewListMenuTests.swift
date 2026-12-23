@@ -29,15 +29,16 @@ final class NewListMenuTests: XCTestCase {
         super.tearDown()
     }
 
-    /// 侧边栏放在一个 260 宽的窗口里，点「+ 新建列表」。
-    private func open(_ commands: @escaping (String) -> Void = { _ in }) throws -> (SidebarController, NewListMenuController) {
+    /// 侧边栏放在一个窗口里（默认是侧边栏最窄的 200），点「+ 新建列表」。
+    private func open(width: CGFloat = 200, _ commands: @escaping (String) -> Void = { _ in }) throws
+        -> (SidebarController, NewListMenuController) {
         let store = try RecordingTaskStore.inMemory(today: d)
         let sidebar = SidebarController(store: store, defaults: scratchDefaults())
         sidebar.onCommand = commands
-        let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 260, height: 560), styleMask: [.titled],
+        let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: width, height: 560), styleMask: [.titled],
                               backing: .buffered, defer: false)
         window.contentViewController = sidebar
-        window.setFrame(NSRect(x: 200, y: 200, width: 260, height: 560), display: true)
+        window.setFrame(NSRect(x: 200, y: 200, width: width, height: 560), display: true)
         window.contentView?.layoutSubtreeIfNeeded()
         window.orderFront(nil)
         self.window = window
@@ -183,7 +184,14 @@ final class NewListMenuTests: XCTestCase {
     // MARK: 位置
 
     func testThePanelSitsAboveTheButtonAsWideAsTheSidebar() throws {
-        let (sidebar, _) = try open()
+        for width in [CGFloat(200), 320] {
+            try assertAboveTheButton(sidebarWidth: width)
+            tearDown()
+        }
+    }
+
+    private func assertAboveTheButton(sidebarWidth: CGFloat) throws {
+        let (sidebar, _) = try open(width: sidebarWidth)
         let panel = sidebar.newListPanel
         let window = try XCTUnwrap(self.window)
         XCTAssertTrue(panel.parent === window, "a child of the main window")
