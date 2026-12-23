@@ -15,13 +15,17 @@ public final class QuickFindController {
     public private(set) var isOpen = false
     private let search: TaskSearching
     private let jump: @MainActor (QuickFindDestination) -> Void
+    /// ⌘Return、⌘ 点结果（M2，Things）：在新窗口跳过去。
+    private let jumpInNewWindow: @MainActor (QuickFindDestination) -> Void
     private var inFlight: [Task<Void, Never>] = []
 
     public init(localizer: Localizer, search: @escaping TaskSearching,
-                jump: @escaping @MainActor (QuickFindDestination) -> Void = { _ in }) {
+                jump: @escaping @MainActor (QuickFindDestination) -> Void = { _ in },
+                jumpInNewWindow: (@MainActor (QuickFindDestination) -> Void)? = nil) {
         model = QuickFindModel(localizer: localizer)
         self.search = search
         self.jump = jump
+        self.jumpInNewWindow = jumpInNewWindow ?? jump
     }
 
     /// ⌘F 传 nil；Type Travel 传键入的第一个字符，填进查找框（§5.13）。
@@ -52,13 +56,21 @@ public final class QuickFindController {
         model.moveSelection(by: delta)
     }
 
-    /// Return。组字期间返回 false，交给输入法选字；否则跳转并关闭。
+    /// Return。组字期间返回 false，交给输入法选字；否则跳转并关闭。`inNewWindow`：⌘Return，在新窗口跳过去
+    /// （继续搜索、快速跳转里的设置照旧在这个窗口）。
     @discardableResult
-    public func returnPressed(composing: Bool) -> Bool {
+    public func returnPressed(composing: Bool, inNewWindow: Bool = false) -> Bool {
         guard let destination = model.confirmIfNotComposing(composing: composing) else { return false }
         close()
-        jump(destination)
+        if inNewWindow, Self.opensInNewWindow(destination) { jumpInNewWindow(destination) } else { jump(destination) }
         return true
+    }
+
+    static func opensInNewWindow(_ destination: QuickFindDestination) -> Bool {
+        switch destination {
+        case .continueSearch, .quickJump(.settings): false
+        default: true
+        }
     }
 
     /// 测试用：等已发出的搜索都处理完。

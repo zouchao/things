@@ -63,6 +63,8 @@ public protocol AppWindowActions: AnyObject {
     func showTagsWindow()
     /// 继续搜索的结果页（T20）。
     func showSearchResults(_ query: String)
+    /// 再开一个窗口显示这个列表（M2：⌃⌘N 是今天，⌘↩ 是选中的项目）。
+    func openInNewWindow(_ view: ViewID)
 }
 
 public extension AppWindowActions {
@@ -79,6 +81,7 @@ public extension AppWindowActions {
     func editTags(for ids: [TaskID]) {}
     func showTagsWindow() {}
     func showSearchResults(_ query: String) {}
+    func openInNewWindow(_ view: ViewID) {}
 }
 
 @MainActor
@@ -144,6 +147,7 @@ public final class AppCommandHandler {
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
         "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project",
+        "window.new", "nav.open_in_new_window",
     ]
 
     /// 执行一条命令。
@@ -287,6 +291,12 @@ public final class AppCommandHandler {
             window?.show(.project(first))
         case "nav.back":
             if case .project = window?.currentView { window?.show(.anytime) }
+        case "window.new":
+            // ⌃⌘N：新窗口显示今天（Things：Open Today in a new window）。
+            window?.openInNewWindow(.today)
+        case "nav.open_in_new_window":
+            // ⌘↩ 在选中的项目行上（Things）：在新窗口打开这个项目；别的行什么都不做。
+            if let project = list()?.selectedProject { window?.openInNewWindow(project) }
         case "nav.sidebar_prev": window?.moveSidebarSelection(by: -1)
         case "nav.sidebar_next": window?.moveSidebarSelection(by: 1)
         case "window.toggle_toolbar": window?.toggleToolbar()

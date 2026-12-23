@@ -511,7 +511,24 @@ fn catalog_search_and_command_ids() {
     assert_eq!(undo.resource_key, "command.edit.undo");
     assert!(undo.enabled);
     assert_eq!(undo.scope, "window");
-    assert!(catalog.commands.iter().any(|c| !c.enabled));
+    // 每条命令都带着自己的阶段和是否启用（M2 起目录里已经没有未启用的命令：多窗口提前到了 M2）。
+    for c in &catalog.commands {
+        let current = ["m1", "m2"].contains(&c.milestone.as_str());
+        assert!(
+            !current || c.enabled,
+            "{} is in the current milestone",
+            c.id
+        );
+    }
+    let window_new = catalog
+        .commands
+        .iter()
+        .find(|c| c.id == "window.new")
+        .unwrap();
+    assert_eq!(
+        (window_new.milestone.as_str(), window_new.enabled),
+        ("m2", true)
+    );
 
     let core = core();
     let a = create(&core, "Buy milk", "inbox");

@@ -115,6 +115,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistPending: String??
     /// 「所有项目」里回车、双击一个项目（K3），分组的今天里点了领域、项目标题（K4）：窗口打开这个列表。
     public var onOpenList: ((ViewID) -> Void)?
+    /// 同上但在新窗口（M2，Things）：⌘ 点分组标题、⌘ 双击项目行。
+    public var onOpenInNewWindow: ((ViewID) -> Void)?
+    /// 卡片备注里点了链接：返回 true 表示窗口处理了（`daybook://`），否则交给默认程序（M2）。
+    public var onOpenLink: ((URL, NSEvent.ModifierFlags) -> Bool)?
+    /// 行菜单里按着 ⌥ 点「在项目中显示」（文章 2803580）：在新窗口里打开它的项目或领域并选中它。
+    public var onRevealInNewWindow: ((TaskID) -> Void)?
     /// 项目分组标题的进度（K3）：每次重查时从侧边栏和这一页里的项目行取，标题的饼图用。
     private var headerProgress: [String: ProjectProgress] = [:]
     /// 副本卡片里点「打开模板」：窗口跳到模板所在的列表并选中它（C1）。
@@ -356,11 +362,32 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
     }
 
-    /// 测试与键盘用：打开第 `row` 行标题对应的列表。
-    public func openHeader(at row: Int) {
-        guard model.rows.indices.contains(row), let list = Self.list(opening: model.rows[row].section, in: currentView),
-              model.rows[row].kind == .header else { return }
-        onOpenList?(list)
+    /// 测试与键盘用：打开第 `row` 行标题对应的列表；按着 ⌘ 时在新窗口打开（M2）。
+    /// 按着 ⌘ 时随时、某天里的领域、项目标题也能打开（Things：⌘ 点项目或领域的标题）。
+    public func openHeader(at row: Int, modifiers: NSEvent.ModifierFlags = []) {
+        guard model.rows.indices.contains(row), model.rows[row].kind == .header else { return }
+        let section = model.rows[row].section
+        if modifiers.contains(.command), let list = Self.container(of: section) {
+            onOpenInNewWindow?(list)
+        } else if let list = Self.list(opening: section, in: currentView) {
+            onOpenList?(list)
+        }
+    }
+
+    /// 领域、项目分组标题对应的列表（任何视图里）。
+    static func container(of section: TaskSection.Kind) -> ViewID? {
+        switch section {
+        case .container(.area, let id, _), .eveningGroup(.area, let id, _): .area(id)
+        case .container(.project, let id, _), .eveningGroup(.project, let id, _): .project(id)
+        default: nil
+        }
+    }
+
+    /// 选中的那一行是项目时，它的项目视图（⌘↩ 在新窗口打开，M2）。
+    public var selectedProject: ViewID? {
+        guard model.orderedSelection.count == 1, let id = model.orderedSelection.first,
+              tasks[id]?.isProject == true else { return nil }
+        return .project(id)
     }
 
     /// 点了「显示另外 N 项」：这个分组在本次会话里一直展开（切走再回来也是）。
@@ -394,7 +421,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
                            spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section, progress: projectProgress(of: item.section))
-            cell.onClick = Self.list(opening: item.section, in: currentView).map { list in { [weak self] in self?.onOpenList?(list) } }
+            let section = item.section
+            cell.onClick = Self.list(opening: section, in: currentView) != nil || Self.container(of: section) != nil ? { [weak self] in
+                guard let self, let row = self.model.rows.firstIndex(where: { $0.kind == .header && $0.section == section }) else { return }
+                self.openHeader(at: row, modifiers: NSApp.currentEvent?.modifierFlags ?? [])
+            } : nil
             return cell
         }
         if item.kind == .notice {
@@ -504,6 +535,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 用户遇到的崩溃（Index out of range）就是这里。行号必须在当前模型的范围内。
         guard row >= 0, row < model.rows.count, model.rows[row].kind == .task else { return }
         let id = model.rows[row].id
+        // ⌘ 双击项目行：在新窗口打开（M2，Things）。
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true, tasks[id]?.isProject == true, let onOpenInNewWindow {
+            onOpenInNewWindow(.project(id))
+            return
+        }
         if listsProjects {
             onOpenList?(.project(id))
             return
@@ -1360,6 +1396,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     @objc private func runContextCommand(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String else { return }
+        if command == "nav.reveal", NSApp.currentEvent?.modifierFlags.contains(.option) == true,
+           let id = model.orderedSelection.first, let onRevealInNewWindow {
+            onRevealInNewWindow(id)
+            return
+        }
         // 弹窗挂在被点的那一行下面（E2：有选中项时挂在第一个选中的行上）。
         onRequestCommand?(command)
     }

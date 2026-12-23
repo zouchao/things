@@ -133,7 +133,15 @@ final class KeyDispatcherTests: XCTestCase {
     }
 
     func testLaterMilestoneCommandsAreNotDispatched() {
-        XCTAssertEqual(dispatcher.dispatch(char("n", [.command, .control]), in: listWithOne), .unhandled, "window.new is V1.1")
+        XCTAssertEqual(dispatcher.dispatch(char("n", [.command, .control]), in: listWithOne), .perform("window.new", layer: .window),
+                       "M2: ⌃⌘N opens a new window")
+        // ⌘↩：列表里是在新窗口打开选中的项目，文本框里仍是保存并关闭卡片。
+        XCTAssertEqual(dispatcher.dispatch(KeyPress(key: .return, modifiers: .command), in: listWithOne),
+                       .perform("nav.open_in_new_window", layer: .list))
+        var editing = listWithOne
+        editing.isTextEditing = true
+        XCTAssertEqual(dispatcher.dispatch(KeyPress(key: .return, modifiers: .command), in: editing),
+                       .perform("todo.save_close", layer: .textEditing))
         // 提前交付的 M2 命令照常分派（C1：⇧⌘R，C4：⇧⌘A）。
         XCTAssertEqual(dispatcher.dispatch(char("r", [.command, .shift]), in: listWithOne), .perform("repeat.set", layer: .list))
         XCTAssertEqual(dispatcher.dispatch(char("a", [.command, .shift]), in: listWithOne), .perform("reminder.set", layer: .list))
@@ -188,8 +196,10 @@ final class KeyDispatcherTests: XCTestCase {
             for chord in binding.chords {
                 for context in contexts {
                     let result = dispatcher.dispatch(KeyPress(key: chord.key, modifiers: chord.modifiers), in: context)
-                    if case .perform(let id, _) = result {
-                        XCTAssertEqual(id, binding.commandID, "\(chord.display) in \(context)")
+                    // 一个键位在不同层可以各有一条命令（⌘↩，M2）：执行的是这个键位在执行那一层的命令。
+                    if case .perform(let id, let layer) = result {
+                        let candidates = MacKeymap.standard.commandIDs(for: chord).filter { CommandCatalog.shared[$0]?.scope == layer }
+                        XCTAssertEqual([id], candidates, "\(chord.display) in \(context)")
                     }
                 }
             }

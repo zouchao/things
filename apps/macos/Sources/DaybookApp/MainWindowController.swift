@@ -5,6 +5,8 @@
 // - 主列表最大 720 居中，但不限制窗口本身能拉多宽；
 // - 点到列表外（侧边栏、工具栏、空白处）时收起卡片并提交（B3 §7 第 8 条）；
 // - 弹窗：快速查找、移动、标签、重复、日期、导航都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部：AnchoredPanel）；确认框是 NSAlert。
+// - 多窗口（M2）：右上角的 New Window 按钮、⌘ 点项目和领域、⌘↩ 都经 onNewWindow 交给应用再开一个窗口；
+//   多开的窗口（releasesOnClose）关了就退订数据源、释放自己。
 
 import AppKit
 import DaybookCommands
@@ -45,16 +47,28 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 用户点了「知道了」时的状态：同样的未覆盖数量不再提示，错过汇总只显示一次。
     private var dismissedReminderStatus: ReminderStatus?
     public var handler: AppCommandHandler!
+    /// 窗口右上角的 New Window 按钮（M2）。
+    let newWindowButton: NewWindowButton
+    /// 再开一个窗口显示这个列表（应用持有全部窗口）；返回新窗口，好在里面继续定位。
+    public var onNewWindow: ((ViewID) -> MainWindowController?)?
+    /// 成为 key 窗口、关掉（只有多开的窗口会真的关）：应用据此决定命令交给谁、什么时候放掉它。
+    public var onBecomeKey: ((MainWindowController) -> Void)?
+    public var onClose: ((MainWindowController) -> Void)?
+    /// 关了就释放（多开的窗口）；第一个窗口关了只隐藏。
+    private let releasesOnClose: Bool
+    private var token: UInt64?
 
     public static let defaultContentSize = NSSize(width: 960, height: 640)
 
     /// `frameAutosaveName` 为 nil 时不记忆窗口尺寸和侧边栏状态：冒烟测试用它。
     /// 冒烟测试和正式应用共用 bundle ID，也就共用偏好；记下测试时的尺寸会留给用户。
     public init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher, defaults: UserDefaults = .standard,
-                frameAutosaveName: String? = "DaybookMain") {
+                frameAutosaveName: String? = "DaybookMain", releasesOnClose: Bool = false) {
         self.store = store
         self.localizer = localizer
         self.dispatcher = dispatcher
+        self.releasesOnClose = releasesOnClose
+        newWindowButton = NewWindowButton(localizer: localizer)
         headerBar = ListHeaderBar(localizer: localizer)
         projectNotes = ProjectNotesView(store: store)
         reminderBanner = ReminderBanner(localizer: localizer)
@@ -67,6 +81,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.minSize = NSSize(width: 560, height: 420) // ui-design §3
+        window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
         window.onFirstResponderChange = { [weak self] responder in self?.firstResponderChanged(responder) }
@@ -83,7 +98,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                     }
                 }
             },
-            jump: { [weak self] destination in self?.jump(destination) })
+            jump: { [weak self] destination in self?.jump(destination) },
+            jumpInNewWindow: { [weak self] destination in self?.onNewWindow?(.today)?.jump(destination) })
 
         content.list = list
         content.toolbar = toolbar
@@ -91,6 +107,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         content.titleView = titleView
         content.projectNotes = projectNotes
         projectNotes.onError = { [weak self] in self?.report($0) }
+        projectNotes.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         content.banner = reminderBanner
         reminderBanner.onSettings = { [weak self] in self?.onReminderSettings?() }
         reminderBanner.onDismiss = { [weak self] in
@@ -104,6 +121,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
         slimTitle.target = self
         slimTitle.action = #selector(slimTitleClicked)
+        newWindowButton.target = self
+        newWindowButton.action = #selector(newWindowButtonClicked)
         headerBar.onFilter = { [weak self] tag in self?.list.setTagFilter(tag) }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
         headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
@@ -122,9 +141,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if let titlebar = window.standardWindowButton(.closeButton)?.superview {
             slimTitle.translatesAutoresizingMaskIntoConstraints = false
             titlebar.addSubview(slimTitle)
+            newWindowButton.translatesAutoresizingMaskIntoConstraints = false
+            titlebar.addSubview(newWindowButton)
             NSLayoutConstraint.activate([
                 slimTitle.centerXAnchor.constraint(equalTo: titlebar.centerXAnchor),
                 slimTitle.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
+                newWindowButton.trailingAnchor.constraint(equalTo: titlebar.trailingAnchor, constant: -NewWindowButton.trailingInset),
+                newWindowButton.centerYAnchor.constraint(equalTo: titlebar.centerYAnchor),
             ])
         }
         // 装内容视图时窗口会按内容调整尺寸，所以先定回默认尺寸，再恢复上次记下的尺寸。
@@ -136,6 +159,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if let frameAutosaveName { window.setFrameAutosaveName(frameAutosaveName) }
 
         sidebar.onSelect = { [weak self] view in self?.list.show(view); self?.refreshToolbar(); self?.refreshHeader() }
+        sidebar.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         sidebar.select(.today)
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
         list.onMoveHeading = { [weak self] id, button in self?.showMoveHeading(id, from: button) }
@@ -151,6 +175,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
         list.onOpenList = { [weak self] view in self?.show(view) }
+        list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
+        list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
+        list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         list.onRevealCopy = { [weak self] id in self?.handlerReveal(id) }
         // I2 的行菜单：每一项和菜单栏用同一套可用条件（I4：副本、重复项目里的任务的「重复…」置灰）。
         list.isCommandEnabled = { [weak self] id in
@@ -171,7 +198,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
-        _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
+        token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
     }
 
@@ -244,10 +271,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 关窗口（红色按钮、⌘W）只是隐藏（requirements §2.3a）：列表和侧边栏继续跟着数据源，
     /// 重新打开时就是同一个、内容最新的窗口。卡片里的修改先提交。窗口尺寸由 AppKit 自动保存（移动、
     /// 调整时就写），隐藏不影响。真正销毁只在退出时，由应用关库。
+    /// 多开的窗口（M2）真的关掉，由 windowWillClose 放掉。
     public func windowShouldClose(_ sender: NSWindow) -> Bool {
         list.commitDraft()
         projectNotes.commit()
         closePopover()
+        if releasesOnClose { return true }
         sender.orderOut(nil)
         return false
     }
@@ -257,6 +286,43 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         projectNotes.detach()
         list.detach()
         sidebar.detach()
+        if let token { store.unsubscribe(token) }
+        token = nil
+        tagsWindow?.detach()
+        tagsWindow?.close()
+        tagsWindow = nil
+        onClose?(self)
+    }
+
+    public func windowDidBecomeKey(_ notification: Notification) { onBecomeKey?(self) }
+
+    // MARK: 多窗口（M2）
+
+    /// 右上角的按钮：点它开一个显示今天的新窗口（同 ⌃⌘N），⌥ 点开当前这个列表（Things）。
+    @objc private func newWindowButtonClicked() {
+        newWindowButtonPressed(modifiers: NSApp.currentEvent?.modifierFlags ?? [])
+    }
+
+    func newWindowButtonPressed(modifiers: NSEvent.ModifierFlags) {
+        _ = onNewWindow?(modifiers.contains(.option) ? currentView : .today)
+    }
+
+    public func openInNewWindow(_ view: ViewID) { _ = onNewWindow?(view) }
+
+    /// 备注里的链接（M2）：`daybook://` 在 Daybook 里打开，按着 ⌘ 时在新窗口（Things 的 Things URL 一样）；
+    /// 别的链接返回 false，照旧交给默认程序。
+    public func openLink(_ url: URL, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard url.scheme?.lowercased() == "daybook" else { return false }
+        let target = modifiers.contains(.command) ? onNewWindow?(.today) : self
+        do {
+            switch try store.openURL(url.absoluteString) {
+            // 指向项目的链接打开这个项目（Things 的 show?id= 一样），任务在所属列表里选中。
+            case .showItem(let id) where (try? store.task(id))?.isProject == true: target?.show(.project(id))
+            case .created(let id), .showItem(let id): target?.reveal(id)
+            case .showView(let view): target?.show(view)
+            }
+        } catch { report(error) }
+        return true
     }
 
     // MARK: AppWindowActions

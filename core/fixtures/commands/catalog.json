@@ -1157,10 +1157,21 @@
     },
     {
       "batch": false,
-      "enabled": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.open_in_new_window",
+      "milestone": "m2",
+      "requirement": "T29",
+      "requires_selection": true,
+      "resource_key": "command.nav.open_in_new_window",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
       "group": "window",
       "id": "window.new",
-      "milestone": "v1.1",
+      "milestone": "m2",
       "requirement": "T29",
       "requires_selection": false,
       "resource_key": "command.window.new",

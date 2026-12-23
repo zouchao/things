@@ -123,30 +123,32 @@ public struct KeyDispatcher: Sendable {
         // 1. 输入法组合：组字期间的回车、Esc、方向键都属于输入法。
         if context.isComposing { return .composing }
 
-        let spec = keymap.commandID(for: press.chord).flatMap { catalog[$0] }.flatMap { $0.isEnabled ? $0 : nil }
+        // 同一个键位在不同层可以各有一条命令（MacKeymap.commandIDs），每一层只认自己那一条。
+        let specs = keymap.commandIDs(for: press.chord).compactMap { catalog[$0] }.filter(\.isEnabled)
+        let spec = { (scope: CommandScope) in specs.first { $0.scope == scope } }
         let shortcut = press.modifiers.isShortcut
 
         // 2. 文本编辑
         if context.isTextEditing {
-            if let spec, spec.scope == .textEditing { return run(spec, .textEditing, context) }
+            if let spec = spec(.textEditing) { return run(spec, .textEditing, context) }
             if !shortcut || Self.textEditingChords.contains(press.chord) { return .text }
         }
 
         // 3. 最上层弹窗：不带 ⌘/⌃ 的键全归弹窗；列表层被遮住，只有窗口层命令还能用。
         if context.popover != nil {
-            if let spec, spec.scope == .popover { return run(spec, .popover, context) }
+            if let spec = spec(.popover) { return run(spec, .popover, context) }
             if !shortcut { return .popover }
         } else if context.listFocused {
             // 4. 列表
-            if let spec, spec.scope == .list { return run(spec, .list, context) }
-            if spec == nil, !shortcut {
+            if let spec = spec(.list) { return run(spec, .list, context) }
+            if specs.isEmpty, !shortcut {
                 if Self.listNavigationKeys.contains(press.key) { return .list }
                 if !press.modifiers.contains(.option), let text = Self.typedText(press) { return .typeTravel(text) }
             }
         }
 
         // 5. 窗口
-        if let spec, spec.scope == .window { return run(spec, .window, context) }
+        if let spec = spec(.window) { return run(spec, .window, context) }
         return .unhandled
     }
 

@@ -14,10 +14,10 @@ final class CatalogConsistencyTests: XCTestCase {
         for id in ["todo.create", "todo.complete", "edit.undo", "nav.quick_find"] {
             XCTAssertEqual(catalog[id]?.isEnabled, true, id)
         }
-        // repeat.set、reminder.set 是当前阶段 M2 的命令，已启用；多窗口是 V1.1、未启用。
+        // repeat.set、reminder.set、多窗口（M2，⌃⌘N）都是当前阶段的命令，已启用。
         XCTAssertEqual(catalog["repeat.set"]?.isEnabled, true)
         XCTAssertEqual(catalog["reminder.set"]?.isEnabled, true)
-        XCTAssertEqual(catalog["window.new"]?.isEnabled, false)
+        XCTAssertEqual(catalog["window.new"]?.isEnabled, true)
         XCTAssertEqual(catalog["todo.complete"]?.scope, .list)
         XCTAssertEqual(catalog["todo.complete"]?.batch, true)
     }
@@ -36,16 +36,18 @@ final class CatalogConsistencyTests: XCTestCase {
         }
     }
 
-    func testNoChordIsBoundTwice() {
-        var seen: [KeyChord: String] = [:]
-        for binding in keymap.bindings {
+    /// 一个键位在同一个分派层只能有一条命令；不同层可以共用（⌘↩：文本框里保存并关闭，列表里在新窗口打开，M2）。
+    func testNoChordIsBoundTwiceInTheSameLayer() {
+        var seen: [KeyChord: [String]] = [:]
+        for binding in keymap.bindings where !binding.isGlobal {
             for chord in binding.chords {
-                if let other = seen[chord] {
+                for other in seen[chord] ?? [] where catalog[other]?.scope == catalog[binding.commandID]?.scope {
                     XCTFail("\(chord.display) bound to both \(other) and \(binding.commandID)")
                 }
-                seen[chord] = binding.commandID
+                seen[chord, default: []].append(binding.commandID)
             }
         }
+        XCTAssertEqual(keymap.commandIDs(for: KeyChord(.return, .command)), ["todo.save_close", "nav.open_in_new_window"])
     }
 
     func testMacDefaultsMatchUIDesignTable() {
@@ -62,7 +64,7 @@ final class CatalogConsistencyTests: XCTestCase {
             "when.next_week": "⌃⇧]", "deadline.set": "⇧⌘D", "deadline.next_day": "⌃.",
             "deadline.prev_week": "⌃⇧,", "repeat.set": "⇧⌘R", "reminder.set": "⇧⌘A",
             "nav.quick_find": "⌘F", "nav.popover": "⇧⌘O", "nav.inbox": "⌘1", "nav.trash": "⌘7",
-            "nav.reveal": "⌘L", "nav.sidebar_next": "⌃⌥⌘↓", "window.new": "⌃⌘N",
+            "nav.reveal": "⌘L", "nav.sidebar_next": "⌃⌥⌘↓", "window.new": "⌃⌘N", "nav.open_in_new_window": "⌘↩",
             "window.toggle_sidebar": "⌘/", "window.toggle_toolbar": "⌥⌘T",
             "view.toggle_later": "⇧⌘E", "app.settings": "⌘,", "help.shortcuts": "⌘?",
         ]
