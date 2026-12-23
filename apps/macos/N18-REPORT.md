@@ -100,3 +100,28 @@
 - `scripts/csharp-binding-smoke.sh`：44/44 过。
 - `scripts/app-smoke.sh`：ok（临时目录、临时数据目录）。
 - 没碰 `~/Applications`、用户数据目录和 app.errand.dev / app.daybook.dev 偏好。
+
+## 合并 main（4035f64：N12、N13、N14、N15、N16）之后
+
+协调者让我自己 `git merge main`（不变基）。冲突在 `MoveMenu.swift`、`MoveMenuTests.swift`、`docs/things-reference/README.md`：
+
+- **转换为项目只有一项**：用本分支 Things 位置上的那一项（复制之后、删除之前），命令是 N12 的 `todo.convert`，
+  N12 加的那一项去掉了。现在命令目录里有它，这一项亮起、能用（测试点它，任务真变成项目）。
+  标题照用户截图是「转换为项目」/「Convert to Project」，没有省略号；菜单栏「项目」菜单里仍是 N12 的「转换为项目…」。
+  N12 的 `testTheRowMenuHasConvertToProjectBetweenDuplicateAndDelete` 改成新菜单和这个标题。
+- **重复 ›**：保留 N13 的行为。选中的都是模板或计划里的期次时，「重复」是子菜单（修改规则…、创建下一份、显示上一份、
+  暂停/恢复、停止；多选时只有暂停、恢复、停止）；其余情况仍是「重复… ⇧⌘R」。
+  有子菜单的菜单项在 AppKit 里画不出快捷键，所以模板的子菜单把 ⇧⌘R 显示在「修改规则…」上：模板上 ⇧⌘R 打开的就是它，
+  Things 3.22.4 也写「Restored the Shift+Cmd+R shortcut for Repeat > Reschedule」。键位同样来自 `MacKeymap`。
+  新测试 `testRepeatSubmenuOnATemplateShowsCommandShiftROnEditRule`（去掉这一行赋值后它失败，已恢复）。
+  N13 的 `RepeatThingsTests` 不用改，全过。
+- README：两边的小节都留下，main 的（N14、N16、N12）在前，N18 的在后。
+- 截图重拍：「转换为项目」现在是亮的；侧边栏没有垃圾箱一行是 N16（垃圾箱空时隐藏）。
+
+合并后重跑的结果写在下面「合并后验证」。
+
+### 合并后验证
+
+- `cargo test --no-fail-fast`：531 过，0 失败，4 忽略；clippy `-D warnings`、`fmt --check` 干净。
+- `scripts/swift-test.sh` 连跑两次：395 个，0 失败，39 跳过（全是要设环境变量的截图探针，没有显示测试被跳过）。
+- `scripts/csharp-binding-smoke.sh`：45/45；`scripts/app-smoke.sh`：ok。
