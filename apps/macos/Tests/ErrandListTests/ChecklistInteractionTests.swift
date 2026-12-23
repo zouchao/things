@@ -65,13 +65,28 @@ final class ChecklistInteractionTests: XCTestCase {
     }
 
     /// 在窗口坐标 `from` 按下，拖到 `to` 松开。拖动和松开先排进队列，按下时的跟踪循环会取到它们。
-    private func drag(from: NSPoint, to: NSPoint) {
+    /// `escape`：松开之前先按 Esc（取消拖动）。`during`：拖到 `to` 之后、松开之前（跟踪循环里）看一眼。
+    private func drag(from: NSPoint, to: NSPoint, escape: Bool = false, during: (() -> Void)? = nil) {
         let window = window!
         discardMouseEvents()
         defer { discardMouseEvents() }
         for step in 1...4 {
             let t = CGFloat(step) / 4
             window.postEvent(event(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)),
+                             atStart: false)
+        }
+        if let during {
+            // 跟踪循环取到这个事件时，前面的拖动都处理过了
+            window.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil, subtype: 0, data1: 0, data2: 0)!,
+                             atStart: false)
+            ChecklistDragHandle.onTrackingEventForTesting = { if $0.type == .applicationDefined { during() } }
+        }
+        defer { ChecklistDragHandle.onTrackingEventForTesting = nil }
+        if escape {
+            window.postEvent(NSEvent.keyEvent(with: .keyDown, location: to, modifierFlags: [], timestamp: 0,
+                                              windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                                              charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!,
                              atStart: false)
         }
         window.postEvent(event(.leftMouseUp, to), atStart: false)
@@ -135,13 +150,39 @@ final class ChecklistInteractionTests: XCTestCase {
         XCTAssertTrue(hit(from) === handle)
         var dropped = false
         let drop = handle.onDrop
-        handle.onDrop = { y in dropped = true; drop?(y) }
-        drag(from: from, to: to)
+        handle.onDrop = { p in dropped = true; drop?(p) }
+        var midDrag: (alpha: CGFloat, lifted: Bool, gap: CGFloat)?
+        drag(from: from, to: to) { midDrag = (first.alphaValue, first.isLifted, last.dragOffset) }
         XCTAssertTrue(dropped, "the handle tracked the drag to the mouse up")
+        XCTAssertEqual(midDrag?.alpha, 1, "the dragged item does not turn grey")
+        XCTAssertEqual(midDrag?.lifted, true, "it is lifted while dragging")
+        XCTAssertEqual(midDrag?.gap ?? 0, -TaskListModel.checklistRowHeight, "the last item moved up to open the gap")
+        RunLoopWait.until { store.history.undoCommandID == "checklist.reorder" }
         XCTAssertFalse(c.draggingForTesting, "no table row drag")
         XCTAssertEqual(try store.checklist(of: a).map(\.title), ["鞋", "充电器", "衣服"])
         XCTAssertEqual(store.history.undoCommandID, "checklist.reorder", "one command")
         XCTAssertEqual(try store.query(.anytime).sections.flatMap(\.rows).map(\.title), ["读苏轼传", "打包"], "the to-do stays put")
+    }
+
+    func testEscapeDuringARealDragPutsTheItemBackWithoutACommand() throws {
+        try requireAwakeDisplay()
+        let (c, store, a) = try openCard(done: nil)
+        let cell = try cell(c, a)
+        let first = try XCTUnwrap(cell.checklistRows[0].field.superview as? ChecklistRowView)
+        let last = try XCTUnwrap(cell.checklistRows[2].field.superview as? ChecklistRowView)
+        first.setHovering(true)
+        window!.layoutIfNeeded()
+        let handle = try XCTUnwrap(first.handle)
+        let from = windowPoint(handle, NSPoint(x: handle.bounds.midX, y: handle.bounds.midY))
+        let to = NSPoint(x: from.x, y: windowPoint(last, NSPoint(x: 0, y: last.bounds.midY)).y)
+        let before = store.history.undoCommandID
+        drag(from: from, to: to, escape: true)
+        RunLoopWait.until(timeout: 1) { !cell.isDraggingChecklist }
+        XCTAssertFalse(cell.isDraggingChecklist)
+        XCTAssertEqual(store.history.undoCommandID, before, "no command")
+        XCTAssertEqual(try store.checklist(of: a).map(\.title), ["衣服", "鞋", "充电器"])
+        XCTAssertEqual(first.dragOffset, 0)
+        XCTAssertEqual(last.dragOffset, 0)
     }
 
     /// 表格开始拖动行之前问 canDragRows：按在打开的卡片的清单里，不能拖行；按在卡片标题上、别的行上照常能拖。
