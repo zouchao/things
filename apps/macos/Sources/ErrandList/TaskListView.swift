@@ -180,6 +180,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// 测试：离开的行被移走时调用，参数是有没有动画。
     var onRowsLeaveForTesting: ((Bool) -> Void)?
+    /// 测试：离开时表格一次删掉了哪些行（由小到大）、有没有动画；重载时不调用。
+    struct LeaveRemoval: Equatable { let indexes: [Int]; let animated: Bool }
+    var onLeaveRemovalForTesting: ((LeaveRemoval) -> Void)?
 
     init(model: TaskListModel, onModelChange: @escaping (TaskListModel) -> Void, onMove: @escaping (MoveResult) -> Void) {
         self.model = model
@@ -1265,6 +1268,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let animated = !reduceMotion()
         onRowsLeaveForTesting?(animated)
         if table.numberOfRows == model.rows.count + indexes.count {
+            onLeaveRemovalForTesting?(LeaveRemoval(indexes: indexes.sorted(), animated: animated))
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = animated ? 0.25 : 0
                 table.removeRows(at: IndexSet(indexes), withAnimation: animated ? [.effectFade, .slideUp] : [])
