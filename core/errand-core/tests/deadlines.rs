@@ -274,7 +274,9 @@ fn the_page_has_a_tag_filter_like_other_lists() {
     let a = anytime(&core, "a");
     let b = anytime(&core, "b");
     let plain = anytime(&core, "untagged, no deadline");
+    let other = anytime(&core, "another day");
     deadline(&core, &[&a, &b], "2026-12-19");
+    deadline(&core, &[&other], "2026-12-17");
     let tag = run(
         &core,
         Command::CreateTag {
@@ -304,8 +306,12 @@ fn the_page_has_a_tag_filter_like_other_lists() {
     assert_eq!(all.tags, vec![tag.clone()]);
     assert_eq!(
         shape(&all.sections),
-        vec![(day("2026-12-19"), strings(&["a", "b"]))]
+        vec![
+            (SectionKind::Overdue, strings(&["another day"])),
+            (day("2026-12-19"), strings(&["a", "b"]))
+        ]
     );
+    // 筛掉以后空了的组不要（和计划一样只有有行的组）。
     assert_eq!(
         shape(&page(Some(&tag)).sections),
         vec![(day("2026-12-19"), strings(&["b"]))]
