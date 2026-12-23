@@ -36,6 +36,8 @@ fn quick_entry_creates_with_the_parsed_date() {
                 parse_title: true,
                 ignored: vec![],
                 tags: vec![],
+                new_tags: vec![],
+                checklist: vec![],
             },
             vec![],
         )
@@ -46,6 +48,45 @@ fn quick_entry_creates_with_the_parsed_date() {
     assert_eq!(row.start_date.as_deref(), Some("2026-12-25"));
     assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
     assert_eq!(core.history().undo_label.as_deref(), Some("todo.create"));
+}
+
+/// N19：快速添加面板的全部字段（When 带提醒、新标签、清单、截止日）一个命令、一次撤销。
+#[test]
+fn quick_entry_takes_checklist_and_new_tags() {
+    let core = core();
+    let out = core
+        .execute(
+            FfiCommand::QuickEntry {
+                title: "买礼物".into(),
+                notes: "n".into(),
+                when: Some("tomorrow 9am".into()),
+                deadline: Some("2026-12-31".into()),
+                list: None,
+                parse_title: true,
+                ignored: vec![],
+                tags: vec![],
+                new_tags: vec!["节日".into()],
+                checklist: vec!["选卡片".into(), "包装".into()],
+            },
+            vec![],
+        )
+        .unwrap();
+    let id = out.created_id.unwrap();
+    let row = core.item(id.clone()).unwrap();
+    assert_eq!(row.start_date.as_deref(), Some("2026-12-19"));
+    assert_eq!(row.reminder_time.as_deref(), Some("09:00"));
+    assert_eq!(row.deadline.as_deref(), Some("2026-12-31"));
+    assert_eq!(row.tag_ids.len(), 1);
+    let titles: Vec<String> = core
+        .checklist(id.clone())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.title)
+        .collect();
+    assert_eq!(titles, ["选卡片", "包装"]);
+    core.execute(FfiCommand::Undo, vec![]).unwrap();
+    assert!(core.item(id).is_err());
+    assert!(core.tags().unwrap().is_empty());
 }
 
 #[test]

@@ -317,7 +317,7 @@ public class ContractFixtureTests
                     command = new FfiCommand.QuickEntry(Text("title"), Text("notes"), Opt("when"), Opt("deadline"), Opt("list"),
                         a.TryGetProperty("parse_title", out var parse) && parse.GetBoolean(),
                         a.TryGetProperty("ignored", out var ignored) ? Resolve(ignored) : [],
-                        a.TryGetProperty("tags", out var tags) ? Resolve(tags) : []);
+                        a.TryGetProperty("tags", out var tags) ? Resolve(tags) : [], [], []);
                     break;
                 case "todo.create" when Opt("target") is null:
                     // A0：没有目标时走收件箱新建。

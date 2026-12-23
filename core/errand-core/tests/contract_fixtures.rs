@@ -370,6 +370,7 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
                     .and_then(Value::as_array)
                     .map(|a| a.iter().map(|v| resolve(str_of(v), aliases)).collect())
                     .unwrap_or_default(),
+                ..EntryInput::default()
             })
         }
         "todo.create" => match opt_str(action, "target", aliases) {
