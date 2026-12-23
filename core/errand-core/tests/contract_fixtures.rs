@@ -32,6 +32,7 @@
 //! - `window_layout`（N2）：读布局，`expect_windows` 个数相同，逐个只比较列出的字段（数字按数值比）。
 //! - `set_group_today`（K4）：「在今天列表中分组」开或关。
 //! - `sidebar_area`（K4）：侧边栏里这个领域的 `tag_ids`，和 `expect_tag_ids` 比较。
+//! - `sidebar_order`（N6）：侧边栏的显示顺序（ID 列表，整体比较）：不属于领域的项目，然后每个领域和它的项目。
 //! - `list_page`（K4）：`key`（视图键或 `tag:<id>`）、可选 `tag`（筛选）；`expect_titles` 按显示顺序比较行标题，
 //!   `expect_tags` 比较筛选条里的标签。
 //! - `view` 的分组可比较 `container_evening`（K4，分组的今天里今晚之后的组）。
@@ -226,6 +227,25 @@ fn replay(fixture: &Value) -> Result<(), String> {
         } else if let Some(on) = step.get("set_group_today") {
             core.set_group_today(on.as_bool().unwrap())
                 .map_err(|e| at(e.to_string()))?;
+        } else if let Some(want) = step.get("sidebar_order") {
+            let sidebar = core.sidebar().map_err(|e| at(e.to_string()))?;
+            let projects_of = |area: Option<&str>| -> Vec<String> {
+                sidebar
+                    .projects
+                    .iter()
+                    .filter(|p| p.area_id.as_deref() == area)
+                    .map(|p| p.id.clone())
+                    .collect()
+            };
+            let mut got = projects_of(None);
+            for a in &sidebar.areas {
+                got.push(a.id.clone());
+                got.extend(projects_of(Some(&a.id)));
+            }
+            let want = ids_of(&serde_json::json!({ "ids": want }), &aliases);
+            if got != want {
+                return Err(at(format!("sidebar order {got:?}, expected {want:?}")));
+            }
         } else if let Some(area) = step.get("sidebar_area") {
             let area = resolve(str_of(area), &aliases);
             let sidebar = core.sidebar().map_err(|e| at(e.to_string()))?;
@@ -447,6 +467,17 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             title: text("title"),
         },
         "area.delete" => Command::DeleteArea { id: text("id") },
+        "area.reorder" => Command::ReorderArea {
+            id: text("id"),
+            after: opt_str(action, "after", aliases),
+            before: opt_str(action, "before", aliases),
+        },
+        "project.reorder" => Command::ReorderProject {
+            id: text("id"),
+            area: opt_str(action, "area", aliases),
+            after: opt_str(action, "after", aliases),
+            before: opt_str(action, "before", aliases),
+        },
         "project.duplicate" => Command::DuplicateProject { id: text("id") },
         "todo.duplicate" => Command::Duplicate { ids: ids() },
         "heading.move" => Command::MoveHeading {

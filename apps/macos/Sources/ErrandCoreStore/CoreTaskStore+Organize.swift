@@ -213,3 +213,5 @@ extension CoreTaskStore: TargetMoving {
 }
 
 extension CoreTaskStore: TaskReading {}
+
+extension CoreTaskStore: SidebarOrdering {}

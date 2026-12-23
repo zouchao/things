@@ -484,6 +484,89 @@ fn areas_and_projects_through_the_binding() {
     );
 }
 
+/// N6：侧边栏的拖动排序：领域在相邻两个领域之间，项目在某个领域里（带 `area`，换领域一次撤销）。
+#[test]
+fn sidebar_reorder_through_the_binding() {
+    let core = core();
+    let area = |title: &str| {
+        run(
+            &core,
+            FfiCommand::CreateArea {
+                title: title.into(),
+            },
+        )
+        .unwrap()
+    };
+    let work = area("工作");
+    let home = area("家");
+    let project = |title: &str, area: &str| {
+        run(
+            &core,
+            FfiCommand::CreateProject {
+                title: title.into(),
+                notes: String::new(),
+                area: Some(area.into()),
+            },
+        )
+        .unwrap()
+    };
+    let report = project("周报", &work);
+    let reno = project("装修", &home);
+    run(
+        &core,
+        FfiCommand::ReorderArea {
+            id: home.clone(),
+            after: None,
+            before: Some(work.clone()),
+        },
+    );
+    let titles: Vec<String> = core
+        .sidebar()
+        .unwrap()
+        .areas
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    assert_eq!(titles, vec!["家", "工作"]);
+    run(
+        &core,
+        FfiCommand::ReorderProject {
+            id: report.clone(),
+            area: Some(home.clone()),
+            after: Some(reno.clone()),
+            before: None,
+        },
+    );
+    let in_home: Vec<String> = core
+        .sidebar()
+        .unwrap()
+        .projects
+        .into_iter()
+        .filter(|p| p.area_id.as_deref() == Some(home.as_str()))
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(in_home, vec![reno, report]);
+    assert_eq!(
+        command_id(FfiCommand::ReorderArea {
+            id: home.clone(),
+            after: None,
+            before: None
+        })
+        .unwrap(),
+        "area.reorder"
+    );
+    assert_eq!(
+        command_id(FfiCommand::ReorderProject {
+            id: home,
+            area: None,
+            after: None,
+            before: None
+        })
+        .unwrap(),
+        "project.reorder"
+    );
+}
+
 /// N8：领域页的分组 kind 是 plain / upcoming / someday；隐藏以后的项时后两组不要。
 #[test]
 fn area_upcoming_and_someday_through_the_binding() {

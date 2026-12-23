@@ -608,3 +608,78 @@ fn areas_can_be_renamed_and_deleted_from_a_url() {
     assert!(core.sidebar().unwrap().areas.is_empty());
     assert_eq!(core.history().undo_label(), Some("area.delete"));
 }
+
+/// N6：侧边栏的拖动排序也能从外部入口做（URL、CLI），和 rename-area 一样要先打开「允许外部添加」。
+/// `reorder-area?area=…&after=…&before=…`；`reorder-project?project=…&area=…&after=…&before=…`：
+/// 领域、项目都可以是 ID 或完整名称；`area` 省略时留在原来的领域，`area=`（空）是不属于领域。
+#[test]
+fn areas_and_projects_can_be_reordered_from_a_url() {
+    let (core, _) = core();
+    let work = area(&core, "工作");
+    let home = area(&core, "家");
+    let report = project(&core, "周报");
+    let reno = project(&core, "装修");
+    let err = core
+        .open_url("errand://reorder-area?area=%E5%AE%B6&before=%E5%B7%A5%E4%BD%9C")
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "external_add_disabled");
+    core.set_external_add_allowed(true).unwrap();
+    assert_eq!(
+        core.open_url("errand://reorder-area?area=%E5%AE%B6&before=%E5%B7%A5%E4%BD%9C")
+            .unwrap(),
+        UrlOutcome::Changed { id: home.clone() }
+    );
+    let titles: Vec<String> = core
+        .sidebar()
+        .unwrap()
+        .areas
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    assert_eq!(titles, vec!["家", "工作"]);
+    assert_eq!(core.history().undo_label(), Some("area.reorder"));
+
+    let url = format!("errand://reorder-project?project={reno}&area={work}");
+    assert_eq!(
+        core.open_url(&url).unwrap(),
+        UrlOutcome::Changed { id: reno.clone() }
+    );
+    let url =
+        format!("errand://reorder-project?project=%E5%91%A8%E6%8A%A5&area={work}&before={reno}");
+    core.open_url(&url).unwrap();
+    let in_work: Vec<String> = core
+        .sidebar()
+        .unwrap()
+        .projects
+        .into_iter()
+        .filter(|p| p.area_id.as_deref() == Some(work.as_str()))
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(in_work, vec![report.clone(), reno.clone()]);
+    // 不带 area：留在原来的领域；area 为空：拿出领域。
+    core.open_url(&format!(
+        "errand://reorder-project?project={report}&after={reno}"
+    ))
+    .unwrap();
+    assert_eq!(row(&core, &report).area_id.as_deref(), Some(work.as_str()));
+    core.open_url(&format!("errand://reorder-project?project={reno}&area="))
+        .unwrap();
+    assert_eq!(row(&core, &reno).area_id, None);
+    assert_eq!(core.history().undo_label(), Some("project.reorder"));
+    for (url, code) in [
+        ("errand://reorder-area", "invalid_argument"),
+        ("errand://reorder-area?area=nowhere", "not_found"),
+        (
+            "errand://reorder-area?area=%E5%AE%B6&title=x",
+            "invalid_argument",
+        ),
+        ("errand://reorder-project?area=x", "invalid_argument"),
+        ("errand://reorder-project?project=nowhere", "not_found"),
+    ] {
+        assert_eq!(
+            core.open_url(url).unwrap_err().code().as_str(),
+            code,
+            "{url}"
+        );
+    }
+}

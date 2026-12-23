@@ -125,3 +125,12 @@ extension RecordingTaskStore: TargetMoving {
 }
 
 extension RecordingTaskStore: TaskReading {}
+
+extension RecordingTaskStore: SidebarOrdering {
+    public func reorderArea(_ id: String, after: String?, before: String?) throws {
+        try base.reorderArea(id, after: after, before: before)
+    }
+    public func reorderProject(_ id: String, area: String?, after: String?, before: String?) throws {
+        try base.reorderProject(id, area: area, after: after, before: before)
+    }
+}

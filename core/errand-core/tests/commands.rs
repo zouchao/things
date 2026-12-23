@@ -76,6 +76,8 @@ fn every_core_command() -> Vec<Command> {
             | Command::MoveHeading { .. }
             | Command::RenameArea { .. }
             | Command::DeleteArea { .. }
+            | Command::ReorderArea { .. }
+            | Command::ReorderProject { .. }
             | Command::DuplicateProject { .. }
             | Command::Duplicate { .. } => {}
         }
@@ -275,6 +277,17 @@ fn every_core_command() -> Vec<Command> {
             title: String::new(),
         },
         Command::DeleteArea { id: String::new() },
+        Command::ReorderArea {
+            id: String::new(),
+            after: None,
+            before: None,
+        },
+        Command::ReorderProject {
+            id: String::new(),
+            area: None,
+            after: None,
+            before: None,
+        },
         Command::DuplicateProject { id: String::new() },
         Command::Duplicate { ids: ids() },
     ];

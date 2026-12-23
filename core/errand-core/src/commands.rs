@@ -188,6 +188,8 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.move_bottom", Move, List, true, true, "T08", M1;
     "heading.reorder", Move, List, false, false, "T07", M2;
     "heading.move", Move, List, false, false, "T07", M2;
+    "area.reorder", Move, Window, false, false, "T07", M2;
+    "project.reorder", Move, Window, false, false, "T07", M2;
     "todo.remove_from_project", Move, List, true, true, "T26b", M2;
 
     "when.jump_start", Dates, List, true, true, "T04", M1;
