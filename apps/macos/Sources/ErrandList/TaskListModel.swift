@@ -393,7 +393,8 @@ public struct TaskListModel: Sendable {
                 let afterTasks = index > 0 && rows[index - 1].kind != .header
                 return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
             case .container where view == .today, .eveningGroup: return Self.todayGroupHeaderHeight
-            case .container: return Self.containerHeaderHeight
+            // 领域页的计划、某天（N8，Things 的截图）：上面和领域、项目分组一样多留一段空。
+            case .container, .upcoming, .someday: return Self.containerHeaderHeight
             default: return Self.headerHeight
             }
         }
