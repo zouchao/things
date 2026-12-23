@@ -6,7 +6,7 @@
 |---|---|
 | `4398024` | 测试先行：`LeavingSectionTests`（10 个），外加测试钩子 `onLeaveRemovalForTesting`（表格一次删了哪几行、有没有动画） |
 | `0808222` | 修复：`TaskListModel.restoreLeaving` / `finishLeaving` 把空了的分组标题留在离开的行上面，再一起走 |
-| 截图提交 | `EveningLeaveShotProbe` 和 `docs/things-reference/errand-eveningleave-{light,dark}.png` |
+| `723c980` | `EveningLeaveShotProbe` 和 `docs/things-reference/errand-eveningleave-{light,dark}.png` |
 | 本报告 | `apps/macos/N7-REPORT.md` |
 
 ## 原因（核实了协调者的判断）
