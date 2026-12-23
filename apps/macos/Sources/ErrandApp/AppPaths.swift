@@ -12,12 +12,16 @@ public struct AppPaths: Sendable {
 
     /// 环境变量 `ERRAND_DATA_DIR` 优先，否则 Application Support/Errand。
     public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                fileManager: FileManager = .default) -> AppPaths {
+                                support: URL = applicationSupport) -> AppPaths {
         if let custom = environment["ERRAND_DATA_DIR"], !custom.isEmpty {
             return AppPaths(directory: URL(fileURLWithPath: custom, isDirectory: true))
         }
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return AppPaths(directory: support.appendingPathComponent("Errand", isDirectory: true))
+    }
+
+    /// 本用户的 ~/Library/Application Support。
+    public static var applicationSupport: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
 
     public var library: URL { directory.appendingPathComponent("errand.sqlite") }

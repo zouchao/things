@@ -18,7 +18,9 @@ public final class LibraryLock: @unchecked Sendable {
     deinit { release() }
 
     /// 拿到锁返回持有者；另一个进程（或本进程另一个描述符）已持有时返回 nil。目录必须已存在。
-    public static func acquire(in directory: URL) throws -> LibraryLock? {
+    /// `recordsHolder` 为 false 时只加锁、不改写锁文件里的 pid（N1 迁移检查旧的 daybook.lock 时用，文件内容原样搬走）。
+    public static func acquire(in directory: URL, fileName: String = fileName,
+                               recordsHolder: Bool = true) throws -> LibraryLock? {
         let path = directory.appendingPathComponent(fileName).path
         let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -28,6 +30,7 @@ public final class LibraryLock: @unchecked Sendable {
             if error == EWOULDBLOCK { return nil }
             throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
         }
+        guard recordsHolder else { return LibraryLock(descriptor: fd) }
         let pid = Data("\(getpid())\n".utf8)
         ftruncate(fd, 0)
         _ = pid.withUnsafeBytes { pwrite(fd, $0.baseAddress, pid.count, 0) }
@@ -35,7 +38,7 @@ public final class LibraryLock: @unchecked Sendable {
     }
 
     /// 锁文件里记下的持有者 pid（只供激活用；是否持有以锁为准）。
-    public static func holder(in directory: URL) -> pid_t? {
+    public static func holder(in directory: URL, fileName: String = fileName) -> pid_t? {
         let url = directory.appendingPathComponent(fileName)
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines))
