@@ -56,6 +56,12 @@ public enum Theme {
     public static let onAccent = token("on-accent", light: 0xFFFFFF, dark: 0xFFFFFF)
     /// 重复模板标题前的循环箭头（I4，Things 的蓝色 circle-arrow，repeating-list-mac.jpg）。
     public static let repeatArrow = token("repeat-arrow", light: 0x3A6FD8, dark: 0x7FA6F2)
+    /// N13：模板、计划里的期次标题前的徽章（Things 3.23：浅蓝圆底上的深蓝箭头，repeating-list-323.png 取色
+    /// #CCDFFF / #1C60C2）。深色下圆底变暗、箭头变亮。
+    public static let repeatBadge = token("repeat-badge", light: 0xCCDFFF, dark: 0x2C3F63)
+    public static let onRepeatBadge = token("on-repeat-badge", light: 0x1C60C2, dark: 0x9DBEFF)
+    /// N13：生成的副本标题前的小灰箭头（Things 3.23「a little grey repeat icon」）。
+    public static let repeatCopyIcon = token("repeat-copy-icon", light: 0x8A909A, dark: 0x9298A3)
     /// 「重复」列表行首的日期块（Things 的灰底「Sep 2」「Thu」）。
     public static let dateChip = token("date-chip", light: 0xE9EBEE, dark: 0x383A40)
     public static let onDateChip = token("on-date-chip", light: 0x6B717C, dark: 0xB5BAC5)

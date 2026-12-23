@@ -10,13 +10,13 @@
 import ErrandStore
 import Foundation
 
-/// 任务行的重复样式（§5.1）。
+/// 任务行的重复身份（§5.1）。三种都是普通复选框、没有外框（N13，Things 3.23）。
 public enum RepeatStyle: Equatable, Sendable {
-    /// 尚未生成的期次：虚线框。
+    /// 计划里尚未生成的期次：标题前蓝色圆底箭头，勾选即提前完成这一期。
     case forecast
-    /// 已生成的副本：实线框。
+    /// 已生成的副本：标题前小灰箭头。
     case copy
-    /// 模板：标题前蓝色的循环箭头（Things）。
+    /// 模板：标题前蓝色圆底箭头。
     case template
 
     init(_ badge: RepeatBadge) {

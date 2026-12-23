@@ -409,7 +409,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
-        rowView.repeatStyle = model.rows[row].repeatStyle
         return rowView
     }
 

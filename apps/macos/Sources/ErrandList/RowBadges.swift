@@ -189,6 +189,26 @@ enum CheckboxImage {
     }()
 }
 
+/// 行标题前的重复标记（N13，Things 3.23）：模板和计划里的期次是浅蓝圆底上的深蓝循环箭头，
+/// 生成的副本是一个小灰箭头（用 ThingsSymbol.repeat 着色，见 TaskCellView）。
+public enum RepeatMark: Equatable, Sendable {
+    case badge, copy
+}
+
+enum RepeatMarkImage {
+    /// 圆底 + 箭头，两种颜色都按画的时候的外观取（不缓存）。
+    static func badge(size: CGFloat) -> NSImage {
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            ThingsSymbol.resolve(Theme.repeatBadge).setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            ThingsSymbol.repeat.draw(in: rect.insetBy(dx: size * 0.14, dy: size * 0.14), color: ThingsSymbol.resolve(Theme.onRepeatBadge))
+            return true
+        }
+        image.cacheMode = .never
+        return image
+    }
+}
+
 /// 卡片底部的一行日期：图标 + 文字（+ 灰色补充，比如「还剩 17 天」），点文字打开编辑，× 移除。
 final class CardDateRow: NSView {
     let button = NSButton()

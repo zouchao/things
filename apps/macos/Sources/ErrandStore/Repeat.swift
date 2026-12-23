@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// 行的重复身份（ui-design.md §5.1）：预测行虚线框、副本实线框、模板循环箭头。
+/// 行的重复身份（ui-design.md §5.1）：模板和预测行标题前蓝色圆底箭头，副本小灰箭头（N13，Things 3.23）。
 public enum RepeatBadge: Hashable, Sendable {
     /// 模板：不计为普通待办；勾选它等于完成最近一期。
     case template(ruleID: String)

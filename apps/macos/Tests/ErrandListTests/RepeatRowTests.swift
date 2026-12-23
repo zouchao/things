@@ -1,5 +1,5 @@
 // I4：重复任务在列表和卡片里的样子，照 Things 3（repeating-list-mac.jpg、support 文章 2803564）。
-// - 模板：标题前蓝色的循环箭头（不是标题后面的灰图标）；副本行不带图标。
+// - 模板：标题前蓝色的循环箭头（不是标题后面的灰图标）；N13 起副本标题前是小灰箭头（Things 3.23）。
 // - 「重复」列表：分组像随时，最后是灰色的「已暂停」组；每行是灰色日期块（一周内写星期，否则「9月2日」）+ 蓝箭头 + 标题。
 // - 模板卡片：规则行（「每周一」）；副本卡片：「这是重复任务的一份副本」。
 // - 模板里的清单不能勾（置灰，提示说明）。
@@ -45,21 +45,22 @@ final class RepeatRowTests: XCTestCase {
         return t
     }
 
-    func testTemplatesHaveABlueCircleArrowBeforeTheTitleAndCopiesDoNot() throws {
+    /// N13：箭头改成浅蓝圆底的徽章（Things 3.23），副本也有一个小灰箭头；细节见 RepeatLookTests。
+    func testTemplatesHaveABlueCircleArrowBeforeTheTitleAndCopiesAGreyOne() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("意大利语")
         let t = try template(store, "练习", "FREQ=DAILY", in: .project(p))
         let c = controller(store, .project(p))
         let row = try cell(c, t)
         XCTAssertTrue(visible(row.repeatIcon))
-        XCTAssertEqual(row.repeatIcon.contentTintColor, Theme.repeatArrow, "blue, like Things")
+        XCTAssertEqual(row.repeatMark, .badge, "the blue badge, like Things")
         XCTAssertLessThan(frame(row.repeatIcon, in: row).maxX, frame(row.titleLabel, in: row).minX, "in front of the title")
         XCTAssertFalse(visible(row.trailingIcons) && row.trailingIcons.arrangedSubviews.contains(row.repeatIcon))
 
         let copies = try store.repeatCopies(of: t)
         let today = controller(store, .today)
         let copyRow = try cell(today, try XCTUnwrap(copies.first).id)
-        XCTAssertFalse(visible(copyRow.repeatIcon), "a copy is an ordinary row")
+        XCTAssertEqual(copyRow.repeatMark, .copy, "Things 3.23: a copy shows a little grey repeat icon")
     }
 
     func testTheRepeatingListHasGroupsAGreyPausedSectionAndADateChipPerRow() throws {
