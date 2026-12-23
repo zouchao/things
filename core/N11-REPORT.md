@@ -163,3 +163,14 @@ when you filter a list by that tag or search for it, those items will be include
 - 随时（7 千行）、标签页的筛选条：瓶颈是把几千行解码成带 String 的 `ItemRow`。可以先只读成员需要的列筛完、再只为留下的行读完整列
   （两次查询），或让筛选条用一句 SQL 直接出标签集合。估计各能再省一半。
 - DayClock 启动 22 ms：两次全部瘦行快照。可以在同一个事务里只对「日期跨过的、归档的、新生成的」行算差异。
+
+## 7. 和现在的 main 合并（协调者看）
+
+本分支从 `84108b2` 开出，没有合进 main。main 之后（N12、N16、N17、N18，现在 `8869e54`）多了两处和这次相关：
+- N17 的 `views::deadlines` 调用 `load_all`，本分支把它从正式代码里删了：**直接合并能合上、但编译不过**；
+- N16 给侧边栏加了 `trash_items`：文本上合进新的 `sidebar` 没问题，但 `legacy.rs` 里的旧侧边栏要跟着加，等价测试才编得过。
+
+`core/N11-merge-with-main.patch`（在合并后的树上 `git apply`）：`deadlines` 改成候选 SQL（带截止日的活动行）+ 成员规则，
+`legacy.rs` 加上 N17 的旧 `deadlines` 和 N16 的 `trash_items`，等价测试的快照加上「有截止日期」。
+在临时 worktree 里试过：`git merge main`（`8869e54`）无冲突 → `git apply` → `cargo test --no-fail-fast` 544 过 / 0 失败 / 4 忽略，
+clippy、fmt 干净；把 `deadlines` 的候选改成只要任务，等价测试红。我没有把 main 合进本分支。
