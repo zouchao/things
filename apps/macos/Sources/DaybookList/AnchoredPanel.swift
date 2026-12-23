@@ -60,7 +60,7 @@ public final class AnchoredPanel: NSPanel {
     /// 面板的左边放在哪：行里标题的位置、锚点正中，或和锚点左边对齐（按钮、列表名）。
     public enum Placement: Sendable { case underRow, centered, leftAligned }
 
-    /// 深色（Jump Start、截止日、移动菜单、导航，Things 浅色外观下也是深色）或跟着系统外观（重复对话框、标签、查找）。
+    /// 深色（Jump Start、截止日、移动菜单、导航、标签、重复对话框，Things 浅色外观下也是深色）或跟着系统外观（查找）。
     public enum Style: Sendable { case dark, standard }
 
     /// 面板不出哪个范围：发起它的窗口（主窗口），或屏幕（快速添加的面板很矮，菜单要伸到它外面）。

@@ -1,4 +1,4 @@
-// G2：卡片的标签按钮（⇧⌘T）打开的编辑器能直接新建标签（Things 的 Create a tag：点 Tags，输入名字，回车）。
+// G2：标签面板（⇧⌘T，M1 起是深色的 TagPickerController）能直接新建标签（Things 的 Create a tag：点 Tags，输入名字，回车）。
 // 用户报告「点标签永远是空的」：库里一个标签都没有，编辑器只列已有标签，没有新建的入口。
 
 import AppKit
@@ -22,21 +22,25 @@ final class TagEditorTests: XCTestCase {
 
     private func tag(_ id: String, _ title: String) -> TagInfo { TagInfo(id: id, title: title, parentID: nil, shortcut: nil) }
 
-    func testTypingFiltersAndReturnTogglesAnExistingTagOrCreatesANewOne() {
-        var m = TagEditorModel(tags: [tag("1", "家"), tag("2", "办公室"), tag("3", "Errand")], states: [])
-        XCTAssertEqual(m.visibleRows.map(\.tag.title), ["家", "办公室", "Errand"])
-        m.query = "办"
-        XCTAssertEqual(m.visibleRows.map(\.tag.title), ["办公室"], "typing filters")
-        XCTAssertEqual(m.returnAction, .toggle("2"), "Return on an existing match toggles it")
-        m.query = "errand "
-        XCTAssertEqual(m.returnAction, .toggle("3"), "case and surrounding spaces do not matter")
-        m.query = "公"
-        XCTAssertEqual(m.returnAction, .toggle("2"), "a single partial match is toggled")
-        m.query = "重要"
-        XCTAssertEqual(m.visibleRows, [])
-        XCTAssertEqual(m.returnAction, .create("重要"), "Return on a new name creates it")
-        m.query = "  "
-        XCTAssertEqual(m.returnAction, .apply, "an empty field applies the checkboxes")
+    func testTypingFiltersAndEachRowSaysWhatAClickDoes() {
+        var m = TagPickerModel(tags: [tag("1", "家"), tag("2", "办公室"), tag("3", "Errand")],
+                               states: [TagState(tagID: "1", isMixed: false), TagState(tagID: "3", isMixed: true)])
+        XCTAssertEqual(m.titles, ["家", "办公室", "Errand"])
+        XCTAssertEqual(m.rowMarks, [.on, .off, .mixed])
+        XCTAssertEqual(m.action(at: 0), .set(tag: "1", on: false), "everyone has it: a click removes it")
+        XCTAssertEqual(m.action(at: 1), .set(tag: "2", on: true))
+        XCTAssertEqual(m.action(at: 2), .set(tag: "3", on: true), "mixed: a click gives it to everyone")
+        m.setQuery("办")
+        XCTAssertEqual(m.titles, ["办公室"], "typing filters")
+        XCTAssertEqual(m.highlighted, 0, "the first match is highlighted for Return")
+        m.setQuery("errand ")
+        XCTAssertEqual(m.titles, ["Errand"], "case and surrounding spaces do not matter")
+        m.setQuery("重要")
+        XCTAssertEqual(m.titles, ["新建标签“重要”"])
+        XCTAssertEqual(m.rowMarks, [nil])
+        XCTAssertEqual(m.action(at: 0), .create("重要"), "Return on a new name creates it")
+        m.setQuery("  ")
+        XCTAssertNil(m.highlighted, "an empty field highlights nothing")
     }
 
     private func open() throws -> (MainWindowController, CoreTaskStore, [TaskID]) {
@@ -53,29 +57,44 @@ final class TagEditorTests: XCTestCase {
         return (main, store, [a, b])
     }
 
+    private func picker(_ main: MainWindowController) throws -> TagPickerController {
+        let picker = try XCTUnwrap(main.panelForTesting?.controller as? TagPickerController)
+        _ = picker.view
+        return picker
+    }
+
+    private func type(_ text: String, _ picker: TagPickerController) {
+        picker.field.stringValue = text
+        picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: picker.field))
+    }
+
+    private func pressReturn(_ picker: TagPickerController) {
+        _ = picker.control(picker.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+    }
+
     func testAnEmptyLibraryExplainsHowToCreateATag() throws {
         let (main, _, ids) = try open()
         main.editTags(for: ids)
-        let editor = try XCTUnwrap(main.tagEditorForTesting)
-        _ = editor.view
-        XCTAssertEqual(editor.emptyLabel.stringValue, "输入名字回车即可新建标签")
-        XCTAssertFalse(editor.emptyLabel.isHidden)
-        XCTAssertEqual(editor.field.placeholderString, "搜索或新建标签")
+        let editor = try picker(main)
+        XCTAssertEqual(editor.hint.stringValue, "输入名字回车即可新建标签")
+        XCTAssertFalse(editor.hint.isHidden)
+        XCTAssertEqual(editor.field.placeholderString, "标签")
+        type("出", editor)
+        XCTAssertTrue(editor.hint.isHidden, "the New Tag row replaces the hint")
     }
 
     func testReturnOnANewNameCreatesTheTagAndAppliesItToTheSelectionInOneUndoStep() throws {
         let (main, store, ids) = try open()
         main.editTags(for: ids)
-        let editor = try XCTUnwrap(main.tagEditorForTesting)
-        _ = editor.view
-        editor.field.stringValue = "出行"
-        editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: editor.field))
-        XCTAssertEqual(editor.model.returnAction, .create("出行"))
-        editor.commitField()
+        let editor = try picker(main)
+        type("出行", editor)
+        XCTAssertEqual(editor.titles, ["新建标签“出行”"])
+        pressReturn(editor)
         let created = try XCTUnwrap(try store.tags().first { $0.title == "出行" })
         XCTAssertEqual(try store.task(ids[0]).tagIDs, [created.id])
         XCTAssertEqual(try store.task(ids[1]).tagIDs, [created.id])
-        XCTAssertNil(main.isPopoverOpenForTesting, "the editor closes")
+        XCTAssertEqual(main.isPopoverOpenForTesting, .tags, "the panel stays for the next tag")
+        XCTAssertEqual(editor.marks, [.on], "the new tag shows ticked")
         XCTAssertEqual(store.history.undoCommandID, "tag.create")
         try store.undo()
         XCTAssertTrue(try store.tags().isEmpty, "one undo removes the tag and its uses")
@@ -86,18 +105,16 @@ final class TagEditorTests: XCTestCase {
         let (main, store, ids) = try open()
         let home = try store.createTag("家")
         main.editTags(for: ids)
-        let editor = try XCTUnwrap(main.tagEditorForTesting)
-        _ = editor.view
-        editor.field.stringValue = "家"
-        editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: editor.field))
-        XCTAssertEqual(editor.model.visibleRows.map(\.tag.id), [home])
-        editor.commitField()
+        let editor = try picker(main)
+        type("家", editor)
+        XCTAssertEqual(editor.titles, ["家"])
+        pressReturn(editor)
         XCTAssertEqual(try store.tags().count, 1)
-        XCTAssertEqual(editor.model.rows.first?.mark, .on, "toggled on, not yet applied")
+        XCTAssertEqual(try store.task(ids[0]).tagIDs, [home], "applied right away")
+        XCTAssertEqual(editor.marks, [.on])
         XCTAssertEqual(editor.field.stringValue, "", "the field clears for the next tag")
-        editor.commitField()
-        XCTAssertEqual(try store.task(ids[0]).tagIDs, [home], "Return in the empty field applies")
-        XCTAssertNil(main.isPopoverOpenForTesting)
+        pressReturn(editor)
+        XCTAssertNil(main.isPopoverOpenForTesting, "Return in the empty field closes")
     }
 
     func testANewLibraryGetsTheFiveDefaultTagsInTheUILanguageOnce() throws {
@@ -112,7 +129,7 @@ final class TagEditorTests: XCTestCase {
         XCTAssertEqual(try store.tags().count, 4)
     }
 
-    /// H1：批量的标签编辑器（H3 起卡片里点标签行是在卡片里编辑，编辑器留给菜单和多选）勾上一个标签回车：
+    /// H1：标签面板（H3 起卡片里点标签行是在卡片里编辑，面板留给菜单和多选）打上一个标签：
     /// 卡片不收起，马上多出这个胶囊，弹窗挂在标签行上。
     func testApplyingATagInTheEditorShowsItInTheOpenCardRightAway() throws {
         let (main, store, ids) = try open()
@@ -137,12 +154,9 @@ final class TagEditorTests: XCTestCase {
         XCTAssertTrue(anchor.view === table)
         XCTAssertEqual(anchor.rect, before.cardTagRow.convert(before.cardTagRow.bounds, to: table), "hangs below the pill row")
 
-        let editor = try XCTUnwrap(main.tagEditorForTesting)
-        _ = editor.view
-        editor.field.stringValue = "跑腿"
-        editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: editor.field))
-        editor.commitField()
-        editor.commitField()
+        let editor = try picker(main)
+        type("跑腿", editor)
+        pressReturn(editor)
         XCTAssertEqual(Set(try store.task(ids[0]).tagIDs), [home, errand])
         XCTAssertEqual(main.list.modelForApp.expandedID, ids[0], "the card stays open")
         let after = try card()

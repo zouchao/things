@@ -755,28 +755,26 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
-    /// ⇧⌘T：编辑选中项的标签，混合态由核心算（UX09）。
+    /// 标签面板（M1）：⇧⌘T、行的右键、多选、项目和分组、侧边栏领域的「标签…」。和卡片的标签输入一样是深色的，
+    /// 混合态由核心算（UX09）；点一行立即写库，一次一个撤销（Things 没有「应用」按钮）。
     public func editTags(for ids: [TaskID]) {
         guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return }
         closePopover()
-        let apply: (TagEditorModel) -> Void = { [weak self] model in
-            let (add, remove) = model.changes
-            guard !add.isEmpty || !remove.isEmpty else { return }
-            do { try self?.store.editTags(ids, add: add, remove: remove) } catch { self?.report(error) }
-            self?.refreshHeader()
-        }
-        let editor = TagEditorController(model: TagEditorModel(tags: tags, states: states), localizer: localizer,
-                                         onApply: { [weak self] model in
-                                             self?.closePopover()
-                                             apply(model)
-                                         },
-                                         onCreate: { [weak self] name, model in
-            // 新名字回车（G2）：先交已勾选的改动，再新建并加到选中项上（新建本身是一个撤销组）。
-            self?.closePopover()
-            apply(model)
-            do { try self?.store.createTag(name, on: ids) } catch { self?.report(error) }
-        })
-        present(editor, kind: .tags)
+        let picker = TagPickerController(model: TagPickerModel(tags: tags, states: states), perform: { [weak self] action in
+            guard let self else { return }
+            do {
+                switch action {
+                case .set(let tag, true): try store.editTags(ids, add: [tag], remove: [])
+                case .set(let tag, false): try store.editTags(ids, add: [], remove: [tag])
+                case .create(let name): try store.createTag(name, on: ids)
+                }
+            } catch { report(error) }
+            refreshHeader()
+        }, reload: { [store] in
+            guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return nil }
+            return (tags, states)
+        }, onCancel: { [weak self] in self?.closePopover() })
+        present(picker, kind: .tags)
     }
 
     /// ⌃⌘T：标签窗口。
@@ -1033,8 +1031,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 所有弹窗都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部，Things 一样）：挂在行、按钮或列表名正下方。
         let placement: AnchoredPanel.Placement = fixed != nil ? .leftAligned
             : anchor.view === list.tableForFocus ? .underRow : .centered
-        // Jump Start、截止日、移动菜单、导航是深色的（Things 浅色外观下也是）；对话框、标签、查找跟着系统外观。
-        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation].contains(kind) ? .dark : .standard
+        // Jump Start、截止日、移动菜单、导航、标签、重复对话框是深色的（Things 浅色外观下也是，M1）；查找跟着系统外观。
+        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation, .tags, .repeatPicker].contains(kind) ? .dark : .standard
         panel.show(controller, in: window, placement: placement, style: style) { [weak view = anchor.view] in
             guard let view, let window = view.window else { return nil }
             return window.convertToScreen(view.convert(anchor.rect, to: nil))
@@ -1082,7 +1080,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     var panelForTesting: AnchoredPanel? { panel.controller == nil ? nil : panel }
     var datePanelForTesting: NSPanel? { panelForTesting }
     var popoverControllerForTesting: NSViewController? { panel.controller }
-    var tagEditorForTesting: TagEditorController? { panel.controller as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）
 
