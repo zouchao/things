@@ -257,18 +257,24 @@ public struct SearchPageModel: Equatable, Sendable {
     }
 }
 
+/// 结果页（Things，continuesearch-mac-*.png）：顶上「搜索」大标题，下面是可以改的查找框，改了就重查；
+/// 然后是标签筛选条和结果。焦点在查找框里：↑↓ 选结果，回车打开，Esc 关掉。双击也打开。
 @MainActor
-final class SearchResultsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+final class SearchResultsController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate,
+    AnchoredPanelContent {
     private(set) var model: SearchPageModel
     private let table = NSTableView()
+    private let field = NSSearchField()
     private let onOpen: (SearchResult) -> Void
     private let localizer: Localizer
-    /// 点筛选条上的标签：按它重查（nil 是「全部」）。
-    private let reload: ((String?) -> SearchPageModel)?
+    /// 按查询和标签重查（标签 nil 是「全部」）：查找框改了、点了筛选条上的标签。
+    private let reload: ((String, String?) -> SearchPageModel)?
     let tagBar: TagFilterBar
     private let empty = NSTextField(labelWithString: "")
+    /// Esc：关掉结果页。
+    var onCancel: (() -> Void)?
 
-    init(model: SearchPageModel, localizer: Localizer, reload: ((String?) -> SearchPageModel)? = nil,
+    init(model: SearchPageModel, localizer: Localizer, reload: ((String, String?) -> SearchPageModel)? = nil,
          onOpen: @escaping (SearchResult) -> Void) {
         self.model = model
         self.localizer = localizer
@@ -282,10 +288,45 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     /// 按标签筛选结果（K4）。
     func filter(_ tag: String?) {
         guard let reload else { return }
-        model = reload(tag)
+        show(reload(model.query, tag))
+    }
+
+    /// 查找框改了（N9）：按新的查询重查，筛选回到「全部」；组字时不查。
+    func controlTextDidChange(_ obj: Notification) {
+        guard let reload, !((field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false) else { return }
+        let query = field.stringValue
+        guard query != model.query else { return }
+        show(reload(query, nil))
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard !textView.hasMarkedText() else { return false }
+        switch selector {
+        case #selector(NSResponder.moveUp(_:)): select(table.selectedRow - 1)
+        case #selector(NSResponder.moveDown(_:)): select(table.selectedRow + 1)
+        case #selector(NSResponder.insertNewline(_:)):
+            guard model.rows.indices.contains(table.selectedRow) else { return true }
+            onOpen(model.rows[table.selectedRow].result)
+        case #selector(NSResponder.cancelOperation(_:)): onCancel?()
+        default: return false
+        }
+        return true
+    }
+
+    private func show(_ next: SearchPageModel) {
+        model = next
         tagBar.update(tags: model.tags, selected: model.selectedTag)
-        empty.isHidden = !model.rows.isEmpty
+        tagBar.isHidden = model.tags.isEmpty
+        empty.isHidden = !model.rows.isEmpty || model.query.trimmingCharacters(in: .whitespaces).isEmpty
         table.reloadData()
+        select(0)
+    }
+
+    private func select(_ row: Int) {
+        guard !model.rows.isEmpty else { return }
+        let row = min(max(row, 0), model.rows.count - 1)
+        table.selectRowIndexes([row], byExtendingSelection: false)
+        table.scrollRowToVisible(row)
     }
 
     @available(*, unavailable)
@@ -303,19 +344,34 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
-        let title = NSTextField(labelWithString: String(format: localizer["search.results_title"], model.query))
+        let title = NSTextField(labelWithString: localizer["search.title"])
         title.font = Theme.Font.heading
+        field.stringValue = model.query
+        field.placeholderString = localizer["quickfind.placeholder"]
+        field.setAccessibilityLabel(localizer["search.title"])
+        field.delegate = self
+        field.focusRingType = .none
+        field.sendsSearchStringImmediately = true
         empty.stringValue = localizer["search.empty"]
         empty.isHidden = !model.rows.isEmpty
         tagBar.update(tags: model.tags, selected: model.selectedTag)
         tagBar.isHidden = model.tags.isEmpty
-        let stack = NSStackView(views: [title, tagBar, empty, scroll])
+        let stack = NSStackView(views: [title, field, tagBar, empty, scroll])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 420)
         preferredContentSize = view.frame.size
+        select(0)
+    }
+
+    func focusInitialResponder() {
+        guard let window = view.window, field.currentEditor() == nil else { return }
+        window.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
@@ -343,7 +399,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
-        stack.setAccessibilityLabel(([r.dateChip, r.result.title, r.result.snippet].compactMap { $0 }).joined(separator: ", "))
+        stack.setAccessibilityLabel(([r.dateChip, r.result.title, r.detail?.text].compactMap { $0 }).joined(separator: ", "))
         return stack
     }
 
@@ -351,6 +407,10 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         guard model.rows.indices.contains(table.clickedRow) else { return }
         onOpen(model.rows[table.clickedRow].result)
     }
+
+    func openForTesting(row: Int) { onOpen(model.rows[row].result) }
+    var fieldForTesting: NSSearchField { field }
+    var selectedRowForTesting: Int { table.selectedRow }
 }
 
 // MARK: - 列表头部

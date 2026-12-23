@@ -192,6 +192,7 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     }
 
     var tableForTesting: NSTableView { table }
+    var fieldForTesting: NSTextField { field }
 }
 
 /// 查找框：⌘Return 不是换行，字段编辑器收不到，在按键等价的阶段截住它。

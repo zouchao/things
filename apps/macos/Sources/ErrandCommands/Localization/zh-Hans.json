@@ -400,6 +400,7 @@
   "row.untitled": "新任务",
   "search.empty": "垃圾箱以外没有结果。",
   "search.in_logbook": "日志",
+  "search.title": "搜索",
   "search.results_title": "搜索：%@",
   "section.area": "领域",
   "section.count": "%d 项",
