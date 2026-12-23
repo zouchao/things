@@ -14,6 +14,37 @@ use crate::domain::{
 };
 use crate::{CoreError, View};
 
+#[cfg(test)]
+mod equivalence;
+#[cfg(test)]
+mod legacy;
+
+/// 旧路径（`legacy`）开着时，入口直接交给它：等价测试用同一个库对照两条路径。
+macro_rules! legacy {
+    ($f:ident($($arg:expr),*)) => {
+        #[cfg(test)]
+        if legacy::on() {
+            return legacy::$f($($arg),*);
+        }
+    };
+}
+
+#[cfg(test)]
+thread_local! {
+    static FULL_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// 测试里数这个线程读了多少完整行（带标签、清单计数的那种）。
+#[cfg(test)]
+fn reset_full_rows() {
+    FULL_ROWS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+fn full_rows() -> usize {
+    FULL_ROWS.with(|c| c.get())
+}
+
 /// 计划视图逐日分组的天数（T06）：之后按月。
 pub(crate) const UPCOMING_DAYS: i64 = 7;
 /// 预测重复期次的窗口：到当前月份之后这么多个月的月末（repeat.rs `window_end`）。
@@ -270,6 +301,8 @@ FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
+    #[cfg(test)]
+    FULL_ROWS.with(|c| c.set(c.get() + 1));
     let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
     let bucket: String = r.get(5)?;
     let start: Option<String> = r.get(6)?;
@@ -354,6 +387,7 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
 
 /// 全部未永久删除的行。视图在 Rust 里按 `membership` 过滤：规则只有一份。
 pub(crate) fn load_all(conn: &Connection, today: Day) -> Result<Vec<Loaded>, CoreError> {
+    legacy!(load_all(conn, today));
     let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
     let rows = stmt.query_map([], read)?;
     Ok(rows
@@ -367,6 +401,7 @@ pub(crate) fn load_ids(
     ids: &[String],
     today: Day,
 ) -> Result<Vec<Loaded>, CoreError> {
+    legacy!(load_ids(conn, ids, today));
     let json = serde_json_array(ids);
     let mut stmt = conn.prepare_cached(&format!(
         "{SELECT} WHERE i.id IN (SELECT value FROM json_each(?1))"
@@ -567,6 +602,7 @@ pub(crate) fn members(
     key: &ViewKey,
     today: Day,
 ) -> Result<Vec<Loaded>, CoreError> {
+    legacy!(members(conn, key, today));
     Ok(load_all(conn, today)?
         .into_iter()
         .filter(|l| l.membership(today).contains(key))
@@ -960,6 +996,7 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
 
 /// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
+    legacy!(sidebar(conn, today));
     let all = load_all(conn, today)?;
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
@@ -1056,6 +1093,7 @@ pub(crate) fn sidebar_areas(conn: &Connection) -> Result<Vec<AreaRow>, CoreError
 /// 只有以后的项目的领域也有标题；没有项目的领域不出现。最后是已关闭的项目（`Logged`，按关闭时间倒序）。
 /// 回收的、重复模板不在里面。行的 `project_open` / `project_completed` 和侧边栏同一个口径（不含已取消）。
 pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    legacy!(all_projects(conn, today));
     let all = load_all(conn, today)?;
     let order = group_order(conn)?;
     let mut projects: Vec<&Loaded> = all
@@ -1228,6 +1266,7 @@ pub(crate) fn all_memberships(
     conn: &Connection,
     day: Day,
 ) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    legacy!(all_memberships(conn, day));
     let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
     let rows = stmt.query_map([], read)?;
     let mut map = HashMap::new();
