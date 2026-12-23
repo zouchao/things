@@ -110,6 +110,12 @@ public protocol RepeatReading: AnyObject {
     func repeatCopies(of id: TaskID) throws -> [TaskRow]
 }
 
+/// 设置里的「移入日志」（§2.3）：立即移入时，勾上的行稍等再离开列表（L4）。真实核心实现它。
+@MainActor
+public protocol LogModeReading: AnyObject {
+    func logMode() throws -> LogMode
+}
+
 /// 卡片里的标签输入框（H3，Things）：加一个已有的标签、新建并加上（一个撤销组）、去掉一个。真实核心实现它。
 @MainActor
 public protocol TagEditing: AnyObject {

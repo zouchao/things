@@ -530,10 +530,11 @@ final class DuePillLabel: NSTextField {
 
 // MARK: - 移动弹窗
 
-/// ⇧⌘M 打开的移动弹窗（ui-design.md §5.15）。内容视图放进 NSPopover 显示；
+/// ⇧⌘M 打开的移动弹窗（ui-design.md §5.15），现在只用作导航弹窗（K1）。内容视图放进 AnchoredPanel 显示；
 /// 输入框持有焦点，↑↓ 和 Return 经 control(_:textView:doCommandBy:) 处理。
 @MainActor
-public final class QuickMoveController: NSViewController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+public final class QuickMoveController: NSViewController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate,
+    AnchoredPanelContent {
     private var model: QuickMoveModel
     public let ids: [TaskID]
     private let onConfirm: ([TaskID], MoveDestination) -> Void
@@ -614,11 +615,11 @@ public final class QuickMoveController: NSViewController, NSTextFieldDelegate, N
 
     public override func viewDidAppear() {
         super.viewDidAppear()
-        focusField()
+        focusInitialResponder()
     }
 
     /// 输入框拿焦点（放在子面板里时 viewDidAppear 不一定来，面板显示后调用）。
-    public func focusField() { view.window?.makeFirstResponder(field) }
+    public func focusInitialResponder() { view.window?.makeFirstResponder(field) }
 
     public var visibleTitles: [String] { model.visible.map(\.title) }
     public var highlightedTitle: String? { model.highlighted?.title }

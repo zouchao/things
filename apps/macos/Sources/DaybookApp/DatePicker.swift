@@ -20,7 +20,7 @@ import DaybookList
 import DaybookStore
 
 @MainActor
-final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineDatePicker {
+final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineDatePicker, AnchoredPanelContent {
     enum Mode { case when, deadline }
     enum Choice: Equatable {
         case when(When)

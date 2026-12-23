@@ -117,3 +117,24 @@
 - Things 删除领域、完成项目时询问框的原文查不到（支持文章里没有，本机也没装 Things）。如果用户手边有 Things，可以截个图，再对一下措辞。
 - 「显示 / 隐藏已记录的项」的开关和它在项目里的位置归 L3。这里只保证核心在已关闭的项目里列出已记录的任务。
 - 项目改名用的是原有的 `todo.save_close`（改标题），没有新加命令。
+
+## 第二轮：合进 L4（`w-l4` 的 `cd32dec`）
+
+协调者要求在 L4 合入前把 `w-l4` 合进来。三个文件有冲突，两边的行为都保留了：
+
+- `MainWindowController.swift`：标题同时收到 L2 的 `closed` 和 L4 的 `repeating`。
+- `OrganizeWindows.swift`（`ListTitleView.update`）：既能原地改名（L2），也显示重复项目的循环箭头（L4）。
+  重复项目的模板不显示可点的圆环：模板本身不会关闭，提前完成仍然用 ⌘K 或菜单。
+- `TaskRowView.swift`：普通项目行仍然由饼下面不画出来的复选框接点击，完成后显示实心勾（L2）。
+  重复项目的行显示 L4 的循环箭头，没有圆环可点。
+
+弹窗：项目和领域的 ··· 本身仍是原生菜单，L4 也是这样。从菜单打开的移动、标签、计划、重复，在合并后都经过 `present()`，
+用的是 L4 的 AnchoredPanel，代码里已经没有 NSPopover。删除领域的确认是 NSAlert，和 L4 的约定一致（确认框用 NSAlert）。
+新加两个测试：`testARepeatingProjectShowsTheArrowAndNoClickableRing`、`testTheProjectAndAreaMenusOpenTheirPopoversInTheAnchoredPanel`。
+
+L4 的 `testProjectAndHeadingMovesHangLeftAlignedUnderTheirButton` 查出了 L2 自己的一个排版问题：标题改成可编辑以后，
+NSTextField 没有固有宽度，标题框撑满整行，··· 被挤到了最右边（第一轮的截图里也是这样）。
+现在用 `TitleField` 按文字计算宽度，输入时跟着变，··· 一直紧跟在标题后面。截图已经重新生成。
+
+合并后重新跑了全部检查：cargo test 449 个通过、0 个失败；clippy `-D warnings` 和 `fmt --check` 都通过；
+`swift-test.sh` 连跑两次全部通过，跳过的 22 个都是截图探针（L4 也加了一个）；C# 冒烟 39 个通过；app-smoke 通过。

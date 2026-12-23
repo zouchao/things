@@ -300,7 +300,7 @@ final class MoveMenuTests: XCTestCase {
         window.orderFront(nil)
         defer { window.close() }
         quick.chooseDestination(from: button)
-        let menu = try XCTUnwrap(quick.destinationMenu?.contentViewController as? MoveMenuController)
+        let menu = try XCTUnwrap(quick.destinationMenu?.controller as? MoveMenuController)
         XCTAssertEqual(menu.currentTitles, ["收件箱"])
         XCTAssertTrue(menu.titles.contains("无项目"), "J3: No Project too, like the Move menu (DatesThingsTests)")
         type("build", in: menu)

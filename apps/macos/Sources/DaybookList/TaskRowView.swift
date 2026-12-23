@@ -140,6 +140,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 项目行（H2、K3，list-someday.jpg、all-projects-mac.jpg）：复选框的位置画进度饼（蓝色，休眠的项目灰色），
     /// 粗体标题后面是描边小框里的未完成数。
     let projectPie = ProgressPie()
+    /// 重复项目（模板）：饼的位置换成蓝色循环箭头（L4，用户定的），标题前不再另画一个。
+    let projectRepeatIcon = NSImageView()
     let countBox = CountBoxLabel()
     /// 清单项（T15）：每项一个圆形复选框和输入框。没有常驻的新建一格：回车在当前项后面新建一项（Things 一样），
     /// 新建的那一项在输入之前只在界面上（pendingChecklist），有了文字才入库。
@@ -270,6 +272,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         icon(eveningIcon, .evening)
         // Things：模板标题前是蓝色的循环箭头。
         icon(repeatIcon, .repeat, Theme.repeatArrow, size: 14)
+        icon(projectRepeatIcon, .repeat, Theme.repeatArrow, size: 16)
+        projectRepeatIcon.isHidden = true
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
         icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
         for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [countBox, notesIcon, checklistIcon, tagPills])] {
@@ -436,7 +440,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         addSubview(checkbox, positioned: .above, relativeTo: card)
         projectPie.translatesAutoresizingMaskIntoConstraints = false
         addSubview(projectPie)
+        addSubview(projectRepeatIcon)
         NSLayoutConstraint.activate([
+            projectRepeatIcon.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
+            projectRepeatIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             projectPie.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
             projectPie.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             projectPie.widthAnchor.constraint(equalToConstant: 15),
@@ -607,8 +614,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 内容区的饼是蓝色；某天里休眠的项目是灰色（list-someday.jpg）。
         let progress = row.projectProgress
         // 项目行的复选框仍在饼的下面接点击（L2，Things：点圆环完成项目），只是不画；完成后饼变成实心勾。
+        // 重复项目的模板画循环箭头（L4），不能从圆环勾掉（模板本身不关闭）。
+        let repeatingProject = progress != nil && row.repeatStyle == .template
         if progress != nil { checkbox.image = nil }
-        projectPie.isHidden = progress == nil
+        checkbox.isHidden = repeatingProject
+        projectPie.isHidden = progress == nil || repeatingProject
+        projectRepeatIcon.isHidden = !repeatingProject
         projectPie.fraction = progress?.fraction ?? 0
         projectPie.isClosed = progress != nil && row.status != .open
         projectPie.color = row.isSomeday ? Theme.pie : Theme.projectContent
@@ -621,7 +632,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         dateChip.stringValue = row.dateChip ?? ""
         starIcon.isHidden = !row.showsTodayStar || row.isEvening
         eveningIcon.isHidden = !row.isEvening
-        repeatIcon.isHidden = row.repeatStyle != .template
+        repeatIcon.isHidden = row.repeatStyle != .template || repeatingProject
         leadingIcons.isHidden = dateChip.isHidden && starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
         let titleAfterIcons = leadingIcons.isHidden ? checkbox.trailingAnchor : leadingIcons.trailingAnchor
         titleLeading?.isActive = false
@@ -682,7 +693,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }] : [])
 
         // 折叠行的元素在展开时让位给卡片
-        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie, projectRepeatIcon] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
         if expanded {
             let text = draft?.title ?? row.title

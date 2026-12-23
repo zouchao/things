@@ -170,7 +170,7 @@ final class DatesThingsTests: XCTestCase {
         window.orderFront(nil)
         defer { window.close() }
         quick.chooseDestination(from: button)
-        let menu = try XCTUnwrap(quick.destinationMenu?.contentViewController as? MoveMenuController)
+        let menu = try XCTUnwrap(quick.destinationMenu?.controller as? MoveMenuController)
         XCTAssertEqual(Array(menu.titles.prefix(2)), ["收件箱", "无项目"], "No Project under the Inbox, like the Move menu")
         menu.clickRow(titled: "无项目")
         XCTAssertEqual(button.title, "无项目")

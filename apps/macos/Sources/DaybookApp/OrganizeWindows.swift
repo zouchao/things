@@ -149,7 +149,8 @@ public struct TagEditorModel: Equatable, Sendable {
 }
 
 @MainActor
-final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+final class TagEditorController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate,
+    AnchoredPanelContent {
     private(set) var model: TagEditorModel
     private let localizer: Localizer
     private let table = NSTableView()
@@ -195,13 +196,16 @@ final class TagEditorController: NSViewController, NSTableViewDataSource, NSTabl
         stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 260, height: 300)
+        preferredContentSize = view.frame.size
         refreshEmpty()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(field)
+        focusInitialResponder()
     }
+
+    func focusInitialResponder() { view.window?.makeFirstResponder(field) }
 
     private func refreshEmpty() {
         emptyLabel.isHidden = !model.visibleRows.isEmpty
@@ -483,6 +487,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 420)
+        preferredContentSize = view.frame.size
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
@@ -529,7 +534,7 @@ final class ListTitleView: NSView {
     /// 内容区的颜色（K3）：领域是绿色立方体，项目是蓝色进度饼。
     let icon = ListIconView(size: ListIcon.titleSize, place: .content)
     let pie = ProgressPie()
-    let label = NSTextField(labelWithString: "")
+    let label = TitleField(labelWithString: "")
     /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
     let more = NSButton()
     var onMore: ((NSView) -> Void)?
@@ -558,6 +563,7 @@ final class ListTitleView: NSView {
         label.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.required, for: .horizontal)
         repeatIcon.image = ThingsSymbol.repeat.image(size: ListIcon.titleSize - 2)
         repeatIcon.contentTintColor = Theme.repeatArrow
         repeatIcon.isHidden = true
@@ -617,19 +623,22 @@ final class ListTitleView: NSView {
 
     /// progress 只对项目有意义（饼图的份额）；`closed`：项目已完成（L2，蓝色实心勾）。
     /// `tags`：领域、项目自己的标签名（K4），别的视图为空。
-    func update(view: ViewID, title: String, progress: Double?, closed: Bool = false, tags: [String] = []) {
+    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样；圆环不能点（L2）。
+    func update(view: ViewID, title: String, progress: Double?, closed: Bool = false, tags: [String] = [],
+                repeating: Bool = false) {
         // 正在改名时不覆盖输入框里的字。
         if label.currentEditor() == nil { label.stringValue = title }
+        label.invalidateIntrinsicContentSize()
         savedTitle = title
         tagLabel.stringValue = tags.joined(separator: "  ")
         tagLabel.isHidden = tags.isEmpty
         icon.icon = ListIcon(view)
         let isProject = if case .project = view { true } else { false }
         icon.isHidden = icon.icon == nil || isProject
-        pie.isHidden = !isProject
+        pie.isHidden = !isProject || repeating
         pie.fraction = progress ?? 0
         pie.isClosed = isProject && closed
-        pieButton.isHidden = !isProject
+        pieButton.isHidden = !isProject || repeating
         pieButton.setAccessibilityLabel(L10n[closed ? "title.reopen_project" : "title.complete_project"])
         pieButton.setAccessibilityValue(closed ? 1 : 0)
         let isArea = if case .area = view { true } else { false }
@@ -638,7 +647,7 @@ final class ListTitleView: NSView {
         // 领域也有 ···（K4）：只有标签、重命名、删除，没有完成（领域是长期的）。
         more.isHidden = !isProject && !isArea
         more.setAccessibilityLabel(L10n[isArea ? "area.menu" : "project.menu"])
-        repeatIcon.isHidden = view != .repeating
+        repeatIcon.isHidden = view != .repeating && !(isProject && repeating)
         let hasIcon = icon.icon != nil || view == .repeating
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
@@ -664,6 +673,21 @@ final class ListTitleView: NSView {
         guard !title.isEmpty, title != savedTitle else { return }
         savedTitle = title
         onRename?(title)
+    }
+}
+
+/// 可以原地改名的标题（L2）：可编辑的 NSTextField 没有固有宽度，会撑满，··· 就跑到最右边；这里按文字算宽度，
+/// 输入时跟着变，··· 一直紧跟在标题后面。
+final class TitleField: NSTextField {
+    override var intrinsicContentSize: NSSize {
+        let text = currentEditor()?.string ?? stringValue
+        let width = (text as NSString).size(withAttributes: [.font: font ?? Theme.Font.title]).width
+        return NSSize(width: ceil(width) + 6, height: super.intrinsicContentSize.height)
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        invalidateIntrinsicContentSize()
     }
 }
 

@@ -222,4 +222,37 @@ final class AreasProjectsThingsTests: XCTestCase {
         try store.undo()
         XCTAssertEqual(try store.query(.project(p)).rows.count, 1, "one undo step")
     }
+
+    // MARK: 合进 L4 以后
+
+    /// 重复项目的模板：标题和行上是 L4 的循环箭头，没有能点的圆环（模板本身不关闭，提前完成走 ⌘K / 菜单）。
+    func testARepeatingProjectShowsTheArrowAndNoClickableRing() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("月度回顾")
+        try store.setRepeat(p, RepeatSetting(mode: .schedule, rule: "FREQ=MONTHLY;BYMONTHDAY=1"))
+        let main = window(store)
+        main.show(.project(p))
+        XCTAssertFalse(main.titleView.repeatIcon.isHidden)
+        XCTAssertTrue(main.titleView.pie.isHidden)
+        XCTAssertTrue(main.titleView.pieButton.isHidden, "no ring to tick on a repeating template")
+        main.show(.allProjects)
+        if let cell = main.list.cellView(p) {
+            XCTAssertFalse(cell.projectRepeatIcon.isHidden)
+            XCTAssertTrue(cell.checkbox.isHidden)
+        }
+    }
+
+    /// 项目、领域 ··· 菜单里打开的弹窗（移动、标签）都是 L4 的无箭头面板。
+    func testTheProjectAndAreaMenusOpenTheirPopoversInTheAnchoredPanel() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.createArea("工作")
+        let p = try store.createProject("周报", area: a)
+        let main = window(store)
+        main.show(.project(p))
+        try fire(main.projectMenu(from: main.titleView.more), "移动…")
+        XCTAssertNotNil(main.panelForTesting, "Move opens in the AnchoredPanel")
+        main.show(.area(a))
+        try fire(main.areaMenu(from: main.titleView.more), "标签…")
+        XCTAssertNotNil(main.panelForTesting, "Tags opens in the AnchoredPanel")
+    }
 }

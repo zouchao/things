@@ -1,4 +1,4 @@
-// E2：弹窗像 Things 3 一样挂在发起它的地方（J3：收起的行上的 Jump Start、截止日是没有箭头的 DatePanel，锚点不变）。用户在选中的行上按 ⌘S，Jump Start 却出现在屏幕底部、离那一行很远：
+// E2：弹窗像 Things 3 一样挂在发起它的地方（J3：收起的行上的 Jump Start、截止日是没有箭头的面板，锚点不变；L4 起所有弹窗都是 AnchoredPanel）。用户在选中的行上按 ⌘S，Jump Start 却出现在屏幕底部、离那一行很远：
 // 以前每个弹窗都挂在列表顶部正中（再被 AppKit 翻到下面）。
 // - 卡片右下角的图标：挂在那个按钮下面；
 // - 键盘或菜单、有选中项：挂在第一个选中的行下面（打开的卡片挂在它的日期行 / 底部图标上），先把它滚进可见区域；
@@ -76,7 +76,6 @@ final class PopoverAnchorTests: XCTestCase {
         XCTAssertTrue(anchor.view === table, "anchored in the table, not the scroll view")
         assertRect(anchor.rect, table.rect(ofRow: try row(of: ids[1], in: main)), "the selected row")
         XCTAssertTrue(table.isFlipped)
-        XCTAssertEqual(anchor.edge, .maxY, "below the row: .maxY is the bottom edge of a flipped table")
     }
 
     func testWithSeveralSelectedRowsItHangsBelowTheFirst() throws {
@@ -97,7 +96,6 @@ final class PopoverAnchorTests: XCTestCase {
             let anchor = try XCTUnwrap(main.lastPopoverAnchorForTesting, command)
             XCTAssertTrue(anchor.view === table, command)
             assertRect(anchor.rect, rowRect, command)
-            XCTAssertEqual(anchor.edge, .maxY, command)
         }
     }
 
