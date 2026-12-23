@@ -45,6 +45,8 @@ public struct SidebarModel {
         public var dueCount: Int? = nil
         /// 项目的截止日（L3，sidebar-deadlines-mac.png），右边的「今天」「还剩 4 天」「5/16」；没有截止日为 nil。
         public var deadline: RowFormat.Deadline? = nil
+        /// 项目已完成、还没入日志（L2）：灰色的勾代替进度饼。
+        public var isClosed = false
     }
 
     /// 表格里的一行：一项，或组与组之间的空行（H2，Things 的分组间距）。
@@ -145,6 +147,7 @@ public struct SidebarModel {
                             progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
                             icon: .project)
             item.deadline = p.deadline.map { RowFormat.sidebarDeadline($0, today: today) }
+            item.isClosed = p.isClosed
             return item
         }
         var groups: [[Item]] = [

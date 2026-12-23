@@ -314,7 +314,7 @@ pub struct DeletePreview {
     pub headings: usize,
 }
 
-/// 侧边栏：系统视图的未完成任务数、领域、可见项目（休眠和已关闭的不在其中）。
+/// 侧边栏：系统视图的未完成任务数、领域、可见项目（休眠和已入日志的不在其中）。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Sidebar {
     pub counts: Vec<(View, usize)>,
@@ -347,6 +347,8 @@ pub struct ProjectRow {
     pub deadline: Option<String>,
     /// 放在某天（L3）：项目图标画虚线圈（someday-dashed-mac-dark.png）。
     pub someday: bool,
+    /// 已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾，入日志前一直在）。
+    pub closed: bool,
 }
 
 /// 一个清单子项（T15）。

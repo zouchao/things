@@ -486,29 +486,39 @@ fn later_last(rows: &mut [Loaded], today: Day) {
     rows.sort_by_key(rank);
 }
 
-/// 项目页最后的已归档任务（L3，Things 的「Show logged items」）：按关闭时间倒序。
-/// 不是项目的成员（侧边栏、通知不变），只给列表页用。
+/// 项目里入了日志的任务（L2、L3），最近关闭的在前；回收的、模板子树不算。只有一处规则，两种显示：
+/// - 已关闭的项目（L2，project-completed-mac-dark.png）：`query` 把它们列在项目里，打勾显示；
+/// - 未关闭的项目（L3，Things 的「Show logged items」）：列表页最后的 `Logged` 组，界面折在开关后面。
+///
+/// 都不是项目的成员（侧边栏、通知不变）。
 pub(crate) fn logged_in_project(
     conn: &Connection,
     project: &str,
     today: Day,
-) -> Result<Vec<ItemRow>, CoreError> {
-    let mut rows: Vec<Loaded> = load_all(conn, today)?
-        .into_iter()
-        .filter(|l| {
-            l.row.project_id.as_deref() == Some(project)
-                && l.row.logged
-                && !l.row.trashed
-                && !l.project
-                && !l.template
-        })
-        .collect();
+) -> Result<Vec<Loaded>, CoreError> {
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE project_id = ?1 AND logged_at IS NOT NULL
+               AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0",
+        )?
+        .query_map([project], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut rows = load_ids(conn, &ids, today)?;
     rows.sort_by(|a, b| {
         b.closed_at
             .cmp(&a.closed_at)
             .then_with(|| b.row.id.cmp(&a.row.id))
     });
-    Ok(rows.into_iter().map(|l| l.row).collect())
+    Ok(rows)
+}
+
+/// 项目是否已关闭（完成或取消）。
+pub(crate) fn project_closed(conn: &Connection, project: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT status != 'open' FROM items WHERE id = ?1",
+        [project],
+        |r| r.get(0),
+    )?)
 }
 
 /// 今天视图的顺序：独立的 `today_order`，没有的排在后面按容器顺序（T08）。
@@ -601,6 +611,9 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             plain(into_rows(rows))
         }
         ViewKey::List(ListKey::Project(project)) => {
+            if project_closed(conn, project)? {
+                rows.extend(logged_in_project(conn, project, today)?);
+            }
             sort_rows(&mut rows);
             later_last(&mut rows, today);
             let mut sections = vec![Section {
@@ -938,8 +951,9 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     let mut projects: Vec<(bool, usize, f64, ProjectRow)> = Vec::new();
     for p in all.iter().filter(|l| l.project) {
         let r = &p.row;
-        // 关闭、回收的项目不在（§2.1、§2.2）；休眠项目隐藏于侧栏，放进 later_projects。
-        if r.status != ItemStatus::Open || r.trashed || p.template {
+        // 入了日志、回收的项目不在（§2.1、§2.2）；已关闭还没入日志的留着（L2）。
+        // 休眠项目隐藏于侧栏，放进 later_projects（L3）。
+        if r.logged || r.trashed || p.template {
             continue;
         }
         let children = all.iter().filter(|c| {
@@ -969,6 +983,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
                 completed,
                 deadline: r.deadline.clone(),
                 someday: r.when == When::Someday,
+                closed: r.status != ItemStatus::Open,
             },
         ));
     }

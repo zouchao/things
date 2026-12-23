@@ -12,7 +12,7 @@ final class DemoWindowController: NSWindowController, NSWindowDelegate {
     let store: CoreTaskStore
     let sidebar: SidebarController
     let list: TaskListController
-    private var popover: NSPopover?
+    private let panel = AnchoredPanel()
 
     init() {
         store = Self.sampleStore()
@@ -47,18 +47,18 @@ final class DemoWindowController: NSWindowController, NSWindowDelegate {
 
     private func showMove(_ ids: [TaskID]) {
         guard let snapshot = try? store.sidebar() else { return }
-        popover?.close()
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = QuickMoveController(snapshot: snapshot, ids: ids, onConfirm: { [weak self] ids, destination in
-            self?.popover?.close()
+        guard let window else { return }
+        let move = QuickMoveController(snapshot: snapshot, ids: ids, onConfirm: { [weak self] ids, destination in
+            self?.panel.hide()
             self?.list.move(ids, to: destination)
-        }, onCancel: { [weak self] in self?.popover?.close() })
-        popover.contentSize = NSSize(width: 260, height: 300)
-        let anchor = list.view
-        popover.show(relativeTo: NSRect(x: anchor.bounds.midX - 1, y: anchor.bounds.maxY - 40, width: 2, height: 2),
-                     of: anchor, preferredEdge: .maxY)
-        self.popover = popover
+        }, onCancel: { [weak self] in self?.panel.hide() })
+        move.preferredContentSize = NSSize(width: 260, height: 300)
+        // 和应用里一样没有箭头的面板（L4），挂在列表顶部正中。
+        panel.show(move, in: window, placement: .centered, style: .standard) { [weak self] in
+            guard let anchor = self?.list.view, let window = anchor.window else { return nil }
+            let top = NSRect(x: anchor.bounds.midX - 1, y: anchor.bounds.maxY - 40, width: 2, height: 2)
+            return window.convertToScreen(anchor.convert(top, to: nil))
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -131,7 +131,7 @@ final class AllProjectsTests: XCTestCase {
         let c = controller(w.store)
         let rome = try cell(c, w.rome)
         XCTAssertTrue(visible(rome.projectPie))
-        XCTAssertFalse(visible(rome.checkbox))
+        XCTAssertNil(rome.checkbox.image, "no checkbox is drawn; the pie takes clicks through it (L2)")
         XCTAssertEqual(rome.projectPie.fraction, 2.0 / 3, accuracy: 0.001)
         XCTAssertEqual(rome.projectPie.color, Theme.projectContent, "content area pies are blue")
         let font = try XCTUnwrap(rome.titleLabel.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)

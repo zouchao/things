@@ -288,7 +288,8 @@ final class JumpStartPickerTests: XCTestCase {
 }
 
 /// 截图给 docs/things-reference 对照 Things：`DAYBOOK_SCREENSHOT_DIR=… swift test --filter JumpStartScreenshot`。
-/// 平时跳过。用真实的 DatePickerController 放进真实的 NSPopover（窗口放在屏幕外），按浅色 / 深色各截一张弹窗的内容（带弹窗材质的背景）。
+/// 平时跳过。用真实的 DatePickerController 放进应用用的 AnchoredPanel（L4：没有箭头的面板，窗口放在屏幕外），
+/// 按浅色 / 深色各截一张面板的内容。
 @MainActor
 final class JumpStartScreenshot: XCTestCase {
     func testCaptureLightAndDark() throws {
@@ -303,37 +304,16 @@ final class JumpStartScreenshot: XCTestCase {
             let picker = DatePickerController(localizer: Localizer(languages: ["zh-Hans"]), mode: .when, today: today,
                                               hasDate: true) { _ in }
             _ = picker.view
-            let popover = NSPopover()
-            popover.contentViewController = picker
-            popover.contentSize = picker.preferredContentSize
-            popover.animates = false
-            let anchor = try XCTUnwrap(host.contentView)
-            popover.show(relativeTo: NSRect(x: 200, y: 590, width: 2, height: 2), of: anchor, preferredEdge: .minY)
+            let panel = AnchoredPanel()
+            panel.show(picker, in: host, placement: .centered) { NSRect(x: host.frame.midX, y: host.frame.maxY - 40, width: 2, height: 2) }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-            // 弹窗的材质画在内容视图的父视图（弹窗外框）上；截外框，裁到内容那一块（去掉箭头和外发光）。
-            let content = try XCTUnwrap(picker.view.window?.contentView)
-            let frame = content.superview ?? content
+            let frame = try XCTUnwrap(panel.contentView)
             frame.layoutSubtreeIfNeeded()
-            let full = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
-            frame.cacheDisplay(in: frame.bounds, to: full)
-            let box = content.convert(content.bounds, to: frame)
-            let scale = CGFloat(full.pixelsWide) / frame.bounds.width
-            let flipped = frame.isFlipped ? box.minY : frame.bounds.height - box.maxY
-            let crop = CGRect(x: box.minX * scale, y: flipped * scale, width: box.width * scale, height: box.height * scale)
-            let cropped = try XCTUnwrap(full.cgImage?.cropping(to: crop))
-            // 四角按弹窗的圆角剪掉，外面透明。
-            let ctx = try XCTUnwrap(CGContext(data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8,
-                                              bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            let bounds = CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height)
-            ctx.addPath(CGPath(roundedRect: bounds.insetBy(dx: 2 * scale, dy: 2 * scale), cornerWidth: 10 * scale,
-                               cornerHeight: 10 * scale, transform: nil))
-            ctx.clip()
-            ctx.draw(cropped, in: bounds)
-            let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(ctx.makeImage()))
+            let rep = try XCTUnwrap(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+            frame.cacheDisplay(in: frame.bounds, to: rep)
             let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("daybook-when-\(name).png"))
-            popover.close()
+            panel.hide()
             host.close()
         }
     }

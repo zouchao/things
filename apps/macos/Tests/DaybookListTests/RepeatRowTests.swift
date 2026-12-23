@@ -136,3 +136,66 @@ final class RepeatRowTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(try cell(up, copy).checklistRows.first?.box).isEnabled)
     }
 }
+
+/// L4：重复项目（模板）用蓝色循环箭头代替进度饼（用户定的：侧边栏、列表、项目标题、移动菜单、所有项目，凡是它出现的地方）。
+/// 模板项目只出现在它所在的领域、「重复」列表和它自己的标题上（Things 也不把模板放进侧边栏，副本才进）。
+@MainActor
+final class RepeatingProjectIconTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        L10n.current = Localizer(languages: ["zh-Hans"])
+    }
+
+    private let d = LocalDay(year: 2026, month: 12, day: 21)
+
+    private func cell(_ c: TaskListController, _ id: TaskID) throws -> TaskCellView {
+        let row = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == id }, "row \(id)")
+        let cell = try XCTUnwrap(c.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
+        cell.frame.size = NSSize(width: c.view.frame.width, height: c.tableForTesting.rect(ofRow: row).height)
+        cell.layoutSubtreeIfNeeded()
+        return cell
+    }
+
+    private func controller(_ store: CoreTaskStore, _ view: ViewID) -> TaskListController {
+        let c = TaskListController(store: store, view: view)
+        c.view.frame = NSRect(x: 0, y: 0, width: 600, height: 700)
+        c.tableForTesting.layoutSubtreeIfNeeded()
+        return c
+    }
+
+    private func visible(_ view: NSView) -> Bool { !view.isHiddenOrHasHiddenAncestor && view.alphaValue > 0 }
+
+    func testATemplateProjectRowShowsTheRepeatArrowInPlaceOfThePie() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let area = try store.createArea("家庭")
+        let plain = try store.createProject("装修", area: area)
+        let monthly = try store.createProject("月度复盘", area: area)
+        _ = try store.create(title: "整理数据", notes: "", in: .project(monthly), after: nil)
+        try store.setRepeat(monthly, RepeatSetting(mode: .schedule, rule: "FREQ=MONTHLY;BYMONTHDAY=1"))
+
+        for view in [ViewID.area(area), .repeating] {
+            let c = controller(store, view)
+            let row = try cell(c, monthly)
+            XCTAssertFalse(visible(row.projectPie), "\(view): no pie for a repeating project")
+            XCTAssertTrue(visible(row.projectRepeatIcon), "\(view): the blue circle arrow instead")
+            XCTAssertEqual(row.projectRepeatIcon.contentTintColor, Theme.repeatArrow)
+            XCTAssertEqual(row.projectRepeatIcon.frame.midX, row.checkbox.frame.midX, accuracy: 0.5, "\(view): where the pie would be")
+            XCTAssertFalse(visible(row.repeatIcon), "\(view): not a second arrow in front of the title")
+            XCTAssertFalse(visible(row.checkbox))
+        }
+        let c = controller(store, .area(area))
+        let normal = try cell(c, plain)
+        XCTAssertTrue(visible(normal.projectPie), "an ordinary project keeps its pie")
+        XCTAssertFalse(visible(normal.projectRepeatIcon))
+    }
+
+    func testARepeatingToDoTemplateKeepsItsCheckboxAndTheArrowBeforeTheTitle() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try store.create(title: "倒垃圾", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=TH"))
+        let row = try cell(controller(store, .repeating), t)
+        XCTAssertTrue(visible(row.checkbox))
+        XCTAssertTrue(visible(row.repeatIcon))
+        XCTAssertFalse(visible(row.projectRepeatIcon))
+    }
+}

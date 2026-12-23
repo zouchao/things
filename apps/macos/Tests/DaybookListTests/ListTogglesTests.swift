@@ -81,6 +81,24 @@ final class ListTogglesTests: XCTestCase {
         XCTAssertEqual(outline(c), ["还没做", "~显示已归档的项"])
     }
 
+    /// 一套规则两种显示（L2 + L3）：打开的项目折在「显示已归档的项」后面；已完成的项目（project-completed-mac-dark.png）
+    /// 直接列出打勾的任务，没有这一行。
+    func testAClosedProjectListsItsLoggedToDosTickedWithoutTheToggle() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        try store.setLogMode(.immediate)
+        let p = try store.createProject("Go 夜读")
+        let a = try store.create(title: "检查 b 站", notes: "", in: .project(p), after: nil)
+        let b = try store.create(title: "确定分享时间", notes: "", in: .project(p), after: a)
+        try store.setStatus([a], .completed)
+        try store.setStatus([b], .completed)
+        try store.setStatus([p], .completed)
+        try store.archiveCompleted()
+        let c = controller(store, .project(p))
+        XCTAssertFalse(outline(c).contains { $0.hasPrefix("~") }, "\(outline(c))")
+        XCTAssertEqual(Set(c.modelForTesting.taskRows.map(\.title)), ["检查 b 站", "确定分享时间"])
+        XCTAssertTrue(c.modelForTesting.taskRows.allSatisfy { $0.status == .completed })
+    }
+
     func testLaterItemsAreBelowTheActiveOnesWithTheShiftCommandEToggleBetween() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("p")

@@ -98,6 +98,24 @@ final class SomedayDashedPieTests: XCTestCase {
         XCTAssertEqual(model.rows.first?.target, .project(swim))
     }
 
+    /// 图标的优先级（L2、L3、L4）：完成的勾 > 重复的循环箭头 > 某天的虚线饼 > 饼。
+    func testIconPriorityIsCompletedThenRepeatThenSomedayThenPie() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let swim = try store.createProject("游泳")
+        try store.setWhen([swim], .someday)
+        try store.setStatus([swim], .completed)
+        let main = window(store)
+        main.show(.project(swim))
+        XCTAssertTrue(main.titleView.pie.isClosed, "the completed check wins over the dashed ring")
+        XCTAssertFalse(main.titleView.pie.isHidden)
+        let r = try store.createProject("每周回顾")
+        try store.setWhen([r], .someday)
+        try store.setRepeat(r, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        main.show(.project(r))
+        XCTAssertTrue(main.titleView.pie.isHidden, "a repeating project shows the blue circle arrow, not a pie")
+        XCTAssertFalse(main.titleView.repeatIcon.isHidden)
+    }
+
     func testADashedPieDrawsAGappedRingAndKeepsItsProgress() {
         let pie = ProgressPie()
         pie.isDashed = true

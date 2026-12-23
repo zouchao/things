@@ -1,0 +1,64 @@
+{
+  "name": "areas_projects",
+  "description": "L2：领域改名（`area.rename`，去掉首尾空白，空名 invalid_argument）；删除领域（`area.delete`）：它的项目（子项随项目）和直接的任务进垃圾箱，领域不再出现，列表查询 not_found，撤销全部回来。已完成未入日志的项目留在侧边栏；入日志后项目页仍列出它已关闭的任务。复制项目（`project.duplicate`，模板）：带分组、未关闭的任务、备注、标签，留在某天；⌘D（`todo.duplicate`）复制任务放在原任务下面，带备注和标签。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "area.create", "title": "工作" }, "save_created_as": "a" },
+    { "do": { "command": "area.rename", "id": "$a", "title": "  教英语 " }, "expect_change": { "views": [], "lists": ["area:$a"] } },
+    { "do": { "command": "area.rename", "id": "$a", "title": "  " }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+    { "do": { "command": "project.create", "title": "新同事入职", "notes": "照着做", "area": "$a" }, "save_created_as": "p" },
+    { "do": { "command": "todo.create", "title": "订教室", "target": "area:$a" }, "save_created_as": "loose" },
+    { "do": { "command": "when.today", "ids": ["$loose"] } },
+    { "item": "$loose", "expect_item": { "container_title": "教英语" } },
+    { "do": { "command": "heading.create", "project": "$p", "title": "第一天" }, "save_created_as": "h" },
+    { "do": { "command": "todo.create", "title": "开账号", "target": "project:$p" }, "save_created_as": "t" },
+    { "do": { "command": "todo.create", "title": "介绍团队", "target": "heading:$h" } },
+    { "do": { "command": "tag.create", "title": "Template" }, "save_created_as": "tpl" },
+    { "do": { "command": "tags.edit", "ids": ["$p", "$t"], "add": ["$tpl"], "remove": [] } },
+    { "do": { "command": "when.someday", "ids": ["$p"] } },
+
+    { "do": { "command": "project.duplicate", "id": "$p" }, "save_created_as": "copy" },
+    { "item": "$copy", "expect_item": { "kind": "project", "title": "新同事入职", "notes": "照着做", "area_id": "$a", "start_bucket": "someday", "tag_ids": ["$tpl"], "status": "open" } },
+    {
+      "view": "project:$copy",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "title": "开账号", "tag_ids": ["$tpl"] }] },
+        { "kind": "heading", "rows": [{ "title": "介绍团队" }] }
+      ]
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "project.duplicate", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    { "do": { "command": "project.duplicate", "id": "$copy" }, "expect_error": { "code": "not_found", "retryable": false } },
+
+    { "do": { "command": "todo.duplicate", "ids": ["$t"] }, "save_created_as": "t2" },
+    { "item": "$t2", "expect_item": { "title": "开账号", "project_id": "$p", "tag_ids": ["$tpl"] } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "title": "开账号", "id": "$t" }, { "title": "开账号", "id": "$t2" }] },
+        { "kind": "heading", "rows": [{ "title": "介绍团队" }] }
+      ]
+    },
+    { "do": { "command": "project.duplicate", "id": "$t" }, "expect_error": { "code": "invalid_argument", "retryable": false } },
+
+    { "do": { "command": "area.delete", "id": "$a" }, "expect_change": { "views": ["today", "anytime", "someday", "trash"], "lists": ["area:$a", "project:$p", "heading:$h"] } },
+    { "view": "trash", "expect_sections": [{ "kind": "plain", "rows": [{ "title": "订教室" }, { "title": "新同事入职" }] }] },
+    { "do": { "command": "area.rename", "id": "$a", "title": "x" }, "expect_error": { "code": "not_found", "retryable": false } },
+    { "do": { "command": "area.delete", "id": "$a" }, "expect_error": { "code": "not_found", "retryable": false } },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "area.delete", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    { "view": "trash", "expect_sections": [{ "kind": "plain", "rows": [] }] },
+    { "item": "$loose", "expect_item": { "trashed": false, "in_today": true } },
+
+    { "set_log_mode": "immediate" },
+    { "do": { "command": "todo.complete", "ids": ["$p"], "remaining": "complete_all" } },
+    { "item": "$p", "expect_item": { "status": "completed", "logged": true } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "title": "开账号", "status": "completed", "logged": true }, { "title": "开账号", "status": "completed", "logged": true }] },
+        { "kind": "heading", "rows": [{ "title": "介绍团队", "status": "completed" }] }
+      ]
+    }
+  ]
+}

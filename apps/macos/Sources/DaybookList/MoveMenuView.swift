@@ -7,7 +7,7 @@ import AppKit
 import DaybookStore
 
 @MainActor
-public final class MoveMenuController: NSViewController, NSTextFieldDelegate {
+public final class MoveMenuController: NSViewController, NSTextFieldDelegate, AnchoredPanelContent {
     private var model: MoveMenuModel
     private let onPick: (MoveTarget) -> Void
     private let onCancel: () -> Void
@@ -80,8 +80,10 @@ public final class MoveMenuController: NSViewController, NSTextFieldDelegate {
 
     public override func viewDidAppear() {
         super.viewDidAppear()
-        view.window?.makeFirstResponder(field)
+        focusInitialResponder()
     }
+
+    public func focusInitialResponder() { view.window?.makeFirstResponder(field) }
 
     /// 内容高度：搜索框 + 行；行太多时滚动。
     public var fittingHeight: CGFloat { Self.fieldHeight + 1 + min(list.contentHeight, Self.maxListHeight) }

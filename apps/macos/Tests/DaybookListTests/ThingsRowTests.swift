@@ -59,7 +59,7 @@ final class ThingsRowTests: XCTestCase {
         let c = controller(store, .someday)
         let row = try cell(c, p)
         XCTAssertTrue(visible(row.projectPie), "the project row shows a pie instead of a checkbox")
-        XCTAssertFalse(visible(row.checkbox))
+        XCTAssertNil(row.checkbox.image, "no checkbox is drawn; the pie takes clicks through it (L2)")
         XCTAssertEqual(row.projectPie.fraction, 1.0 / 3, accuracy: 0.001)
         // K3：未完成数在标题后面的描边小框里；某天里休眠的项目饼是灰色（list-someday.jpg）。
         XCTAssertTrue(visible(row.countBox))

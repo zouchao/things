@@ -119,7 +119,7 @@ final class SidebarControllerTests: XCTestCase {
         XCTAssertEqual(sidebar.items.first { $0.view == .area(b) }?.isCollapsed, false)
     }
 
-    /// K4：领域行的右键菜单有「标签…」（Things 一样给领域打标签）。
+    /// K4：领域行的右键菜单有「标签…」（Things 一样给领域打标签）；L2 加了重命名、删除领域…。
     func testAnAreaRowHasATagsContextMenu() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let a = try store.createArea("家")
@@ -129,7 +129,7 @@ final class SidebarControllerTests: XCTestCase {
         _ = sidebar.view
         let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(a)) })
         let menu = try XCTUnwrap(sidebar.contextMenu(forRow: row))
-        XCTAssertEqual(menu.items.map(\.title), ["标签…"])
+        XCTAssertEqual(menu.items.map(\.title), ["标签…", "重命名", "删除领域…"])
         let item = try XCTUnwrap(menu.items.first)
         _ = item.target?.perform(item.action, with: item)
         XCTAssertEqual(asked, [a])

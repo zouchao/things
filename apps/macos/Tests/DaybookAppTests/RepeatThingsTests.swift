@@ -361,4 +361,23 @@ final class RepeatThingsTests: XCTestCase {
         XCTAssertFalse(main.titleView.label.stringValue.isEmpty)
         XCTAssertFalse(enabled(main, "todo.create"), "the Repeating list only lists templates")
     }
+
+    // MARK: 重复项目的图标（L4）
+
+    /// 重复项目自己的标题：蓝色循环箭头代替进度饼（用户定的）；停止重复后回到饼图。
+    func testARepeatingProjectsHeaderShowsTheRepeatArrowInsteadOfThePie() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let main = window(store)
+        let p = try store.createProject("月度复盘")
+        try store.setRepeat(p, RepeatSetting(mode: .schedule, rule: "FREQ=MONTHLY;BYMONTHDAY=1"))
+        main.show(.project(p))
+        let title = main.titleView
+        XCTAssertTrue(title.pie.isHidden, "no pie for a repeating project")
+        XCTAssertFalse(title.repeatIcon.isHidden, "the blue circle arrow instead")
+        XCTAssertEqual(title.repeatIcon.contentTintColor, Theme.repeatArrow)
+        try store.stopRepeat([p])
+        main.refreshHeader()
+        XCTAssertFalse(title.pie.isHidden, "a plain project again: back to the pie")
+        XCTAssertTrue(title.repeatIcon.isHidden)
+    }
 }

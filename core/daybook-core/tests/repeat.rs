@@ -1235,3 +1235,66 @@ fn the_next_occurrence_skips_consumed_keys_and_trashed_or_stopped_templates_leav
         .collect();
     assert_eq!(ids, vec![a]);
 }
+
+/// L4 对照 Things（文章 2803564「Add reminders」）：模板上设的提醒，每份副本出现那天都带着同一个时刻；
+/// 改规则里的提醒只影响以后的副本，已生成的不变。
+#[test]
+fn copies_take_the_reminder_from_the_template_and_edits_apply_to_later_copies() {
+    let (core, clock) = at("2026-12-18");
+    let id = anytime(&core, "吃药");
+    set_repeat(
+        &core,
+        &id,
+        RepeatSpec {
+            reminder_time: Some("08:30".into()),
+            ..schedule("FREQ=WEEKLY;BYDAY=MO")
+        },
+    );
+    let first = wake(&core, &clock, "2026-12-21");
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        row(&core, &first[0]).reminder_time.as_deref(),
+        Some("08:30")
+    );
+    run(
+        &core,
+        Command::EditRepeat {
+            id: id.clone(),
+            spec: RepeatSpec {
+                reminder_time: Some("07:00".into()),
+                ..schedule("FREQ=WEEKLY;BYDAY=MO")
+            },
+        },
+    );
+    let next = wake(&core, &clock, "2026-12-28");
+    assert_eq!(next.len(), 1);
+    assert_eq!(row(&core, &next[0]).reminder_time.as_deref(), Some("07:00"));
+    assert_eq!(
+        row(&core, &first[0]).reminder_time.as_deref(),
+        Some("08:30"),
+        "the copy already made keeps its own reminder"
+    );
+}
+
+/// L4 对照 Things（文章 2803564 Q&A）：副本已经有模板管着，不能再设重复。核心拒绝，不只是菜单置灰。
+#[test]
+fn a_copy_cannot_be_made_to_repeat() {
+    let (core, _clock) = at("2026-12-21");
+    let id = anytime(&core, "例会");
+    set_repeat(&core, &id, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    let copy = copies(&core, &id).remove(0);
+    assert_eq!(
+        err(
+            &core,
+            Command::SetRepeat {
+                id: copy.id.clone(),
+                spec: schedule("FREQ=DAILY"),
+            }
+        ),
+        ErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        row(&core, &copy.id).repeat.as_ref().unwrap().kind,
+        RepeatKind::Copy
+    );
+}

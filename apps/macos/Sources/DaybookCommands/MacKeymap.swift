@@ -172,6 +172,9 @@ public struct MacKeymap: Sendable {
         "tag.set_shortcut": "the Tags window (⌃⌘T); no key in §7",
         "tag.delete": "the Tags window (⌃⌘T); no key in §7",
         "search.continue": "the last row of Quick Find (ui-design.md §5.13); no key in §7",
+        "area.rename": "the area title (edit in place), its ··· menu and the sidebar context menu (L2, Things); no key",
+        "area.delete": "the area's ··· menu and the sidebar context menu, after confirming (L2, Things); no key",
+        "project.duplicate": "the project's ··· menu (L2, Things: More → Duplicate Project); ⌘D on a selected project row",
     ]
 
     private static func c(_ s: String, _ m: Modifiers = []) -> KeyChord { KeyChord(.character(s), m) }

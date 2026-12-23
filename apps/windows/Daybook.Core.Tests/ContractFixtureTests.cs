@@ -309,6 +309,10 @@ public class ContractFixtureTests
                 case "when.someday": command = new FfiCommand.SetWhen(Ids(), "someday", null); break;
                 case "area.create": command = new FfiCommand.CreateArea(Text("title")); break;
                 case "heading.move": command = new FfiCommand.MoveHeading(Text("id"), Text("project")); break;
+                case "area.rename": command = new FfiCommand.RenameArea(Text("id"), Text("title")); break;
+                case "area.delete": command = new FfiCommand.DeleteArea(Text("id")); break;
+                case "project.duplicate": command = new FfiCommand.DuplicateProject(Text("id")); break;
+                case "todo.duplicate": command = new FfiCommand.Duplicate(Ids()); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;
                 case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;

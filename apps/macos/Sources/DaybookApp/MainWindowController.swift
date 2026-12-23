@@ -4,7 +4,7 @@
 //   菜单 显示 ▸ 显示边栏 随时找回）。以前四套机制同时决定尺寸、互相打架，窗口总以最小尺寸打开、侧边栏丢失；
 // - 主列表最大 720 居中，但不限制窗口本身能拉多宽；
 // - 点到列表外（侧边栏、工具栏、空白处）时收起卡片并提交（B3 §7 第 8 条）；
-// - 弹窗：快速查找、移动、确认框；收起的行上的 Jump Start、截止日是没有箭头的面板（J3，DatePanel）。
+// - 弹窗：快速查找、移动、标签、重复、日期、导航都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部：AnchoredPanel）；确认框是 NSAlert。
 
 import AppKit
 import DaybookCommands
@@ -33,7 +33,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     let projectNotes: ProjectNotesView
     private var tagsWindow: TagsWindowController?
     private var split: NSSplitViewController!
-    private var popover: NSPopover?
     private var popoverKind: PopoverKind?
     public private(set) var quickFind: QuickFindController!
     /// 打开设置、帮助面板：交给 AppDelegate（它持有这些窗口）。
@@ -100,10 +99,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self.reminderBanner.show(nil)
         }
         list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
-        list.onConfirmRemaining = { [weak self] n in
-            guard let self else { return .none }
-            return OrganizeAlerts.confirmClose(remaining: n, localizer: self.localizer)
-        }
+        list.onConfirmRemaining = { [weak self] n in self?.confirmClose(remaining: n) ?? .none }
         list.onAskHeadingTitle = { [weak self] current in self?.askText(prompt: "command.heading.rename", value: current) }
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
         slimTitle.target = self
@@ -147,6 +143,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let self else { return }
             if case .area = self.currentView { self.showAreaMenu(from: button) } else { self.showProjectMenu(from: button) }
         }
+        titleView.onTogglePie = { [weak self] in self?.toggleProject() }
+        titleView.onRename = { [weak self] title in self?.renameCurrentList(title) }
         // 卡片右下角的日期、标签、截止日图标：和菜单、快捷键同一条命令。
         list.onRequestCommand = { [weak self] id in self?.handler.perform(id) }
         list.onError = { [weak self] in self?.report($0) }
@@ -171,6 +169,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 侧边栏底栏：新建项目 / 新建领域 / 设置，走同一条命令。
         sidebar.onCommand = { [weak self] id in self?.handler.perform(id) }
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
+        sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
+        sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
         _ = store.subscribe { [weak self] _ in self?.refreshToolbar() }
         refreshToolbar()
     }
@@ -285,7 +285,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         quickFind.open(typing: typing)
         let panel = QuickFindPanelController(controller: quickFind, localizer: localizer)
         panel.onClose = { [weak self] in self?.closePopover() }
-        present(panel, kind: .quickFind, size: NSSize(width: 420, height: 360))
+        present(panel, kind: .quickFind)
     }
 
     public func showShortcutHelp() { onShortcutHelp?() }
@@ -328,12 +328,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     private func presentMoveMenu(_ menu: MoveMenuController, kind: PopoverKind, anchor: PopoverAnchor? = nil) {
         _ = menu.view
-        present(menu, kind: kind, size: menu.preferredContentSize, anchor: anchor)
-        // 深色菜单自己画圆角底：弹窗本身不要箭头和浅色外框（Things 的菜单没有箭头）。
-        popover?.appearance = NSAppearance(named: .darkAqua)
+        present(menu, kind: kind, anchor: anchor)
     }
 
-    var moveMenuForTesting: MoveMenuController? { popover?.contentViewController as? MoveMenuController }
+    var moveMenuForTesting: MoveMenuController? { panel.controller as? MoveMenuController }
 
     /// 分组 ··· 菜单的「移动」（I2）：只列项目，当前项目打勾；选了就把分组连同任务移过去。
     func showMoveHeading(_ id: String, from button: NSView?) {
@@ -346,10 +344,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard case .project(let to) = target, to != project else { return }
             do { try self.store.moveHeading(id, toProject: to) } catch { self.report(error) }
         }, onCancel: { [weak self] in self?.closePopover() })
-        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds, edge: .minY) })
+        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds) })
     }
 
-    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、删除项目。
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
     /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
     func showProjectMenu(from button: NSView) {
         guard let menu = projectMenu(from: button) else { return }
@@ -367,6 +365,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             (localizer["menu.row.deadline"], { [weak self] in self?.pickDeadline(for: [id]) }),
             (localizer["project.menu.move"], { [weak self] in self?.showMoveProject(id, from: button) }),
             (localizer["menu.row.repeat"], { [weak self] in self?.pickRepeat(for: id) }),
+            (localizer["menu.project.duplicate"], { [weak self] in self?.duplicateProject(id) }),
             (localizer["menu.project.delete"], { [weak self] in self?.deleteProject(id) }),
         ]
         for (i, (title, action)) in entries.enumerated() {
@@ -376,8 +375,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return menu
     }
 
-    /// 领域标题后面的 ···（K4，Things）：标签…。领域是长期的，没有完成和取消。
-    /// 领域的重命名、删除核心还没有命令，留给以后（K4 报告）。
+    /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…。领域是长期的，没有完成和取消。
     func showAreaMenu(from button: NSView) {
         guard let menu = areaMenu(from: button) else { return }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
@@ -389,7 +387,64 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         if let area { id = area } else if case .area(let a) = currentView { id = a } else { return nil }
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.editTags(for: [id]) })
+        menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
+        menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
         return menu
+    }
+
+    /// 「重命名」：打开这个领域，光标放进标题（和项目标题一样原地改）。
+    public func renameArea(_ id: String) {
+        if currentView != .area(id) { show(.area(id)) }
+        titleView.beginRenaming()
+    }
+
+    /// 删除领域（L2）：先确认里面有多少项进垃圾箱，取消什么都不改；删除后回到随时。一次撤销全部回来。
+    public func deleteArea(_ id: String) {
+        do {
+            let title = (try store.sidebar()).areas.first { $0.id == id }?.title ?? ""
+            let preview = try store.deletePreview([id])
+            guard confirmDeleteArea(title: title, items: preview.items) else { return }
+            try store.deleteArea(id)
+            if currentView == .area(id) { show(.anytime) }
+        } catch { report(error) }
+    }
+
+    private func confirmDeleteArea(title: String, items: Int) -> Bool {
+        if let confirmDeleteOverride { return confirmDeleteOverride(items, 0) }
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["alert.delete_area"], title)
+        alert.informativeText = String(format: localizer["alert.delete_area_info"], items)
+        alert.addButton(withTitle: localizer["command.todo.delete"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// 标题原地改名（L2）：领域走 area.rename，项目改自己的标题。
+    private func renameCurrentList(_ title: String) {
+        do {
+            switch currentView {
+            case .area(let id): try store.renameArea(id, to: title)
+            case .project(let id): try store.edit(id, title: title, notes: nil)
+            default: return
+            }
+        } catch { report(error) }
+        refreshHeader()
+    }
+
+    /// 项目标题前的圆环（L2，Things）：打开的项目走和复选框一样的完成（有未完成的任务先问），已完成的重开。
+    private func toggleProject() {
+        guard case .project(let id) = currentView, let row = try? store.task(id) else { return }
+        if row.status == .open {
+            handler.confirmClose([id], .completed)
+        } else {
+            do { try store.setStatus([id], .open) } catch { report(error) }
+        }
+        refreshHeader()
+    }
+
+    /// 「复制项目」（L2，Things 的模板做法）：打开副本。副本的日期照旧（模板在某天，副本也在某天）。
+    private func duplicateProject(_ id: String) {
+        do { show(.project(try store.duplicateProject(id))) } catch { report(error) }
     }
 
     /// 项目的「移动」：无领域和各个领域（Things 一样），当前领域打勾。
@@ -405,7 +460,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             do { try self.store.move([id], toTarget: target) } catch { self.report(error) }
             self.refreshHeader()
         }, onCancel: { [weak self] in self?.closePopover() })
-        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds, edge: .minY) })
+        presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds) })
     }
 
     private func deleteProject(_ id: String) {
@@ -423,7 +478,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public func pickWhen(for ids: [TaskID], reminder: Bool) {
         let picker = makeWhenPicker(for: ids, reminder: reminder)
         _ = picker.view
-        present(picker, kind: .jumpStart, size: picker.preferredContentSize)
+        present(picker, kind: .jumpStart)
     }
 
     /// Jump Start 弹窗：选择经 apply(_:toWhenOf:) 写进库。已有计划日期（不是收件箱 / 随时）时多一行「清除」。
@@ -496,7 +551,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public func pickDeadline(for ids: [TaskID]) {
         let picker = makeDeadlinePicker(for: ids)
         _ = picker.view
-        present(picker, kind: .deadline, size: picker.preferredContentSize)
+        present(picker, kind: .deadline)
     }
 
     /// 截止日弹窗：输入框（I3）、月历 + 已有截止日期时的「清除」。打字后是建议行，不带时间。
@@ -542,8 +597,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             } catch { self.report(error) }
         }
         lastRepeatPicker = picker
-        present(picker, kind: .repeatPicker, size: picker.preferredSize)
-        picker.onResize = { [weak self] size in self?.popover?.contentSize = size }
+        present(picker, kind: .repeatPicker)
     }
 
     /// 最近打开的 RepeatPicker（测试读它的控件）。
@@ -560,6 +614,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     public func confirmDelete(items: Int, headings: Int) -> Bool {
+        if let confirmDeleteOverride { return confirmDeleteOverride(items, headings) }
         let alert = NSAlert()
         alert.messageText = String(format: localizer["alert.delete_project"], items, headings)
         alert.addButton(withTitle: localizer["command.todo.delete"])
@@ -576,7 +631,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     // MARK: C3
 
     public func confirmClose(remaining: Int) -> RemainingChoice?? {
-        OrganizeAlerts.confirmClose(remaining: remaining, localizer: localizer)
+        if let confirmCloseOverride { return confirmCloseOverride(remaining) }
+        return OrganizeAlerts.confirmClose(remaining: remaining, localizer: localizer)
     }
 
     public func confirmEmptyTrash(items: Int, headings: Int) -> Bool {
@@ -611,8 +667,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                                       }, onCancel: { [weak self] in self?.closePopover() })
         nav.preferredContentSize = NSSize(width: 260, height: 320)
         let title: NSView = sidebarHidden && !slimTitle.isHidden ? slimTitle : titleView.label
-        present(nav, kind: .navigation, size: nav.preferredContentSize,
-                anchor: PopoverAnchor(view: title, rect: title.bounds, edge: title.isFlipped ? .maxY : .minY))
+        present(nav, kind: .navigation, anchor: PopoverAnchor(view: title, rect: title.bounds))
     }
 
     /// 导航弹窗用 MoveDestination 做行的身份；计划和日志不是移动目标，另行编码。
@@ -655,7 +710,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             apply(model)
             do { try self?.store.createTag(name, on: ids) } catch { self?.report(error) }
         })
-        present(editor, kind: .tags, size: NSSize(width: 260, height: 300))
+        present(editor, kind: .tags)
     }
 
     /// ⌃⌘T：标签窗口。
@@ -684,7 +739,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self?.closePopover()
             self?.open(hit)
         }
-        present(page, kind: .quickFind, size: NSSize(width: 520, height: 420))
+        present(page, kind: .quickFind)
     }
 
     private func open(_ hit: SearchResult) {
@@ -705,8 +760,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     func refreshHeader() {
         let title = currentTitle
-        titleView.update(view: currentView, title: title, progress: currentProgress, tags: currentListTags,
-                         dashed: currentIsSomedayProject)
+        titleView.update(view: currentView, title: title, progress: currentProgress, closed: currentProjectClosed,
+                         tags: currentListTags, repeating: isRepeatingProject, dashed: currentIsSomedayProject)
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
@@ -732,9 +787,21 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return (try? store.task(id))?.when == .someday
     }
 
+    /// 当前列表是重复项目的模板（L4：标题用蓝色循环箭头）。
+    private var isRepeatingProject: Bool {
+        guard case .project(let id) = currentView else { return false }
+        return (try? store.task(id))?.repeatBadge?.isTemplate == true
+    }
+
     private var currentProgress: Double? {
         guard case .project(let id) = currentView else { return nil }
         return (try? store.task(id))?.projectProgress?.fraction ?? 0
+    }
+
+    /// 当前项目已完成或取消（L2）：标题前是实心勾。
+    private var currentProjectClosed: Bool {
+        guard case .project(let id) = currentView else { return false }
+        return (try? store.task(id))?.status != .open
     }
 
     private var currentTitle: String {
@@ -872,6 +939,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 测试：停止重复的确认框直接给答案。
     var confirmStopOverride: (() -> Bool)?
+    /// 测试用：代替删除、关闭项目的询问框（L2）。
+    var confirmDeleteOverride: ((Int, Int) -> Bool)?
+    var confirmCloseOverride: ((Int) -> RemainingChoice??)?
 
     /// 在所属列表里选中一个任务（快速查找、`daybook://show?id=`、外部新建之后）。
     public func reveal(_ id: TaskID) { handlerReveal(id) }
@@ -889,45 +959,32 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     // MARK: 弹窗
 
-    private func present(_ controller: NSViewController, kind: PopoverKind, size: NSSize, anchor fixed: PopoverAnchor? = nil) {
+    private func present(_ controller: NSViewController, kind: PopoverKind, anchor fixed: PopoverAnchor? = nil) {
         closePopover()
+        guard let window else { return }
         let anchor = fixed ?? popoverAnchor(for: kind)
         lastPopoverAnchor = anchor
-        // 收起的行上的 Jump Start、截止日（J3，Things）：没有箭头的深色小面板，挂在行的正下方。
-        // 导航弹窗（K1）也是：挂在列表名正下方，左边对齐。
-        if kind == .jumpStart || kind == .deadline || kind == .navigation, let window {
-            let placement: DatePanel.Placement = kind == .navigation ? .leftAligned
-                : anchor.view === list.tableForFocus ? .underRow : .centered
-            datePanel.show(controller, in: window, placement: placement) { [weak view = anchor.view] in
-                guard let view, let window = view.window else { return nil }
-                return window.convertToScreen(view.convert(anchor.rect, to: nil))
-            }
-            datePanel.onResignKey = { [weak self] in self?.closePopover() }
-            popoverKind = kind
-            return
+        // 所有弹窗都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部，Things 一样）：挂在行、按钮或列表名正下方。
+        let placement: AnchoredPanel.Placement = fixed != nil ? .leftAligned
+            : anchor.view === list.tableForFocus ? .underRow : .centered
+        // Jump Start、截止日、移动菜单、导航是深色的（Things 浅色外观下也是）；对话框、标签、查找跟着系统外观。
+        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation].contains(kind) ? .dark : .standard
+        panel.show(controller, in: window, placement: placement, style: style) { [weak view = anchor.view] in
+            guard let view, let window = view.window else { return nil }
+            return window.convertToScreen(view.convert(anchor.rect, to: nil))
         }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = controller
-        popover.contentSize = size
-        popover.delegate = PopoverCloser.shared
-        PopoverCloser.shared.onClose[ObjectIdentifier(popover)] = { [weak self] in
-            if self?.popover === popover { self?.popover = nil; self?.popoverKind = nil }
-        }
-        popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
-        self.popover = popover
+        panel.onClose = { [weak self] in self?.closePopover() }
         popoverKind = kind
     }
 
     struct PopoverAnchor {
         let view: NSView
         let rect: NSRect
-        let edge: NSRectEdge
     }
 
     /// 弹窗挂在哪里（E2，像 Things 3）：卡片图标发出的挂在图标下面，有选中项的挂在第一个选中的行下面
     /// （打开的卡片挂在它的日期或图标上），都由列表算；否则在列表顶部正中。快速查找、导航始终在顶部正中。
-    /// 表格是翻转坐标，.maxY 是矩形的下边：优先放在下面；放不下时 AppKit 会翻到上面，仍贴着这一行。
+    /// 面板优先放在锚点下面，放不下时贴在上面（AnchoredPanel）。
     private func popoverAnchor(for kind: PopoverKind) -> PopoverAnchor {
         let command: String? = switch kind {
         case .jumpStart: "when.jump_start"
@@ -938,30 +995,28 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .quickFind, .navigation: nil
         }
         if let command, let (view, rect) = list.anchorRect(for: command) {
-            return PopoverAnchor(view: view, rect: rect, edge: view.isFlipped ? .maxY : .minY)
+            return PopoverAnchor(view: view, rect: rect)
         }
         let top = list.view
-        return PopoverAnchor(view: top, rect: NSRect(x: top.bounds.midX - 1, y: top.bounds.maxY - 40, width: 2, height: 2),
-                             edge: .maxY)
+        return PopoverAnchor(view: top, rect: NSRect(x: top.bounds.midX - 1, y: top.bounds.maxY - 40, width: 2, height: 2))
     }
 
     private var lastPopoverAnchor: PopoverAnchor?
     var lastPopoverAnchorForTesting: PopoverAnchor? { lastPopoverAnchor }
 
     private func closePopover() {
-        popover?.close()
-        popover = nil
-        datePanel.hide()
+        panel.hide()
         popoverKind = nil
     }
 
-    /// 收起的行上的日期面板（J3）。
-    private let datePanel = DatePanel()
+    /// 弹窗：没有箭头的面板，整个窗口共用一个（J3、L4）。
+    private let panel = AnchoredPanel()
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
-    var datePanelForTesting: NSPanel? { datePanel.controller == nil ? nil : datePanel }
-    var popoverControllerForTesting: NSViewController? { popover?.contentViewController ?? datePanel.controller }
-    var tagEditorForTesting: TagEditorController? { popover?.contentViewController as? TagEditorController }
+    var panelForTesting: AnchoredPanel? { panel.controller == nil ? nil : panel }
+    var datePanelForTesting: NSPanel? { panelForTesting }
+    var popoverControllerForTesting: NSViewController? { panel.controller }
+    var tagEditorForTesting: TagEditorController? { panel.controller as? TagEditorController }
 
     // MARK: 底部工具栏（ui-design §5.12）
 
@@ -1102,17 +1157,5 @@ final class BottomToolbarView: NSView {
 
     @objc private func pressed(_ sender: NSButton) {
         if let id = sender.identifier?.rawValue { onPress?(id) }
-    }
-}
-
-/// NSPopover 的 delegate 只能是对象；用一个共享对象把关闭事件转回窗口控制器。
-@MainActor
-final class PopoverCloser: NSObject, NSPopoverDelegate {
-    static let shared = PopoverCloser()
-    var onClose: [ObjectIdentifier: () -> Void] = [:]
-
-    func popoverDidClose(_ notification: Notification) {
-        guard let popover = notification.object as? NSPopover else { return }
-        onClose.removeValue(forKey: ObjectIdentifier(popover))?()
     }
 }

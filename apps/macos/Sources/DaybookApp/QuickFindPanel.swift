@@ -7,7 +7,8 @@ import DaybookList
 import DaybookQuickFind
 
 @MainActor
-public final class QuickFindPanelController: NSViewController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+public final class QuickFindPanelController: NSViewController, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate,
+    AnchoredPanelContent {
     public let controller: QuickFindController
     private let localizer: Localizer
     private let field = NSTextField()
@@ -49,13 +50,19 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         stack.spacing = 8
         view = stack
         view.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
+        preferredContentSize = view.frame.size
+    }
+
+    public func focusInitialResponder() {
+        guard view.window?.firstResponder !== field.currentEditor() || field.currentEditor() == nil else { return }
+        field.stringValue = controller.model.query
+        view.window?.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
     }
 
     public override func viewDidAppear() {
         super.viewDidAppear()
-        field.stringValue = controller.model.query
-        view.window?.makeFirstResponder(field)
-        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+        focusInitialResponder()
         reload()
         // 搜索结果异步到达：短周期轮询模型变化（结果表很小，开销可以忽略）。
         refresh = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in

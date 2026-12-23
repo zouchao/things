@@ -124,23 +124,26 @@ public final class QuickAddCoordinator {
             ((try? store.headings(in: p.id)) ?? []).filter { !$0.isArchived }
                 .map { MoveMenuModel.Heading(id: $0.id, projectID: p.id, title: $0.title) }
         }
-        let popover = NSPopover()
+        guard let window = button.window else { return }
         let menu = MoveMenuController(model: MoveMenuModel(snapshot: snapshot, headings: headings, subject: .quickEntry,
                                                            current: destination),
-                                      onPick: { [weak self, weak popover] target in
-                                          popover?.close()
+                                      onPick: { [weak self] target in
+                                          self?.closeDestinationMenu()
                                           self?.setDestination(target, snapshot: snapshot, headings: headings)
-                                      }, onCancel: { [weak popover] in popover?.close() })
+                                      }, onCancel: { [weak self] in self?.closeDestinationMenu() })
         _ = menu.view
-        popover.behavior = .transient
-        popover.appearance = NSAppearance(named: .darkAqua)
-        popover.contentViewController = menu
-        popover.contentSize = menu.preferredContentSize
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        destinationMenu = popover
+        // 和主窗口的移动菜单同一个没有箭头的深色面板（L4），挂在按钮下面、左边对齐；关掉后焦点回快速添加。
+        destinationPanel.show(menu, in: window, placement: .leftAligned, within: .screen) { [weak button] in
+            guard let button, let window = button.window else { return nil }
+            return window.convertToScreen(button.convert(button.bounds, to: nil))
+        }
     }
 
-    private(set) var destinationMenu: NSPopover?
+    private func closeDestinationMenu() { destinationPanel.hide() }
+
+    private let destinationPanel = AnchoredPanel()
+    /// 打开着的目标菜单（测试读它）。
+    var destinationMenu: AnchoredPanel? { destinationPanel.controller == nil ? nil : destinationPanel }
 
     private var destinationExists: Bool {
         guard let snapshot = try? store.sidebar() else { return false }

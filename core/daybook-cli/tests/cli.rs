@@ -173,3 +173,60 @@ fn socket_lives_next_to_the_library() {
         PathBuf::from("/x/Daybook/daybook.sock")
     );
 }
+
+/// L2：`daybook area rename <领域> <新名字>`、`daybook area delete <领域>`，和 URL scheme 同一条路。
+#[test]
+fn area_commands_become_urls_and_reach_the_app() {
+    let to_url = |a: &[&str]| args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        to_url(&["area", "rename", "工作", "教 英语"]).unwrap(),
+        Request::Url(
+            "daybook://rename-area?area=%E5%B7%A5%E4%BD%9C&title=%E6%95%99%20%E8%8B%B1%E8%AF%AD"
+                .into()
+        )
+    );
+    assert_eq!(
+        to_url(&["area", "delete", "0193"]).unwrap(),
+        Request::Url("daybook://delete-area?area=0193".into())
+    );
+    for bad in [
+        vec!["area"],
+        vec!["area", "rename", "x"],
+        vec!["area", "delete"],
+        vec!["area", "delete", "a", "b"],
+        vec!["area", "archive", "x"],
+    ] {
+        assert!(to_url(&bad).is_err(), "{bad:?}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, server) = serve(dir.path());
+    core.lock().unwrap().set_external_add_allowed(true).unwrap();
+    let a = core
+        .lock()
+        .unwrap()
+        .execute(daybook_core::Command::CreateArea {
+            title: "工作".into(),
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let run = |a: &[&str]| {
+        bin()
+            .args(a)
+            .env("DAYBOOK_DATA_DIR", dir.path())
+            .output()
+            .unwrap()
+    };
+    let out = run(&["area", "rename", "工作", "教英语"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), a);
+    assert_eq!(
+        core.lock().unwrap().sidebar().unwrap().areas[0].title,
+        "教英语"
+    );
+    let out = run(&["area", "delete", "教英语"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(core.lock().unwrap().sidebar().unwrap().areas.is_empty());
+    server.stop();
+}

@@ -385,9 +385,11 @@ public struct ProjectSummary: Hashable, Sendable {
     public var deadline: LocalDay?
     /// 放在某天（L3）：饼画虚线圈（someday-dashed-mac-dark.png）。
     public var isSomeday: Bool
+    /// 项目已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾）。
+    public var isClosed: Bool
 
     public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int,
-                deadline: LocalDay? = nil, isSomeday: Bool = false) {
+                deadline: LocalDay? = nil, isSomeday: Bool = false, isClosed: Bool = false) {
         self.id = id
         self.title = title
         self.areaID = areaID
@@ -395,6 +397,7 @@ public struct ProjectSummary: Hashable, Sendable {
         self.doneCount = doneCount
         self.deadline = deadline
         self.isSomeday = isSomeday
+        self.isClosed = isClosed
     }
 }
 
