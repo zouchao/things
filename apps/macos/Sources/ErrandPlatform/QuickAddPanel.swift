@@ -1,18 +1,29 @@
 // 快速添加面板（design.md §4.5、ui-design.md §5.5）。启动时创建一次，之后只显示 / 隐藏。
 // 非激活浮动面板：成为 key 接收键盘输入，但不激活本应用、不切走用户当前的应用。
 //
-// 屏幕上 1/3 处居中，宽 560：单行标题 + 备注；输入中识别的日期片段以 accent 底色高亮，点一下高亮
-// 就按纯文本保留（UX10）；下方显示"→ 周五 · 提醒 20:00"预览。回车保存并关闭，⌘回车保存并继续，
-// Esc 隐藏但保留草稿（UX04），「丢弃草稿」才清空。
+// N19 照 Things 的 Quick Entry 排（docs/things-reference/quick-entry-mac-user.png、move-mac-quickentry-sheet.jpg）：
+// - 上面一张卡片：复选框 + 「新待办」标题、「备注」，右下角日历、标签、清单、旗子四个图标；设了的值在卡片里显示成
+//   卡片同样的日期行、标签胶囊和清单行（QuickEntryFieldsView）；
+// - 下面一条底栏：左边目标按钮「收件箱」（点了打开移动菜单），右边灰色「取消」、蓝色「保存」。Things 没有提示行，去掉了。
+// 输入中识别的日期片段以 accent 底色高亮，点一下高亮就按纯文本保留（UX10）；标题下面一行"→ 周五 · 提醒 20:00"预览。
+// 用 When 图标明确选了日期时，选的赢：标题按原文保存，不再识别（预览行写明）。
+// 回车、「保存」保存并关闭，⌘回车保存并继续（ui-design §5.5；Things 的 ⌘Return 是保存并关闭，见 N19 报告）；
+// Esc、「取消」隐藏但保留草稿（UX04），
+// 「丢弃」才清空。⌘S、⇧⌘T、⇧⌘C、⇧⌘D 和主窗口一样打开 When、标签、清单、截止日（Things：主窗口的快捷键在 Quick Entry 里都能用）。
 //
-// 本模块不依赖核心：预览和创建由调用方注入（应用里接核心的 parse_date 与 QuickEntry）。
+// 本模块不依赖核心：预览、创建和选择器由调用方注入（应用里接核心的 parse_date、QuickEntry 和卡片的选择器）。
 
 import AppKit
+import ErrandCommands
+import ErrandList
+import ErrandStore
 
 /// 无边框面板默认不能成为 key，输入框就拿不到键盘；这里显式允许。⌘回车在这里截住：
 /// 输入框的字段编辑器不把它当作命令发给代理。
 final class QuickAddPanelWindow: NSPanel {
     var onCommandReturn: (() -> Bool)?
+    /// 面板里的快捷键（⌘S、⇧⌘T、⇧⌘C、⇧⌘D）：返回 true 表示处理了。
+    var onShortcut: ((NSEvent) -> Bool)?
 
     /// 点到标题里的一个高亮片段：参数是字符下标，返回 true 表示已处理（撤回这一段），吞掉这次点击。
     var onClickHighlight: ((NSTextView, Int) -> Bool)?
@@ -35,13 +46,18 @@ final class QuickAddPanelWindow: NSPanel {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if event.keyCode == 36 || event.keyCode == 76, // Return / keypad Enter
-           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           onCommandReturn?() == true {
+           flags == .command, onCommandReturn?() == true {
             return true
         }
+        if onShortcut?(event) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
+
+    /// 清单项、日期行按钮上的 Esc 落到窗口：和标题里的 Esc 一样隐藏、保留草稿。
+    var onCancel: (() -> Void)?
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
 /// 核心对当前输入的解析：识别出的片段、无效片段（UTF-16 范围）和一行预览。
@@ -62,11 +78,16 @@ public struct QuickAddPreview: Equatable, Sendable {
 public struct QuickAddTexts: Sendable {
     public var placeholder = "新待办"
     public var notes = "备注"
-    public var hint = "回车保存 · ⌘回车保存并继续 · Esc 隐藏"
     public var draftKept = "草稿已保留"
     /// 丢弃按钮的读屏标签与工具提示；按钮上的字是 `discardButton`。
     public var discard = "丢弃草稿"
     public var discardButton = "丢弃"
+    public var cancel = "取消"
+    public var save = "保存"
+    /// 只设了 When、标签等、没写标题就保存（N19）。
+    public var needsTitle = "写个标题再保存"
+    /// 明确选了 When 时，标题里识别出的日期不再用（预览行）。
+    public var whenWins = "已选计划日期，标题按原文保存"
     public var invalid: @Sendable (String) -> String = { "「\($0)」不是有效日期，会留在标题里" }
     public var saveFailed: @Sendable (String) -> String = { "没有保存：\($0)" }
 
@@ -83,22 +104,41 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     }
 
     public static let width: CGFloat = 560
+    /// 卡片里文字的左边（复选框右边，Things 的标题、备注、清单都从这里开始）。
+    static let textLeading: CGFloat = 40
+    static let footerHeight: CGFloat = 40
 
     let panel: QuickAddPanelWindow
+    /// 卡片（白底，跟着外观走）和底栏（浅灰）。
+    let card = ThemedBackgroundView(color: Theme.bg)
+    let footer = ThemedBackgroundView(color: Theme.sidebar)
+    /// 标题前的空复选框（Things 的 Quick Entry 一样，只是样子，不能点）。
+    let checkbox = NSImageView()
     let field = NSTextField()
-    let notes = NSTextView()
+    let notes = MarkdownNotesView()
+    private let notesScroll = NSScrollView()
+    private var notesHeight: NSLayoutConstraint!
     let previewLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(labelWithString: "")
-    private let hintLabel = NSTextField(labelWithString: "")
-    /// 右下角的「丢弃」（ui-design §5.5）：草稿不为空时才显示。没有快捷键：⌘⌫ 是输入框的删到行首。
+    /// 自动填充读不到时的一行说明（权限不够等），在预览的位置。
+    let hintLabel = NSTextField(labelWithString: "")
+    /// 右下角四个图标和设过的值（N19）。
+    public let fields = QuickEntryFieldsView()
+    /// 底栏：「丢弃」（草稿不为空时才显示，没有快捷键：⌘⌫ 是输入框的删到行首）、「取消」、「保存」。
     let discardButton = NSButton()
+    let cancelButton = NSButton()
+    let saveButton = NSButton()
     /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
     /// 没有设置 `onChooseDestination` 时不显示。
     public let destinationButton = NSButton()
     public var onChooseDestination: ((NSButton) -> Void)? {
         didSet { destinationButton.isHidden = onChooseDestination == nil }
     }
-    /// 自动填充读不到时的一行说明（权限不够等），显示在提示行的位置。
+    /// 图标、日期行、标签行、快捷键：调用方打开卡片用的选择器（When、标签、截止日），挂在 `anchor` 下面。
+    /// 选好后调 `setWhen`、`setTags`、`setDeadline`。没设时图标点了不做什么。
+    public var onPick: ((QuickAddPick, NSView) -> Void)?
+    /// 计划日期、截止日按哪一天显示（「今天」「周五 12月25日」「还剩 6 天」）。
+    public var today: () -> LocalDay = { LocalDay.today() }
     private var autofillHint: String?
     private var state = QuickAddState()
     private let create: @MainActor (QuickAddDraft) throws -> Void
@@ -112,6 +152,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 
     public var isVisible: Bool { panel.isVisible }
     public var hasDraft: Bool { state.hasDraft }
+    public var draft: QuickAddDraft { state.draft }
 
     /// - Parameters:
     ///   - create: 把草稿交给核心；抛错时面板保留输入并显示错误。
@@ -144,6 +185,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         panel.isOpaque = false
         panel.hasShadow = true
         panel.onCommandReturn = { [weak self] in self?.saveAndContinue() ?? false }
+        panel.onShortcut = { [weak self] in self?.shortcut($0) ?? false }
+        panel.onCancel = { [weak self] in self?.cancelClicked() }
         // 高亮不是真链接（真链接没人接时会交给系统，弹出「没有应用能打开 errand-revert:」）；
         // 点击在面板这里按字符位置判断。
         panel.onClickHighlight = { [weak self] editor, index in
@@ -153,91 +196,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             return true
         }
         panel.setAccessibilityLabel(texts.placeholder)
-
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 12
-        background.layer?.masksToBounds = true
-
-        field.placeholderString = texts.placeholder
-        field.font = .systemFont(ofSize: 18)
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.allowsEditingTextAttributes = true
-        field.cell?.usesSingleLineMode = true
-        field.cell?.wraps = false
-        field.cell?.isScrollable = true
-        field.delegate = self
-        field.setAccessibilityIdentifier("quickadd.title")
-
-        notes.font = .systemFont(ofSize: 13)
-        notes.drawsBackground = false
-        notes.isRichText = false
-        notes.textColor = .secondaryLabelColor
-        notes.delegate = self
-        notes.setAccessibilityIdentifier("quickadd.notes")
-        notes.setAccessibilityLabel(texts.notes)
-        let notesScroll = NSScrollView()
-        notesScroll.documentView = notes
-        notesScroll.drawsBackground = false
-        notesScroll.hasVerticalScroller = true
-        notes.autoresizingMask = [.width]
-        notesScroll.heightAnchor.constraint(equalToConstant: 40).isActive = true
-
-        previewLabel.font = .systemFont(ofSize: 12)
-        previewLabel.textColor = .secondaryLabelColor
-        previewLabel.setAccessibilityIdentifier("quickadd.preview")
-        errorLabel.textColor = .systemRed
-        errorLabel.font = .systemFont(ofSize: 11)
-        errorLabel.isHidden = true
-        hintLabel.stringValue = texts.hint
-        hintLabel.font = .systemFont(ofSize: 11)
-        hintLabel.textColor = .tertiaryLabelColor
-        hintLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        hintLabel.lineBreakMode = .byTruncatingTail
-
-        discardButton.title = texts.discardButton
-        discardButton.bezelStyle = .inline
-        discardButton.controlSize = .small
-        discardButton.font = .systemFont(ofSize: 11)
-        discardButton.target = self
-        discardButton.action = #selector(discardClicked)
-        discardButton.toolTip = texts.discard
-        discardButton.setAccessibilityLabel(texts.discard)
-        discardButton.setAccessibilityIdentifier("quickadd.discard")
-        discardButton.isHidden = true
-        destinationButton.bezelStyle = .inline
-        destinationButton.controlSize = .small
-        destinationButton.font = .systemFont(ofSize: 11, weight: .semibold)
-        destinationButton.target = self
-        destinationButton.action = #selector(destinationClicked)
-        destinationButton.setAccessibilityIdentifier("quickadd.destination")
-        destinationButton.isHidden = true
-        let footer = NSStackView(views: [destinationButton, hintLabel, discardButton])
-        footer.orientation = .horizontal
-        footer.distribution = .fill
-
-        let stack = NSStackView(views: [field, notesScroll, previewLabel, errorLabel, footer])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 4
-        stack.edgeInsets = NSEdgeInsets(top: 18, left: 18, bottom: 12, right: 18)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: background.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-            field.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-            notesScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-            footer.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -36),
-        ])
-        panel.contentView = background
-
+        build()
         NotificationCenter.default.addObserver(
             self, selector: #selector(panelDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: panel
         )
@@ -249,6 +208,201 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         onLatency: @escaping @MainActor (Latency) -> Void = { _ in }
     ) {
         self.init(create: { try create($0.title) }, onLatency: onLatency)
+    }
+
+    private func build() {
+        let root = ThemedBackgroundView(color: Theme.bg)
+        root.wantsLayer = true
+        root.layer?.cornerRadius = 10
+        root.layer?.masksToBounds = true
+
+        checkbox.image = NSImage(systemSymbolName: "square", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .light))
+        checkbox.contentTintColor = Theme.controlBorder
+        checkbox.setAccessibilityElement(false)
+
+        field.placeholderString = texts.placeholder
+        field.font = Theme.Font.body
+        field.textColor = Theme.fg
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.allowsEditingTextAttributes = true
+        field.cell?.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = self
+        field.setAccessibilityIdentifier("quickadd.title")
+
+        // 备注和卡片里的备注同一个编辑器（Markdown 边写边渲染）、同一个淡一档的颜色。
+        notes.markdownStyle = MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2)
+        notes.insertionPointColor = Theme.fg
+        notes.drawsBackground = false
+        notes.placeholderText = texts.notes
+        notes.textContainer?.lineFragmentPadding = 0
+        notes.textContainerInset = NSSize(width: 0, height: 0)
+        notes.isVerticallyResizable = true
+        notes.textContainer?.widthTracksTextView = true
+        notes.autoresizingMask = [.width]
+        notes.delegate = self
+        notes.onCommandReturn = { [weak self] in _ = self?.saveAndContinue() }
+        notes.setAccessibilityIdentifier("quickadd.notes")
+        notes.setAccessibilityLabel(texts.notes)
+        notesScroll.documentView = notes
+        notesScroll.drawsBackground = false
+        notesScroll.hasVerticalScroller = true
+        notesScroll.autohidesScrollers = true
+        notesHeight = notesScroll.heightAnchor.constraint(equalToConstant: Self.notesLine)
+
+        previewLabel.font = Theme.Font.meta
+        previewLabel.textColor = Theme.fg2
+        previewLabel.lineBreakMode = .byTruncatingTail
+        previewLabel.setAccessibilityIdentifier("quickadd.preview")
+        previewLabel.isHidden = true
+        errorLabel.textColor = .systemRed
+        errorLabel.font = .systemFont(ofSize: 11)
+        errorLabel.isHidden = true
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textColor = Theme.fg2
+        hintLabel.lineBreakMode = .byTruncatingTail
+        hintLabel.isHidden = true
+
+        fields.onRequest = { [weak self] command, anchor in self?.request(command, from: anchor) }
+        fields.onRemoveWhen = { [weak self] in self?.setWhen(nil, reminder: nil) }
+        fields.onRemoveDeadline = { [weak self] in self?.setDeadline(nil) }
+        fields.onChecklistChange = { [weak self] items in
+            self?.state.setChecklist(items)
+            self?.refreshDiscard()
+        }
+        fields.onLeaveChecklist = { [weak self] in
+            guard let self else { return }
+            panel.makeFirstResponder(notes)
+        }
+        fields.onHeightChange = { [weak self] in self?.resize() }
+
+        let texts = NSStackView(views: [previewLabel, errorLabel, hintLabel])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        texts.detachesHiddenViews = true
+        for view in [checkbox, field, notesScroll, texts, fields] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            card.addSubview(view)
+        }
+
+        destinationButton.bezelStyle = .regularSquare
+        destinationButton.isBordered = false
+        destinationButton.imagePosition = .imageLeading
+        destinationButton.imageHugsTitle = true
+        destinationButton.image = ListIcon.inbox.image(size: 14, place: .content)
+        destinationButton.font = .systemFont(ofSize: 13)
+        destinationButton.contentTintColor = Theme.fg
+        destinationButton.target = self
+        destinationButton.action = #selector(destinationClicked)
+        destinationButton.setAccessibilityIdentifier("quickadd.destination")
+        destinationButton.isHidden = true
+        discardButton.title = self.texts.discardButton
+        discardButton.bezelStyle = .inline
+        discardButton.controlSize = .small
+        discardButton.font = .systemFont(ofSize: 11)
+        discardButton.target = self
+        discardButton.action = #selector(discardClicked)
+        discardButton.toolTip = self.texts.discard
+        discardButton.setAccessibilityLabel(self.texts.discard)
+        discardButton.setAccessibilityIdentifier("quickadd.discard")
+        discardButton.isHidden = true
+        // 「取消」灰色、「保存」蓝色（Things 的两个圆角按钮）：系统的推按钮，「保存」是默认按钮（回车）。
+        cancelButton.title = self.texts.cancel
+        cancelButton.bezelStyle = .push
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelClicked)
+        cancelButton.setAccessibilityIdentifier("quickadd.cancel")
+        saveButton.title = self.texts.save
+        saveButton.bezelStyle = .push
+        saveButton.keyEquivalent = "\r"
+        saveButton.target = self
+        saveButton.action = #selector(saveClicked)
+        saveButton.setAccessibilityIdentifier("quickadd.save")
+        for button in [cancelButton, saveButton] {
+            button.controlSize = .regular
+            button.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
+        }
+        let buttons = NSStackView(views: [discardButton, cancelButton, saveButton])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        buttons.detachesHiddenViews = true
+        for view in [destinationButton, buttons] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            footer.addSubview(view)
+        }
+        let rule = ThemedBackgroundView(color: Theme.line)
+        for view in [card, rule, footer] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+
+        let lead = Self.textLeading
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: root.topAnchor),
+            card.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            rule.topAnchor.constraint(equalTo: card.bottomAnchor),
+            rule.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            rule.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            rule.heightAnchor.constraint(equalToConstant: 1),
+            footer.topAnchor.constraint(equalTo: rule.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: Self.footerHeight),
+
+            checkbox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+            checkbox.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+            checkbox.widthAnchor.constraint(equalToConstant: 15),
+            checkbox.heightAnchor.constraint(equalToConstant: 15),
+            field.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            field.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: lead),
+            field.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
+            notesScroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 6),
+            notesScroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: lead + 2),
+            notesScroll.trailingAnchor.constraint(equalTo: field.trailingAnchor),
+            notesHeight,
+            texts.topAnchor.constraint(equalTo: notesScroll.bottomAnchor, constant: 4),
+            texts.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor),
+            texts.trailingAnchor.constraint(lessThanOrEqualTo: field.trailingAnchor),
+            fields.topAnchor.constraint(equalTo: texts.bottomAnchor, constant: 8),
+            fields.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor),
+            fields.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+            fields.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+
+            destinationButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: lead - 6),
+            destinationButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+            buttons.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
+            buttons.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
+        ])
+        panel.contentView = root
+        refreshFields(fillChecklist: true)
+        resize()
+    }
+
+    /// 备注一行的高度；最多显示 maxNotesLines 行，再多在框里滚动。
+    static let notesLine: CGFloat = 17
+    static let maxNotesLines = 6
+
+    /// 内容变了（备注换行、清单多一项、标签换行）：面板按内容的高度改大小，上边不动。
+    private func resize() {
+        guard let root = panel.contentView, notesHeight != nil else { return }
+        let width = Self.width - 2 - Self.textLeading - 18
+        let used = MarkdownNotesView.height(of: notes.string, width: width,
+                                            style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
+        notesHeight.constant = min(max(used, Self.notesLine), CGFloat(Self.maxNotesLines) * Self.notesLine)
+        root.layoutSubtreeIfNeeded()
+        let height = ceil(root.fittingSize.height)
+        guard abs(panel.frame.height - height) > 0.5 else { return }
+        var frame = panel.frame
+        frame.origin.y += frame.height - height
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
     }
 
     public func requestShow(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -275,10 +429,67 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         fill(QuickAddDraft())
     }
 
-    /// 目标按钮上的字（列表名）和读屏标签。
-    public func setDestination(title: String, spoken: String) {
+    /// 目标按钮上的字（列表名）、图标和读屏标签。
+    public func setDestination(title: String, spoken: String, icon: NSImage? = nil) {
         destinationButton.title = title
+        if let icon { destinationButton.image = icon }
         destinationButton.setAccessibilityLabel(spoken)
+    }
+
+    // MARK: - N19：When、标签、清单、截止日
+
+    /// 选择器选好了 When（nil 是清除）。`reminder` 是「添加提醒」那一步的时刻。
+    public func setWhen(_ when: When?, reminder: String?) {
+        // 「随时」在快速添加里就是没有计划日期（收件箱或项目的默认），不显示成一行。
+        state.setWhen(when == .anytime ? nil : when, reminder: reminder)
+        refreshFields()
+        refreshPreview()
+    }
+
+    public func setDeadline(_ day: LocalDay?) {
+        state.setDeadline(day)
+        refreshFields()
+    }
+
+    public func setTags(_ tags: [QuickAddTag]) {
+        state.setTags(tags)
+        refreshFields()
+    }
+
+    /// 清单图标、⇧⌘C：在最后加一项并聚焦。
+    public func addChecklistItem() {
+        fields.addChecklistItem()
+    }
+
+    /// `fillChecklist`：换了一份草稿（显示、清空），清单行按草稿重填；平时清单行就是输入的地方，不从草稿回填。
+    private func refreshFields(fillChecklist: Bool = false) {
+        let d = state.draft
+        fields.show(when: d.when, reminder: d.reminder, deadline: d.deadline, tags: d.tags.map(\.title),
+                    checklist: fillChecklist ? d.checklist : nil, today: today())
+        refreshDiscard()
+    }
+
+    private func request(_ command: String, from anchor: NSView) {
+        let pick: QuickAddPick? = switch command {
+        case "when.jump_start": .when
+        case "tags.edit": .tags
+        case "deadline.set": .deadline
+        case "checklist.add": nil
+        default: nil
+        }
+        guard let pick else { return addChecklistItem() }
+        onPick?(pick, fields.anchor(for: command))
+    }
+
+    /// 面板里的快捷键：和主窗口同一组键（MacKeymap）打开 When、标签、清单、截止日。输入法组字时不管。
+    private func shortcut(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let press = KeyPress(event),
+              !((panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false),
+              let id = MacKeymap.standard.commandID(for: KeyChord(press.key, press.modifiers)),
+              ["when.jump_start", "tags.edit", "checklist.add", "deadline.set"].contains(id)
+        else { return false }
+        request(id, from: fields.anchor(for: id))
+        return true
     }
 
     @objc private func destinationClicked() { onChooseDestination?(destinationButton) }
@@ -287,12 +498,25 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         discardDraft()
     }
 
+    /// 「取消」：和 Esc 一样隐藏、保留草稿（UX04）。
+    @objc private func cancelClicked() {
+        syncDraft()
+        apply(state.cancel())
+    }
+
+    /// 「保存」：和回车一样保存并关闭。
+    @objc private func saveClicked() {
+        syncDraft()
+        if case .opening = state.phase { _ = state.didFocusInput(at: ProcessInfo.processInfo.systemUptime) }
+        apply(state.submit())
+    }
+
     /// ⌘回车：保存并继续。没在编辑时返回 false，让按键照常传下去。
     @discardableResult
     public func saveAndContinue() -> Bool {
-        // 看面板里是不是真的在输入（焦点在标题或备注），不看状态机：面板没成为 key 窗口时状态可能还停在 opening。
+        // 看面板里是不是真的在输入（焦点在标题、备注或清单），不看状态机：面板没成为 key 窗口时状态可能还停在 opening。
         let responder = panel.firstResponder
-        let typing = responder === field.currentEditor() || responder === notes
+        let typing = responder === field.currentEditor() || responder === notes || fields.ownsEditor(responder)
         guard state.phase == .editing || (typing && panel.isVisible) else { return false }
         syncDraft()
         apply(state.submit(keepOpen: true))
@@ -318,6 +542,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 
     public func textDidChange(_ notification: Notification) {
         syncDraft()
+        resize()
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -376,21 +601,29 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         case .showError(let message):
             errorLabel.stringValue = texts.saveFailed(message)
             errorLabel.isHidden = false
+            resize()
+        case .needsTitle:
+            errorLabel.stringValue = texts.needsTitle
+            errorLabel.isHidden = false
+            panel.makeFirstResponder(field)
+            resize()
         }
     }
 
     private func syncDraft() {
         state.edit(title: field.stringValue, notes: notes.string)
+        state.setChecklist(fields.checklist)
         refreshDiscard()
     }
 
     private func fill(_ draft: QuickAddDraft) {
         field.stringValue = draft.title
         notes.string = draft.notes
+        refreshFields(fillChecklist: true)
         refreshPreview()
-        refreshDiscard()
-        hintLabel.stringValue = autofillHint ?? texts.hint
-        hintLabel.textColor = autofillHint == nil ? .tertiaryLabelColor : .secondaryLabelColor
+        hintLabel.stringValue = autofillHint ?? ""
+        hintLabel.isHidden = autofillHint == nil
+        resize()
     }
 
     private func refreshDiscard() {
@@ -398,11 +631,13 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     }
 
     /// 重新解析并高亮：识别片段用 accent 底色（可点，撤回），无效日期加红色下划线并在预览里说明。
+    /// 用 When 图标明确选了日期时，选的赢：标题不再识别（核心也不再解析），不高亮，预览行写明。
     private func refreshPreview() {
         let text = field.stringValue
-        current = text.isEmpty ? nil : preview(text, state.draft.ignored)
+        let explicit = state.draft.when != nil
+        current = text.isEmpty || explicit ? nil : preview(text, state.draft.ignored)
         let attributed = NSMutableAttributedString(string: text, attributes: [
-            .font: field.font ?? .systemFont(ofSize: 18), .foregroundColor: NSColor.labelColor,
+            .font: field.font ?? Theme.Font.body, .foregroundColor: Theme.fg,
         ])
         for range in current?.spans ?? [] where NSMaxRange(range) <= attributed.length {
             attributed.addAttributes([
@@ -432,8 +667,15 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         for range in rejected where NSMaxRange(range) <= (text as NSString).length {
             lines.append(texts.invalid((text as NSString).substring(with: range)))
         }
+        if explicit, !text.isEmpty, preview(text, state.draft.ignored)?.spans.isEmpty == false {
+            lines.append(texts.whenWins)
+        }
         previewLabel.stringValue = lines.joined(separator: "  ·  ")
-        previewLabel.isHidden = lines.isEmpty
+        let hidden = lines.isEmpty
+        if previewLabel.isHidden != hidden {
+            previewLabel.isHidden = hidden
+            resize()
+        }
     }
 
     private var highlighted: [NSRange] = []
@@ -467,6 +709,9 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         }
     }
 }
+
+/// 面板要调用方打开的选择器（N19）：和卡片里同一个 Jump Start、标签面板、截止日面板。
+public enum QuickAddPick: Equatable, Sendable { case when, tags, deadline }
 
 #if DEBUG
 extension QuickAddPanelController {

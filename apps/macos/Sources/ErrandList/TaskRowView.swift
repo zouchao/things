@@ -399,20 +399,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         repeatChip.action = #selector(openTemplate)
         moveButton.setAccessibilityLabel(L10n["command.todo.move"])
         // When 和截止日是 Things 的日历、旗子（J1）；标签、清单 Things 没给符号，还是 SF Symbols。
-        for (button, image, command, label) in [
-            (addWhenButton, ThingsSymbol.when.image(size: 16), "when.jump_start", L10n["command.when.jump_start"]),
-            (addTagsButton, symbol("tag", L10n["command.tags.edit"]), "tags.edit", L10n["command.tags.edit"]),
-            (addChecklistButton, symbol("checklist", L10n["command.checklist.add"]), "checklist.add", L10n["command.checklist.add"]),
-            (addDeadlineButton, ThingsSymbol.deadline.image(size: 15), "deadline.set", L10n["command.deadline.set"]),
-        ] {
-            button.isBordered = false
-            button.bezelStyle = .regularSquare
-            button.imagePosition = .imageOnly
-            button.image = image
-            button.contentTintColor = Theme.fg2
-            button.toolTip = label
-            button.setAccessibilityLabel(label)
-            button.identifier = NSUserInterfaceItemIdentifier(command)
+        for (button, command) in [(addWhenButton, "when.jump_start"), (addTagsButton, "tags.edit"),
+                                  (addChecklistButton, "checklist.add"), (addDeadlineButton, "deadline.set")] {
+            Self.styleIconButton(button, command: command)
             button.target = self
             button.action = #selector(iconPressed(_:))
         }
@@ -523,6 +512,25 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         repeatChip.nextKeyView = ruleButton
         ruleButton.nextKeyView = moveButton
         moveButton.nextKeyView = titleField
+    }
+
+    /// 右下角的四个图标（快速添加面板也用，N19）：When 和截止日是 Things 的日历、旗子（J1）；标签、清单 Things 没给符号，
+    /// 还是 SF Symbols。`command` 是它发的命令 ID，也是按钮的 identifier。
+    static func styleIconButton(_ button: NSButton, command: String) {
+        let label = L10n["command.\(command)"]
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.imagePosition = .imageOnly
+        button.image = switch command {
+        case "when.jump_start": ThingsSymbol.when.image(size: 16)
+        case "deadline.set": ThingsSymbol.deadline.image(size: 15)
+        case "tags.edit": NSImage(systemSymbolName: "tag", accessibilityDescription: label)
+        default: NSImage(systemSymbolName: "checklist", accessibilityDescription: label)
+        }
+        button.contentTintColor = Theme.fg2
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.identifier = NSUserInterfaceItemIdentifier(command)
     }
 
     private static let cardInset: CGFloat = 2
@@ -737,33 +745,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private func configureDates(_ task: TaskRow?, today: LocalDay) {
         // 已设置的日期各占一行（list-inbox.jpg），点了打开编辑，× 移除（§5.2）；没设置的在右下角是图标。
         let reminder = task?.status == .open ? task?.reminderTime : nil
-        switch task?.when {
-        case .on(let day, let evening):
-            let (symbol, text): (ThingsSymbol, String) =
-                if day <= today, evening { (.evening, L10n["section.evening"]) }
-                else if day <= today { (.today, L10n["row.today"]) }
-                else { (.upcoming, RowFormat.cardDate(day)) }
-            let spoken = reminder.map { "\(text)，\(L10n.format("row.reminder_spoken", $0))" } ?? text
-            whenRow.show(symbol: symbol, text: text, reminder: reminder,
-                         spoken: L10n.format("card.open_when", spoken), removeLabel: L10n.format("card.remove_when", text))
-            whenShown = true
-        case .someday:
-            let text = L10n["view.someday"]
-            whenRow.show(symbol: .someday, text: text,
-                         spoken: L10n.format("card.open_when", text), removeLabel: L10n.format("card.remove_when", text))
-            whenShown = true
-        default:
-            whenShown = false
-        }
+        whenShown = task.map { whenRow.showWhen($0.when, reminder: reminder, today: today) } ?? false
         if let deadline = task?.deadline {
-            // Things：「Deadline: Jan 19, 2026  70 days left」（I3）。
-            let date = RowFormat.deadlineDate(deadline)
-            let text = L10n.format("card.deadline", date)
-            let detail = RowFormat.daysLeft(until: deadline, today: today)
-            deadlineRow.show(symbol: .deadline, tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: text, detail: detail,
-                             textColor: deadline <= today ? Theme.deadlineText : Theme.fg,
-                             spoken: "\(L10n.format("card.open_deadline", date))，\(detail)",
-                             removeLabel: L10n.format("card.remove_deadline", date))
+            deadlineRow.showDeadline(deadline, today: today)
             deadlineShown = true
         } else {
             deadlineShown = false
@@ -1439,6 +1423,8 @@ final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
     var onDeleteEmpty: (() -> Void)?
     var onPaste: ((String) -> Bool)?
     var onTab: ((_ backwards: Bool) -> Bool)?
+    /// 每次输入（快速添加面板的清单项随时记进草稿，N19）。
+    var onTextChange: ((String) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1447,6 +1433,10 @@ final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    func controlTextDidChange(_ obj: Notification) {
+        onTextChange?(stringValue)
+    }
 
     func controlTextDidEndEditing(_ obj: Notification) {
         onCommit?(stringValue)

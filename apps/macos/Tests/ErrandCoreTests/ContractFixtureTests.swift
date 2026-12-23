@@ -339,7 +339,7 @@ private final class Replayer {
             // C2：带自然语言或外部入口字段的新建走 QuickEntry。
             command = .quickEntry(title: text("title"), notes: text("notes"), when: opt("when"), deadline: opt("deadline"),
                                   list: opt("list"), parseTitle: a["parse_title"] as? Bool ?? false,
-                                  ignored: (a["ignored"] as? [String]) ?? [], tags: strings(a["tags"]))
+                                  ignored: (a["ignored"] as? [String]) ?? [], tags: strings(a["tags"]), newTags: [], checklist: [])
         case "todo.create":
             // A0：没有目标时走收件箱新建。
             guard let target = opt("target") else {

@@ -37,17 +37,35 @@ public final class IPCServerHandle: @unchecked Sendable {
 extension CoreTaskStore: DateEntering {}
 
 public extension CoreTaskStore {
-    /// 快速添加：标题里的自然语言日期和时间由核心识别；`ignored` 是用户撤回的片段（按纯文本保存）。
+    /// 快速添加：标题里的自然语言日期和时间由核心识别；`ignored` 是用户撤回的识别片段（按纯文本保存）。
     /// 没识别出日期时放进收件箱。返回新任务 ID。
-    @discardableResult
     /// `list` 是快速添加里在移动菜单选的项目、领域或分组标题的 ID（I2）；nil 是收件箱（有日期时按日期）。
-    func quickEntry(title: String, notes: String = "", ignored: [String] = [], list: String? = nil) throws -> TaskID {
+    /// N19：面板里明确选的 `when`（`reminder` 是它的提醒）、`deadline`、已有标签 `tags`（ID）、新标签名 `newTags`
+    /// 和清单项 `checklist` 一起交给核心的同一个命令：一次撤销。明确选了 `when` 时标题按原文保存，不再识别。
+    @discardableResult
+    func quickEntry(title: String, notes: String = "", ignored: [String] = [], list: String? = nil,
+                    when: When? = nil, reminder: String? = nil, deadline: LocalDay? = nil,
+                    tags: [String] = [], newTags: [String] = [], checklist: [String] = []) throws -> TaskID {
         let outcome = try Self.wrap {
-            try core.execute(command: .quickEntry(title: title, notes: notes, when: nil, deadline: nil, list: list,
-                                                  parseTitle: true, ignored: ignored, tags: []), expected: [])
+            try core.execute(command: .quickEntry(title: title, notes: notes, when: when.map { Self.whenText($0, reminder: reminder) },
+                                                  deadline: deadline?.description, list: list, parseTitle: when == nil,
+                                                  ignored: ignored, tags: tags, newTags: newTags, checklist: checklist),
+                             expected: [])
         }
         guard let id = outcome.createdId else { throw StoreError(code: "unchanged", message: "blank to-do was not stored") }
         return id
+    }
+
+    /// 选好的 When 写成核心 `parse_when` 认的文字：「2026-12-25 20:00」「tonight 20:00」「someday」。
+    /// 今天的日期写成那一天（核心按它的今天判断是不是今天）。
+    static func whenText(_ when: When, reminder: String?) -> String {
+        let day: String = switch when {
+        case .on(_, true): "tonight"
+        case .on(let d, false): d.description
+        case .someday: "someday"
+        case .anytime, .inbox: "anytime"
+        }
+        return [day, reminder].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Jump Start 输入框：整段文字是日期（tom、wed 8pm、4天后）；带时间时同时设置提醒。一个撤销组。

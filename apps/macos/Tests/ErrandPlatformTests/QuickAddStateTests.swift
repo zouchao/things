@@ -1,6 +1,7 @@
 // 快速添加面板的状态机：显示请求、聚焦计时、回车创建、⌘回车保存并继续、Esc 隐藏但保留草稿（UX04）、
 // 明确丢弃才清空、创建失败保留输入、撤回识别。
 
+import ErrandStore
 import XCTest
 @testable import ErrandPlatform
 
@@ -152,5 +153,64 @@ final class QuickAddStateOpeningTests: XCTestCase {
         _ = s.requestShow(at: 0)
         XCTAssertEqual(s.submit(), .hide)
         XCTAssertEqual(s.phase, .hidden)
+    }
+}
+
+/// N19：Things 的 Quick Entry 里也能设 When、标签、清单和截止日。这些值和标题、备注一样是草稿：
+/// Esc 保留、丢弃清空、保存成功清空；只设了字段、没有标题时不建（核心要标题或备注）。
+@MainActor
+final class QuickAddStateFieldsTests: XCTestCase {
+    private let friday = LocalDay(year: 2026, month: 12, day: 25)
+
+    private func editing() -> QuickAddState {
+        var s = QuickAddState()
+        _ = s.requestShow(at: 0)
+        _ = s.didFocusInput(at: 0)
+        return s
+    }
+
+    func testFieldsAreDraftAndSurviveEscape() {
+        var s = editing()
+        s.setWhen(.on(friday, evening: false), reminder: "20:00")
+        s.setDeadline(LocalDay(year: 2026, month: 12, day: 31))
+        s.setTags([QuickAddTag(id: "t1", title: "跑腿"), QuickAddTag(id: nil, title: "节日")])
+        s.setChecklist(["选卡片", "包装"])
+        XCTAssertTrue(s.hasDraft, "fields alone are a draft")
+        XCTAssertTrue(s.canDiscard)
+        XCTAssertEqual(s.cancel(), .hide)
+        guard case .show(let draft) = s.requestShow(at: 1) else { return XCTFail("shows again") }
+        XCTAssertEqual(draft.when, .on(friday, evening: false))
+        XCTAssertEqual(draft.reminder, "20:00")
+        XCTAssertEqual(draft.deadline, LocalDay(year: 2026, month: 12, day: 31))
+        XCTAssertEqual(draft.tags.map(\.title), ["跑腿", "节日"])
+        XCTAssertEqual(draft.checklist, ["选卡片", "包装"])
+    }
+
+    func testSubmitHandsEveryFieldToCreateAndClearsAfterwards() {
+        var s = editing()
+        s.edit(title: " 买礼物 ", notes: "给小李")
+        s.setWhen(.someday, reminder: nil)
+        s.setChecklist(["选卡片", " "])
+        guard case .create(let draft) = s.submit() else { return XCTFail("creates") }
+        XCTAssertEqual(draft.title, "买礼物")
+        XCTAssertEqual(draft.when, .someday)
+        XCTAssertEqual(draft.checklist, ["选卡片"], "blank checklist rows are dropped")
+        XCTAssertEqual(s.didCreate(), .hide)
+        XCTAssertFalse(s.hasDraft)
+    }
+
+    func testFieldsWithoutATitleDoNotCreate() {
+        var s = editing()
+        s.setDeadline(friday)
+        XCTAssertEqual(s.submit(), .needsTitle, "the core needs a title or notes")
+        XCTAssertEqual(s.phase, .editing)
+        XCTAssertTrue(s.hasDraft)
+    }
+
+    func testDiscardClearsTheFields() {
+        var s = editing()
+        s.setTags([QuickAddTag(id: nil, title: "新")])
+        XCTAssertEqual(s.discard(), .hide)
+        XCTAssertEqual(s.draft, QuickAddDraft())
     }
 }

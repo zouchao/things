@@ -47,7 +47,8 @@ let package = Package(
         .executableTarget(name: "Errand", dependencies: ["ErrandApp"], path: "Sources/Errand"),
         .executableTarget(name: "ListSpike", dependencies: ["ErrandList"], path: "Sources/ListSpike"),
         // 平台服务：快速添加面板、全局快捷键、系统预约通知。可测逻辑是纯 Swift，AppKit 部分只做接线
-        .target(name: "ErrandPlatform", path: "Sources/ErrandPlatform"),
+        // N19：快速添加面板复用卡片的日期行、标签胶囊、清单行（ErrandList）
+        .target(name: "ErrandPlatform", dependencies: ["ErrandStore", "ErrandList", "ErrandCommands"], path: "Sources/ErrandPlatform"),
         // 命令分派、菜单、帮助面板与本地化：读核心导出的命令目录（Catalog/ 链到 core/fixtures/commands）
         .target(
             name: "ErrandCommands",
@@ -64,7 +65,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ErrandPlatformTests",
-            dependencies: ["ErrandPlatform", "ErrandCore"],
+            dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList"],
             path: "Tests/ErrandPlatformTests"
         ),
         .testTarget(name: "ErrandCommandsTests", dependencies: ["ErrandCommands"], path: "Tests/ErrandCommandsTests"),

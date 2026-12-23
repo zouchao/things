@@ -3,30 +3,66 @@
 //
 // 草稿：Esc 只隐藏面板，本次会话的标题、备注和撤回的识别都保留，再次唤起时原样回来；
 // 保存成功或明确丢弃才清空（ui-design §11「只丢弃完全空白的草稿」）。草稿不落盘。
+// N19：Things 的 Quick Entry 里还能设 When（带提醒）、标签、清单和截止日；这些也是草稿的一部分，规则同上。
 
+import ErrandStore
 import Foundation
 
+/// 草稿里的一个标签：库里已有的（`id`），或在面板里新建、保存时才建的（`id` 为 nil）。
+public struct QuickAddTag: Equatable, Sendable {
+    public var id: String?
+    public var title: String
+
+    public init(id: String?, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 /// 面板里正在写的一条任务。`ignored`：用户撤回的识别片段（UX10），保存时按纯文本处理。
+/// `when`、`reminder`、`deadline`、`tags`、`checklist`：面板右下角四个图标设的值（N19）。
 public struct QuickAddDraft: Equatable, Sendable {
     public var title: String
     public var notes: String
     public var ignored: [String]
+    public var when: When?
+    /// `HH:MM`，跟着 `when`（Jump Start 的「添加提醒」）。
+    public var reminder: String?
+    public var deadline: LocalDay?
+    public var tags: [QuickAddTag]
+    public var checklist: [String]
 
-    public init(title: String = "", notes: String = "", ignored: [String] = []) {
+    public init(title: String = "", notes: String = "", ignored: [String] = [], when: When? = nil, reminder: String? = nil,
+                deadline: LocalDay? = nil, tags: [QuickAddTag] = [], checklist: [String] = []) {
         self.title = title
         self.notes = notes
         self.ignored = ignored
+        self.when = when
+        self.reminder = reminder
+        self.deadline = deadline
+        self.tags = tags
+        self.checklist = checklist
     }
 
-    var isBlank: Bool {
+    /// 标题和备注都空：核心不建（只设了字段也不行）。
+    var hasNoText: Bool {
         title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// 交给核心的版本：标题和备注去掉首尾空白。
+    /// 什么都没写、什么都没设。
+    var isBlank: Bool {
+        hasNoText && when == nil && deadline == nil && tags.isEmpty
+            && checklist.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+    }
+
+    /// 交给核心的版本：标题和备注去掉首尾空白，空白的清单项丢掉。
     var trimmed: QuickAddDraft {
-        QuickAddDraft(title: title.trimmingCharacters(in: .whitespacesAndNewlines),
-                      notes: notes.trimmingCharacters(in: .whitespacesAndNewlines), ignored: ignored)
+        var d = self
+        d.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        d.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        d.checklist = checklist.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return d
     }
 }
 
@@ -52,6 +88,8 @@ public struct QuickAddState: Equatable, Sendable {
         case create(QuickAddDraft)
         /// 创建失败：保留输入，显示错误（design.md §2.1"写入失败保留草稿和错误"）
         case showError(String)
+        /// 只设了 When、标签等，没有标题：不建，面板留着，焦点回标题（N19）。
+        case needsTitle
     }
 
     public private(set) var phase: Phase = .hidden
@@ -61,7 +99,7 @@ public struct QuickAddState: Equatable, Sendable {
 
     public var hasDraft: Bool { !draft.isBlank }
 
-    /// 「丢弃」按钮显示与否（ui-design §5.5）：标题或备注不为空。撤回过的识别片段不单独算：
+    /// 有没有可丢的草稿：标题、备注或设过的字段（N19）不为空。撤回过的识别片段不单独算：
     /// 它总在标题里（标题里删掉它时 `edit` 一并忘掉），所以有它时标题必然不为空。
     public var canDiscard: Bool { !draft.isBlank }
 
@@ -89,6 +127,16 @@ public struct QuickAddState: Equatable, Sendable {
         if let notes { draft.notes = notes }
     }
 
+    // N19：右下角四个图标设的值。
+    public mutating func setWhen(_ when: When?, reminder: String?) {
+        draft.when = when
+        draft.reminder = when == nil ? nil : reminder
+    }
+
+    public mutating func setDeadline(_ day: LocalDay?) { draft.deadline = day }
+    public mutating func setTags(_ tags: [QuickAddTag]) { draft.tags = tags }
+    public mutating func setChecklist(_ items: [String]) { draft.checklist = items }
+
     /// 用户点了一个高亮片段：按纯文本保留（UX10）。
     public mutating func revert(_ text: String) {
         guard !draft.ignored.contains(text) else { return }
@@ -106,6 +154,7 @@ public struct QuickAddState: Equatable, Sendable {
             phase = .hidden
             return .hide
         }
+        if draft.hasNoText { return .needsTitle }
         phase = .creating(keepOpen: keepOpen)
         return .create(draft.trimmed)
     }

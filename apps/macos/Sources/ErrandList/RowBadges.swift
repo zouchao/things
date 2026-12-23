@@ -6,6 +6,7 @@
 // 颜色全部来自 Theme，在 draw 里按当时的外观解析。
 
 import AppKit
+import ErrandStore
 
 /// 标签胶囊：圆角描边 + 小号灰字。
 final class TagPillView: NSView {
@@ -257,6 +258,41 @@ final class CardDateRow: NSView {
         detailLabel.isHidden = detail.isEmpty
         removeButton.toolTip = removeLabel
         removeButton.setAccessibilityLabel(removeLabel)
+    }
+}
+
+extension CardDateRow {
+    /// 卡片的 When 那一行（list-inbox.jpg）：今天、今晚、某天或「周二 11月11日」，带提醒时后面是铃铛和时刻。
+    /// 收件箱、随时没有这一行，返回 false。快速添加面板也用（N19）。
+    @discardableResult
+    func showWhen(_ when: When, reminder: String?, today: LocalDay) -> Bool {
+        switch when {
+        case .on(let day, let evening):
+            let (symbol, text): (ThingsSymbol, String) =
+                if day <= today, evening { (.evening, L10n["section.evening"]) }
+                else if day <= today { (.today, L10n["row.today"]) }
+                else { (.upcoming, RowFormat.cardDate(day)) }
+            let spoken = reminder.map { "\(text)，\(L10n.format("row.reminder_spoken", $0))" } ?? text
+            show(symbol: symbol, text: text, reminder: reminder,
+                 spoken: L10n.format("card.open_when", spoken), removeLabel: L10n.format("card.remove_when", text))
+            return true
+        case .someday:
+            let text = L10n["view.someday"]
+            show(symbol: .someday, text: text,
+                 spoken: L10n.format("card.open_when", text), removeLabel: L10n.format("card.remove_when", text))
+            return true
+        case .inbox, .anytime:
+            return false
+        }
+    }
+
+    /// 截止日那一行：Things 的「Deadline: Jan 19, 2026  70 days left」（I3），到期、过期是红字。
+    func showDeadline(_ deadline: LocalDay, today: LocalDay) {
+        let date = RowFormat.deadlineDate(deadline)
+        let detail = RowFormat.daysLeft(until: deadline, today: today)
+        show(symbol: .deadline, tint: deadline <= today ? Theme.deadlineIcon : Theme.fg, text: L10n.format("card.deadline", date),
+             detail: detail, textColor: deadline <= today ? Theme.deadlineText : Theme.fg,
+             spoken: "\(L10n.format("card.open_deadline", date))，\(detail)", removeLabel: L10n.format("card.remove_deadline", date))
     }
 }
 
