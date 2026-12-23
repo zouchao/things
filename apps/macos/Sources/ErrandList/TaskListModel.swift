@@ -284,13 +284,20 @@ public struct TaskListModel: Sendable {
     }
 
     /// ⇧⌘E 的开关（L3）：显示时放在第一个以后的项前面（核心把以后的项排在现在的项后面），
-    /// 隐藏时放在列表最后（已归档的项之前）。
+    /// 隐藏时放在列表最后（已归档的项之前）。领域页的以后的项有自己的「计划」「某天」组（N8，Things 的截图）：
+    /// 开关总在最后，显示时在这两组下面。
     private mutating func placeLaterToggle(_ later: LaterItems) {
-        let firstLater = rows.firstIndex { $0.kind == .task && $0.isLater }
+        let grouped = rows.contains { Self.isLaterSection($0.section) }
+        let firstLater = grouped ? nil : rows.firstIndex { $0.kind == .task && $0.isLater }
         let logged = rows.firstIndex { $0.section == .logged }
         let at = later.hidden ? (logged ?? rows.count) : (firstLater ?? logged ?? rows.count)
         let section = at < rows.count ? rows[at].section : rows.last?.section ?? .plain
         rows.insert(.toggle(.later, open: !later.hidden, hidden: later.count, section: section), at: at)
+    }
+
+    /// 领域页的「计划」「某天」组（N8）：按日子排，不能拖进来，也不能在里面手动排序。
+    public static func isLaterSection(_ kind: TaskSection.Kind) -> Bool {
+        kind == .upcoming || kind == .someday
     }
 
     /// 整组折起来、只留「显示…」一行的分组（所有项目里以后的、已归档的项目）。
@@ -458,7 +465,14 @@ public struct TaskListModel: Sendable {
         var row = Row(id: id, title: "")
         let index: Int
         var after = after
-        if let heading, let i = rows.firstIndex(where: { $0.headingID == heading }) {
+        // 领域页的计划、某天组（N8）：新任务没有日期，放在现在的项的最后（不然存下来后会跳出这一组）。
+        let anchorSection = after.flatMap { a in rows.first { $0.id == a }?.section } ?? rows.first?.section
+        if heading == nil, let anchorSection, Self.isLaterSection(anchorSection) {
+            let last = rows.lastIndex { $0.section == .plain && $0.kind == .task }
+            row.section = .plain
+            index = last.map { $0 + 1 } ?? 0
+            after = last.map { rows[$0].id }
+        } else if let heading, let i = rows.firstIndex(where: { $0.headingID == heading }) {
             row.section = rows[i].section
             index = i + 1
             after = heading

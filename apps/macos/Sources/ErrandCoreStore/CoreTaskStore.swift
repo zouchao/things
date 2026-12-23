@@ -511,6 +511,8 @@ public final class CoreTaskStore: TaskStore {
         case "later": .later(area: s.containerId)
         case "logged": .logged
         case "active_projects": .activeProjects
+        case "upcoming": .upcoming
+        case "someday": .someday
         default: .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })

@@ -1501,6 +1501,8 @@ final class SectionHeaderView: NSTableCellView {
         case plain(String)
         /// 「重复」列表最后的灰色「已暂停」（I4）。
         case paused(String)
+        /// 领域页的「计划」「某天」（N8，用户的 Things 截图）：那个列表的彩色图标、粗体名字，线在下面。
+        case list(ListIcon, String)
     }
 
     let number = NSTextField(labelWithString: "")
@@ -1586,6 +1588,8 @@ final class SectionHeaderView: NSTableCellView {
         case .eveningGroup(let kind, _, let name): return .openable(kind, name)
         case .evening: return .evening(title)
         case .paused: return .paused(title)
+        case .upcoming: return .list(.upcoming, title)
+        case .someday: return .list(.someday, title)
         default: return .plain(title)
         }
     }
@@ -1632,9 +1636,13 @@ final class SectionHeaderView: NSTableCellView {
             label.font = NSFont.systemFont(ofSize: isOpenable ? 15 : 14, weight: .bold)
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
-        case .evening(let title):
+        case .evening(let title), .list(_, let title):
             icon.isHidden = false
-            icon.image = ThingsSymbol.evening.image(size: 16)
+            if case .list(let list, _) = style {
+                icon.image = list.image(size: 16, place: .content)
+            } else {
+                icon.image = ThingsSymbol.evening.image(size: 16)
+            }
             icon.contentTintColor = nil
             number.stringValue = ""
             label.stringValue = title

@@ -1167,8 +1167,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let ids = model.orderedSelection
         guard !ids.isEmpty, currentView?.allowsManualOrder ?? true else { return }
         commitDraft()
-        guard let result = model.nudge(ids, by: direction) else { return }
-        finishMove(result)
+        var probe = model
+        guard let moved = probe.nudge(ids, by: direction), acceptsReorder(ids, into: moved.section) else { return }
+        model = probe
+        finishMove(moved)
     }
 
     /// ⌥⌘↑ / ⌥⌘↓。
@@ -1176,8 +1178,22 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let ids = model.orderedSelection
         guard !ids.isEmpty, currentView?.allowsManualOrder ?? true else { return }
         commitDraft()
-        guard let result = model.moveToEdge(ids, top: top) else { return }
-        finishMove(result)
+        var probe = model
+        guard let moved = probe.moveToEdge(ids, top: top), acceptsReorder(ids, into: moved.section) else { return }
+        model = probe
+        finishMove(moved)
+    }
+
+    /// 领域页的「计划」「某天」组（N8）：Things 的计划按日子排，拖进去不会设日期，所以不接受；
+    /// 组里的行也不能拖出来变成现在的项（改日期用 When）。别的分组照旧。
+    func acceptsReorder(_ ids: [TaskID], into section: TaskSection.Kind) -> Bool {
+        guard !TaskListModel.isLaterSection(section) else { return false }
+        return !model.rows.contains { $0.kind == .task && ids.contains($0.id) && TaskListModel.isLaterSection($0.section) }
+    }
+
+    /// 拖到 `toIndex`（NSTableView 的放置位置）接不接受（测试也用它）。
+    func acceptsReorder(_ ids: [TaskID], toIndex: Int) -> Bool {
+        acceptsReorder(ids, into: model.section(forDropAt: toIndex))
     }
 
     /// 拖拽和键盘共用的收尾：写进数据源，选中原行，焦点不丢，播报新位置。
@@ -1458,6 +1474,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             if row < model.rows.count, model.rows[row].kind == .header { target = row + 1 }
             tableView.setDropRow(target, dropOperation: .above)
         }
+        let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
+        guard model.rows.isEmpty || acceptsReorder(ids, toIndex: target) else {
+            highlightDropSection(nil)
+            return []
+        }
         highlightDropSection(model.rows.isEmpty ? nil : model.section(forDropAt: target))
         return .move
     }
@@ -1491,7 +1512,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
         // 别的窗口拖来的任务（N3）先作为行插到放下的位置，再和列表内拖动一样交给数据源：
         // 核心的排序命令把它们收进这个列表（移动菜单、日期命令的效果），一次放下一个撤销组。
-        guard acceptsForeign(info) else { return false }
+        guard acceptsForeign(info), acceptsReorder(ids, toIndex: row) else { return false }
         model.insertRows(foreignRows(ids), at: row)
         let known = Set(model.taskRows.map(\.id))
         let movable = ids.filter(known.contains)
