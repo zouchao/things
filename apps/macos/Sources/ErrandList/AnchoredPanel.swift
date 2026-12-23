@@ -2,7 +2,7 @@
 // （move-and-dates-mac-detail.jpg、natural-language-mac-sheet.jpg、move-mac-basics-sheet.jpg）。
 // 不是 NSPopover（它总带一个箭头）。
 // - 挂在锚点（选中的行、按钮、列表名）正下方：行里左边和标题对齐，按钮、列表名左边对齐，没有锚点时居中；
-//   下面放不下时贴在锚点上面；
+//   下面放不下时贴在锚点上面；侧边栏底栏的「+ 新建列表」菜单（N14）反过来，在按钮上面，放不下才到下面；
 // - 发起它的窗口的子窗口：跟着窗口移动；能成为 key，打字直接进面板里的输入框；
 // - Esc 关闭（内容自己处理，或落到面板上）；点到别处（面板不再是 key）就关，不写任何东西；
 // - 面板的大小跟着内容的 preferredContentSize（打字后只剩几行建议，矮下去）。
@@ -58,7 +58,11 @@ public final class AnchoredPanel: NSPanel {
     public override var canBecomeMain: Bool { false }
 
     /// 面板的左边放在哪：行里标题的位置、锚点正中，或和锚点左边对齐（按钮、列表名）。
-    public enum Placement: Sendable { case underRow, centered, leftAligned }
+    /// `above`：左边对齐，放在锚点上面（窗口底部的按钮，N14）。
+    public enum Placement: Sendable { case underRow, centered, leftAligned, above }
+
+    /// `above` 时面板下边和锚点上边的距离。
+    public static let aboveGap: CGFloat = 4
 
     /// 深色（Jump Start、截止日、移动菜单、导航、标签、重复对话框，Things 浅色外观下也是深色）或跟着系统外观（查找）。
     public enum Style: Sendable { case dark, standard }
@@ -109,14 +113,20 @@ public final class AnchoredPanel: NSPanel {
     }
 
     /// 面板放在哪里（屏幕坐标）：优先放在锚点下面（面板上边贴着锚点下边），放不下就贴着锚点上边；左右不出窗口。
+    /// `above` 反过来：优先在锚点上面，放不下才挂到下面。
     public static func frame(size: NSSize, anchor rect: NSRect, in window: NSRect, placement: Placement) -> NSRect {
         let bounds = window.insetBy(dx: margin, dy: margin)
         var x = switch placement {
         case .underRow: rect.minX + titleInset
         case .centered: rect.midX - size.width / 2
-        case .leftAligned: rect.minX
+        case .leftAligned, .above: rect.minX
         }
         x = max(bounds.minX, min(x, bounds.maxX - size.width))
+        if placement == .above {
+            var y = rect.maxY + aboveGap
+            if y + size.height > bounds.maxY, rect.minY - size.height >= bounds.minY { y = rect.minY - size.height }
+            return NSRect(x: x, y: max(bounds.minY, min(y, bounds.maxY - size.height)), width: size.width, height: size.height)
+        }
         var y = rect.minY - size.height
         if y < bounds.minY, rect.maxY + size.height <= bounds.maxY { y = rect.maxY }
         return NSRect(x: x, y: max(y, bounds.minY), width: size.width, height: size.height)

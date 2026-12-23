@@ -45,12 +45,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     public let newListButton = NSButton()
     public let settingsButton = NSButton()
-    public private(set) lazy var newListMenu: NSMenu = makeNewListMenu()
-    private let keymap: MacKeymap
+    /// 「+ 新建列表」的弹窗（N14，Things）：按钮上面的深色面板，见 NewListMenu.swift。
+    public let newListPanel = AnchoredPanel()
 
-    public init(store: TaskStore, defaults: UserDefaults = .standard, keymap: MacKeymap = .standard) {
+    public init(store: TaskStore, defaults: UserDefaults = .standard) {
         self.store = store
-        self.keymap = keymap
         model = SidebarModel(snapshot: (try? store.sidebar()) ?? SidebarSnapshot(counts: [:], projects: [], areas: []),
                              collapse: SidebarCollapseState(defaults: defaults), today: store.today)
         super.init(nibName: nil, bundle: nil)
@@ -152,28 +151,37 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         return bar
     }
 
-    private func makeNewListMenu() -> NSMenu {
-        let menu = NSMenu()
-        for id in ["project.create", "area.create"] {
-            let item = NSMenuItem(title: L10n["command.\(id)"], action: #selector(runMenuCommand(_:)), keyEquivalent: "")
-            item.representedObject = id
-            item.target = self
-            if let chord = keymap.binding(for: id)?.chords.first {
-                item.keyEquivalent = chord.menuKeyEquivalent
-                item.keyEquivalentModifierMask = chord.menuModifierMask
-            }
-            menu.addItem(item)
-        }
-        return menu
-    }
+    /// 弹窗里的行：新建项目、新建领域，各带说明（N14）。
+    public var newListRows: [NewListMenuRow] { NewListMenuRow.standard }
 
+    /// 弹窗挂在按钮上面，左边和侧边栏的边对齐，和侧边栏一样宽（两边各留一点）。
     @objc private func showNewListMenu() {
-        newListMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: newListButton.bounds.height + 4), in: newListButton)
+        guard let window = view.window else { return }
+        // 弹窗开着时点按钮：按下时弹窗已经因为失去 key 关掉了，这一下只是关，不再打开。
+        if newListPanel.controller != nil || Date().timeIntervalSince(newListClosedAt) < 0.3 {
+            newListPanel.hide()
+            return
+        }
+        let side = AnchoredPanel.margin
+        let width = max(view.bounds.width - 2 * side, 200)
+        let menu = NewListMenuController(rows: newListRows, width: width, onPick: { [weak self] id in
+            self?.newListPanel.hide()
+            self?.onCommand?(id)
+        }, onCancel: { [weak self] in self?.newListPanel.hide() })
+        _ = menu.view
+        newListPanel.show(menu, in: window, placement: .above) { [weak self] in
+            guard let self, let window = self.view.window else { return nil }
+            let button = self.newListButton.convert(self.newListButton.bounds, to: nil)
+            let sidebar = self.view.convert(self.view.bounds, to: nil)
+            return window.convertToScreen(NSRect(x: sidebar.minX + side, y: button.minY, width: button.width, height: button.height))
+        }
+        newListPanel.onClose = { [weak self] in
+            self?.newListClosedAt = Date()
+            self?.newListPanel.hide()
+        }
     }
 
-    @objc private func runMenuCommand(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? String { onCommand?(id) }
-    }
+    private var newListClosedAt = Date.distantPast
 
     @objc private func openSettings() { onCommand?("app.settings") }
 

@@ -481,6 +481,8 @@
   "sidebar.expanded": "，已展开",
   "sidebar.lists": "列表",
   "sidebar.new_list": "新建列表",
+  "sidebar.new_list.project_detail": "确定一个目标，然后一项一项地完成它。",
+  "sidebar.new_list.area_detail": "按不同的职责（如家庭或工作）把项目和待办分组。",
   "sidebar.progress": "，已完成 %d%%",
   "status.canceled": "已取消",
   "status.completed": "已完成",

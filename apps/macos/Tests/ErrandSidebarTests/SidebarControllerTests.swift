@@ -188,13 +188,11 @@ final class SidebarControllerTests: XCTestCase {
         var commands: [String] = []
         sidebar.onCommand = { commands.append($0) }
         _ = sidebar.view
-        let menu = sidebar.newListMenu
-        XCTAssertEqual(menu.items.map(\.title), ["新建项目", "新建领域"])
-        XCTAssertEqual(menu.items[0].keyEquivalent, "n")
-        XCTAssertEqual(menu.items[0].keyEquivalentModifierMask, [.command, .option])
-        for item in menu.items { menu.performActionForItem(at: menu.index(of: item)) }
+        // 「+ 新建列表」的弹窗（N14）：两行，点哪一行执行哪个命令，见 NewListMenuTests。
+        XCTAssertEqual(sidebar.newListRows.map(\.command), ["project.create", "area.create"])
+        XCTAssertEqual(sidebar.newListRows.map(\.title), ["新建项目", "新建领域"])
         sidebar.settingsButton.performClick(nil)
-        XCTAssertEqual(commands, ["project.create", "area.create", "app.settings"])
+        XCTAssertEqual(commands, ["app.settings"])
         XCTAssertEqual(sidebar.newListButton.title, "新建列表")
     }
 
