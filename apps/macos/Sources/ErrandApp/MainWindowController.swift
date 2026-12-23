@@ -183,6 +183,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
         list.onOpenList = { [weak self] view in self?.show(view) }
+        // 撤销「转换为项目」（N12）：它又是任务了，回到它所在的列表并选中它；整个没了（撤销新建项目）就去随时。
+        list.onProjectGone = { [weak self] id in
+            guard let self, (try? self.store.task(id))?.isProject != true else { return false }
+            if (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
+            return true
+        }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
@@ -997,6 +1003,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let code = (error as? StoreError)?.code ?? "unknown"
         // 空白新建没有入库不是错误（UX01）。
         guard code != "unchanged" else { return }
+        lastReportedErrorForTesting = code
         NSLog("errand: %@ (%@)", String(describing: error), code)
         let key = "error.\(code)"
         let text = localizer[key] == key ? localizer["error.unknown"] : localizer[key]
@@ -1158,6 +1165,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private let panel = AnchoredPanel()
 
     var isPopoverOpenForTesting: PopoverKind? { popoverKind }
+    /// 最近一次报给用户的错误码（测试看有没有弹出错误）。
+    private(set) var lastReportedErrorForTesting: String?
     var panelForTesting: AnchoredPanel? { panel.controller == nil ? nil : panel }
     var datePanelForTesting: NSPanel? { panelForTesting }
     var popoverControllerForTesting: NSViewController? { panel.controller }

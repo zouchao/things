@@ -156,10 +156,15 @@ final class ConvertToProjectTests: XCTestCase {
 
         main.handler.perform("edit.undo")
         XCTAssertEqual(try store.task(t).isProject, false)
+        XCTAssertEqual(main.currentView, .area(home), "the project page is gone; back where the to-do lives")
+        XCTAssertEqual(main.list.selection, [t], "the to-do is selected again")
+        XCTAssertNil(main.lastReportedErrorForTesting, "no error from the vanished project page")
         XCTAssertEqual(try store.checklist(of: t).map(\.title), ["收集材料", "预约", "取护照"])
         XCTAssertEqual(try store.checklist(of: t).map(\.isDone), [true, false, false])
         main.handler.perform("edit.redo")
         XCTAssertEqual(try store.task(t).isProject, true)
+        XCTAssertEqual(main.currentView, .area(home), "redo leaves the window where it is")
+        XCTAssertEqual(try store.query(.area(home)).rows.map(\.id).contains(t), true, "the project row is in the area")
     }
 
     func testTheItemsMenuConvertsTheSelectedToDo() throws {
