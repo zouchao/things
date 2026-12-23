@@ -400,6 +400,7 @@
   "row.untitled": "New To-Do",
   "search.empty": "No results outside the Trash.",
   "search.in_logbook": "Logbook",
+  "search.title": "Search",
   "search.results_title": "Search: %@",
   "section.area": "area",
   "section.count": "%d items",

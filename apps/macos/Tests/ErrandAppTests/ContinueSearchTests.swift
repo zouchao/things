@@ -86,6 +86,70 @@ final class ContinueSearchTests: XCTestCase {
         XCTAssertNil(main.popoverControllerForTesting, "the page closes")
         XCTAssertEqual(main.currentView, .anytime)
         XCTAssertEqual(main.list.selection, [todo], "the hit is selected in its list")
+        // Things（continuesearch-mac-open-hit.png）：打开的是卡片，清单那一行就在眼前。
+        XCTAssertEqual(main.list.expandedIDForTesting, todo, "a body hit opens its card so the checklist line shows")
+    }
+
+    // MARK: 「继续搜索」这一行
+
+    func testWithNoTitleHitContinueSearchIsTheVisibleSelectedRowAndReturnRunsIt() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let todo = try store.create(title: "对接支付", notes: "", in: .anytime, after: nil)
+        try store.addChecklist(to: todo, titles: ["获取秘钥，从菲总那里"], after: nil)
+        let main = open(store)
+        main.openQuickFind(typing: nil)
+        let panel = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
+        let editor = try XCTUnwrap(panel.fieldForTesting.currentEditor() as? NSTextView)
+        editor.insertText("菲总", replacementRange: editor.selectedRange())
+        XCTAssertTrue(RunLoopWait.until { panel.controller.model.pendingSearch == nil })
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let table = panel.tableForTesting
+        XCTAssertEqual(table.numberOfRows, 1, "only Continue Search: no title matches the checklist text")
+        XCTAssertEqual(table.selectedRow, 0, "it is selected")
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTextField)
+        XCTAssertEqual(cell.stringValue, "继续搜索")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        let page = try XCTUnwrap(main.popoverControllerForTesting as? SearchResultsController)
+        XCTAssertEqual(page.model.rows.map(\.result.id), [todo])
+    }
+
+    // MARK: 结果页的查找框和键盘（Things：结果页顶上是可以改的查找框）
+
+    func testEditingTheQueryOnTheResultsPageSearchesAgain() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "对接支付", notes: "", in: .anytime, after: nil)
+        try store.addChecklist(to: a, titles: ["获取秘钥"], after: nil)
+        let b = try store.create(title: "报销", notes: "记得打印发票", in: .anytime, after: nil)
+        let main = open(store)
+        let page = try continueSearch(main, "秘钥")
+        XCTAssertEqual(page.model.rows.map(\.result.id), [a])
+
+        XCTAssertEqual(page.fieldForTesting.stringValue, "秘钥", "the page has the query in an editable field")
+        XCTAssertTrue(main.window?.childWindows?.first?.firstResponder === page.fieldForTesting.currentEditor(),
+                      "the field has the focus")
+        page.fieldForTesting.stringValue = "发票"
+        page.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: page.fieldForTesting))
+        XCTAssertEqual(page.model.query, "发票")
+        XCTAssertEqual(page.model.rows.map(\.result.id), [b])
+        XCTAssertEqual(page.model.rows.first?.detail?.text, "记得打印发票")
+    }
+
+    func testDownAndReturnOnTheResultsPageOpenTheHit() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A 甲", notes: "备注 alpha", in: .anytime, after: nil)
+        let b = try store.create(title: "B 乙", notes: "", in: .someday, after: nil)
+        try store.addChecklist(to: b, titles: ["清单 alpha"], after: nil)
+        let main = open(store)
+        let page = try continueSearch(main, "alpha")
+        XCTAssertEqual(Set(page.model.rows.map(\.result.id)), [a, b])
+        let editor = try XCTUnwrap(page.fieldForTesting.currentEditor() as? NSTextView)
+        XCTAssertEqual(page.selectedRowForTesting, 0, "the first hit is selected")
+        editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        let target = page.model.rows[1].result.id
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertNil(main.popoverControllerForTesting)
+        XCTAssertEqual(main.list.selection, [target])
+        XCTAssertEqual(main.currentView, target == b ? .someday : .anytime)
     }
 
     func testThreeLetterChecklistQueryAndFullWidthPunctuationMatch() throws {

@@ -880,23 +880,25 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         tagsWindow?.showWindow(nil)
     }
 
-    /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。
+    /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。页上的查找框改了就重查（N9）。
     public func showSearchResults(_ query: String) {
         closePopover()
         let all = (try? store.tags()) ?? []
         // 顶上的标签筛选条（K4，Things：继续搜索，再按标签筛选）：标签含从领域、项目继承的。
-        let load: (String?) -> SearchPageModel = { [store, localizer] tag in
-            let page = (try? store.searchPage(query, tag: tag)) ?? (tags: [], results: [])
+        let load: (String, String?) -> SearchPageModel = { [store, localizer] query, tag in
+            let blank = query.trimmingCharacters(in: .whitespaces).isEmpty
+            let page = blank ? (tags: [], results: []) : (try? store.searchPage(query, tag: tag)) ?? (tags: [], results: [])
             var model = SearchPageModel(query: query, results: page.results, localizer: localizer, today: store.today,
                                         task: { try? store.task($0) })
             model.tags = page.tags.compactMap { id in all.first { $0.id == id } }
             model.selectedTag = tag
             return model
         }
-        let page = SearchResultsController(model: load(nil), localizer: localizer, reload: load) { [weak self] hit in
+        let page = SearchResultsController(model: load(query, nil), localizer: localizer, reload: load) { [weak self] hit in
             self?.closePopover()
             self?.open(hit)
         }
+        page.onCancel = { [weak self] in self?.closePopover() }
         present(page, kind: .quickFind)
     }
 
@@ -913,6 +915,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             } else {
                 handlerReveal(hit.id)
             }
+            // Things（continuesearch-mac-open-hit.png）：打开的是任务卡片，命中的备注、清单行就在眼前（N9）。
+            if list.selection == [hit.id] { list.expandCard(hit.id) }
         }
     }
 
