@@ -321,6 +321,8 @@ pub struct FfiSidebar {
     pub today_due: u64,
     /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3，只追加）：移动菜单的「显示另外 N 个以后的项目」。
     pub later_projects: Vec<FfiProject>,
+    /// 垃圾箱视图的行数，不论完成与否（N16，只追加）：为 0 时侧边栏不显示垃圾箱。
+    pub trash_items: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -1206,6 +1208,7 @@ impl ErrandCore {
             projects: sidebar.projects.into_iter().map(Into::into).collect(),
             today_due: sidebar.today_due as u64,
             later_projects: sidebar.later_projects.into_iter().map(Into::into).collect(),
+            trash_items: sidebar.trash_items as u64,
         })
     }
 
