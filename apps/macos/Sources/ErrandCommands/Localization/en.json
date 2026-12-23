@@ -481,6 +481,8 @@
   "sidebar.expanded": ", expanded",
   "sidebar.lists": "Lists",
   "sidebar.new_list": "New List",
+  "sidebar.new_list.project_detail": "Define a goal, then work towards it one to-do at a time.",
+  "sidebar.new_list.area_detail": "Group your projects and to-dos based on different responsibilities, such as Family or Work.",
   "sidebar.progress": ", %d%% complete",
   "status.canceled": "canceled",
   "status.completed": "completed",
