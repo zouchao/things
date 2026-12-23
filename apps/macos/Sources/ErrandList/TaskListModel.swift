@@ -596,6 +596,17 @@ public struct TaskListModel: Sendable {
                           section: section)
     }
 
+    /// 别的窗口拖来的任务（N3）：作为行插在 `index`（NSTableView 的放置位置），接着照常 `move(ids:toIndex:)`，
+    /// 分组和相邻行就和在这个列表里拖过来的一样。
+    public mutating func insertRows(_ new: [Row], at index: Int) {
+        guard !new.isEmpty else { return }
+        let at = min(max(index, 0), rows.count)
+        var inserted = new
+        let section = at > 0 ? rows[at - 1].section : (rows.first?.section ?? .plain)
+        for i in inserted.indices { inserted[i].section = section }
+        rows.insert(contentsOf: inserted, at: at)
+    }
+
     /// 放在 `index` 处（NSTableView 的放置位置）会进入哪个分组，拖动时用来高亮目标分组标题。
     public func section(forDropAt index: Int) -> TaskSection.Kind {
         if index > 0, index <= rows.count { return rows[index - 1].section }

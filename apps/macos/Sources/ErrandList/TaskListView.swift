@@ -92,7 +92,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     let store: TaskStore?
     private var token: UInt64?
-    private var tasks: [TaskID: TaskRow] = [:]
+    var tasks: [TaskID: TaskRow] = [:]
     /// 正在应用模型里的选择，期间的选择变化回调不是用户操作。
     private var applyingSelection = false
     /// 拖动时要高亮的目标分组（计划视图拖拽改期、拖入今晚）。
@@ -1443,6 +1443,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         if let currentView, !currentView.allowsManualOrder, currentView != .upcoming { return [] }
+        // 别的窗口拖来的（N3）：项目行不进列表（只能拖到侧边栏的领域上，K4）。
+        guard acceptsForeign(info) else { return [] }
         // 只允许插在行与行之间；放到分组标题上等于放进这个分组的顶部
         var target = row
         if op == .on {
@@ -1480,7 +1482,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             return dropHeading(heading, atRow: row)
         }
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
-        // 只接受这个列表里的行；别的窗口拖来的任务属于跨窗口拖动（V1.1）
+        // 别的窗口拖来的任务（N3）先作为行插到放下的位置，再和列表内拖动一样交给数据源：
+        // 核心的排序命令把它们收进这个列表（移动菜单、日期命令的效果），一次放下一个撤销组。
+        guard acceptsForeign(info) else { return false }
+        model.insertRows(foreignRows(ids), at: row)
         let known = Set(model.taskRows.map(\.id))
         let movable = ids.filter(known.contains)
         guard !movable.isEmpty else { return false }

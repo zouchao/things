@@ -90,6 +90,12 @@ public protocol TargetMoving: AnyObject {
     func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String?
 }
 
+/// 按 ID 读一项的当前值（N3：别的窗口拖来的任务不在这个列表的查询结果里）。真实核心实现它。
+@MainActor
+public protocol TaskReading: AnyObject {
+    func task(_ id: TaskID) throws -> TaskRow
+}
+
 /// 已提交命令的 revision：列表据此判断一次询问之后到底有没有写入。
 @MainActor
 public protocol RevisionReporting: AnyObject {

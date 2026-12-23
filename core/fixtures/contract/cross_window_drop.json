@@ -1,0 +1,47 @@
+{
+  "name": "cross_window_drop",
+  "description": "N3：从另一个窗口拖进这个列表、放在两行之间，界面发的是和列表内拖动同一条 `todo.reorder`。不在这个列表里的任务先收进来，和移动菜单或日期命令的结果一样：收件箱 = 移到收件箱；项目 = 移进项目；分组标题 = 移到这个分组下；领域 = 移进领域、不在项目里；`anytime:*` / `someday:*` = 改成随时 / 某天（分组带领域或项目时同时移过去）；今天 / 今晚照旧改日期。几项一起拖来自不同列表也是一个命令、一个撤销组。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "p" },
+    { "do": { "command": "heading.create", "project": "$p", "title": "打包" }, "save_created_as": "h" },
+    { "do": { "command": "todo.create", "title": "订车", "target": "project:$p" }, "save_created_as": "a" },
+    { "do": { "command": "todo.create", "title": "退押金", "target": "project:$p" }, "save_created_as": "b" },
+    { "do": { "command": "todo.create", "title": "装箱", "target": "heading:$h" }, "save_created_as": "box" },
+    { "do": { "command": "todo.create", "title": "买胶带" }, "save_created_as": "x" },
+    { "do": { "command": "area.create", "title": "家" }, "save_created_as": "home" },
+    { "do": { "command": "todo.create", "title": "浇花", "target": "area:$home" }, "save_created_as": "y" },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$x", "$y"], "list": "project:$p", "after": "$a", "before": "$b" },
+      "expect_change": { "ids": ["$x", "$y"], "views": ["inbox", "anytime"], "lists": ["area:$home", "project:$p"] }
+    },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.reorder", "redo_label": null } },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$a" }, { "id": "$x", "start_bucket": "anytime" }, { "id": "$y", "area_id": null }, { "id": "$b" }] },
+        { "kind": "heading", "rows": [{ "id": "$box" }] }
+      ]
+    },
+    { "query": "inbox", "expect_rows": [] },
+    { "do": { "command": "edit.undo" } },
+    { "item": "$x", "expect_item": { "project_id": null, "start_bucket": "inbox" } },
+    { "item": "$y", "expect_item": { "project_id": null, "area_id": "$home", "start_bucket": "anytime" } },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$x"], "list": "heading:$h", "after": null, "before": "$box" }
+    },
+    { "item": "$x", "expect_item": { "project_id": "$p", "heading_id": "$h" } },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$a"], "list": "area:$home", "after": null, "before": "$y" }
+    },
+    { "item": "$a", "expect_item": { "project_id": null, "area_id": "$home" } },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$b"], "list": "someday:none", "after": null, "before": null }
+    },
+    { "item": "$b", "expect_item": { "project_id": null, "start_bucket": "someday" } },
+    {
+      "do": { "command": "todo.reorder", "ids": ["$box"], "list": "inbox", "after": null, "before": null }
+    },
+    { "item": "$box", "expect_item": { "project_id": null, "heading_id": null, "start_bucket": "inbox" } }
+  ]
+}
