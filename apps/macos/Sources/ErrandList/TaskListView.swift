@@ -6,6 +6,7 @@
 // - B3：接一个 TaskStore，显示其中一个列表；命令写进数据源，收到变更通知后重查当前列表。
 
 import AppKit
+import ErrandCommands
 import ErrandStore
 import SwiftUI
 
@@ -1387,38 +1388,142 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     /// 行的右键菜单：每一项发一条命令（onRequestCommand），和菜单栏、快捷键是同一条路。
+    /// 分组标题行是它 ··· 菜单里的那些（Things 的分组标题右键也是）。
     func contextMenu(forRow row: Int) -> NSMenu? {
-        guard row >= 0, row < model.rows.count, model.rows[row].kind == .task,
-              !TaskListModel.isPendingID(model.rows[row].id) else { return nil }
-        let id = model.rows[row].id
-        if !model.selectedIDs.contains(id) { selectIDs([id]) }
+        guard row >= 0, row < model.rows.count else { return nil }
+        let r = model.rows[row]
+        if r.kind == .header, case .heading(let heading, _) = r.section, heading != TaskListModel.pendingHeadingID {
+            return headingContextMenu(heading)
+        }
+        guard r.kind == .task, !TaskListModel.isPendingID(r.id) else { return nil }
+        if !model.selectedIDs.contains(r.id) { selectIDs([r.id]) }
         let menu = NSMenu()
         menu.autoenablesItems = false
         for item in contextMenuItems() { menu.addItem(menuItem(item)) }
         return menu
     }
 
+    private func headingContextMenu(_ heading: String) -> NSMenu? {
+        let actions = headingActions(heading)
+        guard !actions.isEmpty else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for action in actions {
+            let item = NSMenuItem(title: action.title, action: #selector(runHeadingContextAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [heading, action.id]
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func runHeadingContextAction(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
+        performHeadingAction(pair[1], on: pair[0])
+    }
+
     /// 选中项的行菜单项（测试也用它）。
     public func contextMenuItems() -> [RowContextMenu.Item] {
-        let rows = model.orderedSelection.compactMap { tasks[$0] }
-        let inProject = rows.contains { $0.container != .none }
-        let closed = !rows.isEmpty && rows.allSatisfy { $0.status != .open }
-        return RowContextMenu.items(inProject: inProject, closed: closed)
+        RowContextMenu.items(for: contextSelection())
     }
+
+    private func contextSelection() -> RowContextMenu.Selection {
+        let rows = model.orderedSelection.compactMap { tasks[$0] }
+        let todos = rows.filter { !$0.isProject }
+        var s = RowContextMenu.Selection(count: max(rows.count, 1), projects: rows.count - todos.count)
+        if todos.contains(where: { if case .project = $0.container { true } else { false } }) {
+            s.container = .project
+        } else if todos.contains(where: { if case .area = $0.container { true } else { false } }) {
+            s.container = .area
+        }
+        s.revealable = todos.contains { row in
+            switch row.container {
+            case .project(let p): currentView != .project(p)
+            case .area(let a): currentView != .area(a)
+            case .none: false
+            }
+        }
+        s.closed = !rows.isEmpty && rows.allSatisfy { $0.status != .open }
+        s.trashed = currentView == .trash
+        return s
+    }
+
+    /// 行菜单右边显示的快捷键：和菜单栏同一张键位表（只显示；按键仍由分派器处理）。
+    public var keymap: MacKeymap = .standard
+    /// 共享 › 拷贝写到哪个剪贴板（测试换成私有的）。
+    public var sharePasteboard: NSPasteboard = .general
 
     private func menuItem(_ item: RowContextMenu.Item) -> NSMenuItem {
         if item.isSeparator { return .separator() }
         let menuItem = NSMenuItem(title: item.title, action: #selector(runContextCommand(_:)), keyEquivalent: "")
         menuItem.target = self
         menuItem.representedObject = item.command
-        if let command = item.command { menuItem.isEnabled = isCommandEnabled?(command) ?? true }
+        if let command = item.command {
+            menuItem.isEnabled = isCommandEnabled?(command) ?? true
+            if let binding = keymap.binding(for: command), !binding.isGlobal, let chord = binding.chords.first {
+                menuItem.keyEquivalent = chord.menuKeyEquivalent
+                menuItem.keyEquivalentModifierMask = chord.menuModifierMask
+            }
+        }
+        switch item.special {
+        case .getInfo:
+            // Things 3.11 的 Items › Get Info 显示创建、完成的日期和时间。核心有这些时间戳，但还没经 FFI 给到界面：先置灰。
+            menuItem.action = nil
+            menuItem.isEnabled = false
+        case .share:
+            menuItem.action = nil
+            menuItem.submenu = shareMenu(title: item.title)
+        case nil: break
+        }
         if !item.submenu.isEmpty {
             let sub = NSMenu(title: item.title)
+            sub.autoenablesItems = false
             for child in item.submenu { sub.addItem(self.menuItem(child)) }
             menuItem.submenu = sub
             menuItem.action = nil
         }
         return menuItem
+    }
+
+    // MARK: 共享 ›
+
+    /// 选中项的标题和备注，纯文本（没有 URL scheme，所以没有 Things 的「拷贝链接」）。
+    private var shareText: String {
+        RowContextMenu.shareText(model.orderedSelection.compactMap { tasks[$0] }.map { ($0.title, $0.notes) })
+    }
+
+    /// 系统的共享子菜单：拷贝、能接纯文本的常用服务（邮件、信息、隔空投送），最后是系统共享面板「更多…」。
+    private func shareMenu(title: String) -> NSMenu {
+        let menu = NSMenu(title: title)
+        menu.autoenablesItems = false
+        let copy = NSMenuItem(title: L10n["command.edit.copy"], action: #selector(copyShareText(_:)), keyEquivalent: "")
+        copy.target = self
+        menu.addItem(copy)
+        let text = shareText
+        let services: [NSSharingService.Name] = [.composeEmail, .composeMessage, .sendViaAirDrop]
+        let available = services.compactMap { NSSharingService(named: $0) }.filter { $0.canPerform(withItems: [text]) }
+        if !available.isEmpty { menu.addItem(.separator()) }
+        for service in available {
+            let item = NSMenuItem(title: service.menuItemTitle, action: #selector(performShare(_:)), keyEquivalent: "")
+            item.target = self
+            item.image = service.image
+            item.representedObject = service
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let more = NSSharingServicePicker(items: [text]).standardShareMenuItem
+        more.title = L10n["menu.row.share.more"]
+        menu.addItem(more)
+        return menu
+    }
+
+    @objc private func copyShareText(_ sender: NSMenuItem) {
+        sharePasteboard.clearContents()
+        sharePasteboard.setString(shareText, forType: .string)
+    }
+
+    @objc private func performShare(_ sender: NSMenuItem) {
+        (sender.representedObject as? NSSharingService)?.perform(withItems: [shareText])
     }
 
     @objc private func runContextCommand(_ sender: NSMenuItem) {

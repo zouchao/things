@@ -213,10 +213,12 @@ final class MoveMenuTests: XCTestCase {
         let menu = try XCTUnwrap(main.list.contextMenu(forRow: row))
         XCTAssertEqual(main.list.selection, [b], "right-clicking a row selects it")
         XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
-                       ["计划…", "移动…", "标签…", "截止日期…", "完成", "-", "重复…", "复制任务", "删除任务",
-                        "-", "从项目中移除", "在项目中显示"])
+                       ["计划…", "移动…", "标签…", "截止日期…", "完成", "快捷操作", "-", "重复…", "显示简介…", "复制任务",
+                        "转换为项目", "删除任务", "-", "从项目中移除", "-", "共享"])
         XCTAssertEqual(menu.items[4].submenu?.items.map(\.title), ["标为完成", "标为取消"])
+        // 「转换为项目」是 N12 的命令：目录里有了才亮。
         let commands = main.list.contextMenuItems().flatMap { [$0] + $0.submenu }.compactMap(\.command)
+            .filter { $0 != "todo.convert_to_project" }
         for id in commands {
             XCTAssertTrue(main.handler.handles(id), "\(id) has a handler")
             XCTAssertTrue(CommandCatalog.shared[id]?.isEnabled ?? false, "\(id) is an enabled catalog command")
