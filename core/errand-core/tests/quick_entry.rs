@@ -719,3 +719,105 @@ fn a_todo_can_be_converted_to_a_project_from_a_url() {
         );
     }
 }
+
+/// N19：Things 的 Quick Entry 里能设 When（带提醒）、标签（含新建的）、清单和截止日；保存是一个命令、一次撤销。
+#[test]
+fn quick_entry_takes_every_field_in_one_undo_step() {
+    let (core, _) = core();
+    let errand = run(
+        &core,
+        Command::CreateTag {
+            title: "跑腿".into(),
+            parent: None,
+        },
+    )
+    .created_id()
+    .unwrap();
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "买礼物 明天".into(),
+            notes: "给小李".into(),
+            when: Some("fri 8pm".into()),
+            deadline: Some("2026-12-31".into()),
+            parse_title: true,
+            tags: vec![errand.clone()],
+            new_tags: vec!["节日".into()],
+            checklist: vec!["选卡片".into(), "  ".into(), "包装".into()],
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    let row = core.item(&id).unwrap();
+    // 明确选的 When 赢：标题里的「明天」按原文保留，不再识别。
+    assert_eq!(row.title, "买礼物 明天");
+    assert_eq!(row.notes, "给小李");
+    assert_eq!(row.when, dated("2026-12-25"));
+    assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
+    assert_eq!(row.deadline.as_deref(), Some("2026-12-31"));
+    let tags = core.tags().unwrap();
+    let festival = tags
+        .iter()
+        .find(|t| t.title == "节日")
+        .expect("new tag created");
+    assert_eq!(row.tag_ids, vec![errand.clone(), festival.id.clone()]);
+    let checklist: Vec<String> = core
+        .checklist(&id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.title)
+        .collect();
+    assert_eq!(checklist, ["选卡片", "包装"]);
+
+    // 一次撤销：任务、清单和新建的标签一起没了。
+    undo(&core);
+    assert!(core.item(&id).is_err());
+    assert!(core.tags().unwrap().iter().all(|t| t.title != "节日"));
+    assert_eq!(core.tags().unwrap().len(), 1);
+}
+
+/// 新建的标签和已有的同名（不分大小写）时用已有的那个，不报错、不重复建。
+#[test]
+fn quick_entry_new_tags_reuse_an_existing_name() {
+    let (core, _) = core();
+    let home = run(
+        &core,
+        Command::CreateTag {
+            title: "Home".into(),
+            parent: None,
+        },
+    )
+    .created_id()
+    .unwrap();
+    let id = run(
+        &core,
+        Command::QuickEntry(EntryInput {
+            title: "修灯".into(),
+            new_tags: vec!["home".into(), "Home".into()],
+            ..EntryInput::default()
+        }),
+    )
+    .created_id()
+    .unwrap();
+    assert_eq!(core.item(&id).unwrap().tag_ids, vec![home]);
+    assert_eq!(core.tags().unwrap().len(), 1);
+}
+
+/// 不合法的字段（截止日不是日子）：什么都不写，新标签也不建。
+#[test]
+fn quick_entry_with_a_bad_field_writes_nothing() {
+    let (core, _) = core();
+    let err = core
+        .execute(Command::QuickEntry(EntryInput {
+            title: "x".into(),
+            new_tags: vec!["新".into()],
+            checklist: vec!["一".into()],
+            deadline: Some("someday".into()),
+            ..EntryInput::default()
+        }))
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "invalid_argument");
+    assert!(core.tags().unwrap().is_empty());
+    assert_eq!(core.query(View::Inbox).unwrap().len(), 0);
+}

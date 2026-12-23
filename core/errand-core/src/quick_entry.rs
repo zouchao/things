@@ -30,6 +30,11 @@ pub struct EntryInput {
     pub ignored: Vec<String>,
     /// 标签：ID 或不分大小写的完整名称（C3）。任何一个不存在就整个请求失败；外部输入不新建标签。
     pub tags: Vec<String>,
+    /// 快速添加面板里新建的标签名（N19，Things 的 Quick Entry 里「新建标签“…”」）：和新任务在同一个撤销组里建；
+    /// 已有同名（不分大小写）的标签时用那一个。外部入口（URL、CLI）不填。
+    pub new_tags: Vec<String>,
+    /// 清单项（N19），按顺序；空白的丢掉。
+    pub checklist: Vec<String>,
 }
 
 /// `errand://` 的结果。`show` 只读，由界面层负责定位。
@@ -172,11 +177,44 @@ pub(crate) fn create(
             deadline,
         })?;
     }
+    let mut tags = tags;
+    for name in input
+        .new_tags
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+    {
+        let tag = match crate::organize::resolve_tags(sink.conn(), &[name.to_owned()]) {
+            Ok(found) => found.into_iter().next(),
+            Err(CoreError::NotFound { .. }) => sink.run(&Command::CreateTag {
+                title: name.to_owned(),
+                parent: None,
+            })?,
+            Err(e) => return Err(e),
+        };
+        if let Some(tag) = tag.filter(|t| !tags.contains(t)) {
+            tags.push(tag);
+        }
+    }
     if !tags.is_empty() {
         sink.run(&Command::SetTags {
             ids: vec![id.clone()],
             add: tags,
             remove: Vec::new(),
+        })?;
+    }
+    let checklist: Vec<String> = input
+        .checklist
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if !checklist.is_empty() {
+        sink.run(&Command::AddChecklist {
+            item: id.clone(),
+            after: None,
+            titles: checklist,
         })?;
     }
     Ok(Some(id))
@@ -483,6 +521,8 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
                     .collect()
             })
             .unwrap_or_default(),
+        new_tags: Vec::new(),
+        checklist: Vec::new(),
     }))
 }
 

@@ -479,6 +479,10 @@ pub enum FfiCommand {
         ignored: Vec<String>,
         /// 标签：ID 或不分大小写的完整名称（C3）；任何一个不存在整个命令失败，不新建标签。
         tags: Vec<String>,
+        /// 快速添加面板里新建的标签名（N19）：同一个撤销组里建，已有同名的用那一个。
+        new_tags: Vec<String>,
+        /// 清单项（N19），按顺序。
+        checklist: Vec<String>,
     },
     /// Jump Start 输入框：整段文字是日期，带时间时同时设置提醒。
     JumpStart {
@@ -1847,6 +1851,8 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             parse_title,
             ignored,
             tags,
+            new_tags,
+            checklist,
         } => Command::QuickEntry(EntryInput {
             title,
             notes,
@@ -1856,6 +1862,8 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             parse_title,
             ignored,
             tags,
+            new_tags,
+            checklist,
         }),
         FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
         FfiCommand::CreateTodos {
