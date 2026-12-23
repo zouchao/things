@@ -56,9 +56,9 @@ public class ContractFixtureTests
                     CheckRows(core.Query(view.GetString()!), step.GetProperty("expect_rows"), at);
                 else if (step.TryGetProperty("view", out var key))
                 {
-                    var view = Resolve(key.GetString()!);
+                    var viewKey = Resolve(key.GetString()!);
                     // 「有截止日期」（N17）不是视图键，有自己的查询。
-                    var sections = view == "deadlines" ? core.Deadlines() : core.View(view);
+                    var sections = viewKey == "deadlines" ? core.Deadlines() : core.View(viewKey);
                     if (step.TryGetProperty("expect_rows_where", out var filter))
                         CheckDates(sections, filter, step, at);
                     else

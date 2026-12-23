@@ -61,7 +61,7 @@ public class DomainTests
         Assert.Equal([("overdue", null), ("month", "2027-02-01")], sections.Select(s => (s.Kind, s.Date)));
         Assert.Equal("project", sections[1].Rows.Single().Kind);
         var page = core.ListPage("deadlines", null, false);
-        Assert.Equal(2, page.Sections.Count);
+        Assert.Equal(2, page.Sections.Length);
     }
 
     /// N8：领域页里开始日在以后的在 upcoming 组，某天的在 someday 组；隐藏以后的项时两组都不要。
