@@ -110,3 +110,21 @@ Things 里所有「显示 / 隐藏…」都是**列表里的一行灰字**，点
 - 侧边栏里打开的某天项目：Things 打开一个休眠项目时侧边栏也不列它，Daybook 一样，所以侧边栏没有虚线饼的用处。
 - 不在领域里的以后的项目：移动菜单浏览时不列（没有领域可折），搜索能找到。
 - 已完成项目整页（开关在最上面）：归 L2。
+
+## 第二轮：合进 main（L4、L2，`987ab94`）
+
+- 冲突在 `domain.rs` / `views.rs` / `daybook-ffi`（L2 的 `ProjectRow.closed` 和 L3 的 `deadline`、`someday` 都留下，FFI 都只追加）、
+  `Model.swift`、`SidebarModel.swift`、`CoreTaskStore.swift`、`ProgressPie.swift`、`OrganizeWindows.swift`、`MainWindowController.swift`、两个文案 json。
+- 侧边栏的项目：L2 让已完成、还没入日志的项目留在侧边栏（灰色的勾），L3 把休眠项目分到 `later_projects`；合起来是「入了日志、回收、模板不在；休眠的进 later_projects；其余（含刚完成的）在侧边栏」。
+- **项目里已归档任务只有一套规则**：`views::logged_in_project`（入了日志、没回收、不是模板，最近关闭的在前）。
+  - 已关闭的项目（L2，project-completed-mac-dark.png）：`query` 把它们放进项目的行里，打勾显示，**没有开关**；
+  - 未关闭的项目（L3）：`list_page` 最后的 `Logged` 组，界面折在「显示已归档的项」后面。
+  - 删掉了 L2 的 `logged_children_of_closed`（和 L3 的查询重复）。测试 `testAClosedProjectListsItsLoggedToDosTickedWithoutTheToggle`。
+- **图标优先级：完成的勾 > 重复的循环箭头 > 某天的虚线饼 > 饼**：`ProgressPie.draw` 里 `isClosed` 先于 `isDashed`；重复项目（L4）在行和标题上隐藏整个饼、显示蓝色循环箭头。
+  测试 `testIconPriorityIsCompletedThenRepeatThenSomedayThenPie`（某天 + 已完成 → 勾；某天 + 重复 → 循环箭头）。
+- L2 的 `duplicating_a_to_do_copies_checklist_notes_tags_dates_and_sits_right_below`：原来的数据里被复制的任务在某天、邻居不在；L3 把项目里以后的项排在后面，
+  邻居也放进某天后断言照旧（复制品紧跟原件）。
+- 没有新加弹窗（没有 NSPopover）。
+- 截图重新截了，多了 `daybook-listlooks-6-project-closed-*`（已完成的项目：打勾的任务直接列出）。
+- 检查（合并后）：`cargo test --no-fail-fast` 453 个全过，clippy `-D warnings`、`fmt --check` 干净；`scripts/swift-test.sh` 两次都是 844 个、0 失败，
+  跳过 23 个截图探针（要设 `DAYBOOK_*_SHOTS` 才跑）；`csharp-binding-smoke.sh` 39 个全过；`app-smoke.sh`：`app smoke: ok`。
