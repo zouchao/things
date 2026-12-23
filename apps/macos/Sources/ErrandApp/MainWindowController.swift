@@ -256,7 +256,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
-        case .tag, .repeating, .allProjects, .loggedProjects: .filtered
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects: .filtered
         }
     }
 
@@ -844,6 +844,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .logbook: .project("\u{0}logbook")
         case .heading(let id), .tag(let id): .project("\u{0}\(id)")
         case .repeating: .project("\u{0}repeating")
+        case .deadlines: .project("\u{0}deadlines")
         case .allProjects: .project("\u{0}all_projects")
         case .loggedProjects: .project("\u{0}logged_projects")
         }
@@ -969,6 +970,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     private var currentTitle: String {
         if ViewID.system.contains(currentView) { return localizer["view.\(currentView.description)"] }
         if currentView == .repeating { return localizer["jump.repeating"] }
+        if currentView == .deadlines { return localizer["jump.deadlines"] }
         if currentView == .allProjects { return localizer["jump.all_projects"] }
         if currentView == .loggedProjects { return localizer["jump.logged_projects"] }
         return (try? store.query(currentView).title) ?? ""
@@ -1019,7 +1021,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .tomorrow: show(.upcoming)
             case .allProjects: show(.allProjects)
             case .loggedProjects: show(.loggedProjects)
-            case .deadlines: show(.upcoming) // 过滤视图随 C3
+            case .deadlines: show(.deadlines)
             case .repeating: show(.repeating)
             }
         case .tag(let id): show(.tag(id))

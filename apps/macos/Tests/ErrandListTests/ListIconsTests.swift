@@ -105,7 +105,8 @@ final class ListIconsTests: XCTestCase {
     func testListIconsAreDrawnFromTheThingsSymbols() {
         // J1：官方符号；项目在侧边栏和标题上是实时进度饼（ProgressPie），垃圾箱 Things 没有符号，都还是自己画的。
         let expected: [ListIcon: ThingsSymbol] = [.inbox: .inbox, .today: .today, .upcoming: .upcoming, .anytime: .anytime,
-                                                  .someday: .someday, .logbook: .logbook, .area: .area]
+                                                  .someday: .someday, .logbook: .logbook, .area: .area,
+                                                  .deadlines: .deadline]
         for icon in ListIcon.allCases {
             XCTAssertEqual(icon.symbol, expected[icon], "\(icon)")
         }

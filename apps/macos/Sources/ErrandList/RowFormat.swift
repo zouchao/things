@@ -35,12 +35,36 @@ public enum RowFormat {
         return Deadline(text: monthDay(day), isDue: false)
     }
 
+    /// 「有截止日期」（N17，deadlines-list-mac-user.png）行右边：到期、过期红字（「今天」「已过期 2 天」），
+    /// 其余灰字「还剩 N 天」，和卡片截止日那一行后面的说法一样。
+    public static func deadlineCountdown(_ day: LocalDay, today: LocalDay) -> Deadline {
+        let days = today.days(until: day)
+        return Deadline(text: days == 0 ? L10n["sidebar.deadline_today"] : daysLeft(until: day, today: today), isDue: days <= 0)
+    }
+
+    /// 「有截止日期」的分组标题（截图：「Today」「Tomorrow」「April」）：已过期、今天、明天，再往后一周内写星期
+    /// （「Monday」），然后今年的月份写月名，明年的写「2027年4月」，12 个月以后写年份。
+    public static func deadlinesTitle(of section: TaskSection.Kind, today: LocalDay) -> String {
+        switch section {
+        case .overdue: L10n["section.overdue"]
+        case .day(let day) where day == today: L10n["section.today"]
+        case .day(let day) where day > today.adding(days: 1):
+            L10n["repeat.weekday.\(["SU", "MO", "TU", "WE", "TH", "FR", "SA"][day.weekday - 1])"]
+        case .month(let first) where first.year == today.year: L10n["repeat.month_name.\(first.month)"]
+        case .month(let first): L10n.format("section.month_year", L10n["repeat.month_name.\(first.month)"], first.year)
+        case .year(let first): L10n.format("date.year", first.year)
+        default: title(of: section, today: today)
+        }
+    }
+
     public static func title(of section: TaskSection.Kind, today: LocalDay) -> String {
         switch section {
         case .plain: ""
         case .evening: L10n["section.evening"]
         case .day(let day) where day == today.adding(days: 1): L10n["section.tomorrow"]
         case .day(let day): "\(monthDay(day)) \(weekday(day))"
+        case .year(let first): L10n.format("date.year", first.year)
+        case .overdue: L10n["section.overdue"]
         case .month(let first) where first.year == today.year: L10n.format("date.month", first.month)
         case .month(let first): L10n.format("date.year_month", first.year, first.month)
         case .closedOn(let day) where day == today: L10n["section.today"]

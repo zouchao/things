@@ -660,6 +660,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             deadlineLabel.stringValue = deadline.text
             // 截止日红旗 + 相对日期；今天到期、过期时文字也是红色（§5.1）
             deadlineLabel.textColor = deadline.isDue ? Theme.deadlineText : Theme.fg2
+            // 「有截止日期」（N17）：还没到的截止日是灰旗（Things 的「1 day left」）；别的列表的旗总是红的。
+            deadlineFlag.contentTintColor = row.greyFlagAhead && !deadline.isDue ? Theme.fg2 : Theme.deadlineIcon
         } else {
             deadlineFlag.isHidden = true
             deadlineLabel.isHidden = true
@@ -1578,6 +1580,8 @@ final class SectionHeaderView: NSTableCellView {
 
     /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天）。
     static func style(for section: TaskSection.Kind, title: String, today: LocalDay, view: ViewID? = nil) -> Style {
+        // 「有截止日期」（N17，deadlines-list-mac-user.png）：日子、月份都是普通的粗体小标题，不是计划页的大日期。
+        if view == .deadlines { return .plain(title) }
         switch section {
         case .container(let kind, _, let name) where view == .today: return .openable(kind, name)
         case .day(let day):
