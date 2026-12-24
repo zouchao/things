@@ -214,6 +214,8 @@ final class OutsideClickTests: XCTestCase {
         let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
         let main = open(store)
         let window = try XCTUnwrap(main.window)
+        let target = ClickCounter(frame: NSRect(x: 590, y: 10, width: 20, height: 20))
+        try XCTUnwrap(window.contentView).addSubview(target)
         main.list.selectIDs([a])
         main.handler.perform("tags.edit")
         XCTAssertNotNil(main.panelForTesting)
@@ -223,8 +225,11 @@ final class OutsideClickTests: XCTestCase {
                                                      clickCount: 1, pressure: 1))
         NSApp.sendEvent(event)
         XCTAssertNil(main.panelForTesting, "the monitor saw the click")
+        XCTAssertEqual(target.clicks, 0, "the click that closed the panel does not reach the control under it (Things)")
         XCTAssertTrue(stack.isEmpty)
         XCTAssertFalse(stack.isMonitoring, "and was removed with the last panel")
+        NSApp.sendEvent(event)
+        XCTAssertEqual(target.clicks, 1, "with nothing open the next click goes through")
     }
 
     func testAMainWindowPanelClosesQuickEntryAndAQuickEntryPickerClosesTheMainWindowPanel() throws {
@@ -314,4 +319,12 @@ final class OutsideClickTests: XCTestCase {
         XCTAssertNil(main.list.datePanelForTesting, "only one dark panel at a time")
         XCTAssertEqual(stack.count, 1)
     }
+}
+
+/// 数自己收到几次按下（不像按钮那样等松开，测试里不会卡住）。
+private final class ClickCounter: NSView {
+    var clicks = 0
+    override func mouseDown(with event: NSEvent) { clicks += 1 }
+    // 测试里窗口不是 key：第一下也要收到。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
