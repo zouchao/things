@@ -569,9 +569,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         case .none:
             break
         case .show(let draft):
-            fill(draft)
-            errorLabel.isHidden = true
-            registerPopup()
+            present(draft)
             position()
             panel.orderFrontRegardless()
             panel.makeKey()
@@ -600,6 +598,13 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             panel.makeFirstResponder(field)
             resize()
         }
+    }
+
+    /// 显示前：填入草稿，登记成弹出层（测试里不上屏的显示也走这里）。
+    private func present(_ draft: QuickAddDraft) {
+        fill(draft)
+        errorLabel.isHidden = true
+        registerPopup()
     }
 
     /// 点外面、别的应用拿走键盘：和 Esc 一样关掉并丢弃（N21，用户的决定）。
@@ -763,17 +768,15 @@ extension QuickAddPanelController {
 
     /// 测试用：不把面板放上屏幕，直接进入编辑态（避免单测抢走用户的键盘焦点）。
     func beginEditingOffscreenForTesting() {
-        _ = state.requestShow(at: 0)
+        if case .show(let draft) = state.requestShow(at: 0) { present(draft) }
         _ = state.didFocusInput(at: 0)
-        registerPopup()
     }
 
     /// 测试用：再次唤起（填入草稿），但不上屏。
     func showOffscreenForTesting() {
         autofillHint = nil
-        if case .show(let draft) = state.requestShow(at: 0) { fill(draft) }
+        if case .show(let draft) = state.requestShow(at: 0) { present(draft) }
         _ = state.didFocusInput(at: 0)
-        registerPopup()
     }
 
     /// 测试用：面板开着时再按快捷键（保存并关闭），不上屏。
@@ -784,9 +787,8 @@ extension QuickAddPanelController {
     /// 测试用：自动填充的唤起，不上屏。
     func showOffscreenForTesting(prefill: QuickAddDraft, hint: String?) {
         autofillHint = hint
-        if case .show(let draft) = state.requestShow(at: 0, prefill: prefill) { fill(draft) }
+        if case .show(let draft) = state.requestShow(at: 0, prefill: prefill) { present(draft) }
         _ = state.didFocusInput(at: 0)
-        registerPopup()
     }
 
     var autofillHintForTesting: String? { autofillHint }
