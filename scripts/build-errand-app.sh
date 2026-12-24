@@ -43,6 +43,7 @@ for dir in "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/.rsvm/current/cargo/bin"; do
 done
 (cd "$ROOT/core" && if [[ "$CONFIG" == release ]]; then cargo build -q -p errand-cli --release; else cargo build -q -p errand-cli; fi)
 cp "$ROOT/core/target/$CONFIG/errand" "$APP/Contents/MacOS/errand-cli"
+cp "$PKG/Icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 # SwiftPM 的资源包（命令目录、本地化表）：Bundle.module 在可执行文件旁边或 Resources 里找它。
 for bundle in "$BIN_DIR"/*.bundle; do
   [[ -e "$bundle" ]] || continue
@@ -72,6 +73,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>$COMMIT</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleLocalizations</key>
