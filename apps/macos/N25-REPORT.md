@@ -14,7 +14,7 @@
 | `773d93c` | 打包脚本：签名只认 bundle ID |
 | `7cdb03b` | 补交、重新测容量、说明原因、日志文件，以及测试 |
 | `3702721` | 截图 |
-| 本报告的提交 | `docs/design.md` §4.6、`docs/things-reference/README.md`、本报告 |
+| 之后两个提交 | 补一个测试；`docs/design.md` §4.6、`docs/things-reference/README.md`、本报告 |
 
 ## 原因
 
