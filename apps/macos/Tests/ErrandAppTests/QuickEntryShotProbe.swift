@@ -1,7 +1,7 @@
 // 截图探针（不是测试）：设置 ERRAND_QUICKENTRY_SHOTS=<目录> 才跑。N19，浅色、深色各两张，对照 Things 的 Quick Entry
 // （docs/things-reference/quick-entry-mac-user.png）：
 // empty：刚打开，只有占位、四个图标和底栏；filled：标题、备注、清单两项、标签、When（带提醒）、截止日、目标项目。
-// 面板不上屏：用 cacheDisplay 画它的内容视图。
+// 面板不上屏：用 cacheDisplay 画它的内容视图。N20：底栏没有「丢弃」了，只有目标、取消、保存。
 
 import AppKit
 import ErrandCommands
@@ -18,7 +18,12 @@ final class QuickEntryShotProbe: XCTestCase {
         let view = try XCTUnwrap(panel.contentView)
         view.layoutSubtreeIfNeeded()
         view.display()
-        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        // 固定 2x（Retina）：不跟着这台机器当时的屏幕走，和 N19 的图一样大。
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+                                                 pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: rep)
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
     }
