@@ -6,7 +6,7 @@ import ErrandList
 import ErrandStore
 
 /// 侧边栏：一个单列 NSTableView，底部固定一条「+ 新建列表 / 设置」栏（H2，Things）。
-/// 选中即切换列表；任务拖到某一项即移动（T08）。组与组之间是不能选的空行。
+/// 选中即切换列表；任务拖到某一项即移动（T08）。组与组之间是不能选的空行，自己的列表前面是不能选的横线。
 @MainActor
 public final class SidebarController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: TaskStore
@@ -41,6 +41,10 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// Things：组内一行约 21pt；组之间的空行。
     public static let itemHeight: CGFloat = 22
     public static let gapHeight: CGFloat = 12
+    /// 横线那一行（N22）：线的上面、下面各是一个组间距。
+    public static let separatorHeight: CGFloat = 2 * gapHeight + SidebarSeparatorView.thickness
+    /// 标题栏下沿到第一行（N22）：Things 的红绿灯中心到收件箱行中心约 47pt（list-inbox.jpg）。
+    static let topInset: CGFloat = 10
     static let barHeight: CGFloat = 36
 
     public let newListButton = NSButton()
@@ -92,7 +96,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         scroll.backgroundColor = Theme.sidebar
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        // 默认会自动调整，把下面设的边距盖成 0（N22）；标题栏由安全区让开，不靠它。
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: Self.topInset, left: 0, bottom: 8, right: 0)
 
         let root = ThemedBackgroundView(color: Theme.sidebar)
         let bar = makeBottomBar()
@@ -230,7 +236,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func numberOfRows(in tableView: NSTableView) -> Int { model.rows.count }
 
     public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-        model.rows[row].item == nil ? Self.gapHeight : Self.itemHeight
+        switch model.rows[row].shape {
+        case .item: Self.itemHeight
+        case .gap: Self.gapHeight
+        case .separator: Self.separatorHeight
+        }
     }
 
     public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -244,7 +254,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     }
 
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let item = model.rows[row].item else { return NSView() }
+        guard let item = model.rows[row].item else {
+            return model.rows[row].shape == .separator ? SidebarSeparatorView() : NSView()
+        }
         let id = NSUserInterfaceItemIdentifier("SidebarItem")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SidebarCellView) ?? SidebarCellView(identifier: id)
         cell.configure(item, isDropTarget: dropRow == row)
@@ -454,6 +466,12 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                           proposedDropOperation op: NSTableView.DropOperation) -> NSDragOperation {
         let dragged = reordering(info)
+        // 拖到横线上（N22）：算它下面的第一个位置，插入线画在横线下面。
+        var (row, op) = (row, op)
+        if dragged != nil, model.rows.indices.contains(row), model.rows[row].shape == .separator {
+            (row, op) = (row + 1, .above)
+            tableView.setDropRow(row, dropOperation: op)
+        }
         // 领域、项目插在两行之间（N6）：只在能放的地方出现插入线。
         if op == .above, let dragged, store is SidebarOrdering, model.insertion(of: dragged, above: row) != nil {
             setDropRow(nil)
@@ -570,12 +588,14 @@ final class SidebarTableView: NSTableView {
 
 /// 选中行：左右各留一点边的圆角灰底（Things），不用系统的蓝色。
 final class SidebarRowView: NSTableRowView {
+    static let inset: CGFloat = 10
+
     override func drawSelection(in dirtyRect: NSRect) {
         guard isSelected else { return }
         var color = Theme.sidebarSelection
         effectiveAppearance.performAsCurrentDrawingAppearance { color = Theme.sidebarSelection.usingColorSpace(.sRGB) ?? color }
         color.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: Self.inset, dy: 0), xRadius: 5, yRadius: 5).fill()
     }
 
     override var isEmphasized: Bool {
@@ -587,6 +607,21 @@ final class SidebarRowView: NSTableRowView {
 
     override var isSelected: Bool {
         didSet { needsDisplay = true }
+    }
+}
+
+/// 固定列表和自己的列表之间的横线（N22）：和选中行的灰底一样左右缩进，在这一行正中。
+final class SidebarSeparatorView: NSView {
+    static let thickness: CGFloat = 1
+
+    var lineRect: NSRect {
+        NSRect(x: SidebarRowView.inset, y: ((bounds.height - Self.thickness) / 2).rounded(),
+               width: max(bounds.width - 2 * SidebarRowView.inset, 0), height: Self.thickness)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.separatorColor.setFill()
+        lineRect.fill(using: .sourceOver)
     }
 }
 

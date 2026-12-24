@@ -124,7 +124,7 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.shape), [
             .item(.inbox), .gap,
             .item(.today), .item(.upcoming), .item(.anytime), .item(.someday), .gap,
-            .item(.logbook), .gap,
+            .item(.logbook), .separator,
             .item(.project(loose)), .gap,
             .item(.area(work)), .item(.project(p1)), .item(.project(p2)), .gap,
             .item(.area(home)), .item(.project(trip)),
@@ -136,8 +136,71 @@ final class SidebarModelTests: XCTestCase {
         let store = try RecordingTaskStore.inMemory(today: d)
         let work = try store.createArea("工作")
         let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
-        XCTAssertEqual(model.rows.map(\.shape).suffix(3), [.item(.logbook), .gap, .item(.area(work))])
+        XCTAssertEqual(model.rows.map(\.shape).suffix(3), [.item(.logbook), .separator, .item(.area(work))])
         XCTAssertNotEqual(model.rows.last?.shape, .gap)
+    }
+
+    /// N22：固定的列表和用户自己的列表（项目、领域）之间一条横线，代替那里的空行；一项自己的都没有就没有线，也不留空。
+    func testTheSeparatorIsThereOnlyWithUserLists() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        var model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        func shapes() throws -> [SidebarModel.Row.Shape] {
+            model.update(try store.sidebar())
+            return model.rows.map(\.shape)
+        }
+        func assertNoLine(_ why: String, line: UInt = #line) throws {
+            let shapes = try shapes()
+            XCTAssertFalse(shapes.contains(.separator), why, line: line)
+            XCTAssertEqual(shapes.last, .item(shapes.contains(.item(.trash)) ? .trash : .logbook), why + ": no leftover gap", line: line)
+        }
+        func assertOneLine(before first: ViewID, _ why: String, line: UInt = #line) throws {
+            let shapes = try shapes()
+            XCTAssertEqual(shapes.filter { $0 == .separator }.count, 1, why, line: line)
+            let i = try XCTUnwrap(shapes.firstIndex(of: .separator), why, line: line)
+            XCTAssertEqual(shapes[i + 1], .item(first), why, line: line)
+            XCTAssertNotEqual(shapes[i - 1], .gap, why + ": the line replaces the gap", line: line)
+        }
+        try assertNoLine("nothing of the user's yet")
+
+        // 第一个是不属于领域的项目；删掉、撤销、重做。
+        let p = try store.createProject("读书")
+        try assertOneLine(before: .project(p), "the first project")
+        try store.base.undo()
+        try assertNoLine("undo creating it")
+        try store.base.redo()
+        try assertOneLine(before: .project(p), "redo creating it")
+        try store.delete([p])
+        try assertNoLine("a trashed project does not count (Trash is last)")
+        try store.base.undo()
+        try assertOneLine(before: .project(p), "undo the delete")
+
+        // 完成并入日志的项目也不算。
+        try store.setStatus([p], .completed)
+        try store.base.archiveCompleted()
+        try assertNoLine("a logged project does not count")
+
+        // 第一个是领域。
+        let work = try store.createArea("工作")
+        try assertOneLine(before: .area(work), "the first area")
+        model.toggle(area: work)
+        try assertOneLine(before: .area(work), "a collapsed area")
+        try store.base.deleteArea(work)
+        try assertNoLine("the last area is gone")
+    }
+
+    /// N22：第一个项目、领域正在起名（N4 的占位行）时线已经在；放弃起名线也收起。线不是可选中的项。
+    func testTheSeparatorComesWithTheDraftRowAndIsNotAnItem() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        var model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+        let fixed = model.items.map(\.view)
+        for draft in [SidebarModel.Draft.project(area: nil), .area] {
+            model.draft = draft
+            XCTAssertEqual(model.rows.map(\.shape).filter { $0 == .separator }.count, 1)
+            XCTAssertEqual(model.items.count, fixed.count + 1, "only the draft is an item")
+            XCTAssertNil(model.rows.first { $0.shape == .separator }?.item)
+            model.draft = nil
+            XCTAssertFalse(model.rows.contains { $0.shape == .separator })
+        }
     }
 
     /// Things 今天旁边：红色小块是今天到期或已过期的数，后面是灰色的总数。
@@ -177,7 +240,7 @@ final class SidebarModelTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.shape).prefix(9), [
             .item(.inbox), .gap,
             .item(.today), .item(.upcoming), .item(.anytime), .item(.someday), .gap,
-            .item(.logbook), .gap,
+            .item(.logbook), .separator,
         ], "the Logbook group closes without it")
 
         let done = try store.create(title: "旧事", notes: "", in: .anytime, after: nil)

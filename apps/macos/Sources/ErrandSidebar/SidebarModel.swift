@@ -49,22 +49,34 @@ public struct SidebarModel {
         public var isClosed = false
     }
 
-    /// 表格里的一行：一项，或组与组之间的空行（H2，Things 的分组间距）。
+    /// 表格里的一行：一项、组与组之间的空行（H2，Things 的分组间距），或固定列表和自己的列表之间的横线（N22）。
     public struct Row: Equatable, Sendable {
         public enum Shape: Equatable, Sendable {
             case item(ViewID)
             case gap
+            case separator
         }
 
         public let item: Item?
-        public var shape: Shape { item.map { .item($0.view) } ?? .gap }
+        public let shape: Shape
 
-        static let gap = Row(item: nil)
+        init(_ item: Item) {
+            self.item = item
+            shape = .item(item.view)
+        }
+
+        private init(shape: Shape) {
+            item = nil
+            self.shape = shape
+        }
+
+        static let gap = Row(shape: .gap)
+        static let separator = Row(shape: .separator)
     }
 
     /// 可以选中的项，按显示顺序（没有空行）。
     public private(set) var items: [Item] = []
-    /// 显示用的行：分组之间插入空行。
+    /// 显示用的行：分组之间插入空行，自己的列表（项目、领域）前面是横线。
     public private(set) var rows: [Row] = []
     private var snapshot: SidebarSnapshot
     private let collapse: SidebarCollapseState
@@ -164,8 +176,10 @@ public struct SidebarModel {
     /// - 领域：只能在领域和领域之间（某个领域行前面、它前面的空行、最后），项目跟着走。
     /// - 项目：在某个项目下面、展开的领域行下面（那个领域的第一个），或不属于领域的那一组里；
     ///   折叠的领域下面、系统列表之间不行。
+    /// - 横线那一行算它下面的第一个位置（N22）。
     public func insertion(of dragged: ViewID, above row: Int) -> Insertion? {
         guard row >= 0, row <= rows.count else { return nil }
+        if row < rows.count, rows[row].shape == .separator { return insertion(of: dragged, above: row + 1) }
         let above = row > 0 ? rows[row - 1].item : nil
         let below = row < rows.count ? rows[row].item : nil
         switch dragged {
@@ -203,9 +217,8 @@ public struct SidebarModel {
             case (_, .project(let b)?) where !Self.isDraftView(.project(b)):
                 group = areaOf(project: b)
                 before = b
-            // 日志那一组下面的空行（垃圾箱空着不显示时是日志，N16）：不属于领域的那一组还没有行。
-            case (.logbook?, _) where projects(in: nil).allSatisfy { $0 == id },
-                 (.trash?, _) where projects(in: nil).allSatisfy { $0 == id }:
+            // 横线下面紧接着领域：不属于领域的那一组还没有行，放在这里就是它的第一个。
+            case _ where row > 0 && rows[row - 1].shape == .separator && projects(in: nil).isEmpty:
                 group = nil
             default:
                 return nil
@@ -233,6 +246,7 @@ public struct SidebarModel {
 
     /// Things 的分组（sidebar-project-mac.png）：[收件箱] · [今天、计划、随时、某天] · [日志、垃圾箱（有东西才有）] ·
     /// 不属于领域的项目 · 每个领域和它的项目各一组。组之间空一行，组里紧挨着。
+    /// 前三组是固定的，后面是用户自己的：两部分之间不是空行，是一条横线（N22）；一项自己的都没有就没有线。
     private mutating func rebuild() {
         func system(_ view: ViewID) -> Item {
             let count = view == .inbox || view == .today ? snapshot.counts[view] ?? 0 : nil
@@ -254,12 +268,12 @@ public struct SidebarModel {
         }
         var loose = snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) }
         if draft == .project(area: nil) { loose.append(draftProject(depth: 0)) }
-        var groups: [[Item]] = [
+        let fixed: [[Item]] = [
             [system(.inbox)],
             [system(.today), system(.upcoming), system(.anytime), system(.someday)],
             [system(.logbook)] + (snapshot.trashCount > 0 || showing == .trash ? [system(.trash)] : []),
-            loose,
         ]
+        var own = loose.isEmpty ? [] : [loose]
         for area in snapshot.areas {
             // 在折叠的领域里新建项目：展开它，新的一行才看得见。
             let collapsed = collapse.isCollapsed(area.id) && draft != .project(area: area.id)
@@ -269,17 +283,17 @@ public struct SidebarModel {
                 group += snapshot.projects.filter { $0.areaID == area.id }.map { project($0, depth: 1) }
                 if draft == .project(area: area.id) { group.append(draftProject(depth: 1)) }
             }
-            groups.append(group)
+            own.append(group)
         }
         if draft == .area {
-            groups.append([Item(view: Self.draftArea, title: "", count: nil, depth: 0, progress: nil, isCollapsed: false,
-                                icon: .area)])
+            own.append([Item(view: Self.draftArea, title: "", count: nil, depth: 0, progress: nil, isCollapsed: false,
+                             icon: .area)])
         }
-        groups = groups.filter { !$0.isEmpty }
-        items = groups.flatMap { $0 }
-        rows = groups.enumerated().flatMap { i, group in
-            (i == 0 ? [] : [Row.gap]) + group.map { Row(item: $0) }
+        items = (fixed + own).flatMap { $0 }
+        func spaced(_ groups: [[Item]]) -> [Row] {
+            Array(groups.map { $0.map { Row($0) } }.joined(separator: [.gap]))
         }
+        rows = spaced(fixed) + (own.isEmpty ? [] : [.separator] + spaced(own))
     }
 }
 

@@ -223,6 +223,83 @@ final class SidebarControllerTests: XCTestCase {
         XCTAssertEqual(table.selectedRow, 2)
     }
 
+    /// N22：横线那一行——上下各留一个组间距，和选中行一样左右缩进，颜色是系统的分隔线色。
+    func testTheSeparatorRowIsAThinInsetLineWithAGroupGapOnBothSides() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        _ = try store.createProject("P")
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        sidebar.view.frame = NSRect(x: 0, y: 0, width: 240, height: 600)
+        sidebar.view.layoutSubtreeIfNeeded()
+        let table = sidebar.tableForTesting
+        let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .separator })
+        XCTAssertEqual(table.rect(ofRow: row).height, 2 * SidebarController.gapHeight + 1)
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarSeparatorView)
+        cell.layoutSubtreeIfNeeded()
+        let line = cell.lineRect
+        XCTAssertEqual(line.height, 1)
+        XCTAssertEqual(line.minY, SidebarController.gapHeight)
+        XCTAssertEqual(line.minX, SidebarRowView.inset, "starts where a selected row's grey starts")
+        XCTAssertEqual(cell.bounds.width - line.maxX, SidebarRowView.inset)
+        XCTAssertFalse(cell.isAccessibilityElement())
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            cell.appearance = NSAppearance(named: name)
+            let rep = try XCTUnwrap(cell.bitmapImageRepForCachingDisplay(in: cell.bounds))
+            cell.cacheDisplay(in: cell.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / cell.bounds.width
+            func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0
+            }
+            XCTAssertGreaterThan(alpha(120, line.midY), 0.03, "\(name): the line is drawn")
+            XCTAssertEqual(alpha(4, line.midY), 0, "\(name): not outside the inset")
+            XCTAssertEqual(alpha(120, 4), 0, "\(name): nothing in the gap above")
+        }
+    }
+
+    /// N22：横线跟着第一个 / 最后一个自己的列表出现、消失；不能选，方向键跳过它，任务放不上去，没有右键菜单。
+    func testTheSeparatorFollowsLiveAndCannotBeSelectedOrDroppedOn() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        _ = sidebar.view
+        let table = sidebar.tableForTesting
+        func line() -> Int? { sidebar.rowsForTesting.firstIndex { $0.shape == .separator } }
+        XCTAssertNil(line())
+        let bare = table.numberOfRows
+        let work = try store.createArea("工作")
+        let row = try XCTUnwrap(line(), "appears with the first area")
+        XCTAssertEqual(table.numberOfRows, bare + 2)
+
+        XCTAssertFalse(sidebar.tableView(table, shouldSelectRow: row))
+        XCTAssertNil(sidebar.tableView(table, pasteboardWriterForRow: row))
+        XCTAssertNil(sidebar.contextMenu(forRow: row))
+        let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
+        for op in [NSTableView.DropOperation.on, .above] {
+            XCTAssertEqual(sidebar.tableView(table, validateDrop: FakeDrag(pasteboard([a])), proposedRow: row, proposedDropOperation: op), [])
+            XCTAssertNil(sidebar.dropRowForTesting)
+        }
+        XCTAssertFalse(sidebar.tableView(table, acceptDrop: FakeDrag(pasteboard([a])), row: row, dropOperation: .on))
+
+        func press(_ key: UInt16, _ character: Int) throws {
+            let text = String(UnicodeScalar(character)!)
+            table.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: 0, windowNumber: 0,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: key)))
+        }
+        sidebar.select(.logbook)
+        try press(125, NSDownArrowFunctionKey)
+        XCTAssertEqual(sidebar.selectedView, .area(work), "↓ skips the line")
+        try press(126, NSUpArrowFunctionKey)
+        XCTAssertEqual(sidebar.selectedView, .logbook, "↑ skips it too")
+
+        try store.base.deleteArea(work)
+        XCTAssertNil(line(), "gone with the last one")
+        XCTAssertEqual(table.numberOfRows, bare)
+        try store.base.undo()
+        XCTAssertNotNil(line(), "undo brings it back")
+        try store.base.redo()
+        XCTAssertNil(line())
+        XCTAssertEqual(table.numberOfRows, bare)
+    }
+
     func testTodayShowsTheRedDuePillOnlyWhenSomethingIsDue() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let a = try store.create(title: "a", notes: "", in: .today, after: nil)
