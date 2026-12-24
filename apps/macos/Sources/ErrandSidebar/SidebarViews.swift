@@ -12,6 +12,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     private let store: TaskStore
     private var model: SidebarModel
     private let table = SidebarTableView()
+    private let scroll = NSScrollView()
     private var token: UInt64?
     private var dropRow: Int?
 
@@ -43,8 +44,11 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public static let gapHeight: CGFloat = 12
     /// 横线那一行（N22）：线的上面、下面各是一个组间距。
     public static let separatorHeight: CGFloat = 2 * gapHeight + SidebarSeparatorView.thickness
-    /// 标题栏下沿到第一行（N22）：Things 的红绿灯中心到收件箱行中心约 47pt（list-inbox.jpg）。
-    static let topInset: CGFloat = 10
+    /// 红绿灯中心到收件箱行中心（N22）：Things 约 47pt（list-inbox.jpg）。
+    static let inboxBelowLights: CGFloat = 47
+    /// 列表上沿到第一行：至少这么多；没有红绿灯（全屏）时就是它。
+    static let minTopInset: CGFloat = 10
+    static let bottomInset: CGFloat = 8
     static let barHeight: CGFloat = 36
 
     public let newListButton = NSButton()
@@ -79,7 +83,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.selectionHighlightStyle = .regular // 选中行由 SidebarRowView 画圆角灰底（Things），不是系统蓝
         table.intercellSpacing = .zero
         table.rowHeight = Self.itemHeight
-        table.backgroundColor = Theme.sidebar
+        table.backgroundColor = .clear
         table.dataSource = self
         table.delegate = self
         table.owner = self
@@ -90,15 +94,17 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.draggingDestinationFeedbackStyle = .gap
         table.setAccessibilityLabel(L10n["sidebar.lists"])
-        let scroll = NSScrollView()
         scroll.documentView = table
-        scroll.drawsBackground = true
-        scroll.backgroundColor = Theme.sidebar
+        // 底色只由根视图画一次，列表透明（N24）：滚动视图自己画的话，边距里露出的是系统的白底。
+        scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        // 默认会自动调整，把下面设的边距盖成 0（N22）；标题栏由安全区让开，不靠它。
+        // 默认会自动调整，把边距盖成 0（N22）；标题栏由安全区让开，不靠它。
+        // 边距设在 clip view 上，不设 `scroll.contentInsets`（N24）：Errand.app 里那样会把 clip view 缩小，
+        // 行滚到边距处就被切掉。
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: Self.topInset, left: 0, bottom: 8, right: 0)
+        scroll.contentView.automaticallyAdjustsContentInsets = false
+        setInsets(top: Self.minTopInset)
 
         let root = ThemedBackgroundView(color: Theme.sidebar)
         let bar = makeBottomBar()
@@ -117,8 +123,41 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
         ])
         view = root
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(fullScreenChanged), name: name, object: nil)
+        }
         table.reloadData()
         applySelection()
+    }
+
+    /// 进出全屏时最后一次布局可能早于 `styleMask` 的变化，这里再算一次上边距。
+    @objc private func fullScreenChanged(_ note: Notification) {
+        guard let window = view.window, note.object as? NSWindow === window else { return }
+        updateTopInset()
+    }
+
+    /// 标题栏的高度、安全区随系统外观而变，所以上边距按红绿灯的实际位置算（N24）。
+    public override func viewDidLayout() {
+        super.viewDidLayout()
+        updateTopInset()
+    }
+
+    private func updateTopInset() {
+        var top = Self.minTopInset
+        if let window = view.window, !window.styleMask.contains(.fullScreen), let light = window.standardWindowButton(.closeButton) {
+            let gap = light.convert(light.bounds, to: nil).midY - scroll.convert(scroll.bounds, to: nil).maxY
+            top = max(top, Self.inboxBelowLights - Self.itemHeight / 2 - gap)
+        }
+        if scroll.contentView.contentInsets.top != top { setInsets(top: top) }
+    }
+
+    /// 改上边距；列表停在最上面时，改完还在最上面。
+    private func setInsets(top: CGFloat) {
+        let clip = scroll.contentView
+        let atTop = clip.bounds.minY <= 0.5 - clip.contentInsets.top
+        clip.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: Self.bottomInset, right: 0)
+        if atTop { clip.scroll(to: NSPoint(x: 0, y: -top)) }
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// 底栏：分隔线 + 左边「+ 新建列表」（菜单：新建项目、新建领域）+ 右边设置图标。
