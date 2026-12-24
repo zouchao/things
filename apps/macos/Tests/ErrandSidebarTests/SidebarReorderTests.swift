@@ -215,12 +215,13 @@ final class SidebarReorderTests: XCTestCase {
         XCTAssertTrue(drop(s, try drag(s, .project(report)), above: underTrash).1)
         XCTAssertEqual(try projects(store, in: nil), ["周报"])
         XCTAssertEqual(try projects(store, in: work), [])
-        // 有了不属于领域的项目之后，垃圾箱下面就不再是落点（那一组有自己的行）。
+        // 有了不属于领域的项目之后，垃圾箱下面（横线）是那一组的第一个（N22）。
         let other = try store.createProject("年会", area: work)
-        XCTAssertEqual(drop(s, try drag(s, .project(other)), above: try row(s, .trash) + 1).0, [])
+        XCTAssertTrue(drop(s, try drag(s, .project(other)), above: try row(s, .trash) + 1).1)
+        XCTAssertEqual(try projects(store, in: nil), ["年会", "周报"])
     }
 
-    /// N16：垃圾箱空着、不显示时，日志下面的空行接过它的位置。
+    /// N16：垃圾箱空着、不显示时，日志下面（横线）接过它的位置。
     func testWithAnEmptyTrashTheGapUnderLogbookTakesLooseProjects() throws {
         let store = try RecordingTaskStore.inMemory(today: d)
         let work = try store.createArea("工作")
@@ -235,8 +236,68 @@ final class SidebarReorderTests: XCTestCase {
         XCTAssertEqual(drop(s, try drag(s, .project(other)), above: try row(s, .logbook)).0, [])
     }
 
+    /// N22：横线下面第一个位置能放：插在第一项前面、放在横线上（上半、中间、下半）都算这里，插入线总在横线下面。
+    func testTheFirstSlotUnderTheSeparatorTakesAreasAndProjects() throws {
+        func separator(_ s: SidebarController) throws -> Int {
+            try XCTUnwrap(s.rowsForTesting.firstIndex { $0.shape == .separator })
+        }
+        // AppKit 在这一行上可能提出的三种位置；validateDrop 之后表格记着的落点（setDropRow 改过的）就是放下的地方。
+        func proposals(_ line: Int) -> [(Int, NSTableView.DropOperation)] { [(line, .above), (line, .on), (line + 1, .above)] }
+        for i in 0..<3 {
+            // 领域放到第一个。
+            let store = try RecordingTaskStore.inMemory(today: d)
+            let work = try store.createArea("工作")
+            let home = try store.createArea("家")
+            let report = try store.createProject("周报", area: work)
+            let s = SidebarController(store: store, defaults: scratchDefaults())
+            _ = s.view
+            let table = SpyTable()
+            var (row, op) = proposals(try separator(s))[i]
+            let area = try drag(s, .area(home))
+            XCTAssertEqual(s.tableView(table, validateDrop: area, proposedRow: row, proposedDropOperation: op), .move, "area \(i)")
+            (row, op) = table.drop ?? (row, op)
+            XCTAssertEqual(row, try separator(s) + 1, "the insertion line is under the separator")
+            XCTAssertEqual(op, .above)
+            XCTAssertTrue(s.tableView(table, acceptDrop: area, row: row, dropOperation: op))
+            XCTAssertEqual(areaTitles(s), ["家", "工作"])
+
+            // 没有不属于领域的项目：项目放在这里就拿出领域，成为第一项。
+            table.drop = nil
+            (row, op) = proposals(try separator(s))[i]
+            let project = try drag(s, .project(report))
+            XCTAssertEqual(s.tableView(table, validateDrop: project, proposedRow: row, proposedDropOperation: op), .move, "project \(i)")
+            (row, op) = table.drop ?? (row, op)
+            XCTAssertEqual(row, try separator(s) + 1)
+            XCTAssertTrue(s.tableView(table, acceptDrop: project, row: row, dropOperation: op))
+            XCTAssertEqual(try projects(store, in: nil), ["周报"])
+            XCTAssertEqual(s.rowsForTesting[try separator(s) + 1].shape, .item(.project(report)))
+
+            // 有了：别的项目放在这里排在它前面；领域不进项目那一组。
+            let other = try store.createProject("年会", area: work)
+            table.drop = nil
+            (row, op) = proposals(try separator(s))[i]
+            let second = try drag(s, .project(other))
+            XCTAssertEqual(s.tableView(table, validateDrop: second, proposedRow: row, proposedDropOperation: op), .move)
+            (row, op) = table.drop ?? (row, op)
+            XCTAssertTrue(s.tableView(table, acceptDrop: second, row: row, dropOperation: op))
+            XCTAssertEqual(try projects(store, in: nil), ["年会", "周报"])
+            table.drop = nil
+            (row, op) = proposals(try separator(s))[i]
+            XCTAssertEqual(s.tableView(table, validateDrop: try drag(s, .area(home)), proposedRow: row, proposedDropOperation: op), [])
+        }
+    }
+
     func testTheValidLineUsesTheGapStyle() throws {
         let f = try fixture()
         XCTAssertEqual(f.sidebar.tableForTesting.draggingDestinationFeedbackStyle, .gap)
+    }
+}
+
+/// 记下 validateDrop 改过的落点（表格自己不公开它）。
+private final class SpyTable: NSTableView {
+    var drop: (Int, NSTableView.DropOperation)?
+
+    override func setDropRow(_ row: Int, dropOperation: NSTableView.DropOperation) {
+        drop = (row, dropOperation)
     }
 }
