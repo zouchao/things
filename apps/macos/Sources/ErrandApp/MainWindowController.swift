@@ -726,14 +726,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             reminderBanner.show(ReminderBannerText.missed(count: status.missed, earliest: status.earliestMissed, today: today))
             return
         }
-        if let dismissed = dismissedReminderStatus, dismissed.uncovered == status.uncovered,
+        guard status.needsAttention, let gap = status.gap else {
+            reminderBanner.show(nil)
+            return
+        }
+        if let dismissed = dismissedReminderStatus, dismissed.gap == gap, dismissed.uncovered == status.uncovered,
            dismissed.earliestUncovered == status.earliestUncovered {
             return
         }
-        // 权限尚未决定时不提示：用户还没设置过提醒或还没被请求过。
-        let text = status.permission == .notDetermined && status.desired == 0 ? nil
-            : ReminderBannerText.uncovered(count: status.uncovered, earliest: status.earliestUncovered, today: today)
-        reminderBanner.show(text)
+        reminderBanner.show(ReminderBannerText.uncovered(count: status.uncovered, earliest: status.earliestUncovered,
+                                                         reason: gap.rawValue, today: today))
     }
 
     public func pickDeadline(for ids: [TaskID]) { pickDeadline(for: ids, anchor: nil) }

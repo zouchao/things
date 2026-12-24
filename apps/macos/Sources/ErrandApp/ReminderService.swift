@@ -25,6 +25,8 @@ public final class ReminderService {
     public var report: ((Error) -> Void)?
     public var onStatus: ((ReminderStatus) -> Void)?
     private let clock: () -> Date
+    /// 对账与通知点击的日志。应用里另写一份到数据目录的 errand.log（DiagnosticLog）。
+    public var log: (String) -> Void = { ErrandApplication.log($0) }
 
     /// 应用用这个：真实通知中心，代理立刻装上。`customLibrary` 是非默认库（ERRAND_DATA_DIR）的路径：
     /// 系统预约按 bundle ID 共用，非默认库只读写自己命名空间下的标识符，不碰用户正式库的预约。
@@ -70,7 +72,7 @@ public final class ReminderService {
                 return Self.result(p, removeAll: nil)
             },
             open: { [weak self] target in self?.open(target) })
-        coordinator.log = { ErrandApplication.log($0) }
+        coordinator.log = log
         coordinator.onStatus = { [weak self] in self?.onStatus?($0) }
         self.coordinator = coordinator
         // 数据变更（命令、撤销/重做、DayClock 的补生成、恢复）都经这个回调；对账自己做差，不必挑哪些变更相关。
@@ -116,7 +118,7 @@ public final class ReminderService {
                                   update: removeAll == nil ? p.update.map(booking) : [], desired: p.desired,
                                   covered: removeAll == nil ? p.covered : 0, uncovered: removeAll == nil ? p.uncovered : p.desired,
                                   earliestUncovered: p.earliestUncovered, beyondCapacity: p.beyondCapacity,
-                                  missed: p.missed, earliestMissed: p.earliestMissed)
+                                  missed: p.missed, earliestMissed: p.earliestMissed, turnedOff: removeAll != nil)
     }
 
     func clicked(_ userInfo: [AnyHashable: Any]) {
@@ -135,7 +137,7 @@ public final class ReminderService {
             pendingTargets.append(target)
             return
         }
-        ErrandApplication.log("opened from notification \(target)")
+        log("opened from notification \(target)")
         do {
             switch target {
             case .item(let id):

@@ -334,6 +334,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             coverage += "\n" + String(format: localizer["settings.reminders.coverage_earliest"],
                                        ReminderBannerText.when(earliest, today: store.today))
         }
+        if status.uncovered > 0, let gap = status.gap {
+            coverage += "\n" + localizer["settings.reminders.gap.\(gap == .rejected && status.willRetry ? "retrying" : gap.rawValue)"]
+        }
         coverageLabel.stringValue = coverage
     }
 

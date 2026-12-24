@@ -78,6 +78,10 @@ final class StatusMenuTests: XCTestCase {
         status.permission = .denied
         status.desired = 3
         status.uncovered = 3
+        status.gap = .overLimit
+        c.showReminderStatus(status)
+        XCTAssertTrue(line.isHidden, "waiting its turn is not a problem to report")
+        status.gap = .permissionOff
         c.showReminderStatus(status)
         XCTAssertFalse(line.isHidden)
         XCTAssertEqual(line.title, "3 个提醒未能交给系统")

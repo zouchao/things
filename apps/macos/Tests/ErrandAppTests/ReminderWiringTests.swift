@@ -297,8 +297,23 @@ final class ReminderWiringTests: XCTestCase {
         status.desired = 2
         status.uncovered = 2
         status.earliestUncovered = "2026-12-18T20:00"
+        status.gap = .permissionOff
         main.showReminderStatus(status)
-        XCTAssertEqual(main.reminderBanner.text, "2 个提醒未能交给系统，最早 今天 20:00")
+        XCTAssertEqual(main.reminderBanner.text, "系统里关掉了 Errand 的通知，2 个提醒不会弹出，最早 今天 20:00")
+        status.permission = .authorized
+        status.gap = .rejected
+        main.showReminderStatus(status)
+        XCTAssertEqual(main.reminderBanner.text, "系统没有收下 2 个提醒，最早 今天 20:00")
+        // 还在自动重试、超出数量轮候、用户自己关掉的：不提示，也收起已经显示的。
+        status.willRetry = true
+        main.showReminderStatus(status)
+        XCTAssertNil(main.reminderBanner.text)
+        status.willRetry = false
+        for gap in [ReminderGap.overLimit, .turnedOff] {
+            status.gap = gap
+            main.showReminderStatus(status)
+            XCTAssertNil(main.reminderBanner.text, gap.rawValue)
+        }
         status.uncovered = 0
         main.showReminderStatus(status)
         XCTAssertNil(main.reminderBanner.text)
@@ -307,6 +322,53 @@ final class ReminderWiringTests: XCTestCase {
         main.showReminderStatus(status)
         XCTAssertEqual(main.reminderBanner.text, "错过了 1 个提醒，最早 今天 09:00")
         main.window?.close()
+    }
+
+    /// 「提醒设置…」打开的分页说清楚原因和怎么办，对应的按钮在。
+    func testReminderSettingsExplainEveryGap() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        for language in ["zh-Hans", "en"] {
+            let l = Localizer(languages: [language])
+            L10n.current = l
+            let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")), localizer: l)
+            var status = ReminderStatus()
+            status.uncovered = 2
+            status.earliestUncovered = "2026-12-18T20:00"
+            for (gap, permission) in [(ReminderGap.permissionOff, NotificationPermission.denied), (.notAsked, .notDetermined),
+                                      (.turnedOff, .authorized), (.overLimit, .authorized), (.rejected, .authorized)] {
+                status.gap = gap
+                status.permission = permission
+                settings.showReminderStatus(status)
+                let key = "settings.reminders.gap.\(gap.rawValue)"
+                XCTAssertNotEqual(l[key], key)
+                XCTAssertTrue(settings.coverageLabel.stringValue.contains(l[key]), key)
+                XCTAssertEqual(settings.openSystemButton.isHidden, gap != .permissionOff)
+                XCTAssertEqual(settings.authorizeButton.isHidden, gap != .notAsked)
+            }
+            status.willRetry = true
+            settings.showReminderStatus(status)
+            XCTAssertTrue(settings.coverageLabel.stringValue.contains(l["settings.reminders.gap.retrying"]))
+            status.uncovered = 0
+            status.gap = nil
+            settings.showReminderStatus(status)
+            XCTAssertFalse(settings.coverageLabel.stringValue.contains("\n"))
+        }
+    }
+
+    /// 设置里关掉通知：状态说明是自己关的，不当成系统没收下。
+    func testTurningRemindersOffIsNotReportedAsAProblem() async throws {
+        let saved = UserDefaults.standard.object(forKey: "reminders.enabled")
+        defer { UserDefaults.standard.set(saved, forKey: "reminders.enabled") }
+        ReminderPreferences.enabled = false
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "A", notes: "", in: .today, after: nil)
+        try store.setReminder([a], time: "23:30")
+        let center = FakeCenter()
+        let s = service(store, center)
+        await settle(s, center) { s.status.uncovered == 1 }
+        XCTAssertEqual(s.status.gap, .turnedOff)
+        XCTAssertFalse(s.status.needsAttention)
+        s.stop()
     }
 
     func testClickingAnItemOrAnOccurrenceReveals() async throws {

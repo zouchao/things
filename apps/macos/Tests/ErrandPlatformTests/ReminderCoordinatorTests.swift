@@ -37,9 +37,24 @@ final class FakeNotificationCenter: NotificationCenterClient {
         paused.removeAll()
     }
 
-    /// 每两次新增丢掉一次（像系统默默丢掉超出上限的预约，但永远收不紧）。
-    var dropsEverySecond = false
-    private var adds = 0
+    /// 按 macOS 27 的实际行为模拟（N25）：同一 bundle ID 一共 `systemLimit` 条，别的构建留下的 `orphans` 条也占名额，
+    /// 我们读不到、取消不了；满了以后每加一条就丢掉一条已有的，`add` 不报错。
+    var systemLimit: Int?
+    var orphans = 0
+    /// 丢的只会是我们自己的（孤儿都排在丢弃顺序的后面，新加的留不住）。
+    var orphansStay = false
+    private var random: UInt64 = 25
+    private func next(_ n: Int) -> Int {
+        random = random &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return Int((random >> 33) % UInt64(n))
+    }
+
+    private func evictOne() {
+        let victim = orphansStay ? 0 : next(orphans + pending.count)
+        if !orphansStay && victim < orphans { orphans -= 1; return }
+        let i = orphansStay ? 0 : victim - orphans
+        if pending.indices.contains(i) { pending.remove(at: i) } else { orphans -= 1 }
+    }
 
     func permission() async -> NotificationPermission {
         permissionCalls += 1
@@ -77,9 +92,8 @@ final class FakeNotificationCenter: NotificationCenterClient {
         if addFailures.contains(n.identifier) { throw Refused() }
         pending.removeAll { $0.identifier == n.identifier }
         guard pending.count < limit else { throw Refused() }
-        adds += 1
         added.append(n)
-        if dropsEverySecond && adds % 2 == 0 { return }
+        if let systemLimit, orphans + pending.count >= systemLimit { evictOne() }
         pending.append(n)
     }
 
@@ -96,6 +110,8 @@ final class FakePlanner {
     var missed = 0
     var calls: [(capacity: Int, pending: [ReminderPending])] = []
     var fail: Error?
+    /// 设置里关掉了通知：全部取消，一条不加。
+    var turnedOff = false
 
     func plan(_ input: ReminderPlanInput) throws -> ReminderPlanResult {
         if let fail { throw fail }
@@ -109,6 +125,11 @@ final class FakePlanner {
         let update = target.filter { t in pendingKeys[t.key].map { $0.fire != t.fire || $0.title != t.title } ?? false }
         let targetKeys = Set(target.map(\.key))
         let remove = input.pending.map(\.key).filter { $0.hasPrefix("item:") && !targetKeys.contains($0) }
+        if turnedOff {
+            return ReminderPlanResult(add: [], remove: input.pending.map(\.key), update: [], desired: sorted.count, covered: 0,
+                                      uncovered: sorted.count, earliestUncovered: sorted.first?.fire, beyondCapacity: sorted.count,
+                                      missed: 0, earliestMissed: nil, turnedOff: true)
+        }
         let covered = sorted.filter { d in input.pending.contains { $0.key == d.key && $0.fire == d.fire } }
         let uncovered = sorted.filter { d in !covered.contains { $0.key == d.key } }
         return ReminderPlanResult(add: add, remove: remove, update: update, desired: sorted.count, covered: covered.count,
@@ -273,13 +294,209 @@ final class ReminderCoordinatorTests: XCTestCase {
         XCTAssertEqual(planner.calls.count, 4)
     }
 
-    /// 系统总是默默丢掉预约（持有数永远比要求的少）：容量收紧最多立刻再对账一次，不能无限循环。
-    func testACenterThatDropsBookingsDoesNotLoopForever() async {
-        center.dropsEverySecond = true
-        planner.desired = (0..<10).map { ("item:\($0)", "2026-12-19T0\($0):00", "T\($0)") }
+    /// 用户的现场（N25）：旧构建留下 99 条，系统只剩 1 个名额，每加一条就挤掉前一条。
+    private func fillSystemWithOrphans(stay: Bool) {
+        center.systemLimit = 100
+        center.orphans = 99
+        center.orphansStay = stay
+        planner.desired = (0..<52).map { i in
+            let day = Calendar(identifier: .gregorian).date(byAdding: .day, value: 7 * i, to: Self.noon)!
+            return (String(format: "item:%02d", i), ReminderClock.now(day.addingTimeInterval(3600), in: TimeZone(identifier: "UTC")!), "T\(i)")
+        }
+    }
+
+    /// 系统丢掉的补交回去：补到一条不少为止，容量不收紧。
+    func testBookingsTheSystemSilentlyDropsAreHandedOverAgain() async {
+        fillSystemWithOrphans(stay: false)
         await reconcile(.launch)
-        XCTAssertLessThanOrEqual(planner.calls.count, 4, "one reconcile plus at most one immediate re-run")
-        XCTAssertGreaterThan(coordinator.status.uncovered, 0)
+        XCTAssertEqual(coordinator.status.uncovered, 0)
+        XCTAssertEqual(coordinator.status.covered, 52)
+        XCTAssertEqual(coordinator.capacity, 64)
+        XCTAssertNil(coordinator.status.gap)
+    }
+
+    /// 补不进去：不能无限重试，留下的必须是最近的，原因是系统没收下。
+    func testWhenTheSystemKeepsDroppingTheNearestIsKeptAndTheLoopEnds() async {
+        fillSystemWithOrphans(stay: true)
+        await reconcile(.launch)
+        XCTAssertEqual(center.pending.map(\.identifier), ["item:00"], "the nearest one survives")
+        XCTAssertEqual(coordinator.status.uncovered, 51)
+        XCTAssertEqual(coordinator.status.gap, .rejected)
+        XCTAssertLessThan(center.added.count, 52 * 10, "bounded")
+        // 当天的数据变更不再反复冲击已满的系统。
+        center.added.removeAll()
+        await reconcile(.storeChanged)
+        XCTAssertTrue(center.added.isEmpty)
+        XCTAssertEqual(coordinator.status.gap, .rejected, "the reason stays until it is fixed")
+    }
+
+    /// 收紧不是永久的：唤醒、手动重新对账、重试、恢复都按完整的 64 重新测。
+    func testASmallMeasuredCapacityIsMeasuredAgain() async {
+        for reason in [ReconcileReason.dayChanged, .wake, .settings, .retry, .restore, .timeZone, .launch] {
+            center = FakeNotificationCenter()
+            coordinator = makeCoordinator()
+            fillSystemWithOrphans(stay: true)
+            await reconcile(.launch)
+            XCTAssertLessThan(coordinator.capacity, 64)
+            center.orphans = 0
+            await reconcile(reason)
+            XCTAssertEqual(coordinator.status.uncovered, 0, reason.rawValue)
+            XCTAssertEqual(coordinator.capacity, 64, reason.rawValue)
+        }
+    }
+
+    /// 不依赖有没有收到跨日事件：过了一天，任何一次对账都重新测；权限变了（重设过通知）也重新测。
+    func testCapacityIsMeasuredAgainOnANewDayOrAfterAPermissionChange() async {
+        var now = Self.noon
+        let planner = planner!
+        for change in ["day", "permission"] {
+            center = FakeNotificationCenter()
+            let c = ReminderCoordinator(center: center, clock: { now }, planner: { try planner.plan($0) }, open: { _ in })
+            c.retryDelays = []
+            fillSystemWithOrphans(stay: true)
+            await reconcile(.launch, on: c)
+            XCTAssertLessThan(c.capacity, 64)
+            center.orphans = 0
+            await reconcile(.authorization, on: c)
+            XCTAssertLessThan(c.capacity, 64, "coming to the front the same day changes nothing")
+            if change == "day" {
+                now = now.addingTimeInterval(86_400)
+                planner.desired.removeFirst()
+            } else {
+                center.status = .provisional
+            }
+            await reconcile(.authorization, on: c)
+            XCTAssertEqual(c.capacity, 64, change)
+            XCTAssertEqual(c.status.uncovered, 0, change)
+            now = Self.noon
+        }
+    }
+
+    /// 重新测的请求撞上正在跑的对账时不能丢。
+    func testARemeasureThatArrivesDuringAReconcileIsNotLost() async {
+        fillSystemWithOrphans(stay: true)
+        await reconcile(.launch)
+        center.orphans = 0
+        center.gate = true
+        let c = coordinator!
+        let done = expectation(description: "both")
+        done.expectedFulfillmentCount = 2
+        Task { await c.reconcile(reason: .storeChanged); done.fulfill() }
+        for _ in 0..<50 { await Task.yield() }
+        Task { await c.reconcile(reason: .settings); done.fulfill() }
+        for _ in 0..<50 { await Task.yield() }
+        center.openGate()
+        await fulfillment(of: [done], timeout: 5)
+        XCTAssertEqual(coordinator.status.uncovered, 0)
+    }
+
+    /// 一次性的拒收：自动重试后全部补上，期间状态说「还会再试」，界面不急着报警。
+    func testATransientRejectionRecoversByItself() async {
+        center.addFailures = ["item:b"]
+        planner.desired = [("item:a", "2026-12-18T18:00", "A"), ("item:b", "2026-12-19T09:00", "B")]
+        coordinator.retryDelays = [0.05]
+        var alarms = 0
+        coordinator.onStatus = { if $0.needsAttention { alarms += 1 } }
+        await reconcile(.launch)
+        XCTAssertEqual(coordinator.status.uncovered, 1)
+        XCTAssertTrue(coordinator.status.willRetry)
+        center.addFailures = []
+        for _ in 0..<100 where coordinator.status.uncovered > 0 { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(coordinator.status.uncovered, 0)
+        XCTAssertEqual(coordinator.capacity, 64)
+        XCTAssertFalse(coordinator.status.willRetry)
+        XCTAssertNil(coordinator.status.lastError)
+        XCTAssertEqual(alarms, 0, "the banner never flashes while it is still retrying")
+    }
+
+    /// 只有真的缺了、用户又能做点什么才提示。
+    func testOnlyAnActionableGapNeedsAttention() {
+        var s = ReminderStatus()
+        for (gap, retry, expected) in [(ReminderGap.permissionOff, false, true), (.notAsked, false, true), (.rejected, false, true),
+                                       (.rejected, true, false), (.overLimit, false, false), (.turnedOff, false, false)] {
+            s.uncovered = 3
+            s.gap = gap
+            s.willRetry = retry
+            XCTAssertEqual(s.needsAttention, expected, "\(gap) retry=\(retry)")
+            s.uncovered = 0
+            XCTAssertFalse(s.needsAttention)
+        }
+    }
+
+    /// 重试用完还不行：不再说「还会再试」，之后（唤醒又试一次）也不收回，直到真的补上。
+    func testAfterTheRetriesRunOutTheGapIsReportedUntilItIsFixed() async {
+        fillSystemWithOrphans(stay: true)
+        coordinator.retryDelays = [0.02]
+        await reconcile(.launch)
+        XCTAssertTrue(coordinator.status.willRetry)
+        for _ in 0..<100 where coordinator.status.willRetry { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertFalse(coordinator.status.willRetry)
+        XCTAssertEqual(coordinator.status.gap, .rejected)
+        await reconcile(.wake)
+        XCTAssertFalse(coordinator.status.willRetry, "the banner does not blink on every wake")
+        center.orphans = 0
+        await reconcile(.settings)
+        XCTAssertNil(coordinator.status.gap)
+    }
+
+    /// 对账途中有一条到点弹出了：它不在系统里是正常的，不能当成拒收来收紧容量。
+    func testABookingThatFiresDuringAReconcileDoesNotShrinkTheCapacity() async {
+        planner.desired = [("item:a", "2026-12-18T12:01", "A"), ("item:b", "2026-12-19T09:00", "B")]
+        var now = Self.noon
+        let planner = planner!, center = center!
+        let c = ReminderCoordinator(center: center, clock: { now }, planner: { try planner.plan($0) }, open: { _ in })
+        c.retryDelays = []
+        await reconcile(.launch, on: c)
+        planner.desired.append(("item:c", "2026-12-20T09:00", "C"))
+        center.onAdd = {
+            now = Self.noon.addingTimeInterval(61)
+            center.pending.removeAll { $0.identifier == "item:a" }
+            planner.desired.removeAll { $0.key == "item:a" }
+            center.onAdd = nil
+        }
+        await reconcile(.storeChanged, on: c)
+        XCTAssertEqual(c.capacity, 64)
+        XCTAssertEqual(c.status.uncovered, 0)
+        XCTAssertEqual(center.added.filter { $0.identifier == "item:a" }.count, 1, "not booked again")
+    }
+
+    /// 未覆盖的原因，界面据此说清楚该怎么办。
+    func testTheGapNamesItsReason() async {
+        planner.desired = (0..<5).map { ("item:\($0)", "2026-12-19T0\($0):00", "T\($0)") }
+        center.status = .denied
+        await reconcile(.launch)
+        XCTAssertEqual(coordinator.status.gap, .permissionOff)
+        center.status = .notDetermined
+        await reconcile(.authorization)
+        XCTAssertEqual(coordinator.status.gap, .notAsked)
+        center.status = .authorized
+        await reconcile(.authorization)
+        XCTAssertNil(coordinator.status.gap)
+        planner.turnedOff = true
+        await reconcile(.settings)
+        XCTAssertEqual(coordinator.status.gap, .turnedOff)
+        planner.turnedOff = false
+        coordinator = makeCoordinator(capacity: 3)
+        await reconcile(.launch)
+        XCTAssertEqual(coordinator.status.uncovered, 2)
+        XCTAssertEqual(coordinator.status.gap, .overLimit, "the system took everything we asked; the rest waits its turn")
+    }
+
+    /// 日志一行就能看出问题在哪一步。
+    func testTheLogLineCarriesEveryStep() async {
+        var lines: [String] = []
+        fillSystemWithOrphans(stay: true)
+        coordinator.log = { lines.append($0) }
+        await reconcile(.launch)
+        let line = lines.last { $0.hasPrefix("reminders ") } ?? ""
+        for part in ["launch", "permission=authorized", "desired=52", "held=1", "uncovered=51", "capacity=1/64", "gap=rejected"] {
+            XCTAssertTrue(line.contains(part), "\(part) in: \(line)")
+        }
+        XCTAssertTrue(lines.contains { $0.contains("add=53") && $0.contains("refilled=") }, "\(lines)")
+        let before = lines.count
+        await reconcile(.storeChanged)
+        await reconcile(.storeChanged)
+        XCTAssertLessThanOrEqual(lines.count, before + 1, "edits that change nothing do not fill the log")
     }
 
     /// 另一个库（ERRAND_DATA_DIR 指向的试用库、冒烟测试）的预约同在这个 bundle 的系统列表里：
