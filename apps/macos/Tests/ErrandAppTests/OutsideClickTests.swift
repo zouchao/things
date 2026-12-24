@@ -208,6 +208,25 @@ final class OutsideClickTests: XCTestCase {
         XCTAssertNil(row.repeatBadge)
     }
 
+    /// 真实的事件路径：NSApp.sendEvent 先过 PopupStack 的本地监视器，点击关掉面板、到不了窗口。
+    func testARealMouseDownThroughAppKitClosesThePanelAndIsSwallowed() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
+        let main = open(store)
+        let window = try XCTUnwrap(main.window)
+        main.list.selectIDs([a])
+        main.handler.perform("tags.edit")
+        XCTAssertNotNil(main.panelForTesting)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 600, y: 20), modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                     clickCount: 1, pressure: 1))
+        NSApp.sendEvent(event)
+        XCTAssertNil(main.panelForTesting, "the monitor saw the click")
+        XCTAssertTrue(stack.isEmpty)
+        XCTAssertFalse(stack.isMonitoring, "and was removed with the last panel")
+    }
+
     func testAMainWindowPanelClosesQuickEntryAndAQuickEntryPickerClosesTheMainWindowPanel() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
