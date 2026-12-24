@@ -185,4 +185,36 @@ final class PopupStackTests: XCTestCase {
         stack.closeAll()
         XCTAssertFalse(stack.isMonitoring)
     }
+
+    /// N23：`swift test` 不设 XCTestConfigurationFilePath，原来的判断从没生效：跑测试时用户切一下应用，测试开着的面板就被关掉。
+    func testTheSharedStackDoesNotWatchOtherAppsWhileTestsRun() {
+        XCTAssertFalse(PopupStack.shared.watchesOtherApps)
+    }
+
+    /// N23：两个窗口可以同时报告自己是 key（非激活面板拿了 key，主窗口的 isKeyWindow 还是 true）。
+    /// 弹出层自己的窗口是 key 就不算离开，不管 NSApp.windows 里谁排在前面。
+    func testAMainWindowThatStillReportsKeyDoesNotCloseThePickerThatHasIt() {
+        let stack = PopupStack(), log = Log()
+        let main = KeyWindow(), quick = window(), picker = KeyWindow()
+        windows += [main, picker]
+        let parent = open(stack, "quick", quick, kind: .window, log: log)
+        _ = open(stack, "when", picker, over: parent, log: log)
+        stack.keyDidChange()
+        XCTAssertEqual(log.closed, [])
+        picker.reportsKey = false
+        stack.keyDidChange()
+        XCTAssertEqual(log.closed, ["when", "quick"], "key really is in the main window: both close")
+    }
+}
+
+/// 自己说是不是 key 的窗口（不上屏，不抢焦点）。
+private final class KeyWindow: NSWindow {
+    var reportsKey = true
+    override var isKeyWindow: Bool { reportsKey }
+
+    init() {
+        super.init(contentRect: NSRect(x: -4000, y: -4000, width: 200, height: 200), styleMask: [.borderless],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+    }
 }

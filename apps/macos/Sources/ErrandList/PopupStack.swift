@@ -14,7 +14,8 @@ import AppKit
 @MainActor
 public final class PopupStack {
     /// 应用里的那一个。跑测试时不看别的应用（用户在别的应用里点、切应用不该关掉测试开着的面板）。
-    public static let shared = PopupStack(watchesOtherApps: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
+    /// 看 XCTest 载入了没有：XCTestConfigurationFilePath 只有 Xcode 会设，`swift test` 不设（N23）。
+    public static let shared = PopupStack(watchesOtherApps: NSClassFromString("XCTestCase") == nil)
 
     public enum Kind: Sendable {
         /// 选择器、菜单：点外面关掉并吞掉这一下。
@@ -62,7 +63,7 @@ public final class PopupStack {
     public var keyWindow: () -> NSWindow? = { NSApp.windows.first { $0.isKeyWindow } }
 
     /// 装不装全局监视器和应用切换的通知（点到别的应用、别的应用到前台）。
-    private let watchesOtherApps: Bool
+    let watchesOtherApps: Bool
 
     public init(watchesOtherApps: Bool = false) {
         self.watchesOtherApps = watchesOtherApps
@@ -124,7 +125,8 @@ public final class PopupStack {
     /// 本应用没有 key 窗口（别的应用、聚焦搜索拿走了键盘）：没有选择器开着时关掉；有选择器开着时留着
     /// （应用不在前台时选择器可能还没拿到 key，正在用它），等别的应用到前台、点到外面再关。
     public func keyDidChange() {
-        let key = keyWindow()
+        // 先问弹出层自己的窗口：非激活面板拿了 key，主窗口、输入法的窗口可能同时还说自己是 key（N23）。
+        let key = entries.reversed().lazy.flatMap(\.windows).first { $0.isKeyWindow } ?? keyWindow()
         if key == nil {
             guard !entries.contains(where: { $0.parent != nil }) else { return }
             return dismiss(entries.filter(\.takesKey))
