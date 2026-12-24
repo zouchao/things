@@ -1,9 +1,9 @@
 // 快速添加面板的状态机（design.md §4.5、ui-design §5.5、UX04）。纯 Swift，不依赖 AppKit：面板控制器把
-// 显示请求、聚焦、输入、回车 / ⌘回车、Esc、丢弃和核心的返回结果交给它，按返回的动作操作窗口。
+// 显示请求、聚焦、输入、回车 / ⌘回车、Esc 和核心的返回结果交给它，按返回的动作操作窗口。
 //
-// 草稿：Esc 只隐藏面板，本次会话的标题、备注和撤回的识别都保留，再次唤起时原样回来；
-// 保存成功或明确丢弃才清空（ui-design §11「只丢弃完全空白的草稿」）。草稿不落盘。
-// N19：Things 的 Quick Entry 里还能设 When（带提醒）、标签、清单和截止日；这些也是草稿的一部分，规则同上。
+// N20 照 Things 的 Quick Entry（支持文章 2249437）：回车、⌘回车保存并关闭；Esc 关掉并丢弃写的东西，不问；
+// 开着时再按快捷键保存并关闭。草稿只活在面板开着的这一次里，不落盘。
+// N19：Things 的 Quick Entry 里还能设 When（带提醒）、标签、清单和截止日；这些和标题、备注一样，规则同上。
 
 import ErrandStore
 import Foundation
@@ -72,19 +72,16 @@ public struct QuickAddState: Equatable, Sendable {
         /// 已请求显示，输入框还没成为第一响应者。记下请求时刻用来测"到可输入"的耗时。
         case opening(requestedAt: TimeInterval)
         case editing
-        /// 已把草稿交给核心，等它返回。期间再按回车不会重复创建。`keepOpen`：⌘回车。
-        case creating(keepOpen: Bool)
+        /// 已把草稿交给核心，等它返回。期间再按回车不会重复创建。
+        case creating
     }
 
     public enum Effect: Equatable, Sendable {
         case none
-        /// 显示面板、填入草稿（可能为空）并聚焦输入框
+        /// 显示面板、填入草稿（空的，或自动填充读到的）并聚焦输入框
         case show(draft: QuickAddDraft)
-        /// 面板已在屏幕上，只需重新聚焦
-        case refocus
+        /// 隐藏面板；写的东西已经清掉（Esc）或存好了
         case hide
-        /// ⌘回车保存成功：清空输入框，面板留着写下一条
-        case clearForNext
         case create(QuickAddDraft)
         /// 创建失败：保留输入，显示错误（design.md §2.1"写入失败保留草稿和错误"）
         case showError(String)
@@ -97,18 +94,22 @@ public struct QuickAddState: Equatable, Sendable {
 
     public init() {}
 
+    /// 写了或设了什么（标题、备注或 N19 的字段）。撤回过的识别片段总在标题里，不单独算。
     public var hasDraft: Bool { !draft.isBlank }
 
-    /// 有没有可丢的草稿：标题、备注或设过的字段（N19）不为空。撤回过的识别片段不单独算：
-    /// 它总在标题里（标题里删掉它时 `edit` 一并忘掉），所以有它时标题必然不为空。
-    public var canDiscard: Bool { !draft.isBlank }
-
-    /// `prefill`：自动填充（⌃⌥Space）读到的内容；已有草稿时保留草稿，不覆盖。
+    /// 全局快捷键。`prefill`：自动填充（⌃⌥Space）读到的内容。
+    /// 面板开着时再按：和 Things 一样保存这一条并关掉（和回车同一条路，空的直接关掉）。
     public mutating func requestShow(at time: TimeInterval, prefill: QuickAddDraft? = nil) -> Effect {
-        guard phase == .hidden else { return .refocus }
-        if let prefill, !canDiscard { draft = prefill }
-        phase = .opening(requestedAt: time)
-        return .show(draft: draft)
+        switch phase {
+        case .hidden:
+            draft = prefill ?? QuickAddDraft()
+            phase = .opening(requestedAt: time)
+            return .show(draft: draft)
+        case .opening, .editing:
+            return submit()
+        case .creating:
+            return .none
+        }
     }
 
     /// 输入框成为第一响应者。返回从请求显示到此刻的秒数；不是一次新的显示时返回 nil。
@@ -143,8 +144,8 @@ public struct QuickAddState: Equatable, Sendable {
         draft.ignored.append(text)
     }
 
-    /// 回车（`keepOpen` 为 ⌘回车）。空白草稿不建，直接隐藏。
-    public mutating func submit(keepOpen: Bool = false) -> Effect {
+    /// 回车、⌘回车、「保存」。空白草稿不建，直接隐藏。
+    public mutating func submit() -> Effect {
         // opening 只用来量「到可输入」的耗时；面板没成为 key 窗口时（别的应用在前台）它可能一直停在这里。
         // 用户已经在输入框里打字、按回车，就说明输入已经到了：按编辑中处理。
         if case .opening = phase { phase = .editing }
@@ -155,17 +156,13 @@ public struct QuickAddState: Equatable, Sendable {
             return .hide
         }
         if draft.hasNoText { return .needsTitle }
-        phase = .creating(keepOpen: keepOpen)
+        phase = .creating
         return .create(draft.trimmed)
     }
 
     public mutating func didCreate() -> Effect {
-        guard case .creating(let keepOpen) = phase else { return .none }
+        guard phase == .creating else { return .none }
         draft = QuickAddDraft()
-        if keepOpen {
-            phase = .editing
-            return .clearForNext
-        }
         phase = .hidden
         return .hide
     }
@@ -176,22 +173,11 @@ public struct QuickAddState: Equatable, Sendable {
         return .showError(message)
     }
 
-    /// Esc：隐藏，保留草稿（UX04）。
+    /// Esc、「取消」：关掉并丢弃写的东西（Things：「dismisses the pop-over and discards what you've entered」）。
     public mutating func cancel() -> Effect {
         switch phase {
         case .opening, .editing:
-            phase = .hidden
-            return .hide
-        case .hidden, .creating:
-            return .none
-        }
-    }
-
-    /// 明确丢弃草稿。面板开着就一并隐藏。
-    public mutating func discard() -> Effect {
-        draft = QuickAddDraft()
-        switch phase {
-        case .opening, .editing:
+            draft = QuickAddDraft()
             phase = .hidden
             return .hide
         case .hidden, .creating:

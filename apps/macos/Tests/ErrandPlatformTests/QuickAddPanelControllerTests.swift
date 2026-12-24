@@ -1,9 +1,10 @@
-// 在真实的面板控制器上验证回车 / ⌘回车 / Esc / 丢弃、预览高亮与撤回，创建走真实的 Rust 核心（内存库）。
+// 在真实的面板控制器上验证回车 / ⌘回车 / Esc / 再按快捷键（N20，照 Things 的 Quick Entry）、预览高亮与撤回，创建走真实的 Rust 核心（内存库）。
 // 面板不放上屏幕，避免测试抢走用户的键盘焦点；按键按 AppKit 的路径调用
 // control(_:textView:doCommandBy:)，与输入框里按下回车 / Esc 时一致。
 
 import AppKit
 import ErrandCore
+import ErrandStore
 import XCTest
 @testable import ErrandPlatform
 
@@ -50,26 +51,28 @@ final class QuickAddPanelControllerTests: XCTestCase {
         XCTAssertFalse(c.isVisible)
     }
 
-    func testCommandReturnSavesAndKeepsThePanelReadyForTheNext() throws {
+    /// N20：⌘回车和 Things 一样保存并关闭（不再留着写下一条）。
+    func testCommandReturnSavesAndCloses() throws {
         let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("一", in: c)
-        XCTAssertTrue(c.saveAndContinue())
-        type("二", in: c)
-        XCTAssertTrue(c.saveAndContinue())
-        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["一", "二"])
-        XCTAssertEqual(c.field.stringValue, "")
-        XCTAssertEqual(c.phaseForTesting, .editing)
+        XCTAssertTrue(c.saveAndClose())
+        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["一"])
+        XCTAssertEqual(c.phaseForTesting, .hidden)
+        c.showOffscreenForTesting()
+        XCTAssertEqual(c.field.stringValue, "", "the next one starts empty")
     }
 
-    /// UX04：Esc 隐藏不创建；再次唤起草稿还在；明确丢弃后为空。
-    func testUX04EscapeKeepsTheDraftAndDiscardClearsIt() throws {
+    /// UX04（N20 照 Things 改）：Esc 关掉、不创建、不问，写的东西丢掉；再次唤起是空的。
+    func testUX04EscapeClosesAndDiscards() throws {
         let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
         let c = controller(core)
         c.beginEditingOffscreenForTesting()
         type("明天 交报告", in: c)
         c.notes.string = "第三版"
+        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
+        c.setDeadline(LocalDay(year: 2026, month: 12, day: 31))
 
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
         XCTAssertEqual(c.phaseForTesting, .hidden)
@@ -77,15 +80,23 @@ final class QuickAddPanelControllerTests: XCTestCase {
         XCTAssertEqual(try core.view(key: "upcoming").flatMap(\.rows), [])
 
         c.showOffscreenForTesting()
-        XCTAssertEqual(c.field.stringValue, "明天 交报告")
-        XCTAssertEqual(c.notes.string, "第三版")
-
-        c.discardDraft()
-        XCTAssertEqual(c.phaseForTesting, .hidden)
-        c.showOffscreenForTesting()
         XCTAssertEqual(c.field.stringValue, "")
         XCTAssertEqual(c.notes.string, "")
-        XCTAssertEqual(try core.query(view: "inbox"), [])
+        XCTAssertEqual(c.draft, QuickAddDraft())
+        XCTAssertEqual(c.fields.visibleIcons.count, 4, "the deadline row went with it")
+    }
+
+    /// 开着时再按快捷键：保存这一条并关掉（Things 的发布说明「Quick Entry dialog was not saving an entered to-do
+    /// when invoking the Quick Entry dialog again」修的就是这个）。
+    func testTheHotKeyAgainSavesAndCloses() throws {
+        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
+        let c = controller(core)
+        c.beginEditingOffscreenForTesting()
+        type("买牛奶", in: c)
+        c.requestShowAgainOffscreenForTesting()
+        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["买牛奶"])
+        XCTAssertEqual(c.phaseForTesting, .hidden)
+        XCTAssertFalse(c.isVisible)
     }
 
     /// 识别出的片段以 accent 底色高亮；无效日期另行提示、不高亮成日期。
@@ -147,83 +158,26 @@ final class QuickAddPanelControllerTests: XCTestCase {
         XCTAssertEqual(panel.frame.width, QuickAddPanelController.width)
     }
 
-    // MARK: C5 丢弃按钮（ui-design §5.5）
-
-    /// 草稿不为空（标题、备注或撤回过的识别）时才显示；空草稿不显示。
-    func testDiscardButtonShowsOnlyForANonEmptyDraft() throws {
-        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
-        let c = controller(core)
-        c.beginEditingOffscreenForTesting()
-        XCTAssertTrue(c.discardButton.isHidden, "nothing to discard")
-        XCTAssertEqual(c.discardButton.title, QuickAddTexts().discardButton)
-        XCTAssertEqual(c.discardButton.accessibilityLabel(), QuickAddTexts().discard)
-
-        type("买牛奶", in: c)
-        XCTAssertFalse(c.discardButton.isHidden)
-        type("   ", in: c)
-        XCTAssertTrue(c.discardButton.isHidden, "blank title is an empty draft")
-
-        c.notes.string = "备注"
-        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
-        XCTAssertFalse(c.discardButton.isHidden, "notes alone count")
-        c.notes.string = ""
-        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
-        XCTAssertTrue(c.discardButton.isHidden)
-    }
-
-    /// 撤回过的识别片段总在标题里：撤回后按钮还在，删掉文字后片段和按钮一起没了。
-    func testARevertedSpanKeepsTheButtonUntilItsTextIsGone() throws {
-        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
-        let c = controller(core)
-        c.beginEditingOffscreenForTesting()
-        type("tom", in: c)
-        c.revertHighlight(at: 1)
-        XCTAssertFalse(c.discardButton.isHidden)
-        type("", in: c)
-        XCTAssertTrue(c.discardButton.isHidden, "the reverted span went with the text")
-    }
-
-    /// 点击：清空草稿并收起；下次唤起是空的，什么都没建；按钮随之隐藏。
-    func testClickingDiscardClearsTheDraftAndHides() throws {
-        let core = try ErrandCore.openInMemory(day: "2026-12-18", time: "09:00")
-        let c = controller(core)
-        c.beginEditingOffscreenForTesting()
-        type("明天 交报告", in: c)
-        c.notes.string = "第三版"
-        c.textDidChange(Notification(name: NSText.didChangeNotification, object: c.notes))
-
-        c.discardButton.performClick(nil)
-
-        XCTAssertEqual(c.phaseForTesting, .hidden)
-        XCTAssertTrue(c.discardButton.isHidden)
-        c.showOffscreenForTesting()
-        XCTAssertEqual(c.field.stringValue, "")
-        XCTAssertEqual(c.notes.string, "")
-        XCTAssertEqual(try core.query(view: "inbox"), [])
-        XCTAssertEqual(try core.view(key: "upcoming").flatMap(\.rows), [])
-    }
-
-    /// 草稿保留着再次唤起时，按钮跟着草稿出现。
-    func testDiscardButtonComesBackWithAKeptDraft() throws {
+    /// N20：没有「丢弃」按钮了（Esc 和「取消」就是丢弃，Things 一样），底栏只有目标、取消、保存。
+    func testThereIsNoDiscardButton() {
         let c = QuickAddPanelController(create: { _ in })
         c.beginEditingOffscreenForTesting()
-        type("留着", in: c)
-        XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
-        c.showOffscreenForTesting()
-        XCTAssertFalse(c.discardButton.isHidden)
+        type("买牛奶", in: c)
+        let footer = c.footer.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? NSButton }
+            .filter { $0 !== c.destinationButton }
+        XCTAssertEqual(footer.map(\.title), [QuickAddTexts().cancel, QuickAddTexts().save])
     }
 
-    /// C5 自动填充：面板以给定的草稿打开（已有草稿时不覆盖），提示显示在底部。
+    /// C5 自动填充：面板以读到的内容打开，提示显示在底部；Esc 丢掉它，下次又是新读到的。
     func testShowingWithAPrefilledDraftAndHint() {
         let c = QuickAddPanelController(create: { _ in })
         c.showOffscreenForTesting(prefill: QuickAddDraft(title: "Errand", notes: "https://errand.app"), hint: nil)
         XCTAssertEqual(c.field.stringValue, "Errand")
         XCTAssertEqual(c.notes.string, "https://errand.app")
-        XCTAssertFalse(c.discardButton.isHidden)
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
 
         c.showOffscreenForTesting(prefill: QuickAddDraft(title: "别的"), hint: "没有权限")
-        XCTAssertEqual(c.field.stringValue, "Errand", "a kept draft is not overwritten")
+        XCTAssertEqual(c.field.stringValue, "别的", "Esc dropped the old one")
         XCTAssertEqual(c.autofillHintForTesting, "没有权限")
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
 

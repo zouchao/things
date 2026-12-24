@@ -1,6 +1,6 @@
 // N19：快速添加面板照 Things 的 Quick Entry（docs/things-reference/quick-entry-mac-user.png）：
 // 卡片里复选框 + 标题 + 备注，右下角日历、标签、清单、旗子；底栏左边目标按钮，右边「取消」「保存」，没有提示行。
-// 设了的值在卡片里显示成卡片同样的行；「取消」和 Esc 一样保留草稿，「保存」和回车一样保存。面板不上屏。
+// 设了的值在卡片里显示成卡片同样的行；「取消」和 Esc 一样丢弃（N20，Things），「保存」和回车一样保存。面板不上屏。
 
 import AppKit
 @testable import ErrandList
@@ -67,7 +67,7 @@ final class QuickEntryLayoutTests: XCTestCase {
         XCTAssertNotNil(c.fields.deadlineText)
         XCTAssertEqual(c.fields.tagTitles, ["跑腿", "节日"])
         XCTAssertGreaterThan(c.panel.frame.height, empty, "the panel grows with the rows")
-        XCTAssertFalse(c.discardButton.isHidden, "set fields are a draft")
+        XCTAssertTrue(c.hasDraft, "set fields are a draft")
 
         c.fields.whenRow.removeButton.performClick(nil)
         XCTAssertNil(c.draft.when)
@@ -98,8 +98,8 @@ final class QuickEntryLayoutTests: XCTestCase {
         XCTAssertLessThan(checklist.maxY, notes.minY + 1, "checklist rows under the notes")
     }
 
-    /// 「保存」和回车一样：所有字段一起交出去，面板收起；「取消」和 Esc 一样：保留草稿。
-    func testSaveHandsOverEveryFieldAndCancelKeepsTheDraft() {
+    /// 「保存」和回车一样：所有字段一起交出去，面板收起；「取消」和 Esc 一样：丢弃（N20）。
+    func testSaveHandsOverEveryFieldAndCancelDiscards() {
         var created: [QuickAddDraft] = []
         let c = panel { created.append($0) }
         c.field.stringValue = "买礼物"
@@ -109,9 +109,13 @@ final class QuickEntryLayoutTests: XCTestCase {
         XCTAssertEqual(c.phaseForTesting, .hidden)
         XCTAssertEqual(created, [])
         c.showOffscreenForTesting()
-        XCTAssertEqual(c.field.stringValue, "买礼物")
-        XCTAssertEqual(c.draft.when, .someday, "Cancel keeps the fields too")
+        XCTAssertEqual(c.field.stringValue, "", "Cancel discards the title")
+        XCTAssertEqual(c.draft, QuickAddDraft(), "and the fields")
+        XCTAssertEqual(c.fields.visibleIcons.count, 4)
 
+        c.field.stringValue = "买礼物"
+        c.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: c.field))
+        c.setWhen(.someday, reminder: nil)
         c.addChecklistItem()
         c.fields.checklistFieldsForTesting[0].stringValue = "包装"
         c.setTags([QuickAddTag(id: nil, title: "节日")])
@@ -164,6 +168,10 @@ final class QuickEntryLayoutTests: XCTestCase {
         XCTAssertTrue(asked[2].1 === c.fields.deadlineRow, "a set deadline anchors on its row")
         XCTAssertTrue(c.panel.performKeyEquivalent(with: try key("c", [.command, .shift], 8)), "⇧⌘C adds a checklist item")
         XCTAssertEqual(c.fields.checklistFieldsForTesting.count, 1)
+        var moved = 0
+        c.onChooseDestination = { _ in moved += 1 }
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try key("m", [.command, .shift], 46)), "⇧⌘M opens Move")
+        XCTAssertEqual(moved, 1)
         XCTAssertFalse(c.panel.performKeyEquivalent(with: try key("k", .command, 40)), "other keys pass")
     }
 

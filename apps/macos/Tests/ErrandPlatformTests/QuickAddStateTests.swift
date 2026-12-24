@@ -1,5 +1,5 @@
-// 快速添加面板的状态机：显示请求、聚焦计时、回车创建、⌘回车保存并继续、Esc 隐藏但保留草稿（UX04）、
-// 明确丢弃才清空、创建失败保留输入、撤回识别。
+// 快速添加面板的状态机：显示请求、聚焦计时、回车和 ⌘回车保存并关闭、Esc 关掉并丢弃（N20，Things 的 Quick Entry）、
+// 开着时再按快捷键保存并关闭、创建失败保留输入、撤回识别。
 
 import ErrandStore
 import XCTest
@@ -17,13 +17,22 @@ final class QuickAddStateTests: XCTestCase {
         XCTAssertEqual(state.phase, .editing)
     }
 
-    func testShowRequestWhileEditingOnlyRefocusesAndDoesNotMeasure() {
-        var state = QuickAddState()
-        _ = state.requestShow(at: 1)
-        _ = state.didFocusInput(at: 1.01)
+    /// N20：开着时再按快捷键（Things：再按一次保存这一条并关掉）。空的直接关掉，只有字段没有标题时要标题。
+    func testShowRequestWhileOpenSavesAndCloses() {
+        var state = editingState()
+        state.edit(title: "买猫粮")
+        XCTAssertEqual(state.requestShow(at: 5), .create(QuickAddDraft(title: "买猫粮")))
+        XCTAssertNil(state.didFocusInput(at: 5.5), "not a fresh show; must not report a latency")
+        XCTAssertEqual(state.didCreate(), .hide)
+        XCTAssertEqual(state.phase, .hidden)
 
-        XCTAssertEqual(state.requestShow(at: 5), .refocus)
-        XCTAssertNil(state.didFocusInput(at: 5.5), "refocus is not a fresh show; must not report a latency")
+        state = editingState()
+        XCTAssertEqual(state.requestShow(at: 6), .hide, "an empty panel just closes")
+        XCTAssertEqual(state.phase, .hidden)
+
+        state = editingState()
+        state.setDeadline(LocalDay(year: 2026, month: 12, day: 31))
+        XCTAssertEqual(state.requestShow(at: 7), .needsTitle)
         XCTAssertEqual(state.phase, .editing)
     }
 
@@ -32,20 +41,11 @@ final class QuickAddStateTests: XCTestCase {
         state.edit(title: "  买猫粮 \n")
 
         XCTAssertEqual(state.submit(), .create(QuickAddDraft(title: "买猫粮")))
-        XCTAssertEqual(state.phase, .creating(keepOpen: false))
+        XCTAssertEqual(state.phase, .creating)
 
         XCTAssertEqual(state.didCreate(), .hide)
         XCTAssertEqual(state.phase, .hidden)
         XCTAssertEqual(state.draft, QuickAddDraft(), "a saved draft is gone")
-    }
-
-    func testCommandReturnSavesAndStaysOpenWithAnEmptyField() {
-        var state = editingState()
-        state.edit(title: "一")
-        XCTAssertEqual(state.submit(keepOpen: true), .create(QuickAddDraft(title: "一")))
-        XCTAssertEqual(state.didCreate(), .clearForNext)
-        XCTAssertEqual(state.phase, .editing)
-        XCTAssertEqual(state.draft, QuickAddDraft())
     }
 
     func testReturnWithBlankTitleHidesWithoutCreating() {
@@ -65,34 +65,36 @@ final class QuickAddStateTests: XCTestCase {
         XCTAssertEqual(state.draft.title, "买猫粮")
     }
 
-    /// UX04：Esc 隐藏但保留本次会话的草稿，不创建；再次唤起时草稿还在。
-    func testEscapeHidesAndKeepsTheDraftForTheNextShow() {
+    /// UX04（N20 照 Things 改）：Esc 关掉并丢弃写的东西，不创建、不问；再次唤起是空的。
+    func testEscapeHidesAndDiscardsTheDraft() {
         var state = editingState()
         state.edit(title: "周五 交周报", notes: "带上数据")
         state.revert("周五")
 
         XCTAssertEqual(state.cancel(), .hide)
         XCTAssertEqual(state.phase, .hidden)
-        XCTAssertTrue(state.hasDraft)
-
-        let draft = QuickAddDraft(title: "周五 交周报", notes: "带上数据", ignored: ["周五"])
-        XCTAssertEqual(state.requestShow(at: 3), .show(draft: draft))
+        XCTAssertFalse(state.hasDraft)
+        XCTAssertEqual(state.draft, QuickAddDraft())
+        XCTAssertEqual(state.requestShow(at: 3), .show(draft: QuickAddDraft()))
     }
 
-    /// UX04：明确丢弃后再打开为空。
-    func testDiscardClearsTheDraftAndHides() {
+    /// 保存失败后按 Esc：也丢弃（Things 的 Esc 只有一种意思）。
+    func testEscapeAfterAFailedSaveDiscardsToo() {
         var state = editingState()
-        state.edit(title: "不要了")
-        XCTAssertEqual(state.discard(), .hide)
-        XCTAssertFalse(state.hasDraft)
+        state.edit(title: "买猫粮")
+        _ = state.submit()
+        _ = state.didFailToCreate(message: "storage_full")
+        XCTAssertEqual(state.cancel(), .hide)
         XCTAssertEqual(state.requestShow(at: 4), .show(draft: QuickAddDraft()))
+    }
 
-        // 隐藏状态下也能丢弃（菜单「丢弃草稿」）。
-        state = editingState()
-        state.edit(title: "x")
+    /// 自动填充每次都用读到的内容（没有留下来的草稿可保护了）。
+    func testAutofillAlwaysFillsTheNewPanel() {
+        var state = editingState()
+        state.edit(title: "旧的")
         _ = state.cancel()
-        XCTAssertEqual(state.discard(), .none)
-        XCTAssertFalse(state.hasDraft)
+        let prefill = QuickAddDraft(title: "Errand", notes: "https://errand.app")
+        XCTAssertEqual(state.requestShow(at: 5, prefill: prefill), .show(draft: prefill))
     }
 
     func testEditingTheTitleDropsRevertsThatNoLongerApply() {
@@ -139,13 +141,12 @@ final class QuickAddStateOpeningTests: XCTestCase {
         XCTAssertEqual(s.didCreate(), .hide)
     }
 
-    func testCommandReturnWhileStillOpeningKeepsThePanelForTheNext() {
+    func testTheHotKeyAgainWhileStillOpeningSavesTheTypedText() {
         var s = QuickAddState()
         _ = s.requestShow(at: 0)
         s.edit(title: "买牛奶")
-        XCTAssertEqual(s.submit(keepOpen: true), .create(QuickAddDraft(title: "买牛奶")))
-        XCTAssertEqual(s.didCreate(), .clearForNext)
-        XCTAssertEqual(s.phase, .editing)
+        XCTAssertEqual(s.requestShow(at: 1), .create(QuickAddDraft(title: "买牛奶")))
+        XCTAssertEqual(s.didCreate(), .hide)
     }
 
     func testReturnOnAnEmptyPanelThatIsStillOpeningJustHides() {
@@ -156,8 +157,8 @@ final class QuickAddStateOpeningTests: XCTestCase {
     }
 }
 
-/// N19：Things 的 Quick Entry 里也能设 When、标签、清单和截止日。这些值和标题、备注一样是草稿：
-/// Esc 保留、丢弃清空、保存成功清空；只设了字段、没有标题时不建（核心要标题或备注）。
+/// N19：Things 的 Quick Entry 里也能设 When、标签、清单和截止日。这些值和标题、备注一样：
+/// Esc 丢弃（N20）、保存成功清空；只设了字段、没有标题时不建（核心要标题或备注）。
 @MainActor
 final class QuickAddStateFieldsTests: XCTestCase {
     private let friday = LocalDay(year: 2026, month: 12, day: 25)
@@ -169,21 +170,15 @@ final class QuickAddStateFieldsTests: XCTestCase {
         return s
     }
 
-    func testFieldsAreDraftAndSurviveEscape() {
+    func testEscapeDiscardsTheFieldsToo() {
         var s = editing()
         s.setWhen(.on(friday, evening: false), reminder: "20:00")
         s.setDeadline(LocalDay(year: 2026, month: 12, day: 31))
         s.setTags([QuickAddTag(id: "t1", title: "跑腿"), QuickAddTag(id: nil, title: "节日")])
         s.setChecklist(["选卡片", "包装"])
         XCTAssertTrue(s.hasDraft, "fields alone are a draft")
-        XCTAssertTrue(s.canDiscard)
         XCTAssertEqual(s.cancel(), .hide)
-        guard case .show(let draft) = s.requestShow(at: 1) else { return XCTFail("shows again") }
-        XCTAssertEqual(draft.when, .on(friday, evening: false))
-        XCTAssertEqual(draft.reminder, "20:00")
-        XCTAssertEqual(draft.deadline, LocalDay(year: 2026, month: 12, day: 31))
-        XCTAssertEqual(draft.tags.map(\.title), ["跑腿", "节日"])
-        XCTAssertEqual(draft.checklist, ["选卡片", "包装"])
+        XCTAssertEqual(s.requestShow(at: 1), .show(draft: QuickAddDraft()), "Esc dropped the fields")
     }
 
     func testSubmitHandsEveryFieldToCreateAndClearsAfterwards() {
@@ -205,12 +200,5 @@ final class QuickAddStateFieldsTests: XCTestCase {
         XCTAssertEqual(s.submit(), .needsTitle, "the core needs a title or notes")
         XCTAssertEqual(s.phase, .editing)
         XCTAssertTrue(s.hasDraft)
-    }
-
-    func testDiscardClearsTheFields() {
-        var s = editing()
-        s.setTags([QuickAddTag(id: nil, title: "新")])
-        XCTAssertEqual(s.discard(), .hide)
-        XCTAssertEqual(s.draft, QuickAddDraft())
     }
 }
