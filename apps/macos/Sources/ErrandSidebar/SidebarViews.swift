@@ -157,8 +157,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 弹窗挂在按钮上面，左边和侧边栏的边对齐，和侧边栏一样宽（两边各留一点）。
     @objc private func showNewListMenu() {
         guard let window = view.window else { return }
-        // 弹窗开着时点按钮：按下时弹窗已经因为失去 key 关掉了，这一下只是关，不再打开。
-        if newListPanel.controller != nil || Date().timeIntervalSince(newListClosedAt) < 0.3 {
+        // 弹窗开着时点按钮：按下的那一下关掉弹窗、不传到按钮（PopupStack，N21）；键盘、读屏点它时这里关。
+        if newListPanel.controller != nil {
             newListPanel.hide()
             return
         }
@@ -175,13 +175,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             let sidebar = self.view.convert(self.view.bounds, to: nil)
             return window.convertToScreen(NSRect(x: sidebar.minX + side, y: button.minY, width: button.width, height: button.height))
         }
-        newListPanel.onClose = { [weak self] in
-            self?.newListClosedAt = Date()
-            self?.newListPanel.hide()
-        }
+        newListPanel.onClose = { [weak self] in self?.newListPanel.hide() }
     }
-
-    private var newListClosedAt = Date.distantPast
 
     @objc private func openSettings() { onCommand?("app.settings") }
 
