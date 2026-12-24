@@ -390,6 +390,17 @@ final class ReminderCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.status.uncovered, 0)
     }
 
+    /// 系统明确报错的，这次对账里不反复试，留给定时重试。
+    func testAnExplicitErrorIsNotTriedAgainInTheSameReconcile() async {
+        center.addFailures = ["item:a"]
+        planner.desired = [("item:a", "2026-12-18T18:00", "A")]
+        var tries = 0
+        center.onAdd = { tries += 1 }
+        await reconcile(.launch)
+        XCTAssertEqual(tries, 1)
+        XCTAssertEqual(coordinator.status.gap, .rejected)
+    }
+
     /// 一次性的拒收：自动重试后全部补上，期间状态说「还会再试」，界面不急着报警。
     func testATransientRejectionRecoversByItself() async {
         center.addFailures = ["item:b"]
