@@ -3,11 +3,12 @@
 import ErrandStore
 import Foundation
 
-/// 「N 个提醒未能交给系统，最早 X」与错过汇总。时刻是本地墙钟 `YYYY-MM-DDTHH:MM`。
+/// 「<原因>，N 个提醒……，最早 X」与错过汇总。`reason` 是 ReminderGap 的原始值（permission_off、not_asked、rejected）。
+/// 时刻是本地墙钟 `YYYY-MM-DDTHH:MM`。
 public enum ReminderBannerText {
-    public static func uncovered(count: Int, earliest: String?, today: LocalDay) -> String? {
+    public static func uncovered(count: Int, earliest: String?, reason: String, today: LocalDay) -> String? {
         guard count > 0 else { return nil }
-        return L10n.format("reminder.banner.uncovered", count, when(earliest, today: today))
+        return L10n.format("reminder.banner.uncovered.\(reason)", count, when(earliest, today: today))
     }
 
     public static func missed(count: Int, earliest: String?, today: LocalDay) -> String? {

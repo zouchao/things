@@ -69,7 +69,7 @@ public final class StatusMenuController: NSObject {
 
     /// 提醒对账的状态（C4 的 ReminderService.onStatus）。
     public func showReminderStatus(_ status: ReminderStatus) {
-        reminders.isHidden = status.uncovered == 0
+        reminders.isHidden = !status.needsAttention
         reminders.title = String(format: localizer["status_item.reminders_uncovered"], status.uncovered)
     }
 

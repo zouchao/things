@@ -112,8 +112,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$APP/Contents/Info.plist"
 
+# ad-hoc 签名默认的指定要求是 cdhash，每次构建都不一样：通知系统会把每个构建当成不同的来源，旧构建预约的提醒
+# 新构建看不见也取消不了，却一直占着每个 bundle ID 100 条的名额（N25）。所以写明只认 bundle ID。
 codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP"
+codesign --force --sign - --identifier "$BUNDLE_ID" "-r=designated => identifier \"$BUNDLE_ID\"" "$APP"
 codesign --verify --strict --deep "$APP"
+codesign -d -r- "$APP" 2>/dev/null | grep -qF "designated => identifier \"$BUNDLE_ID\"" \
+  || { echo "the designated requirement must not depend on the build" >&2; exit 1; }
 echo "built $APP ($CONFIG, $VERSION build $BUILD, $COMMIT)"
 
 if [[ -n "${OUT:-}" ]]; then

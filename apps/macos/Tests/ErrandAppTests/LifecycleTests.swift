@@ -171,6 +171,9 @@ final class LifecycleTests: XCTestCase {
         await settle { t.center.pending.contains { $0.identifier.hasSuffix("item:\(id)") } }
         XCTAssertTrue(t.center.pending.contains { $0.identifier.hasSuffix("item:\(id)") },
                       "reminders are reconciled with no window open")
+        let log = try String(contentsOf: t.app.paths.directory.appendingPathComponent(DiagnosticLog.fileName), encoding: .utf8)
+        XCTAssertTrue(log.contains("reminders start: build="), log)
+        XCTAssertTrue(log.contains("gap=none"), log)
     }
 
     func testReopenShowsTheSameWindowAndActivates() throws {

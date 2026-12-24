@@ -473,6 +473,10 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     /// 提醒对账（C4）：启动后第一次对账不请求权限；点击通知定位到任务。
     private func startReminders(store: CoreTaskStore) {
         guard let reminders else { return }
+        let file = DiagnosticLog(directory: paths.directory)
+        let build = Bundle.main.object(forInfoDictionaryKey: "ErrandCommit") as? String ?? "?"
+        reminders.log = { Self.log($0); file.write($0) }
+        reminders.log("reminders start: build=\(build) enabled=\(ReminderPreferences.enabled)")
         reminders.reveal = { [weak self] id in
             self?.showMainWindow()
             self?.activeWindow?.reveal(id)
