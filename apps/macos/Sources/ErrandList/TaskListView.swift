@@ -168,6 +168,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 日期输入框下面的下拉列表（I3）。
     private lazy var datePanel = DateDropdownPanel()
     private var datePicker: InlineDatePicker?
+    /// 卡片里编辑日期、标签时在 PopupStack 里的登记（N21）：点到输入框和下拉列表外面就结束编辑（卡片不收起），
+    /// 这一下不传下去；打开别的弹窗时也结束。
+    private var cardPopup: PopupStack.Entry?
+    /// 测试换成自己的栈。
+    var popupStack = PopupStack.shared
     /// 下拉列表里的日期选择：应用层给（DatePickerController 的嵌入模式）。参数是这些项、哪个日期，
     /// 以及选完或 Esc 之后要调的结束回调。没有设置时卡片里的图标照旧发命令（弹窗）。
     public var makeInlineDatePicker: ((_ ids: [TaskID], _ mode: DateFieldMode, _ close: @escaping () -> Void) -> InlineDatePicker)?
@@ -889,7 +894,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     private func beginTagEditing(selecting index: Int?) {
         commitDraft()
+        if dateEditing != nil { endDateEditing() }
         tagEditingID = model.expandedID
+        registerCardPopup { [weak self] in [self?.expandedCell?.tagInput, self?.expandedCell?.cardTagRow].compactMap { $0 } }
         updateCardHeight()
         focusTagField()
         expandedCell?.cardTagRow.selectedIndex = index
@@ -920,6 +927,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func endTagEditing() {
         guard tagEditingID != nil else { return }
         tagEditingID = nil
+        unregisterCardPopup()
         tagPanel.hide()
         expandedCell?.setTagEditing(false)
         updateCardHeight()
@@ -977,6 +985,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if tagEditingID != nil { endTagEditing() }
         let previous = dateEditing
         dateEditing = (id, mode)
+        registerCardPopup { [weak self] in [self?.expandedCell?.dateInput].compactMap { $0 } }
         if previous?.id != id || previous?.mode != mode {
             datePanel.hide()
             datePicker = make([id], mode) { [weak self] in self?.cardDidEndDateEditing(id, focusList: true) }
@@ -1028,10 +1037,35 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func endDateEditing() {
         guard dateEditing != nil else { return }
         dateEditing = nil
+        unregisterCardPopup()
         datePicker = nil
         datePanel.hide()
         expandedCell?.setDateEditing(nil)
     }
+
+    /// 卡片里的日期、标签编辑登记成弹出层：输入框（`inputs`：日期输入框；标签输入框和胶囊那一行）和两个下拉列表算在里面。
+    private func registerCardPopup(_ inputs: @escaping () -> [NSView]) {
+        guard cardPopup == nil else { return }
+        let dropdowns: [NSWindow] = [datePanel, tagPanel]
+        cardPopup = popupStack.open(windows: dropdowns, kind: .popover, takesKey: false, over: nil, contains: { window, point in
+            if dropdowns.contains(where: { $0 === window }) { return true }
+            return inputs().contains { $0.window === window && !$0.isHidden && $0.convert($0.bounds, to: nil).contains(point) }
+        }) { [weak self] _ in
+            guard let self else { return }
+            cardPopup = nil
+            // 点了别处：结束编辑，卡片不收起；这一下被吞掉了，焦点回列表（和 Esc 一样）。
+            if let id = dateEditing?.id { cardDidEndDateEditing(id, focusList: true) }
+            if let id = tagEditingID { cardDidEndTagEditing(id, focusList: true) }
+        }
+    }
+
+    private func unregisterCardPopup() {
+        guard let cardPopup, dateEditing == nil, tagEditingID == nil else { return }
+        self.cardPopup = nil
+        popupStack.remove(cardPopup)
+    }
+
+    var cardPopupForTesting: PopupStack.Entry? { cardPopup }
 
     var datePanelForTesting: NSWindow? { datePanel.picker == nil ? nil : datePanel }
     public var dateDropdownForTesting: AnyObject? { datePicker }
@@ -1696,11 +1730,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if tagEditingID != nil, tagEditingID != model.expandedID {
             tagEditingID = nil
             tagPanel.hide()
+            unregisterCardPopup()
         }
         if let editing = dateEditing, editing.id != model.expandedID {
             dateEditing = nil
             datePicker = nil
             datePanel.hide()
+            unregisterCardPopup()
         }
         // 标签行（H1、H3）：展开的那一行有标签时卡片高一行，胶囊换行时每行高一行；编辑时输入框跟在胶囊后面也占位置。
         let titles = model.expandedID.flatMap { id in model.rows.first { $0.id == id }?.tagTitles } ?? []

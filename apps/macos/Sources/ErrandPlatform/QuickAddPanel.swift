@@ -10,6 +10,8 @@
 // 按键照 Things（N20，支持文章 2249437）：回车（标题里）、⌘回车（哪里都行）、「保存」保存并关闭；
 // Esc、「取消」关掉并丢弃写的东西，不问；开着时再按全局快捷键保存并关闭。
 // ⌘S、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M 和主窗口一样打开 When、标签、清单、截止日、移动（Things：主窗口的快捷键在 Quick Entry 里都能用）。
+// N21：点到面板外面（别的应用、桌面、Errand 的主窗口）或别的应用拿走了键盘，就和 Esc 一样关掉并丢弃（PopupStack，
+// 窗口型：点击照常传下去）。面板上开着的选择器、目标菜单是它的上层：用它们、点面板本身都不关面板。
 //
 // 本模块不依赖核心：预览、创建和选择器由调用方注入（应用里接核心的 parse_date、QuickEntry 和卡片的选择器）。
 
@@ -136,6 +138,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     public var today: () -> LocalDay = { LocalDay.today() }
     private var autofillHint: String?
     private var state = QuickAddState()
+    /// 开着时在 PopupStack 里的登记（N21）。
+    private var popup: PopupStack.Entry?
+    /// 测试换成自己的栈。
+    var popupStack = PopupStack.shared
     private let create: @MainActor (QuickAddDraft) throws -> Void
     private let preview: @MainActor (String, [String]) -> QuickAddPreview?
     private let onLatency: @MainActor (Latency) -> Void
@@ -563,14 +569,14 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         case .none:
             break
         case .show(let draft):
-            fill(draft)
-            errorLabel.isHidden = true
+            present(draft)
             position()
             panel.orderFrontRegardless()
             panel.makeKey()
             panel.makeFirstResponder(field)
             checkFocus()
         case .hide:
+            unregisterPopup()
             panel.orderOut(nil)
             // 存好了或丢掉了：面板里的字、清单行、设的值都跟着清空，下次打开是空的。
             fill(state.draft)
@@ -592,6 +598,29 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             panel.makeFirstResponder(field)
             resize()
         }
+    }
+
+    /// 显示前：填入草稿，登记成弹出层（测试里不上屏的显示也走这里）。
+    private func present(_ draft: QuickAddDraft) {
+        fill(draft)
+        errorLabel.isHidden = true
+        registerPopup()
+    }
+
+    /// 点外面、别的应用拿走键盘：和 Esc 一样关掉并丢弃（N21，用户的决定）。
+    private func registerPopup() {
+        unregisterPopup()
+        popup = popupStack.open(windows: [panel], kind: .window, over: nil) { [weak self] _ in
+            guard let self else { return }
+            popup = nil
+            apply(state.cancel())
+        }
+    }
+
+    private func unregisterPopup() {
+        guard let popup else { return }
+        self.popup = nil
+        popupStack.remove(popup)
     }
 
     private func syncDraft() {
@@ -739,14 +768,14 @@ extension QuickAddPanelController {
 
     /// 测试用：不把面板放上屏幕，直接进入编辑态（避免单测抢走用户的键盘焦点）。
     func beginEditingOffscreenForTesting() {
-        _ = state.requestShow(at: 0)
+        if case .show(let draft) = state.requestShow(at: 0) { present(draft) }
         _ = state.didFocusInput(at: 0)
     }
 
     /// 测试用：再次唤起（填入草稿），但不上屏。
     func showOffscreenForTesting() {
         autofillHint = nil
-        if case .show(let draft) = state.requestShow(at: 0) { fill(draft) }
+        if case .show(let draft) = state.requestShow(at: 0) { present(draft) }
         _ = state.didFocusInput(at: 0)
     }
 
@@ -758,13 +787,14 @@ extension QuickAddPanelController {
     /// 测试用：自动填充的唤起，不上屏。
     func showOffscreenForTesting(prefill: QuickAddDraft, hint: String?) {
         autofillHint = hint
-        if case .show(let draft) = state.requestShow(at: 0, prefill: prefill) { fill(draft) }
+        if case .show(let draft) = state.requestShow(at: 0, prefill: prefill) { present(draft) }
         _ = state.didFocusInput(at: 0)
     }
 
     var autofillHintForTesting: String? { autofillHint }
 
     var phaseForTesting: QuickAddState.Phase { state.phase }
+    var popupForTesting: PopupStack.Entry? { popup }
     var highlightedRangesForTesting: [NSRange] { highlighted }
     var rejectedRangesForTesting: [NSRange] { rejected }
 }

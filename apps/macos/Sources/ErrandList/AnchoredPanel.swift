@@ -5,6 +5,10 @@
 //   下面放不下时贴在锚点上面；侧边栏底栏的「+ 新建列表」菜单（N14）反过来，在按钮上面，放不下才到下面；
 // - 发起它的窗口的子窗口：跟着窗口移动；能成为 key，打字直接进面板里的输入框；
 // - Esc 关闭（内容自己处理，或落到面板上）；点到别处（面板不再是 key）就关，不写任何东西；
+// - N21：登记在 PopupStack 里：点到面板外面（同一窗口的别处、别的窗口、别的应用）就关，这一下不传给下面的控件；
+//   打开一个面板，别的面板、卡片的下拉列表（和不是它下层的快速添加）都关掉，任何时候只有一个开着；
+// - 非激活面板（N21）：快速添加开着、Errand 不在前台时，挂在快速添加上的选择器也能拿 key，
+//   点它不激活 Errand、不把主窗口带到前面；
 // - 面板的大小跟着内容的 preferredContentSize（打字后只剩几行建议，矮下去）。
 
 import AppKit
@@ -24,6 +28,9 @@ public final class AnchoredPanel: NSPanel {
     private var anchor: (() -> NSRect?)?
     /// 面板关掉时（不再是 key：点了别处；或 Esc 落到面板上）调用一次：发起者据此收尾，不写任何东西。
     public var onClose: (() -> Void)?
+    /// 在 PopupStack 里的登记；开着时才有。
+    private var popup: PopupStack.Entry?
+    private let stack: PopupStack
 
     /// 左边和行里的标题对齐（复选框 + 间距）。
     public static let titleInset: CGFloat = 26
@@ -33,8 +40,9 @@ public final class AnchoredPanel: NSPanel {
     /// Jump Start、移动菜单的深色底（MoveMenuListView、SuggestionRowsView 同一个颜色）。
     public static let darkBackground = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
 
-    public init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 240, height: 200), styleMask: [.borderless],
+    public init(stack: PopupStack = .shared) {
+        self.stack = stack
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 240, height: 200), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
@@ -95,6 +103,10 @@ public final class AnchoredPanel: NSPanel {
         }
         // 快速添加是浮动面板：子面板至少和它同一层，才不会被它挡住。
         level = max(parent.level, .normal)
+        // 发起它的窗口是快速添加时挂在它上面（用选择器不关快速添加）；否则关掉别的一切。
+        popup = stack.open(windows: [self], kind: .popover, over: stack.entry(owning: parent)) { [weak self] _ in
+            self?.close(nil)
+        }
         parent.addChildWindow(self, ordered: .above)
         reposition()
         makeKeyAndOrderFront(nil)
@@ -133,6 +145,10 @@ public final class AnchoredPanel: NSPanel {
     }
 
     public func hide() {
+        if let popup {
+            self.popup = nil
+            stack.remove(popup)
+        }
         onClose = nil
         sizeObservation = nil
         anchor = nil
