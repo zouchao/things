@@ -9,6 +9,7 @@
 //   打开一个面板，别的面板、卡片的下拉列表（和不是它下层的快速添加）都关掉，任何时候只有一个开着；
 // - 非激活面板（N21）：快速添加开着、Errand 不在前台时，挂在快速添加上的选择器也能拿 key，
 //   点它不激活 Errand、不把主窗口带到前面；
+// - N23：显示时先排到前面再拿 key，打开的过程里不会丢 key 把自己关掉；
 // - 面板的大小跟着内容的 preferredContentSize（打字后只剩几行建议，矮下去）。
 
 import AppKit
@@ -109,7 +110,10 @@ public final class AnchoredPanel: NSPanel {
         }
         parent.addChildWindow(self, ordered: .above)
         reposition()
-        makeKeyAndOrderFront(nil)
+        // 先排到前面，再拿 key（N23）。makeKeyAndOrderFront 反过来：先拿 key 再排窗口，父窗口还没上屏时 AppKit 会把它
+        // 一起排出来并把 key 交给它，面板刚打开就「丢了 key」把自己关掉。
+        orderFront(nil)
+        makeKey()
         (controller as? AnchoredPanelContent)?.focusInitialResponder()
     }
 
