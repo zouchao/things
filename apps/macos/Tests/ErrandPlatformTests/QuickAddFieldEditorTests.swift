@@ -57,7 +57,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertEqual(hidden, 1, "and hides the panel")
     }
 
-    func testEscapeThroughTheFieldEditorHidesAndKeepsTheDraft() throws {
+    func testEscapeThroughTheFieldEditorHidesAndDiscards() throws {
         let c = try controller()
         defer { c.panel.orderOut(nil) }
         let editor = try open(c)
@@ -65,7 +65,9 @@ final class QuickAddFieldEditorTests: XCTestCase {
         editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         XCTAssertEqual(hidden, 1, "Esc hides")
         XCTAssertTrue(created.isEmpty)
-        XCTAssertEqual(c.field.stringValue, "写周报", "the draft is kept")
+        XCTAssertEqual(c.field.stringValue, "", "and discards what was typed (Things)")
+        _ = try open(c)
+        XCTAssertEqual(c.field.stringValue, "", "the next show starts empty")
     }
 
     func testTheFieldEditorStillBelongsToTheFieldAfterTyping() throws {
@@ -76,7 +78,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertTrue(editor.delegate === c.field, "the field keeps its field editor, so it can forward Return / Esc")
     }
 
-    func testCommandReturnThroughThePanelSavesAndKeepsItOpen() throws {
+    func testCommandReturnThroughThePanelSavesAndCloses() throws {
         let c = try controller()
         defer { c.panel.orderOut(nil) }
         let editor = try open(c)
@@ -86,8 +88,66 @@ final class QuickAddFieldEditorTests: XCTestCase {
                                                    charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         XCTAssertTrue(c.panel.performKeyEquivalent(with: event))
         XCTAssertEqual(created.map(\.title), ["买牛奶 明天"], "⌘Return saves")
-        XCTAssertEqual(hidden, 0, "and keeps the panel open")
-        XCTAssertEqual(c.field.stringValue, "", "ready for the next one")
+        XCTAssertEqual(hidden, 1, "and closes the panel (Things)")
+        XCTAssertFalse(c.panel.isVisible)
+    }
+
+    /// ⌘回车在备注里、清单项里也是保存并关闭。
+    func testCommandReturnInTheNotesAndChecklistSavesAndCloses() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("写周报", into: editor)
+        XCTAssertTrue(c.panel.makeFirstResponder(c.notes))
+        c.notes.insertText("周五前", replacementRange: c.notes.selectedRange())
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try commandReturn(in: c.panel)))
+        XCTAssertEqual(created.map(\.notes), ["周五前"])
+        XCTAssertEqual(hidden, 1)
+
+        let again = try open(c)
+        type("买礼物", into: again)
+        c.addChecklistItem()
+        let item = try XCTUnwrap(c.fields.checklistFieldsForTesting.first)
+        XCTAssertTrue(c.panel.makeFirstResponder(item))
+        let itemEditor = try XCTUnwrap(item.currentEditor() as? NSTextView)
+        itemEditor.insertText("包装", replacementRange: itemEditor.selectedRange())
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try commandReturn(in: c.panel)))
+        XCTAssertEqual(created.last?.checklist, ["包装"])
+        XCTAssertEqual(hidden, 2)
+    }
+
+    /// Esc 在清单项里（落到窗口的 cancelOperation）：一样关掉并丢弃。
+    func testEscapeInAChecklistItemDiscards() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        let editor = try open(c)
+        type("买礼物", into: editor)
+        c.addChecklistItem()
+        c.panel.cancelOperation(nil)
+        XCTAssertEqual(hidden, 1)
+        XCTAssertTrue(created.isEmpty)
+        XCTAssertEqual(c.draft, QuickAddDraft())
+    }
+
+    /// ⇧⌘M 和主窗口一样打开移动菜单（这里是目标按钮的菜单）。
+    func testShiftCommandMOpensTheDestinationMenu() throws {
+        let c = try controller()
+        defer { c.panel.orderOut(nil) }
+        var opened: [NSButton] = []
+        c.onChooseDestination = { opened.append($0) }
+        _ = try open(c)
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+                                                   windowNumber: c.panel.windowNumber, context: nil, characters: "m",
+                                                   charactersIgnoringModifiers: "m", isARepeat: false, keyCode: 46))
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: event))
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(opened.first === c.destinationButton, "anchored on the destination button")
+    }
+
+    private func commandReturn(in panel: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                       windowNumber: panel.windowNumber, context: nil, characters: "\r",
+                                       charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
     }
 
     /// 点高亮撤回：在面板上真的点一下「明天」那几个字的位置。
@@ -126,21 +186,18 @@ final class QuickAddFieldEditorTests: XCTestCase {
         }
     }
 
-    /// 用户报告：⌘回车保存后再按 Esc，面板不隐藏。
+    /// 用户报告过：⌘回车保存后再打开、按 Esc，面板不隐藏。
     func testEscapeAfterCommandReturnStillHides() throws {
         let c = try controller()
         defer { c.panel.orderOut(nil) }
         let editor = try open(c)
         type("买牛奶 明天", into: editor)
-        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-                                                   windowNumber: c.panel.windowNumber, context: nil, characters: "\r",
-                                                   charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
-        XCTAssertTrue(c.panel.performKeyEquivalent(with: event))
-        let next = try XCTUnwrap(c.panel.firstResponder as? NSTextView, "focus is back in a text view")
-        XCTAssertTrue(next === c.field.currentEditor(), "focus is in the title field again")
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try commandReturn(in: c.panel)))
+        let next = try open(c)
+        type("x", into: next)
         next.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        XCTAssertEqual(hidden, 1, "Esc hides after saving one")
-        // 再来一次：再打字、⌘回车、再 Esc
+        XCTAssertEqual(hidden, 2, "Esc hides after saving one")
+        XCTAssertEqual(created.count, 1)
     }
 
     /// 还没在编辑时点高亮（字段编辑器不在），也不能交给系统当成网址打开。
@@ -156,7 +213,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
     }
 
     /// 用户的诊断日志：Esc 失灵时，第一响应者是备注框而不是标题。备注框里的 Esc 没人处理。
-    func testEscapeInTheNotesHidesAndKeepsTheDraft() throws {
+    func testEscapeInTheNotesHidesAndDiscards() throws {
         let c = try controller()
         defer { c.panel.orderOut(nil) }
         let editor = try open(c)
@@ -166,7 +223,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
         c.notes.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         XCTAssertEqual(hidden, 1, "Esc in the notes hides the panel too")
         XCTAssertTrue(created.isEmpty)
-        XCTAssertEqual(c.notes.string, "周五前", "the notes are kept in the draft")
+        XCTAssertEqual(c.notes.string, "", "the notes are discarded too")
     }
 
     /// 备注里回车是换行，不保存（多行备注）。
@@ -181,44 +238,5 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertTrue(created.isEmpty, "Return in the notes does not save")
         XCTAssertEqual(hidden, 0)
         XCTAssertEqual(c.notes.string, "第一行\n", "it inserts a line break")
-    }
-
-    // MARK: C5 丢弃按钮，经真实面板
-
-    /// 经字段编辑器打字后按钮出现；点它清空并收起，字段编辑器仍归输入框，下次唤起是空的。
-    func testTypingShowsDiscardAndClickingItClearsAndHides() throws {
-        let c = try controller()
-        defer { c.panel.orderOut(nil) }
-        let editor = try open(c)
-        XCTAssertTrue(c.discardButton.isHidden, "an empty draft has nothing to discard")
-        type("交报告 明天", into: editor)
-        XCTAssertFalse(c.discardButton.isHidden, "typed text shows the button")
-        XCTAssertTrue(editor.delegate === c.field, "showing the button leaves the field editor alone")
-        XCTAssertTrue(c.discardButton.superview?.isDescendant(of: c.panel.contentView!) ?? false, "the button is in the panel")
-
-        c.discardButton.performClick(nil)
-
-        XCTAssertEqual(hidden, 1, "discarding hides the panel")
-        XCTAssertFalse(c.panel.isVisible)
-        XCTAssertTrue(created.isEmpty, "nothing is created")
-        let again = try open(c)
-        XCTAssertEqual(c.field.stringValue, "", "the next show starts empty")
-        XCTAssertTrue(c.discardButton.isHidden)
-        // 丢弃后回车、Esc 照常经字段编辑器生效。
-        type("下一条", into: again)
-        again.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertEqual(created.map(\.title), ["下一条"])
-    }
-
-    /// 删光文字后按钮消失（经字段编辑器删除）。
-    func testDeletingEverythingHidesDiscard() throws {
-        let c = try controller()
-        defer { c.panel.orderOut(nil) }
-        let editor = try open(c)
-        type("x", into: editor)
-        XCTAssertFalse(c.discardButton.isHidden)
-        editor.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        XCTAssertEqual(c.field.stringValue, "")
-        XCTAssertTrue(c.discardButton.isHidden)
     }
 }

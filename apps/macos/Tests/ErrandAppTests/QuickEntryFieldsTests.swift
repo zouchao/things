@@ -5,7 +5,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 @testable import ErrandList
-import ErrandPlatform
+@testable import ErrandPlatform
 import ErrandStore
 import XCTest
 @testable import ErrandApp
@@ -111,5 +111,23 @@ final class QuickEntryFieldsTests: XCTestCase {
         defer { window.childWindows?.forEach { $0.orderOut(nil) } }
         XCTAssertTrue(quick.picker is DatePickerController)
         XCTAssertTrue(window.childWindows?.isEmpty == false, "the picker is a child of the Quick Entry panel")
+    }
+
+    /// N20：选择器开着时按 Esc，只关掉选择器（它是自己的 key 面板），快速添加和写的东西都还在
+    /// （Things：「the Quick Entry window would be dismissed … if you hit the Esc key while a popover menu was still visible」是 bug）。
+    func testEscapeInAnOpenPickerOnlyClosesThePicker() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let quick = coordinator(store)
+        let panel = quick.panel
+        panel.beginEditingOffscreenForTesting()
+        panel.titleFieldForTesting.stringValue = "买礼物"
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: panel.titleFieldForTesting))
+        quick.pick(.when, from: panel.fields.whenButton)
+        defer { panel.windowForTesting.childWindows?.forEach { $0.orderOut(nil) } }
+        let picker = try XCTUnwrap(panel.windowForTesting.childWindows?.first as? AnchoredPanel)
+        picker.cancelOperation(nil)
+        XCTAssertNil(quick.picker, "the picker closed")
+        XCTAssertEqual(panel.draft.title, "买礼物", "Quick Entry keeps what was typed")
+        XCTAssertEqual(panel.phaseForTesting, .editing)
     }
 }

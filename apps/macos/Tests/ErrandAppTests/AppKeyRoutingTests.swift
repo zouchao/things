@@ -74,7 +74,7 @@ final class AppKeyRoutingTests: XCTestCase {
         press(key(53, "\u{1b}", in: window))
 
         XCTAssertFalse(panel.isVisible, "Esc in the panel hides it; the list's tag filter must not swallow it")
-        XCTAssertEqual(field.stringValue, "写周报", "and keeps the draft")
+        XCTAssertEqual(field.stringValue, "", "and discards what was typed (Things)")
     }
 
     func testCommandWClosesTheMainWindowWithoutQuitting() throws {

@@ -7,9 +7,9 @@
 // - 下面一条底栏：左边目标按钮「收件箱」（点了打开移动菜单），右边灰色「取消」、蓝色「保存」。Things 没有提示行，去掉了。
 // 输入中识别的日期片段以 accent 底色高亮，点一下高亮就按纯文本保留（UX10）；标题下面一行"→ 周五 · 提醒 20:00"预览。
 // 用 When 图标明确选了日期时，选的赢：标题按原文保存，不再识别（预览行写明）。
-// 回车、「保存」保存并关闭，⌘回车保存并继续（ui-design §5.5；Things 的 ⌘Return 是保存并关闭，见 N19 报告）；
-// Esc、「取消」隐藏但保留草稿（UX04），
-// 「丢弃」才清空。⌘S、⇧⌘T、⇧⌘C、⇧⌘D 和主窗口一样打开 When、标签、清单、截止日（Things：主窗口的快捷键在 Quick Entry 里都能用）。
+// 按键照 Things（N20，支持文章 2249437）：回车（标题里）、⌘回车（哪里都行）、「保存」保存并关闭；
+// Esc、「取消」关掉并丢弃写的东西，不问；开着时再按全局快捷键保存并关闭。
+// ⌘S、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M 和主窗口一样打开 When、标签、清单、截止日、移动（Things：主窗口的快捷键在 Quick Entry 里都能用）。
 //
 // 本模块不依赖核心：预览、创建和选择器由调用方注入（应用里接核心的 parse_date、QuickEntry 和卡片的选择器）。
 
@@ -55,7 +55,7 @@ final class QuickAddPanelWindow: NSPanel {
         return super.performKeyEquivalent(with: event)
     }
 
-    /// 清单项、日期行按钮上的 Esc 落到窗口：和标题里的 Esc 一样隐藏、保留草稿。
+    /// 清单项、日期行按钮上的 Esc 落到窗口：和标题里的 Esc 一样关掉并丢弃。
     var onCancel: (() -> Void)?
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
@@ -78,10 +78,6 @@ public struct QuickAddPreview: Equatable, Sendable {
 public struct QuickAddTexts: Sendable {
     public var placeholder = "新待办"
     public var notes = "备注"
-    public var draftKept = "草稿已保留"
-    /// 丢弃按钮的读屏标签与工具提示；按钮上的字是 `discardButton`。
-    public var discard = "丢弃草稿"
-    public var discardButton = "丢弃"
     public var cancel = "取消"
     public var save = "保存"
     /// 只设了 When、标签等、没写标题就保存（N19）。
@@ -124,8 +120,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     let hintLabel = NSTextField(labelWithString: "")
     /// 右下角四个图标和设过的值（N19）。
     public let fields = QuickEntryFieldsView()
-    /// 底栏：「丢弃」（草稿不为空时才显示，没有快捷键：⌘⌫ 是输入框的删到行首）、「取消」、「保存」。
-    let discardButton = NSButton()
+    /// 底栏：「取消」（= Esc，丢弃）、「保存」（= 回车）。
     let cancelButton = FooterButton(fill: Theme.filterPill, text: Theme.onFilterPill)
     let saveButton = FooterButton(fill: Theme.pickerSelection, text: Theme.onAccent)
     /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
@@ -184,7 +179,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
-        panel.onCommandReturn = { [weak self] in self?.saveAndContinue() ?? false }
+        panel.onCommandReturn = { [weak self] in self?.saveAndClose() ?? false }
         panel.onShortcut = { [weak self] in self?.shortcut($0) ?? false }
         panel.onCancel = { [weak self] in self?.cancelClicked() }
         // 高亮不是真链接（真链接没人接时会交给系统，弹出「没有应用能打开 errand-revert:」）；
@@ -245,7 +240,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         notes.textContainer?.widthTracksTextView = true
         notes.autoresizingMask = [.width]
         notes.delegate = self
-        notes.onCommandReturn = { [weak self] in _ = self?.saveAndContinue() }
+        notes.onCommandReturn = { [weak self] in _ = self?.saveAndClose() }
         notes.setAccessibilityIdentifier("quickadd.notes")
         notes.setAccessibilityLabel(texts.notes)
         notesScroll.documentView = notes
@@ -270,10 +265,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         fields.onRequest = { [weak self] command, anchor in self?.request(command, from: anchor) }
         fields.onRemoveWhen = { [weak self] in self?.setWhen(nil, reminder: nil) }
         fields.onRemoveDeadline = { [weak self] in self?.setDeadline(nil) }
-        fields.onChecklistChange = { [weak self] items in
-            self?.state.setChecklist(items)
-            self?.refreshDiscard()
-        }
+        fields.onChecklistChange = { [weak self] items in self?.state.setChecklist(items) }
         fields.onLeaveChecklist = { [weak self] in
             guard let self else { return }
             panel.makeFirstResponder(notes)
@@ -301,16 +293,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         destinationButton.action = #selector(destinationClicked)
         destinationButton.setAccessibilityIdentifier("quickadd.destination")
         destinationButton.isHidden = true
-        discardButton.title = self.texts.discardButton
-        discardButton.bezelStyle = .inline
-        discardButton.controlSize = .small
-        discardButton.font = .systemFont(ofSize: 11)
-        discardButton.target = self
-        discardButton.action = #selector(discardClicked)
-        discardButton.toolTip = self.texts.discard
-        discardButton.setAccessibilityLabel(self.texts.discard)
-        discardButton.setAccessibilityIdentifier("quickadd.discard")
-        discardButton.isHidden = true
         // 「取消」灰色、「保存」蓝色（Things 的两个圆角按钮）。自己画：非激活面板常常不是 key（别的应用在前台），
         // 系统默认按钮的蓝色只在 key 窗口里画。「保存」也是回车键（默认按钮）。
         cancelButton.title = self.texts.cancel
@@ -322,10 +304,9 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         saveButton.target = self
         saveButton.action = #selector(saveClicked)
         saveButton.setAccessibilityIdentifier("quickadd.save")
-        let buttons = NSStackView(views: [discardButton, cancelButton, saveButton])
+        let buttons = NSStackView(views: [cancelButton, saveButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
-        buttons.detachesHiddenViews = true
         for view in [destinationButton, buttons] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             footer.addSubview(view)
@@ -400,28 +381,38 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         panel.setFrame(frame, display: true)
     }
 
+    /// 全局快捷键。面板开着时再按：保存这一条并关掉（Things）。
     public func requestShow(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard !isOpen else { return saveFromHotKey() }
         requestedAt = time
         autofillHint = nil
         apply(state.requestShow(at: time))
     }
 
-    /// 自动填充（⌃⌥Space）：以读到的内容打开；已有草稿时保留草稿。`hint` 是读不到时的一行说明。
+    /// 自动填充（⌃⌥Space）：以读到的内容打开。`hint` 是读不到时的一行说明。开着时再按和上面一样。
     public func requestShow(prefill: QuickAddDraft, hint: String?,
                             at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard !isOpen else { return saveFromHotKey() }
         requestedAt = time
         autofillHint = hint
         apply(state.requestShow(at: time, prefill: prefill))
     }
 
-    public func cancel() {
-        apply(state.cancel())
+    private var isOpen: Bool {
+        switch state.phase {
+        case .opening, .editing: true
+        case .hidden, .creating: false
+        }
     }
 
-    /// 明确丢弃草稿（UX04）。面板开着时一并隐藏。
-    public func discardDraft() {
-        apply(state.discard())
-        fill(QuickAddDraft())
+    private func saveFromHotKey() {
+        syncDraft()
+        apply(state.requestShow(at: ProcessInfo.processInfo.systemUptime))
+    }
+
+    /// Esc、「取消」：关掉并丢弃。
+    public func cancel() {
+        apply(state.cancel())
     }
 
     /// 目标按钮上的字（列表名）、图标和读屏标签。
@@ -461,7 +452,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         let d = state.draft
         fields.show(when: d.when, reminder: d.reminder, deadline: d.deadline, tags: d.tags.map(\.title),
                     checklist: fillChecklist ? d.checklist : nil, today: today())
-        refreshDiscard()
     }
 
     private func request(_ command: String, from anchor: NSView) {
@@ -476,26 +466,29 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         onPick?(pick, fields.anchor(for: command))
     }
 
-    /// 面板里的快捷键：和主窗口同一组键（MacKeymap）打开 When、标签、清单、截止日。输入法组字时不管。
+    /// 面板里的快捷键：和主窗口同一组键（MacKeymap）打开 When、标签、清单、截止日、移动（⇧⌘M，目标按钮的菜单）。
+    /// 输入法组字时不管。
     private func shortcut(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, let press = KeyPress(event),
               !((panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false),
-              let id = MacKeymap.standard.commandID(for: KeyChord(press.key, press.modifiers)),
-              ["when.jump_start", "tags.edit", "checklist.add", "deadline.set"].contains(id)
+              let id = MacKeymap.standard.commandID(for: KeyChord(press.key, press.modifiers))
         else { return false }
-        request(id, from: fields.anchor(for: id))
-        return true
+        switch id {
+        case "when.jump_start", "tags.edit", "checklist.add", "deadline.set":
+            request(id, from: fields.anchor(for: id))
+            return true
+        case "todo.move" where onChooseDestination != nil:
+            destinationClicked()
+            return true
+        default:
+            return false
+        }
     }
 
     @objc private func destinationClicked() { onChooseDestination?(destinationButton) }
 
-    @objc private func discardClicked() {
-        discardDraft()
-    }
-
-    /// 「取消」：和 Esc 一样隐藏、保留草稿（UX04）。
+    /// 「取消」：和 Esc 一样关掉并丢弃。
     @objc private func cancelClicked() {
-        syncDraft()
         apply(state.cancel())
     }
 
@@ -506,15 +499,16 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         apply(state.submit())
     }
 
-    /// ⌘回车：保存并继续。没在编辑时返回 false，让按键照常传下去。
+    /// ⌘回车：保存并关闭（Things）。没在编辑时返回 false，让按键照常传下去。
     @discardableResult
-    public func saveAndContinue() -> Bool {
+    public func saveAndClose() -> Bool {
         // 看面板里是不是真的在输入（焦点在标题、备注或清单），不看状态机：面板没成为 key 窗口时状态可能还停在 opening。
         let responder = panel.firstResponder
         let typing = responder === field.currentEditor() || responder === notes || fields.ownsEditor(responder)
         guard state.phase == .editing || (typing && panel.isVisible) else { return false }
         syncDraft()
-        apply(state.submit(keepOpen: true))
+        if case .opening = state.phase { _ = state.didFocusInput(at: ProcessInfo.processInfo.systemUptime) }
+        apply(state.submit())
         return true
     }
 
@@ -524,7 +518,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         let text = (field.stringValue as NSString).substring(with: range)
         state.revert(text)
         refreshPreview()
-        refreshDiscard()
     }
 
     // MARK: - NSTextFieldDelegate / NSTextViewDelegate
@@ -555,7 +548,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         }
     }
 
-    /// 备注框里的命令：Esc 和标题一样隐藏并保留草稿；回车照常换行（备注可以多行）。
+    /// 备注框里的命令：Esc 和标题一样关掉并丢弃；回车照常换行（备注可以多行）。
     public func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard textView === notes, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
         syncDraft()
@@ -577,15 +570,11 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             panel.makeKey()
             panel.makeFirstResponder(field)
             checkFocus()
-        case .refocus:
-            panel.makeKey()
-            panel.makeFirstResponder(field)
         case .hide:
             panel.orderOut(nil)
+            // 存好了或丢掉了：面板里的字、清单行、设的值都跟着清空，下次打开是空的。
+            fill(state.draft)
             onHide?()
-        case .clearForNext:
-            fill(QuickAddDraft())
-            panel.makeFirstResponder(field)
         case .create(let draft):
             do {
                 try create(draft)
@@ -608,7 +597,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     private func syncDraft() {
         state.edit(title: field.stringValue, notes: notes.string)
         state.setChecklist(fields.checklist)
-        refreshDiscard()
     }
 
     private func fill(_ draft: QuickAddDraft) {
@@ -619,10 +607,6 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         hintLabel.stringValue = autofillHint ?? ""
         hintLabel.isHidden = autofillHint == nil
         resize()
-    }
-
-    private func refreshDiscard() {
-        discardButton.isHidden = !state.canDiscard
     }
 
     /// 重新解析并高亮：识别片段用 accent 底色（可点，撤回），无效日期加红色下划线并在预览里说明。
@@ -764,6 +748,11 @@ extension QuickAddPanelController {
         autofillHint = nil
         if case .show(let draft) = state.requestShow(at: 0) { fill(draft) }
         _ = state.didFocusInput(at: 0)
+    }
+
+    /// 测试用：面板开着时再按快捷键（保存并关闭），不上屏。
+    func requestShowAgainOffscreenForTesting() {
+        saveFromHotKey()
     }
 
     /// 测试用：自动填充的唤起，不上屏。

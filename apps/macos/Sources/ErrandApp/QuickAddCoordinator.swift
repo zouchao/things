@@ -7,6 +7,7 @@
 // - N19（Things 的 Quick Entry）：面板右下角的日历、标签、旗子打开卡片用的同一个 Jump Start、标签面板、截止日面板
 //   （没有箭头的深色面板，挂在图标下面）；选的值先留在草稿里，保存时和标题、备注、清单一起交给核心的
 //   QuickEntry：一个命令、一次撤销。
+// - N20（Things 的按键）：回车、⌘回车保存并关闭，Esc、「取消」丢弃，开着时再按快捷键保存并关闭（面板里处理）。
 
 import AppKit
 import ErrandCommands
@@ -313,9 +314,6 @@ public final class QuickAddCoordinator {
         let l = localizer
         texts.placeholder = l["quick_add.placeholder"]
         texts.notes = l["quick_add.notes"]
-        texts.draftKept = l["quick_add.draft_kept"]
-        texts.discard = l["quick_add.discard"]
-        texts.discardButton = l["quick_add.discard_button"]
         texts.cancel = l["quick_add.cancel"]
         texts.save = l["quick_add.save"]
         texts.needsTitle = l["quick_add.needs_title"]
