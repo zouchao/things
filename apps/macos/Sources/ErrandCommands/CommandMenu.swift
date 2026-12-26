@@ -15,8 +15,8 @@ public struct CommandMenuBuilder {
     static let menus: [MenuSpec] = [
         MenuSpec(titleKey: "menu.file", groups: ["create"], extra: ["window.new"]),
         MenuSpec(titleKey: "menu.edit", groups: ["edit", "select"], extra: []),
-        // 转换为项目在 Things 的 Items 菜单里（文章 2803577：Items → Convert to Project），目录里它属于编辑组。
-        MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"], extra: ["todo.convert"]),
+        // 转换为项目、显示简介在 Things 的 Items 菜单里（文章 2803577、8453951），目录里它们属于编辑组。
+        MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"], extra: ["todo.get_info", "todo.convert"]),
         MenuSpec(titleKey: "menu.view", groups: ["navigate"],
                  extra: ["window.toggle_sidebar", "window.toggle_toolbar", "view.toggle_later"]),
         MenuSpec(titleKey: "menu.help", groups: [], extra: ["help.shortcuts"]),
@@ -28,7 +28,11 @@ public struct CommandMenuBuilder {
     /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）。
     public static let notInMenu: Set<String> = ["repeat.edit"]
 
+    /// 编辑 ▸ 拷贝为（N26，Things 3.26 的 Edit › Copy As）：这些命令收进子菜单，用子菜单里的短标题。
+    static let copyAs = ["edit.copy_link": "menu.edit.copy_as.link"]
+
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
+        + ["menu.edit.copy_as"] + copyAs.values
         + ["menu.markdown"] + MarkdownAction.allCases.map(\.resourceKey) + TextFindAction.allCases.map(\.resourceKey)
 
     public let catalog: CommandCatalog
@@ -69,7 +73,10 @@ public struct CommandMenuBuilder {
                 let ids = catalog.commands.filter { $0.group == group && $0.isEnabled && !placed.contains($0.id) }
                 guard !ids.isEmpty else { continue }
                 if !menu.items.isEmpty { menu.addItem(.separator()) }
-                ids.forEach { menu.addItem(item(for: $0.id, router: router)) }
+                for id in ids.map(\.id) {
+                    let item = item(for: id, router: router)
+                    if Self.copyAs[id] != nil { copyAsMenu(in: menu).addItem(item) } else { menu.addItem(item) }
+                }
             }
             // 编辑 ▸ 在文本中查找、Markdown（J2）：发给第一响应者，焦点不在备注里时置灰。
             if spec.titleKey == "menu.edit" { addTextEditingItems(to: menu) }
@@ -88,6 +95,16 @@ public struct CommandMenuBuilder {
         menu.addItem(Self.markdownMenu(localizer: localizer))
     }
 
+    /// 「拷贝为」子菜单：第一次用到时放在当前位置（「拷贝」下面）。
+    @MainActor
+    private func copyAsMenu(in menu: NSMenu) -> NSMenu {
+        let title = localizer["menu.edit.copy_as"]
+        if let found = menu.items.first(where: { $0.title == title })?.submenu { return found }
+        let sub = NSMenu(title: title)
+        menu.addItem(top(sub))
+        return sub
+    }
+
     private func top(_ menu: NSMenu) -> NSMenuItem {
         let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
         item.submenu = menu
@@ -97,7 +114,7 @@ public struct CommandMenuBuilder {
     @MainActor
     private func item(for id: String, router: CommandRouter?) -> NSMenuItem {
         let spec = catalog[id]
-        let item = NSMenuItem(title: localizer[spec?.resourceKey ?? id],
+        let item = NSMenuItem(title: localizer[Self.copyAs[id] ?? spec?.resourceKey ?? id],
                               action: #selector(CommandRouter.performMenuCommand(_:)), keyEquivalent: "")
         item.identifier = NSUserInterfaceItemIdentifier(id)
         item.target = router

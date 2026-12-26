@@ -149,8 +149,10 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.open", Edit, List, false, true, "T03", M1;
     "todo.save_close", Edit, TextEditing, false, false, "T03", M1;
     "todo.duplicate", Edit, List, true, true, "T03", M1;
+    "todo.get_info", Edit, List, false, true, "T03", M2;
     "todo.convert", Edit, List, false, true, "T07", M2;
     "edit.copy", Edit, List, true, true, "T26", M2;
+    "edit.copy_link", Edit, List, true, true, "T25", M2;
     "edit.paste", Edit, List, false, false, "T26", M2;
     "todo.complete", Edit, List, true, true, "T03", M1;
     "todo.cancel", Edit, List, true, true, "T03", M1;

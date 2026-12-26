@@ -27,6 +27,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 领域行右键菜单的「重命名」「删除领域…」（L2）：窗口打开领域、开始编辑标题，或确认后删除。
     public var onRenameArea: ((String) -> Void)?
     public var onDeleteArea: ((String) -> Void)?
+    /// 项目行右键菜单的命令（N26：显示简介、拷贝链接），作用于被点的项目，不管选中的是哪一行。
+    public var onProjectCommand: ((String, String) -> Void)?
     /// 新建项目、领域（N4）：名字回车后交给窗口写进库（这时才建，一次撤销）。空名字、Esc 不调。
     public var onCreate: ((SidebarModel.Draft, String) -> Void)?
     /// 原地改名（N4，双击项目、领域行，领域右键「重命名」）：名字变了才调。
@@ -444,9 +446,12 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     // MARK: 右键菜单
 
-    /// 领域行的右键菜单（K4、L2）：标签…、重命名、删除领域…（和领域标题的 ··· 一样）。别的行没有菜单。
+    /// 领域行的右键菜单（K4、L2）：标签…、重命名、删除领域…（和领域标题的 ··· 一样）。
+    /// 项目行：显示简介…、共享 › 拷贝链接（N26，Things）。别的行没有菜单。
     func contextMenu(forRow row: Int) -> NSMenu? {
-        guard model.rows.indices.contains(row), case .area(let area)? = model.rows[row].item?.view else { return nil }
+        guard model.rows.indices.contains(row), let view = model.rows[row].item?.view, !Self.isDraft(view) else { return nil }
+        if case .project(let project) = view { return projectMenu(project) }
+        guard case .area(let area) = view else { return nil }
         let menu = NSMenu()
         for (key, action) in [("menu.row.tags", #selector(editAreaTags(_:))), ("menu.area.rename", #selector(renameArea(_:))),
                               ("menu.area.delete", #selector(deleteArea(_:)))] {
@@ -456,6 +461,31 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             menu.addItem(item)
         }
         return menu
+    }
+
+    private func projectMenu(_ project: String) -> NSMenu {
+        func item(_ command: String) -> NSMenuItem {
+            let item = NSMenuItem(title: L10n["command.\(command)"], action: #selector(runProjectCommand(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = [command, project]
+            return item
+        }
+        let share = NSMenuItem(title: L10n["menu.row.share"], action: nil, keyEquivalent: "")
+        share.submenu = NSMenu(title: share.title)
+        share.submenu?.addItem(item("edit.copy_link"))
+        let menu = NSMenu()
+        [item("todo.get_info"), .separator(), share].forEach(menu.addItem)
+        return menu
+    }
+
+    @objc private func runProjectCommand(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
+        onProjectCommand?(pair[0], pair[1])
+    }
+
+    /// 这一行在表格里的位置：右键菜单打开的对话框挂在它下面（N26）。
+    public func anchorRect(of view: ViewID) -> (NSView, NSRect)? {
+        row(of: view).map { (table, table.rect(ofRow: $0)) }
     }
 
     @objc private func editAreaTags(_ sender: NSMenuItem) {

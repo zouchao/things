@@ -261,6 +261,15 @@ public final class CoreTaskStore: TaskStore {
         Self.row(try Self.wrap { try core.item(id: id) }, today: today)
     }
 
+    /// 显示简介（N26）：创建、修改、完成或取消、归档、回收的时间，只读。
+    public func itemInfo(_ id: TaskID) throws -> ItemInfo {
+        let i = try Self.wrap { try core.itemInfo(id: id) }
+        func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
+        return ItemInfo(id: i.id, isProject: i.kind == "project", title: i.title, status: TaskStatus(rawValue: i.status) ?? .open,
+                        createdAt: date(i.createdAt), updatedAt: date(i.updatedAt), closedAt: i.closedAt.map(date),
+                        loggedAt: i.loggedAt.map(date), trashedAt: i.trashedAt.map(date))
+    }
+
     /// 从垃圾箱放回。`to` 为 nil 时回原归属；原归属不存在时抛 `restore_target_missing`（UX08）。
     public func restore(_ ids: [TaskID], to target: RestoreTarget?) throws {
         let to: String? = switch target {

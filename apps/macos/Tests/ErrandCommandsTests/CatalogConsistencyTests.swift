@@ -95,7 +95,7 @@ final class CatalogConsistencyTests: XCTestCase {
             }
             XCTAssertEqual(found.count, 1, "\(spec.id) should appear exactly once")
             guard let item = found.first else { continue }
-            XCTAssertEqual(item.title, Localizer(languages: ["en"])[spec.resourceKey])
+            XCTAssertEqual(item.title, Localizer(languages: ["en"])[CommandMenuBuilder.copyAs[spec.id] ?? spec.resourceKey])
             if let binding = keymap.binding(for: spec.id), !binding.isGlobal, let chord = binding.chords.first {
                 XCTAssertEqual(item.keyEquivalent, chord.menuKeyEquivalent, spec.id)
                 XCTAssertEqual(item.keyEquivalentModifierMask, chord.menuModifierMask, spec.id)

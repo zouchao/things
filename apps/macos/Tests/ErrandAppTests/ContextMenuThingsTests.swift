@@ -129,14 +129,13 @@ final class ContextMenuThingsTests: XCTestCase {
         XCTAssertNil(try store.task(a).deadline)
     }
 
-    // MARK: 显示简介、转换为项目、共享
+    // MARK: 转换为项目、共享（显示简介见 GetInfoTests，拷贝链接见 ItemLinkTests）
 
-    func testGetInfoIsShownButDisabledAndConvertRunsN12sCommand() throws {
+    func testConvertRunsN12sCommand() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
         let main = open(store, .anytime)
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
-        XCTAssertFalse(try item(menu, "显示简介…").isEnabled, "no created/modified dates reach the app yet")
         XCTAssertEqual(menu.items.filter { $0.representedObject as? String == "todo.convert" }.count, 1, "one Convert item")
         let convert = try item(menu, "转换为项目")
         XCTAssertTrue(convert.isEnabled)

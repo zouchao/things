@@ -238,8 +238,8 @@ extension MoveTarget {
 /// 右边的快捷键由列表按菜单栏同一张键位表填上。Things 有、我们没有的「转换为笔记」不列出来。
 public enum RowContextMenu {
     public struct Item: Equatable, Sendable {
-        /// 不是命令的项：显示简介（还没有数据，置灰）、共享（子菜单由列表按系统的共享服务生成）。
-        public enum Special: Equatable, Sendable { case getInfo, share }
+        /// 不是命令的项：共享（子菜单由列表按系统的共享服务生成）。
+        public enum Special: Equatable, Sendable { case share }
 
         public let title: String
         /// nil 是分隔线、有子菜单的项或 `special` 项。
@@ -288,7 +288,7 @@ public enum RowContextMenu {
     public static let convertCommand = "todo.convert"
 
     public static func items(for s: Selection) -> [Item] {
-        let info = Item(title: L10n["menu.row.get_info"], command: nil, special: .getInfo)
+        let info = Item(title: L10n["command.todo.get_info"], command: "todo.get_info")
         let share = Item(title: L10n["menu.row.share"], command: nil, special: .share)
         if s.trashed {
             return [Item(title: L10n["command.todo.restore"], command: "todo.restore"), .separator, info, .separator, share]
@@ -335,7 +335,7 @@ public enum RowContextMenu {
         return L10n.format("menu.row.\(verb)_\(noun)", s.count)
     }
 
-    /// 共享的纯文本：每项标题，下面是备注；项与项之间空一行。我们没有 URL scheme，所以没有 Things 的「拷贝链接」。
+    /// 共享的纯文本：每项标题，下面是备注；项与项之间空一行。
     public static func shareText(_ rows: [(title: String, notes: String)]) -> String {
         rows.map { $0.notes.isEmpty ? $0.title : "\($0.title)\n\($0.notes)" }.joined(separator: "\n\n")
     }
