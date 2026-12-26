@@ -21,9 +21,9 @@ final class ChecklistDragShotProbe: XCTestCase {
         try store.addChecklist(to: a, titles: ["衣服", "充电器", "雨伞", "护照", "零钱"], after: nil)
         try store.toggleChecklist(try store.checklist(of: a)[1].id)
         _ = try store.create(title: "给妈妈打电话", notes: "", in: .today, after: a)
-        let reduce = TaskCellView.checklistReducesMotion
-        TaskCellView.checklistReducesMotion = { true }
-        defer { TaskCellView.checklistReducesMotion = reduce }
+        let reduce = ChecklistDrag.reducesMotion
+        ChecklistDrag.reducesMotion = { true }
+        defer { ChecklistDrag.reducesMotion = reduce }
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),

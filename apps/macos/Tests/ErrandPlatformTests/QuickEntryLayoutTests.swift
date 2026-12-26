@@ -172,7 +172,17 @@ final class QuickEntryLayoutTests: XCTestCase {
         c.onChooseDestination = { _ in moved += 1 }
         XCTAssertTrue(c.panel.performKeyEquivalent(with: try key("m", [.command, .shift], 46)), "⇧⌘M opens Move")
         XCTAssertEqual(moved, 1)
+        // N28：⇧⌘A 和主窗口一样打开 When 的「添加提醒」那一步，挂在 When 图标（设了以后是那一行）下面。
+        asked = []
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try key("a", [.command, .shift], 0)), "⇧⌘A opens Add Reminder")
+        XCTAssertEqual(asked.map(\.0), [.reminder])
+        XCTAssertTrue(asked.first?.1 === c.fields.whenButton, "no icon of its own: Things sets reminders in When")
+        c.setWhen(.on(today, evening: false), reminder: nil)
+        XCTAssertTrue(c.panel.performKeyEquivalent(with: try key("a", [.command, .shift], 0)))
+        XCTAssertTrue(asked.last?.1 === c.fields.whenRow)
         XCTAssertFalse(c.panel.performKeyEquivalent(with: try key("k", .command, 40)), "other keys pass")
+        XCTAssertFalse(c.panel.performKeyEquivalent(with: try key("r", [.command, .shift], 15)),
+                       "no Repeat in Quick Entry (Things 3.1.1)")
     }
 
     /// 明确选的 When 赢：标题里的日期不再高亮、按原文交出去，预览行写明。
@@ -192,5 +202,170 @@ final class QuickEntryLayoutTests: XCTestCase {
         c.saveButton.performClick(nil)
         XCTAssertEqual(created.first?.title, "交报告 明天")
         XCTAssertEqual(created.first?.when, .someday)
+    }
+
+    // MARK: N28：拖动清单项
+
+    private func rows(_ c: QuickAddPanelController) -> [ChecklistRowView] {
+        c.fields.checklistFieldsForTesting.compactMap { $0.superview as? ChecklistRowView }
+    }
+
+    private func withChecklist(_ items: [String], in c: QuickAddPanelController) {
+        for item in items {
+            c.addChecklistItem()
+            c.fields.checklistFieldsForTesting.last?.stringValue = item
+            (c.fields.checklistFieldsForTesting.last as? NSTextFieldDelegate)?
+                .controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: c.fields.checklistFieldsForTesting.last))
+        }
+        c.panel.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// 把手上的鼠标事件：第 `i` 项中间往下 `dy`。
+    private func mouse(_ type: NSEvent.EventType, _ c: QuickAddPanelController, row i: Int, down dy: CGFloat = 0) -> NSEvent {
+        let row = rows(c)[i]
+        let p = row.superview!.convert(NSPoint(x: row.frame.maxX - 8, y: row.frame.midY), to: nil)
+        return NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: p.y - dy), modifierFlags: [], timestamp: 0,
+                                  windowNumber: c.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    private func escape(_ c: QuickAddPanelController) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: c.panel.windowNumber,
+                         context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
+    }
+
+    private func reduceMotion(_ reduce: Bool) {
+        let before = ChecklistDrag.reducesMotion
+        ChecklistDrag.reducesMotion = { reduce }
+        addTeardownBlock { @MainActor in ChecklistDrag.reducesMotion = before }
+    }
+
+    /// 和卡片一样：悬停出现 ☰，被拖的项跟着指针，别的项让开；松手换好顺序，焦点还在原来那一项。
+    func testDraggingTheHandleReordersTheChecklist() throws {
+        reduceMotion(true)
+        let h = TaskListModel.checklistRowHeight
+        var created: [QuickAddDraft] = []
+        let c = panel { created.append($0) }
+        c.field.stringValue = "打包"
+        withChecklist(["衣服", "鞋", "伞", "护照"], in: c)
+        let views = rows(c), first = c.fields.checklistFieldsForTesting[0]
+        let handle = try XCTUnwrap(views[0].handle, "the card's ☰")
+        XCTAssertTrue(handle.isHidden, "only on hover")
+        views[0].mouseEntered(with: mouse(.leftMouseDown, c, row: 0))
+        XCTAssertFalse(handle.isHidden)
+        views[0].updateTrackingAreas()
+        XCTAssertTrue(views[0].trackingAreas.contains { $0.options.contains(.activeAlways) },
+                      "Errand is usually not the active app while Quick Entry is open")
+        c.panel.makeFirstResponder(first)
+        let height = c.panel.frame.height
+
+        handle.beginTracking(mouse(.leftMouseDown, c, row: 0))
+        XCTAssertFalse(handle.track(mouse(.leftMouseDragged, c, row: 0, down: 2 * h + 3)))
+        XCTAssertTrue(views[0].isLifted)
+        XCTAssertEqual(views.map(\.dragOffset), [2 * h + 3, -h, -h, 0], "the item follows, the rows between open the gap")
+        XCTAssertEqual(c.panel.frame.height, height, "the panel does not change size")
+        XCTAssertTrue(handle.track(mouse(.leftMouseUp, c, row: 0, down: 2 * h + 3)))
+
+        XCTAssertEqual(c.fields.checklist, ["鞋", "伞", "衣服", "护照"])
+        XCTAssertEqual(c.draft.checklist, ["鞋", "伞", "衣服", "护照"])
+        XCTAssertEqual(views.map(\.dragOffset), [0, 0, 0, 0])
+        XCTAssertFalse(views.contains(where: \.isLifted))
+        XCTAssertTrue((c.panel.firstResponder as? NSTextView)?.delegate === first, "still editing the item that was dragged")
+        c.panel.contentView?.layoutSubtreeIfNeeded()
+        let y = rows(c).map { $0.convert($0.bounds, to: nil).midY }
+        XCTAssertEqual(y, y.sorted(by: >), "the rows are laid out in the new order")
+        XCTAssertEqual(rows(c).map(\.drawsSeparator), [true, true, true, false])
+        c.saveButton.performClick(nil)
+        XCTAssertEqual(created.first?.checklist, ["鞋", "伞", "衣服", "护照"])
+    }
+
+    func testEscapeDuringTheDragPutsTheItemBackAndKeepsQuickEntry() throws {
+        reduceMotion(true)
+        let h = TaskListModel.checklistRowHeight
+        let c = panel()
+        withChecklist(["衣服", "鞋", "伞"], in: c)
+        let handle = try XCTUnwrap(rows(c)[2].handle)
+        handle.beginTracking(mouse(.leftMouseDown, c, row: 2))
+        XCTAssertFalse(handle.track(mouse(.leftMouseDragged, c, row: 2, down: -2 * h)))
+        XCTAssertEqual(rows(c).map(\.dragOffset), [h, h, -2 * h])
+        XCTAssertFalse(handle.track(escape(c)))
+        XCTAssertTrue(handle.track(mouse(.leftMouseUp, c, row: 2, down: -2 * h)))
+        XCTAssertEqual(rows(c).map(\.dragOffset), [0, 0, 0])
+        XCTAssertEqual(c.draft.checklist, ["衣服", "鞋", "伞"])
+        XCTAssertEqual(c.phaseForTesting, .editing, "Esc only cancels the drag")
+
+        // 拖出卡片外松手也是取消（卡片一样）。
+        handle.beginTracking(mouse(.leftMouseDown, c, row: 2))
+        XCTAssertTrue(handle.track(mouse(.leftMouseUp, c, row: 2, down: 400)))
+        XCTAssertEqual(c.draft.checklist, ["衣服", "鞋", "伞"])
+    }
+
+    /// 落下的动画（0.2 秒）还没走完就按回车保存：存的是新顺序。
+    func testSavingWhileTheItemIsStillLandingKeepsTheNewOrder() throws {
+        reduceMotion(false)
+        let h = TaskListModel.checklistRowHeight
+        var created: [QuickAddDraft] = []
+        let c = panel { created.append($0) }
+        c.field.stringValue = "打包"
+        withChecklist(["衣服", "鞋"], in: c)
+        let handle = try XCTUnwrap(rows(c)[0].handle)
+        handle.beginTracking(mouse(.leftMouseDown, c, row: 0))
+        XCTAssertTrue(handle.track(mouse(.leftMouseUp, c, row: 0, down: h)))
+        c.saveButton.performClick(nil)
+        XCTAssertEqual(created.first?.checklist, ["鞋", "衣服"])
+        // 动画的收尾后到，不能动到已经清空的面板。
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(c.fields.checklist, [])
+    }
+
+    // MARK: N28：拖动面板
+
+    /// Things 3.23.3 / 3.23.4：「you couldn’t drag the Quick Entry window by its top edge」（修好了）、
+    /// 「Increased the draggable area along the top edge」。标题上面那一条拖动整个面板；标题、备注照常接点击；底栏不拖。
+    func testTheTopEdgeDragsThePanelAndTheTitleStillTakesClicks() throws {
+        let c = panel()
+        let root = try XCTUnwrap(c.panel.contentView)
+        root.layoutSubtreeIfNeeded()
+        PerformDragHook.install()
+        defer { PerformDragHook.uninstall() }
+        func press(_ p: NSPoint) throws -> [NSWindow] {
+            PerformDragHook.dragged = []
+            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: c.panel.windowNumber, context: nil, eventNumber: 0,
+                                                        clickCount: 1, pressure: 1))
+            root.hitTest(p)?.mouseDown(with: down)
+            return PerformDragHook.dragged
+        }
+        let title = frame(of: c.field, in: c), top = root.bounds.maxY
+        for p in [NSPoint(x: 6, y: top - 1), NSPoint(x: title.midX, y: top - 4), NSPoint(x: title.midX, y: title.maxY + 1),
+                  NSPoint(x: root.bounds.maxX - 6, y: top - 2)] {
+            XCTAssertEqual(try press(p), [c.panel], "\(p) drags the panel")
+            XCTAssertTrue(root.hitTest(p)?.acceptsFirstMouse(for: nil) == true, "even when the panel is not key")
+        }
+        for p in [NSPoint(x: title.midX, y: title.maxY - 1), NSPoint(x: title.minX + 4, y: title.midY)] {
+            let hit = try XCTUnwrap(root.hitTest(p))
+            XCTAssertTrue(hit === c.field || hit.isDescendant(of: c.field), "the title takes the click at \(p): \(hit)")
+        }
+        let footer = frame(of: c.footer, in: c)
+        XCTAssertEqual(try press(NSPoint(x: footer.midX, y: footer.midY)), [], "nothing in Things' notes says the footer drags")
+        XCTAssertGreaterThanOrEqual(top - title.maxY, 12, "a strip that is easy to hit")
+    }
+}
+
+/// `NSWindow.performDrag` 交给窗口服务器跟踪鼠标，测试里换成记下来。
+@MainActor
+enum PerformDragHook {
+    static var dragged: [NSWindow] = []
+    private static var original: IMP?
+
+    static func install() {
+        guard original == nil, let method = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.performDrag(with:))) else { return }
+        let block: @convention(block) (NSWindow, NSEvent) -> Void = { window, _ in MainActor.assumeIsolated { dragged.append(window) } }
+        original = method_setImplementation(method, imp_implementationWithBlock(block))
+    }
+
+    static func uninstall() {
+        guard let original, let method = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.performDrag(with:))) else { return }
+        method_setImplementation(method, original)
+        self.original = nil
     }
 }

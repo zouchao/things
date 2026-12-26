@@ -17,16 +17,16 @@ import XCTest
 final class ChecklistDragTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
     private let h = TaskListModel.checklistRowHeight
-    private var reduceMotion = TaskCellView.checklistReducesMotion
+    private var reduceMotion = ChecklistDrag.reducesMotion
 
     override func setUp() {
         super.setUp()
         L10n.current = Localizer(languages: ["zh-Hans"])
-        reduceMotion = TaskCellView.checklistReducesMotion
+        reduceMotion = ChecklistDrag.reducesMotion
     }
 
     override func tearDown() {
-        TaskCellView.checklistReducesMotion = reduceMotion
+        ChecklistDrag.reducesMotion = reduceMotion
         super.tearDown()
     }
 
@@ -129,7 +129,7 @@ final class ChecklistDragTests: XCTestCase {
     }
 
     func testReleasingDropsTheItemIntoTheGapWithOneReorder() throws {
-        TaskCellView.checklistReducesMotion = { true }
+        ChecklistDrag.reducesMotion = { true }
         let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞", "护照"])
         defer { window.close() }
         let card = try cell(c, a)
@@ -154,7 +154,7 @@ final class ChecklistDragTests: XCTestCase {
     }
 
     func testMovingUpSendsTheNewNeighbours() throws {
-        TaskCellView.checklistReducesMotion = { true }
+        ChecklistDrag.reducesMotion = { true }
         let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
         defer { window.close() }
         let card = try cell(c, a)
@@ -169,7 +169,7 @@ final class ChecklistDragTests: XCTestCase {
     }
 
     func testWithAnimationTheReorderRunsOnceWhenTheItemHasLanded() throws {
-        TaskCellView.checklistReducesMotion = { false }
+        ChecklistDrag.reducesMotion = { false }
         let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
         defer { window.close() }
         let card = try cell(c, a)
@@ -185,9 +185,24 @@ final class ChecklistDragTests: XCTestCase {
         XCTAssertEqual(views.map(\.dragOffset), [0, 0, 0])
     }
 
+    /// N28：前一项还在落下（0.2 秒）就按住下一项：前一次的移动不能丢。
+    func testStartingAnotherDragWhileTheFirstIsLandingKeepsTheFirstMove() throws {
+        ChecklistDrag.reducesMotion = { false }
+        let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
+        defer { window.close() }
+        let card = try cell(c, a)
+        let ids = card.checklistRows.map(\.id)
+        card.beginChecklistDrag(ids[0], at: point(card, row: 0))
+        card.endChecklistDrag(at: point(card, row: 0, down: h))
+        card.beginChecklistDrag(ids[2], at: point(card, row: 2))
+        XCTAssertEqual(try store.checklist(of: a).map(\.title), ["鞋", "衣服", "伞"])
+        XCTAssertTrue(card.isDraggingChecklist, "and the second drag is under way")
+        card.cancelChecklistDrag()
+    }
+
     func testEscapeOrReleasingOutsideTheCardPutsEverythingBackWithoutACommand() throws {
         for reduce in [true, false] {
-            TaskCellView.checklistReducesMotion = { reduce }
+            ChecklistDrag.reducesMotion = { reduce }
             let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
             defer { window.close() }
             let card = try cell(c, a)
@@ -217,7 +232,7 @@ final class ChecklistDragTests: XCTestCase {
     }
 
     func testDroppingOnItsOwnSlotSendsNothing() throws {
-        TaskCellView.checklistReducesMotion = { true }
+        ChecklistDrag.reducesMotion = { true }
         let (c, _, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
         defer { window.close() }
         let card = try cell(c, a)
@@ -230,7 +245,7 @@ final class ChecklistDragTests: XCTestCase {
     }
 
     func testEditingAnItemStillWorksDuringAndAfterADrag() throws {
-        TaskCellView.checklistReducesMotion = { true }
+        ChecklistDrag.reducesMotion = { true }
         let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
         defer { window.close() }
         var card = try cell(c, a)
@@ -251,7 +266,7 @@ final class ChecklistDragTests: XCTestCase {
     /// 把手的跟踪：按下开始、拖动跟着走、松开落下；Esc 之后再拖、再松开都不算（只取消一次）。
     /// 事件直接喂给 track（真实的跟踪循环要醒着的显示器，在 ChecklistInteractionTests）。
     func testTheHandleTurnsEscapeIntoACancelAndIgnoresTheRestOfThatDrag() throws {
-        TaskCellView.checklistReducesMotion = { true }
+        ChecklistDrag.reducesMotion = { true }
         let (c, store, a, window) = try openCard(items: ["衣服", "鞋", "伞"])
         defer { window.close() }
         let card = try cell(c, a)
