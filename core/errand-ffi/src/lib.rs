@@ -24,7 +24,9 @@ use errand_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
     TextRange,
 };
-use errand_core::{Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec};
+use errand_core::{
+    Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec, RescheduleQuestion, RescheduleTo,
+};
 
 use errand_core::nlp_date::{
     CandidateLabel, CandidateMode, DateCandidate, DateParse, OffsetUnit, ParsedWhen, Span,
@@ -589,6 +591,12 @@ pub enum FfiCommand {
         id: String,
         date: String,
     },
+    /// 「更新规则」（N27）：选中的那一期挪到新的日子，以后的跟着走。先用 `reschedule_question` 判断要不要问；
+    /// 「只改这一次」直接发日期命令（`ids` 可以是预测行的 ID）。命令 ID `repeat.reschedule`。
+    RescheduleRule {
+        ids: Vec<String>,
+        to: FfiRescheduleTo,
+    },
     /// 标签编辑器里输入新名字回车（G2）：新建标签并加到 `ids` 上，一个撤销组。命令 ID `tag.create`。
     CreateTagOn {
         title: String,
@@ -696,6 +704,38 @@ impl From<RepeatPreview> for FfiRepeatPreview {
             occurrence_date: p.occurrence_date,
             appear: p.appear,
             deadline: p.deadline,
+        }
+    }
+}
+
+/// 重复任务改到哪一天（N27），写法和日期命令一样：`when` / `date` 同 `SetWhen`，`step` 同 `ShiftWhen`，
+/// `text` 同 `JumpStart`。
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum FfiRescheduleTo {
+    When { when: String, date: Option<String> },
+    Step { step: String },
+    Text { text: String },
+}
+
+/// 改日期前要问的内容（N27）：哪个重复任务、从哪天到哪天。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiRescheduleQuestion {
+    pub template_id: String,
+    pub title: String,
+    pub from: String,
+    pub to: String,
+    /// 更新规则以后，那一期的名义重复日（有截止日时就是截止日）。
+    pub occurrence_after: String,
+}
+
+impl From<RescheduleQuestion> for FfiRescheduleQuestion {
+    fn from(q: RescheduleQuestion) -> Self {
+        FfiRescheduleQuestion {
+            template_id: q.template_id,
+            title: q.title,
+            from: q.from,
+            to: q.to,
+            occurrence_after: q.occurrence_after,
         }
     }
 }
@@ -1526,6 +1566,21 @@ impl ErrandCore {
         Ok(p.into_iter().map(Into::into).collect())
     }
 
+    /// 改日期之前：要不要问「只改这一次 / 更新规则」（N27）。空：直接发日期命令。
+    pub fn reschedule_question(
+        &self,
+        ids: Vec<String>,
+        to: FfiRescheduleTo,
+    ) -> Result<Option<FfiRescheduleQuestion>, FfiError> {
+        let to = reschedule_to(to)?;
+        let q = self
+            .core
+            .lock()
+            .expect("core lock")
+            .reschedule_question(&ids, &to)?;
+        Ok(q.map(Into::into))
+    }
+
     /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未生成也未跳过的期次。
     pub fn occurrences_between(
         &self,
@@ -1710,6 +1765,14 @@ fn when_input(when: &str, date: Option<String>) -> Result<WhenInput, FfiError> {
         ("on", Some(date)) => WhenInput::On(date),
         ("on", None) => return Err(invalid_argument("`on` needs a date".into())),
         (other, _) => return Err(unknown("when", other)),
+    })
+}
+
+fn reschedule_to(to: FfiRescheduleTo) -> Result<RescheduleTo, FfiError> {
+    Ok(match to {
+        FfiRescheduleTo::When { when, date } => RescheduleTo::When(when_input(&when, date)?),
+        FfiRescheduleTo::Step { step } => RescheduleTo::Step(day_step(&step)?),
+        FfiRescheduleTo::Text { text } => RescheduleTo::Text(text),
     })
 }
 
@@ -1929,6 +1992,10 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::MaterialiseOccurrence { id, date } => {
             Command::MaterialiseOccurrence { id, date }
         }
+        FfiCommand::RescheduleRule { ids, to } => Command::RescheduleRule {
+            ids,
+            to: reschedule_to(to)?,
+        },
         FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
         FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
         FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },

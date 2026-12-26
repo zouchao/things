@@ -1,0 +1,41 @@
+{
+  "name": "repeat_reschedule",
+  "description": "N27 重复任务改期（Things 3.23 的 Make Exception / Update Rule）。每周一、截止日提前 1 天出现，今天 2026-12-18 周五，下一期 12 月 21 日（20 日出现）。挪到 22 日要问；只改这一次是日期命令：落实那一期的副本再改期，规则不变，一个撤销组。更新规则：那一期和以后的都挪一天，截止日跟着走，一次撤销完整恢复。挪到日程里已有的日子、某天、已生成的副本不问；完成后模式不问，更新规则返回 invalid_argument。",
+  "clock": {
+    "day": "2026-12-18",
+    "time": "09:00"
+  },
+  "steps": [
+    {"system_event": "launch", "expect_report": {"generated": []}},
+    {"do": {"command": "todo.create", "title": "周一例会", "target": "anytime"}, "save_created_as": "t"},
+    {"do": {"command": "repeat.set", "id": "$t", "mode": "schedule", "rrule": "FREQ=WEEKLY;BYDAY=MO", "lead_days": 1}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_kind": "forecast"}, "expect_dates": ["2026-12-20", "2026-12-27", "2027-01-03", "2027-01-10", "2027-01-17", "2027-01-24", "2027-01-31", "2027-02-07", "2027-02-14", "2027-02-21", "2027-02-28"], "save_first_id_as": "f1"},
+    {"reschedule_question": {"ids": ["$f1"], "date": "2026-12-22"}, "expect_question": {"template_id": "$t", "title": "周一例会", "from": "2026-12-20", "to": "2026-12-22", "occurrence_after": "2026-12-23"}},
+    {"reschedule_question": {"ids": ["$t"], "step": "next_day"}, "expect_question": {"template_id": "$t", "title": "周一例会", "from": "2026-12-20", "to": "2026-12-21", "occurrence_after": "2026-12-22"}},
+    {"reschedule_question": {"ids": ["$f1"], "text": "2026-12-21 09:30"}, "expect_question": {"template_id": "$t", "title": "周一例会", "from": "2026-12-20", "to": "2026-12-21", "occurrence_after": "2026-12-22"}},
+    {"reschedule_question": {"ids": ["$f1"], "when": "someday"}, "expect_question": null},
+    {"reschedule_question": {"ids": ["$f1"], "date": "2026-12-27"}, "expect_question": null},
+    {"do": {"command": "when.next_day", "ids": ["$f1"]}, "save_created_as": "c", "expect_change": {"ids": ["$c"], "views": ["upcoming"]}},
+    {"item": "$c", "expect_item": {"repeat_kind": "copy", "occurrence_date": "2026-12-21", "start_date": "2026-12-21", "deadline": "2026-12-21"}},
+    {"reschedule_question": {"ids": ["$c"], "date": "2026-12-24"}, "expect_question": null},
+    {"expect_history": {"can_undo": true, "can_redo": false, "undo_label": "when.next_day", "redo_label": null}},
+    {"do": {"command": "edit.undo"}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_kind": "forecast"}, "expect_dates": ["2026-12-20", "2026-12-27", "2027-01-03", "2027-01-10", "2027-01-17", "2027-01-24", "2027-01-31", "2027-02-07", "2027-02-14", "2027-02-21", "2027-02-28"]},
+    {"do": {"command": "repeat.reschedule", "ids": ["$f1"], "step": "next_day"}, "expect_change": {"ids": [], "views": ["upcoming"]}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_kind": "forecast"}, "expect_dates": ["2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"], "save_first_id_as": "f2"},
+    {"item": "$t", "expect_item": {"title": "周一例会"}},
+    {"do": {"command": "edit.undo"}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_kind": "forecast"}, "expect_dates": ["2026-12-20", "2026-12-27", "2027-01-03", "2027-01-10", "2027-01-17", "2027-01-24", "2027-01-31", "2027-02-07", "2027-02-14", "2027-02-21", "2027-02-28"]},
+    {"do": {"command": "edit.redo"}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_kind": "forecast"}, "expect_dates": ["2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"]},
+    {"do": {"command": "repeat.reschedule", "ids": ["$f2"], "date": "2026-12-28"}, "expect_error": {"code": "invalid_argument", "retryable": false}},
+    {"do": {"command": "repeat.reschedule", "ids": ["$f2"], "when": "today"}, "save_created_as": "now"},
+    {"item": "$now", "expect_item": {"repeat_kind": "copy", "start_date": "2026-12-18", "occurrence_date": "2026-12-19", "deadline": "2026-12-19"}},
+    {"do": {"command": "todo.create", "title": "浇花", "target": "anytime"}, "save_created_as": "w"},
+    {"do": {"command": "repeat.set", "id": "$w", "mode": "after_completion", "rrule": "FREQ=DAILY;INTERVAL=7"}},
+    {"reschedule_question": {"ids": ["$w"], "date": "2026-12-22"}, "expect_question": null},
+    {"do": {"command": "repeat.reschedule", "ids": ["$w"], "date": "2026-12-22"}, "expect_error": {"code": "invalid_argument", "retryable": false}},
+    {"do": {"command": "when.set", "ids": ["$w"], "date": "2026-12-22"}},
+    {"view": "upcoming", "expect_rows_where": {"repeat_template_id": "$w"}, "expect_dates": ["2026-12-22"]}
+  ]
+}

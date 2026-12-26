@@ -91,6 +91,15 @@ private final class Replayer {
                 } else {
                     checkSections(sections, step["expect_sections"] as! [[String: Any]], at)
                 }
+            } else if let input = step["reschedule_question"] as? [String: Any] {
+                let q = try core.rescheduleQuestion(ids: strings(input["ids"]), to: rescheduleTo(input))
+                if let want = step["expect_question"] as? [String: String] {
+                    let got = q.map { ["template_id": $0.templateId, "title": $0.title, "from": $0.from, "to": $0.to,
+                                       "occurrence_after": $0.occurrenceAfter] }
+                    XCTAssertEqual(got, want.mapValues(resolve), "\(at): question")
+                } else {
+                    XCTAssertNil(q, "\(at): question")
+                }
             } else if let id = step["item"] as? String {
                 let got = Self.json(try core.item(id: resolve(id)))
                 for (field, want) in step["expect_item"] as! [String: Any] {
@@ -365,6 +374,8 @@ private final class Replayer {
         case "reminder.set": command = .setReminder(ids: ids, time: text("time"))
         case "reminder.clear": command = .clearReminder(ids: ids)
         case "repeat.materialise": command = .materialiseOccurrence(id: text("id"), date: text("date"))
+        case "repeat.reschedule": command = .rescheduleRule(ids: ids, to: rescheduleTo(a))
+        case "when.next_day": command = .shiftWhen(ids: ids, step: "next_day")
         case "when.today": command = .setWhen(ids: ids, when: "today", date: nil)
         case "when.evening": command = .setWhen(ids: ids, when: "evening", date: nil)
         case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
@@ -405,6 +416,14 @@ private final class Replayer {
         }
         XCTAssertEqual(try commandId(command: command), a["command"] as? String, "\(at): command id")
         return try core.execute(command: command, expected: [])
+    }
+
+    /// N27：改到哪一天，`date`、`text`、`step` 或 `when`。
+    private func rescheduleTo(_ a: [String: Any]) -> FfiRescheduleTo {
+        if let day = a["date"] as? String { return .when(when: "on", date: day) }
+        if let text = a["text"] as? String { return .text(text: text) }
+        if let step = a["step"] as? String { return .step(step: step) }
+        return .when(when: a["when"] as? String ?? "", date: nil)
     }
 
     private func strings(_ tokens: Any?) -> [String] {
