@@ -31,7 +31,7 @@ final class TagEditorTests: XCTestCase {
         XCTAssertEqual(m.action(at: 1), .set(tag: "2", on: true))
         XCTAssertEqual(m.action(at: 2), .set(tag: "3", on: true), "mixed: a click gives it to everyone")
         m.setQuery("办")
-        XCTAssertEqual(m.titles, ["办公室"], "typing filters")
+        XCTAssertEqual(m.titles, ["办公室", "新建标签“办”"], "typing filters; a new tag is the last row")
         XCTAssertEqual(m.highlighted, 0, "the first match is highlighted for Return")
         m.setQuery("errand ")
         XCTAssertEqual(m.titles, ["Errand"], "case and surrounding spaces do not matter")

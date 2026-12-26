@@ -168,17 +168,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private let dateStack = NSStackView()
     /// 已打的标签（H1）：日期行上面一行胶囊，点了在卡片里编辑标签。没有标签时不显示，右下角放标签图标。
     let cardTagRow = CardTagRow()
-    /// 标签输入框（H3）：编辑标签时出现。还没有标签时在右下角图标的位置，有标签时跟在最后一个胶囊后面。
-    let tagInput = TagInputBox()
+    /// 标签输入框和它的规则（H3，和项目页顶部共用）。输入框编辑标签时出现：还没有标签时在右下角图标的位置，
+    /// 有标签时跟在最后一个胶囊后面。库里的全部标签和下拉列表由控制器在配置前给。
+    let tagEditor = TagFieldEditor()
+    var tagInput: TagInputBox { tagEditor.input }
     /// 正在卡片里编辑标签。
-    private(set) var isEditingTags = false
-    /// 库里的全部标签（按标签窗口的顺序），下拉列表从这里挑；控制器在配置前给。
-    var tagChoices: [TagInfo] = []
-    /// 已打的标签，和胶囊一一对应。
-    private(set) var appliedTags: [(id: String, title: String)] = []
-    private(set) var tagSuggestions = TagSuggestions()
-    /// 下拉列表（控制器的，一个列表一个）。
-    weak var tagPanel: TagSuggestionPanel?
+    var isEditingTags: Bool { tagEditor.isEditing }
     /// When / 截止日输入框（I3）：编辑日期时出现，在那个图标或日期行的位置上。
     let dateInput = DateInputBox()
     /// 正在编辑哪个日期；nil 是没在编辑。
@@ -790,11 +785,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了在卡片里编辑标签，右下角不再放标签图标；没有标签时放图标。
-    /// `ids` 是任务上的标签 ID（按库里的顺序）；和 tagChoices 一起得出胶囊对应的标签。
+    /// `ids` 是任务上的标签 ID（按库里的顺序）；和 tagEditor.choices 一起得出胶囊对应的标签。
     private func configureTags(_ titles: [String], ids: [String]?) {
-        let names = Dictionary(tagChoices.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        appliedTags = (ids ?? []).compactMap { id in names[id].map { (id, $0) } }
-        let shown = appliedTags.isEmpty ? titles : appliedTags.map(\.title)
+        tagEditor.applied = (ids ?? []).compactMap { id in tagEditor.choices.first { $0.id == id } }
+        let shown = tagEditor.applied.isEmpty ? titles : tagEditor.applied.map(\.title)
         cardTagRow.show(shown)
         layoutTagEditing(titles: shown)
     }
@@ -830,10 +824,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 开始 / 结束在卡片里编辑标签（控制器调，它记着状态，重载后还原）。只摆视图，不动焦点。
     func setTagEditing(_ editing: Bool) {
-        isEditingTags = editing
+        tagEditor.isEditing = editing
         if !editing { tagInput.field.stringValue = "" }
         layoutTagEditing(titles: cardTagRow.titles)
-        if editing { updateTagSuggestions() } else { tagPanel?.hide() }
+        if editing { tagEditor.updateSuggestions() } else { tagEditor.panel?.hide() }
     }
 
     /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
@@ -847,77 +841,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         return CardTagRow.lines(titles: titles, caret: editing, width: tagRowWidth(cellWidth: cellWidth))
     }
 
-    /// 按输入框里（已上屏）的文字重新挑下拉列表的行，摆在输入框下面。
-    func updateTagSuggestions() {
-        let field = tagInput.field
-        if (field.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
-        let query = field.currentEditor()?.string ?? field.stringValue
-        tagSuggestions.update(all: tagChoices, applied: Set(appliedTags.map(\.id)), query: query)
-        showTagPanel()
-    }
-
-    private func showTagPanel() {
-        guard isEditingTags, let tagPanel else {
-            tagPanel?.hide()
-            return
-        }
-        window?.layoutIfNeeded()
-        tagPanel.onPick = { [weak self] i in self?.pickTag(i) }
-        tagPanel.show(tagSuggestions, below: tagInput)
-    }
-
-    private func pickTag(_ index: Int) {
-        guard index < tagSuggestions.items.count else { return }
-        let item = tagSuggestions.items[index]
-        // 先清空：加上之后数据变化会重载这张卡片，输入框里不能还留着刚才的字。
-        tagInput.field.stringValue = ""
-        tagInput.field.currentEditor()?.string = ""
-        switch item {
-        case .tag(let id, _): delegate?.card(rowID, didApplyTag: id)
-        case .create(let name): delegate?.card(rowID, didCreateTag: name)
-        }
-    }
-
     private func wireTagField() {
-        let field = tagInput.field
-        field.onChange = { [weak self] _ in
-            self?.cardTagRow.selectedIndex = nil
-            self?.updateTagSuggestions()
-        }
-        field.onMove = { [weak self] delta in
-            self?.tagSuggestions.move(delta)
-            self?.showTagPanel()
-        }
-        field.onReturn = { [weak self] in
-            guard let self else { return }
-            if let i = tagSuggestions.highlighted {
-                pickTag(i)
-            } else if field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
-                // 空框里回车：结束编辑（和 Esc 一样，卡片不收起）。
-                delegate?.cardDidEndTagEditing(rowID, focusList: true)
-            }
-        }
-        field.onCancel = { [weak self] in
-            guard let self else { return }
-            delegate?.cardDidEndTagEditing(rowID, focusList: true)
-        }
-        field.onDelete = { [weak self] in
-            guard let self else { return false }
-            if let selected = cardTagRow.selectedIndex {
-                cardTagRow.selectedIndex = nil
-                if selected < appliedTags.count { delegate?.card(rowID, didRemoveTag: appliedTags[selected].id) }
-                return true
-            }
-            // 空框里 ⌫：先选中最后一个胶囊，再按一次才去掉（Things）。
-            let text = field.currentEditor()?.string ?? field.stringValue
-            guard text.isEmpty, !appliedTags.isEmpty else { return false }
-            cardTagRow.selectedIndex = appliedTags.count - 1
-            return true
-        }
-        field.onEnd = { [weak self] in
-            guard let self, isEditingTags else { return }
-            delegate?.cardDidEndTagEditing(rowID, focusList: false)
-        }
+        tagEditor.row = cardTagRow
+        tagEditor.onApply = { [weak self] tag in self.map { $0.delegate?.card($0.rowID, didApplyTag: tag) } }
+        tagEditor.onCreate = { [weak self] title in self.map { $0.delegate?.card($0.rowID, didCreateTag: title) } }
+        tagEditor.onRemove = { [weak self] tag in self.map { $0.delegate?.card($0.rowID, didRemoveTag: tag) } }
+        tagEditor.onEnd = { [weak self] refocus in self.map { $0.delegate?.cardDidEndTagEditing($0.rowID, focusList: refocus) } }
     }
 
     // MARK: 清单

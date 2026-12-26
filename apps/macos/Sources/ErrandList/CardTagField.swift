@@ -2,7 +2,7 @@
 // - 标签输入框（TagInputBox）：没有标签时在右下角图标的位置，灰底、前面一个标签图标、占位「标签」；
 //   有标签时放在标签行（CardTagRow）里最后一个胶囊后面，只有光标；
 // - 下拉列表（TagSuggestionPanel）：输入框下面一个深色的菜单样式小窗，列出还没打上的标签，按输入过滤；
-//   没有同名的标签时只有一行「新建标签“电话”」；
+//   没有同名的标签时最后一行是「新建标签“电话”」；
 // - 规则（TagSuggestions）是纯 Swift，不依赖 AppKit 的状态。
 // 颜色来自 Theme；下拉列表和 Things 一样，浅色、深色外观下都是深色。
 
@@ -29,7 +29,8 @@ struct TagSuggestions: Equatable {
     private(set) var highlighted: Int?
 
     /// 还没打上的标签，按输入过滤：不分大小写，前缀匹配的在前，其余包含输入的在后，各自保持标签窗口的顺序。
-    /// 没有匹配、库里也没有同名的标签时，只有一行「新建标签」。
+    /// 库里没有同名的标签时，最后一行是「新建标签」（Things：输入 Tra，Travel、Photography，再是 New Tag “Tra”，
+    /// tags-tagginglists-mac.jpg，N29）。
     static func items(all: [TagInfo], applied: Set<String>, query: String) -> [Item] {
         let name = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let available = all.filter { !applied.contains($0.id) }
@@ -38,8 +39,7 @@ struct TagSuggestions: Equatable {
         let prefix = available.filter { $0.title.lowercased().hasPrefix(q) }
         let contains = available.filter { !$0.title.lowercased().hasPrefix(q) && $0.title.lowercased().contains(q) }
         let matches = (prefix + contains).map { Item.tag(id: $0.id, title: $0.title) }
-        if matches.isEmpty, !all.contains(where: { $0.title.lowercased() == q }) { return [.create(name)] }
-        return matches
+        return all.contains { $0.title.lowercased() == q } ? matches : matches + [.create(name)]
     }
 
     mutating func update(all: [TagInfo], applied: Set<String>, query: String) {
@@ -231,6 +231,107 @@ final class TagInputBox: NSView {
     }
 }
 
+/// 在标签行里打标签（H3 卡片，N29 项目页顶部）：输入框、下拉列表和按键的规则。用它的视图负责把输入框摆进标签行、
+/// 记着是不是在编辑，写库经三个回调（一次一个撤销）。
+@MainActor
+final class TagFieldEditor {
+    let input = TagInputBox()
+    var isEditing = false
+    /// 库里的全部标签（下拉列表从这里挑）。
+    var choices: [TagInfo] = []
+    /// 已经打上的标签，和标签行里的胶囊一一对应。
+    var applied: [TagInfo] = []
+    weak var row: CardTagRow?
+    weak var panel: TagSuggestionPanel?
+    var onApply: ((String) -> Void)?
+    var onCreate: ((String) -> Void)?
+    var onRemove: ((String) -> Void)?
+    /// 结束编辑；true：焦点还在输入框里（Esc、空框里回车），要交还给列表。
+    var onEnd: ((Bool) -> Void)?
+    private var suggestions = TagSuggestions()
+
+    init() {
+        let field = input.field
+        field.onChange = { [weak self] _ in
+            self?.row?.selectedIndex = nil
+            self?.updateSuggestions()
+        }
+        field.onMove = { [weak self] delta in
+            self?.suggestions.move(delta)
+            self?.showPanel()
+        }
+        field.onReturn = { [weak self] in
+            guard let self else { return }
+            if let i = suggestions.highlighted {
+                pick(i)
+            } else if field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
+                // 空框里回车：结束编辑（和 Esc 一样，卡片不收起）。
+                onEnd?(true)
+            }
+        }
+        field.onCancel = { [weak self] in self?.onEnd?(true) }
+        field.onDelete = { [weak self] in
+            guard let self else { return false }
+            if let selected = row?.selectedIndex {
+                row?.selectedIndex = nil
+                if selected < applied.count { onRemove?(applied[selected].id) }
+                return true
+            }
+            // 空框里 ⌫：先选中最后一个胶囊，再按一次才去掉（Things）。
+            let text = field.currentEditor()?.string ?? field.stringValue
+            guard text.isEmpty, !applied.isEmpty else { return false }
+            row?.selectedIndex = applied.count - 1
+            return true
+        }
+        field.onEnd = { [weak self] in
+            guard let self, isEditing else { return }
+            onEnd?(false)
+        }
+    }
+
+    /// 按输入框里（已上屏）的文字重新挑下拉列表的行，摆在输入框下面。
+    func updateSuggestions() {
+        let field = input.field
+        if (field.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        let query = field.currentEditor()?.string ?? field.stringValue
+        suggestions.update(all: choices, applied: Set(applied.map(\.id)), query: query)
+        showPanel()
+    }
+
+    /// 光标放进输入框的末尾，下拉列表更新。
+    func focus() {
+        let field = input.field
+        guard let window = field.window else { return }
+        if field.currentEditor() == nil || window.firstResponder !== field.currentEditor() { window.makeFirstResponder(field) }
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+        }
+        updateSuggestions()
+    }
+
+    private func showPanel() {
+        guard isEditing, let panel else {
+            panel?.hide()
+            return
+        }
+        input.window?.layoutIfNeeded()
+        panel.onPick = { [weak self] i in self?.pick(i) }
+        panel.show(suggestions, below: input)
+    }
+
+    private func pick(_ index: Int) {
+        guard index < suggestions.items.count else { return }
+        let item = suggestions.items[index]
+        // 先清空：加上之后数据变化会重载这一行，输入框里不能还留着刚才的字。
+        input.field.stringValue = ""
+        input.field.currentEditor()?.string = ""
+        switch item {
+        case .tag(let id, _): onApply?(id)
+        case .create(let name): onCreate?(name)
+        }
+    }
+}
+
 /// 输入框下面的深色下拉列表（Things 的菜单样式）。不抢焦点：键盘留在输入框里，↑↓ 回车由卡片转过来。
 final class TagSuggestionPanel: NSPanel {
     private let list = SuggestionListView()
@@ -299,6 +400,8 @@ final class SuggestionListView: NSView {
 
     static let rowHeight: CGFloat = 24
     static let inset: CGFloat = 5
+    /// 「新建标签」上面的分隔线占的高度（Things：匹配的标签和 New Tag 之间一条线）。
+    static let separatorHeight: CGFloat = 9
     private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
     /// Things 的下拉列表在浅色外观下也是深色。
     private static let background = AnchoredPanel.darkBackground
@@ -308,7 +411,15 @@ final class SuggestionListView: NSView {
 
     override var isFlipped: Bool { true }
 
-    var contentHeight: CGFloat { CGFloat(items.count) * Self.rowHeight + 2 * Self.inset }
+    /// 匹配的标签后面还有「新建标签」时，它是第几行。
+    private var separatedRow: Int? {
+        guard items.count > 1, case .create? = items.last else { return nil }
+        return items.count - 1
+    }
+
+    var contentHeight: CGFloat {
+        CGFloat(items.count) * Self.rowHeight + (separatedRow == nil ? 0 : Self.separatorHeight) + 2 * Self.inset
+    }
 
     func fittingSize(minWidth: CGFloat) -> NSSize {
         let widest = items.map { ceil(($0.title as NSString).size(withAttributes: [.font: Self.font]).width) }.max() ?? 0
@@ -316,7 +427,8 @@ final class SuggestionListView: NSView {
     }
 
     func rowRect(_ i: Int) -> NSRect {
-        NSRect(x: Self.inset, y: Self.inset + CGFloat(i) * Self.rowHeight, width: bounds.width - 2 * Self.inset, height: Self.rowHeight)
+        NSRect(x: Self.inset, y: Self.inset + CGFloat(i) * Self.rowHeight + (i == separatedRow ? Self.separatorHeight : 0),
+               width: bounds.width - 2 * Self.inset, height: Self.rowHeight)
     }
 
     private static func symbol(_ name: String, _ size: CGFloat, color: NSColor) -> NSImage? {
@@ -328,6 +440,11 @@ final class SuggestionListView: NSView {
         if drawsBackground {
             Self.background.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        }
+        if let separatedRow {
+            Self.text.withAlphaComponent(0.2).setFill()
+            NSRect(x: Self.inset, y: rowRect(separatedRow).minY - Self.separatorHeight / 2 - 0.5,
+                   width: bounds.width - 2 * Self.inset, height: 1).fill()
         }
         let tag = NSImage(systemSymbolName: "tag", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 12, weight: .regular).applying(.init(paletteColors: [Self.text])))

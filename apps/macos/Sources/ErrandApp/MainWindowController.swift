@@ -119,7 +119,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         headerFields.onDeadline = { [weak self] row in
             self?.editCurrentList(from: row) { self?.pickDeadline(for: $0, anchor: $1) }
         }
-        headerFields.onTags = { [weak self] row in self?.editCurrentList(from: row) { self?.editTags(for: $0, anchor: $1) } }
+        headerFields.onClearDeadline = { [weak self] in self?.changeCurrentList { try $0.setDeadline($1, nil) } }
+        headerFields.onApplyTag = { [weak self] tag in self?.changeCurrentList { try $0.editTags($1, add: [tag], remove: []) } }
+        headerFields.onCreateTag = { [weak self] name in self?.changeCurrentList { try $0.createTag(name, on: $1) } }
+        headerFields.onRemoveTag = { [weak self] tag in self?.changeCurrentList { try $0.editTags($1, add: [], remove: [tag]) } }
+        headerFields.onReturnFocus = { [weak self] in self.map { _ = $0.window?.makeFirstResponder($0.list.tableForFocus) } }
+        // ⇧⌘T：光标在项目、领域的标题里时跳到标签行（Things：文章 2785159）。键位表里 tags.edit 的那个键。
+        titleView.onShortcut = { [weak self] press in
+            guard let self, dispatcher.keymap.binding(for: "tags.edit")?.chords.contains(KeyChord(press.key, press.modifiers)) == true
+            else { return false }
+            headerFields.beginTagEditing()
+            return true
+        }
         projectNotes.onError = { [weak self] in self?.report($0) }
         projectNotes.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         content.banner = reminderBanner
@@ -518,7 +529,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let entries: [(String, () -> Void)] = [
             (localizer["menu.project.complete"], { [weak self] in self?.handler.confirmClose([id], .completed) }),
             (localizer["menu.row.when"], { [weak self] in self?.pickWhen(for: [id]) }),
-            (localizer["menu.row.tags"], { [weak self] in self?.editTags(for: [id]) }),
+            (localizer["menu.row.tags"], { [weak self] in self?.headerFields.beginTagEditing() }),
             (localizer["menu.row.deadline"], { [weak self] in self?.pickDeadline(for: [id]) }),
             (localizer["project.menu.move"], { [weak self] in self?.showMoveProject(id, from: button) }),
             (localizer["menu.row.repeat"], { [weak self] in self?.pickRepeat(for: id) }),
@@ -538,12 +549,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
     }
 
-    /// 领域菜单的内容（测试直接读它）。侧边栏领域的右键菜单也用它。
-    func areaMenu(from button: NSView?, area: String? = nil) -> NSMenu? {
-        let id: String
-        if let area { id = area } else if case .area(let a) = currentView { id = a } else { return nil }
+    /// 领域菜单的内容（测试直接读它）。
+    func areaMenu(from button: NSView?) -> NSMenu? {
+        guard case .area(let id) = currentView else { return nil }
         let menu = NSMenu()
-        menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.editTags(for: [id]) })
+        // 在标题下面那一行里打字（Things 的 Add Tags，N29）。
+        menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.headerFields.beginTagEditing() })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
         return menu
@@ -883,11 +894,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
     }
 
-    /// 标签面板（M1）：⇧⌘T、行的右键、多选、项目和分组、侧边栏领域的「标签…」。和卡片的标签输入一样是深色的，
-    /// 混合态由核心算（UX09）；点一行立即写库，一次一个撤销（Things 没有「应用」按钮）。
-    public func editTags(for ids: [TaskID]) { editTags(for: ids, anchor: nil) }
-
-    func editTags(for ids: [TaskID], anchor: PopoverAnchor?) {
+    /// 标签面板（M1）：⇧⌘T、行的右键、多选、分组、侧边栏领域的「标签…」（打开着的项目、领域在标题下面打字，N29）。
+    /// 和卡片的标签输入一样是深色的，混合态由核心算（UX09）；点一行立即写库，一次一个撤销（Things 没有「应用」按钮）。
+    public func editTags(for ids: [TaskID]) {
         guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return }
         closePopover()
         let picker = TagPickerController(model: TagPickerModel(tags: tags, states: states), perform: { [weak self] action in
@@ -904,18 +913,27 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let tags = try? store.tags(), let states = try? store.tagStates(ids) else { return nil }
             return (tags, states)
         }, onCancel: { [weak self] in self?.closePopover() })
-        present(picker, kind: .tags, anchor: anchor)
+        present(picker, kind: .tags)
     }
 
     /// 表头的一行被点了（N15）：对当前的项目或领域打开面板，挂在那一行下面。
     private func editCurrentList(from row: NSView, _ open: ([TaskID], PopoverAnchor) -> Void) {
-        let id: String
-        switch currentView {
-        case .project(let p): id = p
-        case .area(let a): id = a
-        default: return
-        }
+        guard let id = currentListID else { return }
         open([id], PopoverAnchor(view: row, rect: row.bounds))
+    }
+
+    /// 表头里直接改当前的项目或领域（N29：× 和标签行），一次一个撤销；完了刷新表头（失败时也是）。
+    private func changeCurrentList(_ change: (CoreTaskStore, [TaskID]) throws -> Void) {
+        guard let id = currentListID else { return }
+        do { try change(store, [id]) } catch { report(error) }
+        refreshHeader()
+    }
+
+    private var currentListID: String? {
+        switch currentView {
+        case .project(let id), .area(let id): id
+        default: nil
+        }
     }
 
     /// ⌃⌘T：标签窗口。
@@ -981,20 +999,22 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// 标题下面的几行（N15）：项目的 When、截止日、标签，领域只有标签。
     private func refreshHeaderFields() {
         let project: TaskRow? = if case .project(let id) = currentView { try? store.task(id) } else { nil }
-        headerFields.update(when: project?.when, deadline: project?.deadline, tags: currentListTags, today: store.today,
+        let all = (try? store.tags()) ?? []
+        // 已完成的项目不会再提醒（和卡片一样）。
+        headerFields.update(list: currentView, when: project?.when, reminder: project?.status == .open ? project?.reminderTime : nil,
+                            deadline: project?.deadline, tags: currentListTags(in: all), allTags: all, today: store.today,
                             notesFollow: project != nil)
     }
 
-    /// 领域、项目自己的标签名（K4），按标签窗口的顺序；别的视图为空。
-    private var currentListTags: [String] {
+    /// 领域、项目自己的标签（K4），按标签窗口的顺序；别的视图为空。
+    private func currentListTags(in all: [TagInfo]) -> [TagInfo] {
         let ids: [String]
         switch currentView {
         case .area(let id): ids = (try? store.sidebar().areas.first { $0.id == id }?.tagIDs) ?? []
         case .project(let id): ids = (try? store.task(id).tagIDs) ?? []
         default: return []
         }
-        let all = (try? store.tags()) ?? []
-        return ids.compactMap { id in all.first { $0.id == id }?.title }
+        return ids.compactMap { id in all.first { $0.id == id } }
     }
 
     /// 项目标题旁饼图的份额；其他视图为 nil。取项目自己那一行（K3）：某天、以后开始的项目不在侧边栏里，
