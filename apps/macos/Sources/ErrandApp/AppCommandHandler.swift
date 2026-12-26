@@ -104,10 +104,12 @@ public final class AppCommandHandler {
         self.list = list
     }
 
-    /// 导航命令对应的系统视图（⌘1…⌘7）。
+    /// 导航命令对应的列表：系统视图（⌘1…⌘7）和平时不在侧边栏里的那几个（N29，显示 › 前往）。
     static let navigation: [String: ViewID] = [
         "nav.inbox": .inbox, "nav.today": .today, "nav.upcoming": .upcoming, "nav.anytime": .anytime,
         "nav.someday": .someday, "nav.logbook": .logbook, "nav.trash": .trash,
+        "nav.deadlines": .deadlines, "nav.repeating": .repeating,
+        "nav.all_projects": .allProjects, "nav.logged_projects": .loggedProjects,
     ]
 
     /// 直接对选中项发数据源命令的批量排期类命令。

@@ -22,6 +22,13 @@ public struct CommandMenuBuilder {
         MenuSpec(titleKey: "menu.help", groups: [], extra: ["help.shortcuts"]),
     ]
 
+    /// 显示 › 前往（N29，Things 的 View → Go To，文章 2803584）：侧边栏的列表，再是平时不显示、只能搜到的那几个。
+    /// 每一段之间一条分隔线。Things 还有「明天」；Errand 没有这个列表。
+    static let goTo: [[String]] = [
+        ["nav.inbox", "nav.today", "nav.upcoming", "nav.anytime", "nav.someday", "nav.logbook", "nav.trash"],
+        ["nav.deadlines", "nav.repeating", "nav.all_projects", "nav.logged_projects"],
+    ]
+
     /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
     static let appMenuCommands = ["app.settings"]
 
@@ -29,7 +36,7 @@ public struct CommandMenuBuilder {
     public static let notInMenu: Set<String> = ["repeat.edit"]
 
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
-        + ["menu.markdown"] + MarkdownAction.allCases.map(\.resourceKey) + TextFindAction.allCases.map(\.resourceKey)
+        + ["menu.go_to", "menu.markdown"] + MarkdownAction.allCases.map(\.resourceKey) + TextFindAction.allCases.map(\.resourceKey)
 
     public let catalog: CommandCatalog
     public let keymap: MacKeymap
@@ -62,14 +69,17 @@ public struct CommandMenuBuilder {
                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         main.addItem(top(app))
 
-        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands).union(Self.notInMenu)
+        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands + Self.goTo.joined()).union(Self.notInMenu)
         for spec in Self.menus {
             let menu = NSMenu(title: localizer[spec.titleKey])
             for group in spec.groups {
                 let ids = catalog.commands.filter { $0.group == group && $0.isEnabled && !placed.contains($0.id) }
                 guard !ids.isEmpty else { continue }
                 if !menu.items.isEmpty { menu.addItem(.separator()) }
-                ids.forEach { menu.addItem(item(for: $0.id, router: router)) }
+                for spec in ids {
+                    menu.addItem(item(for: spec.id, router: router))
+                    if spec.id == "nav.popover" { menu.addItem(top(goToMenu(router: router))) }
+                }
             }
             // 编辑 ▸ 在文本中查找、Markdown（J2）：发给第一响应者，焦点不在备注里时置灰。
             if spec.titleKey == "menu.edit" { addTextEditingItems(to: menu) }
@@ -86,6 +96,16 @@ public struct CommandMenuBuilder {
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         Self.findInTextItems(localizer: localizer).forEach(menu.addItem)
         menu.addItem(Self.markdownMenu(localizer: localizer))
+    }
+
+    @MainActor
+    private func goToMenu(router: CommandRouter?) -> NSMenu {
+        let menu = NSMenu(title: localizer["menu.go_to"])
+        for section in Self.goTo {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            section.forEach { menu.addItem(item(for: $0, router: router)) }
+        }
+        return menu
     }
 
     private func top(_ menu: NSMenu) -> NSMenuItem {

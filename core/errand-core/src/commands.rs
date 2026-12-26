@@ -243,6 +243,10 @@ static CATALOG: &[CommandSpec] = commands![
     "nav.someday", Navigate, Window, false, false, "T02", M1;
     "nav.logbook", Navigate, Window, false, false, "T02", M1;
     "nav.trash", Navigate, Window, false, false, "T02", M1;
+    "nav.deadlines", Navigate, Window, false, false, "T20b", M1;
+    "nav.repeating", Navigate, Window, false, false, "T20b", M1;
+    "nav.all_projects", Navigate, Window, false, false, "T20b", M1;
+    "nav.logged_projects", Navigate, Window, false, false, "T20b", M1;
     "nav.reveal", Navigate, List, false, true, "T02", M1;
     "nav.enter", Navigate, List, false, true, "T02", M1;
     "nav.back", Navigate, Window, false, false, "T02", M1;
