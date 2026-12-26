@@ -11,7 +11,7 @@
 // Esc、「取消」关掉并丢弃写的东西，不问；开着时再按全局快捷键保存并关闭。
 // ⌘S、⇧⌘A、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M 和主窗口一样打开 When、When 的「添加提醒」、标签、清单、截止日、移动
 // （Things：主窗口的快捷键在 Quick Entry 里都能用）。没有重复：Things 3.1.1 在 Quick Entry 里禁用了它（N28）。
-// 标题上面的那一条拖动面板（Things 3.23.3、3.23.4，N28）。
+// 标题上面的那一条拖动面板（Things 3.23.4、3.26，N28）。
 // N21：点到面板外面（别的应用、桌面、Errand 的主窗口）或别的应用拿走了键盘，就和 Esc 一样关掉并丢弃（PopupStack，
 // 窗口型：点击照常传下去）。面板上开着的选择器、目标菜单是它的上层：用它们、点面板本身都不关面板。
 //
@@ -729,9 +729,39 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
 }
 
 /// 面板的上边：标题上面的空白，按住拖动整个面板。焦点留在正在打字的地方。
+/// 自己跟踪鼠标，不用 `performDrag`：N28 试跑时（macOS 27，屏幕上有一个系统授权框）用它拖，松手后系统把面板挪到了
+/// 屏幕右边，原因没查清；自己跟踪就停在松手的地方。
 final class WindowDragStrip: NSView {
-    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    /// 指针在屏幕上的位置（测试换掉）。
+    static var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+    /// 按下时指针离窗口左下角多远。
+    private var grab = NSPoint.zero
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        beginDrag(at: Self.pointer())
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            drag(to: Self.pointer())
+            if next.type == .leftMouseUp { return }
+        }
+    }
+
+    func beginDrag(at point: NSPoint) {
+        guard let origin = window?.frame.origin else { return }
+        grab = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+    }
+
+    /// 上边不进菜单栏：进去就抓不到了。
+    func drag(to point: NSPoint) {
+        guard let window else { return }
+        var origin = NSPoint(x: point.x - grab.x, y: point.y - grab.y)
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) {
+            origin.y = min(origin.y, screen.visibleFrame.maxY - window.frame.height)
+        }
+        window.setFrameOrigin(origin)
+    }
 }
 
 /// 底栏的「取消」「保存」（Things 的 Quick Entry：灰底白字、蓝底白字的圆角按钮），颜色是 Theme 的 token，按当时的外观画。

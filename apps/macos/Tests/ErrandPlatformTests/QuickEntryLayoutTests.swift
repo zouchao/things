@@ -319,53 +319,70 @@ final class QuickEntryLayoutTests: XCTestCase {
 
     // MARK: N28：拖动面板
 
-    /// Things 3.23.3 / 3.23.4：「you couldn’t drag the Quick Entry window by its top edge」（修好了）、
-    /// 「Increased the draggable area along the top edge」。标题上面那一条拖动整个面板；标题、备注照常接点击；底栏不拖。
-    func testTheTopEdgeDragsThePanelAndTheTitleStillTakesClicks() throws {
+    /// Things 3.23.4：「Increased the draggable area along the top edge of the Quick Entry window」；3.26 修好了
+    /// 「you couldn’t drag the Quick Entry window by its top edge」。标题上面那一条拖动整个面板；标题照常接点击；底栏不拖。
+    func testTheTopEdgeIsADragStripAndTheTitleStillTakesClicks() throws {
         let c = panel()
         let root = try XCTUnwrap(c.panel.contentView)
         root.layoutSubtreeIfNeeded()
-        PerformDragHook.install()
-        defer { PerformDragHook.uninstall() }
-        func press(_ p: NSPoint) throws -> [NSWindow] {
-            PerformDragHook.dragged = []
-            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [], timestamp: 0,
-                                                        windowNumber: c.panel.windowNumber, context: nil, eventNumber: 0,
-                                                        clickCount: 1, pressure: 1))
-            root.hitTest(p)?.mouseDown(with: down)
-            return PerformDragHook.dragged
-        }
         let title = frame(of: c.field, in: c), top = root.bounds.maxY
         for p in [NSPoint(x: 6, y: top - 1), NSPoint(x: title.midX, y: top - 4), NSPoint(x: title.midX, y: title.maxY + 1),
                   NSPoint(x: root.bounds.maxX - 6, y: top - 2)] {
-            XCTAssertEqual(try press(p), [c.panel], "\(p) drags the panel")
-            XCTAssertTrue(root.hitTest(p)?.acceptsFirstMouse(for: nil) == true, "even when the panel is not key")
+            let strip = try XCTUnwrap(root.hitTest(p) as? WindowDragStrip, "\(p) drags the panel")
+            XCTAssertTrue(strip.acceptsFirstMouse(for: nil), "even when the panel is not key")
         }
         for p in [NSPoint(x: title.midX, y: title.maxY - 1), NSPoint(x: title.minX + 4, y: title.midY)] {
             let hit = try XCTUnwrap(root.hitTest(p))
             XCTAssertTrue(hit === c.field || hit.isDescendant(of: c.field), "the title takes the click at \(p): \(hit)")
         }
         let footer = frame(of: c.footer, in: c)
-        XCTAssertEqual(try press(NSPoint(x: footer.midX, y: footer.midY)), [], "nothing in Things' notes says the footer drags")
+        XCTAssertFalse(root.hitTest(NSPoint(x: footer.midX, y: footer.midY)) is WindowDragStrip,
+                       "nothing in Things' notes says the footer drags")
         XCTAssertGreaterThanOrEqual(top - title.maxY, 12, "a strip that is easy to hit")
     }
-}
 
-/// `NSWindow.performDrag` 交给窗口服务器跟踪鼠标，测试里换成记下来。
-@MainActor
-enum PerformDragHook {
-    static var dragged: [NSWindow] = []
-    private static var original: IMP?
-
-    static func install() {
-        guard original == nil, let method = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.performDrag(with:))) else { return }
-        let block: @convention(block) (NSWindow, NSEvent) -> Void = { window, _ in MainActor.assumeIsolated { dragged.append(window) } }
-        original = method_setImplementation(method, imp_implementationWithBlock(block))
+    /// 面板跟着指针走，停在松手的地方；上边不进菜单栏（进去就抓不到了）。
+    func testDraggingTheStripMovesThePanelWithThePointer() throws {
+        let c = panel()
+        let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let start = NSPoint(x: visible.minX + 100, y: visible.minY + 100)
+        c.panel.setFrameOrigin(start)
+        c.panel.makeFirstResponder(c.field)
+        let editor = c.panel.firstResponder
+        let root = try XCTUnwrap(c.panel.contentView), size = c.panel.frame.size
+        let strip = try XCTUnwrap(root.hitTest(NSPoint(x: 100, y: root.bounds.maxY - 3)) as? WindowDragStrip)
+        let grab = NSPoint(x: start.x + 100, y: start.y + size.height - 3)
+        strip.beginDrag(at: grab)
+        strip.drag(to: NSPoint(x: grab.x + 40, y: grab.y + 25))
+        XCTAssertEqual(c.panel.frame, NSRect(origin: NSPoint(x: start.x + 40, y: start.y + 25), size: size))
+        strip.drag(to: NSPoint(x: grab.x - 30, y: grab.y + 10))
+        XCTAssertEqual(c.panel.frame.origin, NSPoint(x: start.x - 30, y: start.y + 10), "measured from where it was grabbed")
+        strip.drag(to: NSPoint(x: grab.x, y: visible.maxY + 20))
+        XCTAssertEqual(c.panel.frame.maxY, visible.maxY, "the top edge stays under the menu bar")
+        XCTAssertTrue(c.panel.firstResponder === editor, "typing goes on where it was")
     }
 
-    static func uninstall() {
-        guard let original, let method = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.performDrag(with:))) else { return }
-        method_setImplementation(method, original)
-        self.original = nil
+    /// 真的按下：跟踪到松开为止。按下、松开之间没有拖动，面板不动。
+    func testPressingTheStripTracksUntilTheMouseIsReleased() throws {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
+                      "needs an awake, unlocked display: mouse tracking does not run otherwise")
+        let c = panel()
+        let root = try XCTUnwrap(c.panel.contentView), at = NSPoint(x: 100, y: root.bounds.maxY - 3)
+        let strip = try XCTUnwrap(root.hitTest(at) as? WindowDragStrip)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: c.panel.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let pointer = WindowDragStrip.pointer
+        defer { WindowDragStrip.pointer = pointer }
+        var positions = [NSPoint(x: 500, y: 500), NSPoint(x: 520, y: 490), NSPoint(x: 530, y: 480)]
+        WindowDragStrip.pointer = { positions.count > 1 ? positions.removeFirst() : positions[0] }
+        c.panel.setFrameOrigin(NSPoint(x: 100, y: 100))
+        c.panel.postEvent(try event(.leftMouseDragged), atStart: false)
+        c.panel.postEvent(try event(.leftMouseUp), atStart: false)
+        strip.mouseDown(with: try event(.leftMouseDown))
+        XCTAssertEqual(c.panel.frame.origin, NSPoint(x: 130, y: 80))
+        XCTAssertNil(NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true), "the release was taken")
     }
 }
