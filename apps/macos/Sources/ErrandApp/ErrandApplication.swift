@@ -263,6 +263,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
         if !restoreWindows(store: store) { main.window?.orderFront(nil) }
+        // 启动前到达的链接在窗口恢复之后打开，不然恢复会把列表换回上次的（N26）。
+        for url in pendingURLs { openURL(url) }
+        pendingURLs = []
         scheduleWindowLayoutSave()
     }
 
@@ -439,8 +442,6 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         let urls = URLHandler(store: store, window: { [weak self] in self?.activeWindow },
                               report: { [weak self] in self?.activeWindow?.report($0) })
         self.urls = urls
-        for url in pendingURLs { urls.open(url) }
-        pendingURLs = []
 
         // CLI 连这个 socket；另一个 Errand 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
         // 经 socket 来的请求（`errand show`、第二个实例）在这里显示并激活主窗口（C5）。
