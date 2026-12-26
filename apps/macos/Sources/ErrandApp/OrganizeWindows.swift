@@ -454,6 +454,8 @@ final class ListTitleView: NSView {
     var onTogglePie: (() -> Void)?
     /// 领域、项目的标题原地改名（L2）：回车或离开时提交；空标题恢复原名。
     var onRename: ((String) -> Void)?
+    /// 正在改标题时按下的快捷键；返回 true 表示窗口处理了（⇧⌘T 跳到标签行，N29）。
+    var onShortcut: ((KeyPress) -> Bool)?
     private var savedTitle = ""
 
     static let height: CGFloat = 40
@@ -557,6 +559,11 @@ final class ListTitleView: NSView {
 
     @objc private func showMore() { onMore?(more) }
     @objc private func togglePie() { onTogglePie?() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if label.currentEditor() != nil, let press = KeyPress(event), onShortcut?(press) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 
     /// 菜单的「重命名」：光标放进标题，全选。
     func beginRenaming() {
@@ -772,8 +779,8 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     private var timer: Task<Void, Never>?
     private var token: UInt64?
     /// 文字左边和标题行的图标对齐（Things）。
-    static let leading: CGFloat = 18 + ListMetrics.leadingInset
-    static let trailing: CGFloat = 40
+    static let leading = ProjectHeaderFields.leading
+    static let trailing = ProjectHeaderFields.trailing
 
     init(store: CoreTaskStore) {
         self.store = store

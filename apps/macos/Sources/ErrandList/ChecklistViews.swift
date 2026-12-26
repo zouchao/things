@@ -95,7 +95,7 @@ final class ChecklistRowView: NSView {
 
     let box: ChecklistCheckbox?
     let field: NSTextField
-    /// 拖动把手（只有已存在的项有）。
+    /// 拖动把手（卡片里已存在的项、快速添加的项有；卡片里正在新建的那一格没有）。
     let handle: ChecklistDragHandle?
     var drawsSeparator = true { didSet { needsDisplay = true } }
     private(set) var isHovering = false
@@ -112,10 +112,11 @@ final class ChecklistRowView: NSView {
         }
     }
 
-    init(box: ChecklistCheckbox?, field: NSTextField) {
+    /// `movable`：没有复选框也能拖（快速添加的项，N28）。
+    init(box: ChecklistCheckbox?, field: NSTextField, movable: Bool = false) {
         self.box = box
         self.field = field
-        handle = box == nil ? nil : ChecklistDragHandle()
+        handle = box != nil || movable ? ChecklistDragHandle() : nil
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -132,13 +133,17 @@ final class ChecklistRowView: NSView {
             field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.gutter + field.alignmentRectInsets.left),
             field.centerYAnchor.constraint(equalTo: centerYAnchor),
         ]
-        if let box, let handle {
-            handle.isHidden = true
+        if let box {
             constraints += [
                 box.leadingAnchor.constraint(equalTo: leadingAnchor),
                 box.centerYAnchor.constraint(equalTo: centerYAnchor),
                 box.widthAnchor.constraint(equalToConstant: Self.gutter),
                 box.heightAnchor.constraint(equalToConstant: Self.gutter),
+            ]
+        }
+        if let handle {
+            handle.isHidden = true
+            constraints += [
                 handle.trailingAnchor.constraint(equalTo: trailingAnchor),
                 handle.centerYAnchor.constraint(equalTo: centerYAnchor),
                 handle.widthAnchor.constraint(equalToConstant: Self.handleWidth),
@@ -164,7 +169,9 @@ final class ChecklistRowView: NSView {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         guard handle != nil else { return }
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+        // 快速添加（没有复选框的行）开着时 Errand 多半不是前台应用：悬停也要认。
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .inVisibleRect,
+                                                               box == nil ? .activeAlways : .activeInActiveApp],
                                        owner: self))
     }
 
@@ -302,4 +309,103 @@ struct ChecklistDragLayout {
 
     /// 落下时被拖的项要去的位置（正好在空出的那一格）。
     var landingOffset: CGFloat { CGFloat(target - from) * rowHeight }
+}
+
+/// 拖动清单项（N5），卡片和快速添加（N28）共用：被拖的项抬起来跟着指针走，别的项滑开，松手落进空出的那一格，
+/// 动画走完才换顺序；Esc、在 `area` 外面松手全部回原位。只管清单栈里的行视图，新顺序交给 `end` 的 `drop`。
+/// 位置都是清单栈的坐标（ChecklistDragHandle 给的）。
+@MainActor
+final class ChecklistDrag {
+    /// 「减少动态效果」打开时直接挪到位、不播动画。测试里换掉。
+    static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    private let stack: NSStackView
+    /// 在这个视图里松手才算数（卡片、快速添加的面板）。
+    private let area: () -> NSView?
+    /// 按下时指针的 y、位置计算、按下时清单栈里的行（含卡片正在新建的那一格，它也让位）。
+    private var current: (startY: CGFloat, layout: ChecklistDragLayout, rows: [ChecklistRowView])?
+    /// 松手了、落下的动画还没走完：走完（或 `settle`）时执行一次。
+    private var landing: (() -> Void)?
+    private var generation = 0
+
+    init(stack: NSStackView, area: @escaping () -> NSView?) {
+        self.stack = stack
+        self.area = area
+    }
+
+    /// 拖动中，或者松手后落下、回原位的动画还没走完。
+    var isActive: Bool { current != nil }
+
+    private var animates: Bool { !Self.reducesMotion() }
+
+    /// 按住 ☰：这一项抬起来（不变淡），之后跟着指针走。
+    func begin(_ row: ChecklistRowView, at point: NSPoint) {
+        settle()
+        let rows = stack.arrangedSubviews.compactMap { $0 as? ChecklistRowView }
+        guard let from = rows.firstIndex(where: { $0 === row }) else { return }
+        generation += 1
+        current = (point.y, ChecklistDragLayout(count: rows.count, from: from, rowHeight: TaskListModel.checklistRowHeight), rows)
+        row.isLifted = true
+    }
+
+    /// 拖动中：被拖的项跟着指针（不出清单的两头），别的项滑开，在落点空出一格。
+    func move(to point: NSPoint) {
+        guard var drag = current else { return }
+        drag.layout.drag(by: stack.isFlipped ? point.y - drag.startY : drag.startY - point.y)
+        current = drag
+        for (i, row) in drag.rows.enumerated() {
+            let offset = drag.layout.offset(of: i)
+            guard offset != row.dragOffset else { continue }
+            row.setDragOffset(offset, animated: i != drag.layout.from && animates)
+        }
+    }
+
+    /// 松手：落进空位，然后把新顺序的行和被拖的那一行交给 `drop`（顺序没变也交，由调用方比较）；在 `area` 外面松手和 Esc 一样取消。
+    func end(at point: NSPoint, drop: @escaping (_ order: [ChecklistRowView], _ moved: ChecklistRowView) -> Void) {
+        guard current != nil else { return }
+        guard let area = area(), area.bounds.contains(area.convert(point, from: stack)) else { return cancel() }
+        move(to: point)
+        guard let drag = current else { return }
+        var order = drag.rows
+        order.insert(order.remove(at: drag.layout.from), at: drag.layout.target)
+        let moved = drag.rows[drag.layout.from]
+        landing = { drop(order, moved) }
+        if animates { moved.setDragOffset(drag.layout.landingOffset, animated: true) }
+        settleAfterAnimation()
+    }
+
+    /// Esc、在外面松手：全部回到原位，不换顺序。
+    func cancel() {
+        guard let drag = current else { return }
+        for row in drag.rows where row.dragOffset != 0 { row.setDragOffset(0, animated: animates) }
+        settleAfterAnimation()
+    }
+
+    /// 不等动画，立刻收尾：松过手的换好顺序；还没松手的放回原位。
+    func settle() {
+        let drop = landing
+        reset()
+        drop?()
+    }
+
+    /// 所有行回到排版的位置（不动画），放下被拖的项；松过手的也不换顺序（清单要整个重填时）。
+    /// 紧接着换顺序会重排清单栈，中间不会闪一下。
+    func reset() {
+        landing = nil
+        guard let drag = current else { return }
+        current = nil
+        for row in drag.rows {
+            row.setDragOffset(0, animated: false)
+            row.isLifted = false
+        }
+    }
+
+    private func settleAfterAnimation() {
+        guard animates else { return settle() }
+        let generation = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + ChecklistDragLayout.duration) { [weak self] in
+            guard let self, self.generation == generation, current != nil else { return }
+            settle()
+        }
+    }
 }

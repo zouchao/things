@@ -349,9 +349,9 @@ final class ThingsRowTests: XCTestCase {
         let last = try XCTUnwrap(card.checklistRows[2].field.superview)
         let below = card.checklistStack.isFlipped ? last.frame.maxY - 2 : last.frame.minY + 2
         let first = try XCTUnwrap(card.checklistRows[0].field.superview)
-        let reduce = TaskCellView.checklistReducesMotion
-        TaskCellView.checklistReducesMotion = { true }
-        defer { TaskCellView.checklistReducesMotion = reduce }
+        let reduce = ChecklistDrag.reducesMotion
+        ChecklistDrag.reducesMotion = { true }
+        defer { ChecklistDrag.reducesMotion = reduce }
         card.beginChecklistDrag(ids[0], at: NSPoint(x: first.frame.maxX - 8, y: first.frame.midY))
         card.endChecklistDrag(at: NSPoint(x: last.frame.maxX - 8, y: below))
         XCTAssertEqual(try store.checklist(of: a).map(\.title), ["鞋", "伞", "衣服"])

@@ -354,10 +354,10 @@ extension TaskListController {
     }
 }
 
-/// 项目里的分组标题行：标题、悬停时的 ···（菜单）、全部关闭时常驻「归档」按钮（ui-design §5.16）。
+/// 项目里的分组标题行：蓝字，下面一条和别的分组一样的灰线（N29，Things）；悬停时的 ···（菜单）、全部关闭时常驻「归档」按钮（ui-design §5.16）。
 final class HeadingHeaderView: NSTableCellView {
     let label = NSTextField(labelWithString: "")
-    private let rule = NSBox()
+    let rule = NSBox()
     let more = NSButton()
     private let archive = NSButton()
     private var actions: [HeadingAction] = []
@@ -368,10 +368,10 @@ final class HeadingHeaderView: NSTableCellView {
         super.init(frame: .zero)
         self.identifier = identifier
         label.font = Theme.Font.heading
-        label.textColor = Theme.fg
+        label.textColor = Theme.projectContent
         rule.boxType = .custom
         rule.borderWidth = 0
-        rule.fillColor = Theme.accent
+        more.contentTintColor = Theme.projectContent
         more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: L10n["heading.menu"])
         more.isBordered = false
         more.target = self
@@ -407,7 +407,8 @@ final class HeadingHeaderView: NSTableCellView {
     func configure(title: String, isDropTarget: Bool, showsArchive: Bool, actions: [HeadingAction]) {
         if label.isEditable { endEditing() }
         label.stringValue = title
-        label.textColor = isDropTarget ? Theme.accent : Theme.fg
+        // 字本来就是蓝的：拖动经过时线变成强调色。
+        rule.fillColor = isDropTarget ? Theme.accent : Theme.line
         archive.isHidden = !showsArchive
         self.actions = actions
         more.isHidden = actions.isEmpty

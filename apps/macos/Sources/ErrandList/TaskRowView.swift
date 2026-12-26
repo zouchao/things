@@ -168,17 +168,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     private let dateStack = NSStackView()
     /// 已打的标签（H1）：日期行上面一行胶囊，点了在卡片里编辑标签。没有标签时不显示，右下角放标签图标。
     let cardTagRow = CardTagRow()
-    /// 标签输入框（H3）：编辑标签时出现。还没有标签时在右下角图标的位置，有标签时跟在最后一个胶囊后面。
-    let tagInput = TagInputBox()
+    /// 标签输入框和它的规则（H3，和项目页顶部共用）。输入框编辑标签时出现：还没有标签时在右下角图标的位置，
+    /// 有标签时跟在最后一个胶囊后面。库里的全部标签和下拉列表由控制器在配置前给。
+    let tagEditor = TagFieldEditor()
+    var tagInput: TagInputBox { tagEditor.input }
     /// 正在卡片里编辑标签。
-    private(set) var isEditingTags = false
-    /// 库里的全部标签（按标签窗口的顺序），下拉列表从这里挑；控制器在配置前给。
-    var tagChoices: [TagInfo] = []
-    /// 已打的标签，和胶囊一一对应。
-    private(set) var appliedTags: [(id: String, title: String)] = []
-    private(set) var tagSuggestions = TagSuggestions()
-    /// 下拉列表（控制器的，一个列表一个）。
-    weak var tagPanel: TagSuggestionPanel?
+    var isEditingTags: Bool { tagEditor.isEditing }
     /// When / 截止日输入框（I3）：编辑日期时出现，在那个图标或日期行的位置上。
     let dateInput = DateInputBox()
     /// 正在编辑哪个日期；nil 是没在编辑。
@@ -790,11 +785,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     /// 卡片里的标签行（H1，Things）：有标签时一行胶囊，点了在卡片里编辑标签，右下角不再放标签图标；没有标签时放图标。
-    /// `ids` 是任务上的标签 ID（按库里的顺序）；和 tagChoices 一起得出胶囊对应的标签。
+    /// `ids` 是任务上的标签 ID（按库里的顺序）；和 tagEditor.choices 一起得出胶囊对应的标签。
     private func configureTags(_ titles: [String], ids: [String]?) {
-        let names = Dictionary(tagChoices.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        appliedTags = (ids ?? []).compactMap { id in names[id].map { (id, $0) } }
-        let shown = appliedTags.isEmpty ? titles : appliedTags.map(\.title)
+        tagEditor.applied = (ids ?? []).compactMap { id in tagEditor.choices.first { $0.id == id } }
+        let shown = tagEditor.applied.isEmpty ? titles : tagEditor.applied.map(\.title)
         cardTagRow.show(shown)
         layoutTagEditing(titles: shown)
     }
@@ -830,10 +824,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 开始 / 结束在卡片里编辑标签（控制器调，它记着状态，重载后还原）。只摆视图，不动焦点。
     func setTagEditing(_ editing: Bool) {
-        isEditingTags = editing
+        tagEditor.isEditing = editing
         if !editing { tagInput.field.stringValue = "" }
         layoutTagEditing(titles: cardTagRow.titles)
-        if editing { updateTagSuggestions() } else { tagPanel?.hide() }
+        if editing { tagEditor.updateSuggestions() } else { tagEditor.panel?.hide() }
     }
 
     /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
@@ -847,77 +841,12 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         return CardTagRow.lines(titles: titles, caret: editing, width: tagRowWidth(cellWidth: cellWidth))
     }
 
-    /// 按输入框里（已上屏）的文字重新挑下拉列表的行，摆在输入框下面。
-    func updateTagSuggestions() {
-        let field = tagInput.field
-        if (field.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
-        let query = field.currentEditor()?.string ?? field.stringValue
-        tagSuggestions.update(all: tagChoices, applied: Set(appliedTags.map(\.id)), query: query)
-        showTagPanel()
-    }
-
-    private func showTagPanel() {
-        guard isEditingTags, let tagPanel else {
-            tagPanel?.hide()
-            return
-        }
-        window?.layoutIfNeeded()
-        tagPanel.onPick = { [weak self] i in self?.pickTag(i) }
-        tagPanel.show(tagSuggestions, below: tagInput)
-    }
-
-    private func pickTag(_ index: Int) {
-        guard index < tagSuggestions.items.count else { return }
-        let item = tagSuggestions.items[index]
-        // 先清空：加上之后数据变化会重载这张卡片，输入框里不能还留着刚才的字。
-        tagInput.field.stringValue = ""
-        tagInput.field.currentEditor()?.string = ""
-        switch item {
-        case .tag(let id, _): delegate?.card(rowID, didApplyTag: id)
-        case .create(let name): delegate?.card(rowID, didCreateTag: name)
-        }
-    }
-
     private func wireTagField() {
-        let field = tagInput.field
-        field.onChange = { [weak self] _ in
-            self?.cardTagRow.selectedIndex = nil
-            self?.updateTagSuggestions()
-        }
-        field.onMove = { [weak self] delta in
-            self?.tagSuggestions.move(delta)
-            self?.showTagPanel()
-        }
-        field.onReturn = { [weak self] in
-            guard let self else { return }
-            if let i = tagSuggestions.highlighted {
-                pickTag(i)
-            } else if field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
-                // 空框里回车：结束编辑（和 Esc 一样，卡片不收起）。
-                delegate?.cardDidEndTagEditing(rowID, focusList: true)
-            }
-        }
-        field.onCancel = { [weak self] in
-            guard let self else { return }
-            delegate?.cardDidEndTagEditing(rowID, focusList: true)
-        }
-        field.onDelete = { [weak self] in
-            guard let self else { return false }
-            if let selected = cardTagRow.selectedIndex {
-                cardTagRow.selectedIndex = nil
-                if selected < appliedTags.count { delegate?.card(rowID, didRemoveTag: appliedTags[selected].id) }
-                return true
-            }
-            // 空框里 ⌫：先选中最后一个胶囊，再按一次才去掉（Things）。
-            let text = field.currentEditor()?.string ?? field.stringValue
-            guard text.isEmpty, !appliedTags.isEmpty else { return false }
-            cardTagRow.selectedIndex = appliedTags.count - 1
-            return true
-        }
-        field.onEnd = { [weak self] in
-            guard let self, isEditingTags else { return }
-            delegate?.cardDidEndTagEditing(rowID, focusList: false)
-        }
+        tagEditor.row = cardTagRow
+        tagEditor.onApply = { [weak self] tag in self.map { $0.delegate?.card($0.rowID, didApplyTag: tag) } }
+        tagEditor.onCreate = { [weak self] title in self.map { $0.delegate?.card($0.rowID, didCreateTag: title) } }
+        tagEditor.onRemove = { [weak self] tag in self.map { $0.delegate?.card($0.rowID, didRemoveTag: tag) } }
+        tagEditor.onEnd = { [weak self] refocus in self.map { $0.delegate?.cardDidEndTagEditing($0.rowID, focusList: refocus) } }
     }
 
     // MARK: 清单
@@ -1117,101 +1046,32 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     // MARK: 拖动清单项（N5）
 
-    /// 「减少动态效果」打开时直接挪到位、不播动画。测试里换掉。
-    static var checklistReducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
-    /// 正在拖的项：按下时指针在清单栈里的 y、位置计算、按下时清单栈里的行（含正在新建的那一格，它也让位）。
-    private var checklistDrag: (id: String, startY: CGFloat, layout: ChecklistDragLayout, views: [ChecklistRowView])?
-    /// 落下 / 回原位的动画走完之前，同一次拖动的收尾只做一次。
-    private var checklistDragGeneration = 0
+    private lazy var checklistDrag = ChecklistDrag(stack: checklistStack) { [weak self] in self?.card }
     /// 拖动中，或者松手后落下、回原位的动画还没走完。
-    var isDraggingChecklist: Bool { checklistDrag != nil }
+    var isDraggingChecklist: Bool { checklistDrag.isActive }
 
-    private var checklistAnimates: Bool { !Self.checklistReducesMotion() }
-
-    /// 按住 ☰：这一项抬起来（不变淡），之后跟着指针走。`point` 在清单栈坐标里。
     func beginChecklistDrag(_ id: String, at point: NSPoint) {
-        if checklistDrag != nil { finishChecklistDrag() }
-        let views = checklistStack.arrangedSubviews.compactMap { $0 as? ChecklistRowView }
-        guard let row = checklistRows.first(where: { $0.id == id })?.field.superview as? ChecklistRowView,
-              let from = views.firstIndex(where: { $0 === row }) else { return }
-        checklistDragGeneration += 1
-        checklistDrag = (id, point.y, ChecklistDragLayout(count: views.count, from: from, rowHeight: TaskListModel.checklistRowHeight),
-                         views)
-        row.isLifted = true
+        guard let row = checklistRows.first(where: { $0.id == id })?.field.superview as? ChecklistRowView else { return }
+        checklistDrag.begin(row, at: point)
     }
 
-    /// 拖动中：被拖的项跟着指针（不出清单的两头），别的项滑开，在落点空出一格。
-    func moveChecklistDrag(to point: NSPoint) {
-        guard var drag = checklistDrag else { return }
-        drag.layout.drag(by: checklistStack.isFlipped ? point.y - drag.startY : drag.startY - point.y)
-        checklistDrag = drag
-        for (i, view) in drag.views.enumerated() {
-            let offset = drag.layout.offset(of: i)
-            guard offset != view.dragOffset else { continue }
-            view.setDragOffset(offset, animated: i != drag.layout.from && checklistAnimates)
-        }
-    }
+    func moveChecklistDrag(to point: NSPoint) { checklistDrag.move(to: point) }
 
-    /// 松手：在卡片里就落进空位，然后发一次 checklist.reorder（一次撤销）；在卡片外面松手和 Esc 一样取消。
+    /// 松手：落好以后发一次 checklist.reorder（一次撤销）；顺序没变不发。
     func endChecklistDrag(at point: NSPoint) {
-        guard let drag = checklistDrag else { return }
-        guard card.bounds.contains(card.convert(point, from: checklistStack)) else {
-            cancelChecklistDrag()
-            return
-        }
-        moveChecklistDrag(to: point)
-        guard let final = checklistDrag else { return }
-        let move = checklistMove(for: final.layout, views: final.views, id: drag.id)
-        settleChecklistDrag(landing: final.layout.landingOffset) { [weak self] in
-            if let move { self?.onChecklistMove?(move.id, move.after, move.before) }
+        checklistDrag.end(at: point) { [weak self] order, moved in
+            guard let self, let move = checklistMove(of: moved, to: order) else { return }
+            onChecklistMove?(move.id, move.after, move.before)
         }
     }
 
-    /// Esc、在卡片外面松手：全部回到原位，不发命令。
-    func cancelChecklistDrag() {
-        guard checklistDrag != nil else { return }
-        for view in checklistDrag?.views ?? [] where view.dragOffset != 0 {
-            view.setDragOffset(0, animated: checklistAnimates)
-        }
-        settleChecklistDrag(landing: nil, then: nil)
-    }
+    func cancelChecklistDrag() { checklistDrag.cancel() }
 
-    /// 被拖的项滑到 `landing`（nil：已经在回原位），动画走完后收尾、再执行 `then`。
-    private func settleChecklistDrag(landing: CGFloat?, then: (() -> Void)?) {
-        guard let drag = checklistDrag else { return }
-        let dragged = drag.views[drag.layout.from]
-        guard checklistAnimates else {
-            finishChecklistDrag()
-            then?()
-            return
-        }
-        if let landing { dragged.setDragOffset(landing, animated: true) }
-        let generation = checklistDragGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + ChecklistDragLayout.duration) { [weak self] in
-            guard let self, checklistDragGeneration == generation, checklistDrag != nil else { return }
-            finishChecklistDrag()
-            then?()
-        }
-    }
-
-    /// 所有行回到排版的位置（不动画），放下被拖的项。紧接着发的 reorder 会按新顺序重排清单栈，中间不会闪一下。
-    private func finishChecklistDrag() {
-        guard let drag = checklistDrag else { return }
-        checklistDrag = nil
-        for view in drag.views {
-            view.setDragOffset(0, animated: false)
-            view.isLifted = false
-        }
-    }
-
-    /// 按落点排出新顺序（正在新建的那一格不算），求被拖的项的新邻居；顺序没变是 nil。
-    private func checklistMove(for layout: ChecklistDragLayout, views: [ChecklistRowView],
-                               id: String) -> (id: String, after: String?, before: String?)? {
-        var order = views
-        order.insert(order.remove(at: layout.from), at: layout.target)
-        let ids = order.compactMap { view in checklistRows.first { $0.field.superview === view }?.id }
-        guard ids != checklistRows.map(\.id), let to = ids.firstIndex(of: id) else { return nil }
+    /// 被拖的项在新顺序（正在新建的那一格不算）里的新邻居；顺序没变是 nil。
+    private func checklistMove(of moved: ChecklistRowView, to order: [ChecklistRowView]) -> (id: String, after: String?, before: String?)? {
+        let id = { (view: ChecklistRowView) in self.checklistRows.first { $0.field.superview === view }?.id }
+        let ids = order.compactMap(id)
+        guard let id = id(moved), ids != checklistRows.map(\.id), let to = ids.firstIndex(of: id) else { return nil }
         return (id, to > 0 ? ids[to - 1] : nil, to + 1 < ids.count ? ids[to + 1] : nil)
     }
 

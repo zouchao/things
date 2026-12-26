@@ -158,6 +158,17 @@
       "batch": false,
       "enabled": true,
       "group": "edit",
+      "id": "todo.get_info",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": true,
+      "resource_key": "command.todo.get_info",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
       "id": "todo.convert",
       "milestone": "m2",
       "requirement": "T07",
@@ -174,6 +185,17 @@
       "requirement": "T26",
       "requires_selection": true,
       "resource_key": "command.edit.copy",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "edit.copy_link",
+      "milestone": "m2",
+      "requirement": "T25",
+      "requires_selection": true,
+      "resource_key": "command.edit.copy_link",
       "scope": "list"
     },
     {
@@ -1142,6 +1164,50 @@
       "requirement": "T02",
       "requires_selection": false,
       "resource_key": "command.nav.trash",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.deadlines",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.deadlines",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.repeating",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.repeating",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.all_projects",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.all_projects",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.logged_projects",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.logged_projects",
       "scope": "window"
     },
     {

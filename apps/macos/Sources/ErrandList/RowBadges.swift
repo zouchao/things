@@ -266,14 +266,7 @@ final class CardDateRow: NSView {
         button.contentTintColor = tint
         let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: textColor]
         let title = NSMutableAttributedString(string: " \(text)", attributes: attrs)
-        if let reminder {
-            let bell = NSTextAttachment()
-            bell.image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 10, weight: .regular).applying(.init(paletteColors: [textColor])))
-            title.append(NSAttributedString(string: "  ", attributes: attrs))
-            title.append(NSAttributedString(attachment: bell))
-            title.append(NSAttributedString(string: " \(reminder)", attributes: attrs))
-        }
+        if let reminder { title.append(Self.reminderText(reminder, color: textColor, attributes: attrs)) }
         button.attributedTitle = title
         button.setAccessibilityLabel(spoken)
         detailLabel.stringValue = detail
@@ -284,6 +277,17 @@ final class CardDateRow: NSView {
 }
 
 extension CardDateRow {
+    /// 日期后面的「🔔 19:00」，和日期同一种字。项目页顶部的 When 行也用（N29）。
+    static func reminderText(_ time: String, color: NSColor, attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let bell = NSTextAttachment()
+        bell.image = NSImage(systemSymbolName: "bell.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular).applying(.init(paletteColors: [color])))
+        let text = NSMutableAttributedString(string: "  ", attributes: attributes)
+        text.append(NSAttributedString(attachment: bell))
+        text.append(NSAttributedString(string: " \(time)", attributes: attributes))
+        return text
+    }
+
     /// 卡片的 When 那一行（list-inbox.jpg）：今天、今晚、某天或「周二 11月11日」，带提醒时后面是铃铛和时刻。
     /// 收件箱、随时没有这一行，返回 false。快速添加面板也用（N19）。
     @discardableResult

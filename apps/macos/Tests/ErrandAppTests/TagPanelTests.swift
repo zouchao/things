@@ -137,7 +137,7 @@ final class TagPanelTests: XCTestCase {
         let f = try fixture()
         let (_, picker) = try openFromContextMenu(f)
         type("办", picker)
-        XCTAssertEqual(picker.titles, ["办公室"], "typing filters")
+        XCTAssertEqual(picker.titles, ["办公室", "新建标签“办”"], "typing filters; a new tag is the last row")
         XCTAssertEqual(picker.highlighted, 0)
         key(#selector(NSResponder.insertNewline(_:)), picker)
         XCTAssertTrue(try f.store.task(f.a).tagIDs.contains(f.tags["办公室"]!), "Return toggles the highlighted tag")
@@ -175,7 +175,7 @@ final class TagPanelTests: XCTestCase {
         XCTAssertEqual(try f.store.task(f.a).tagIDs, before)
     }
 
-    func testCommandShiftTProjectsAreasAndAnEmptyLibraryUseTheSamePanel() throws {
+    func testCommandShiftTTheSidebarsAreasAndAnEmptyLibraryUseTheSamePanel() throws {
         let f = try fixture()
         f.main.list.selectIDs([f.a])
         f.main.handler.perform("tags.edit")
@@ -187,15 +187,6 @@ final class TagPanelTests: XCTestCase {
         XCTAssertEqual(f.main.panelForTesting?.style, .dark)
         areaPicker.clickRow(titled: "重要")
         XCTAssertEqual(try f.store.sidebar().areas.first { $0.id == area }?.tagIDs, [f.tags["重要"]!])
-
-        let project = try f.store.createProject("搬家")
-        f.main.show(.project(project))
-        let menu = try XCTUnwrap(f.main.projectMenu(from: f.main.titleView.more))
-        let item = try XCTUnwrap(menu.items.first { $0.title == "标签…" })
-        _ = item.target?.perform(item.action, with: item)
-        let projectPicker = try XCTUnwrap(f.main.panelForTesting?.controller as? TagPickerController, "the project's ··· menu")
-        projectPicker.clickRow(titled: "家")
-        XCTAssertEqual(try f.store.task(project).tagIDs, [f.tags["家"]!])
 
         let empty = try CoreTaskStore.inMemory(today: d)
         let t = try empty.create(title: "t", notes: "", in: .anytime, after: nil)

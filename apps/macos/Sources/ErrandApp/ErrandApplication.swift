@@ -231,7 +231,11 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // 路由器按活动窗口的焦点上下文分派，交给活动窗口执行。
         let router = CommandRouter(
             dispatcher: dispatcher,
-            context: { [weak self] in self?.activeWindow?.focusContext ?? FocusContext(view: .today, listFocused: false) },
+            context: { [weak self] in
+                var context = self?.activeWindow?.focusContext ?? FocusContext(view: .today, listFocused: false)
+                context.isQuickEntryOpen = self?.quickAdd?.panel.isVisible ?? false
+                return context
+            },
             perform: { [weak self] id in self?.activeWindow?.handler.perform(id) },
             typeTravel: { [weak self] text in self?.activeWindow?.openQuickFind(typing: text) })
         // ⌃ + 标签快捷键开关选中项的标签，⌃⌥ + 快捷键按标签筛选（ui-design §7 标签分组）。
@@ -263,6 +267,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
         if !restoreWindows(store: store) { main.window?.orderFront(nil) }
+        // 启动前到达的链接在窗口恢复之后打开，不然恢复会把列表换回上次的（N26）。
+        for url in pendingURLs { openURL(url) }
+        pendingURLs = []
         scheduleWindowLayoutSave()
     }
 
@@ -439,8 +446,6 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         let urls = URLHandler(store: store, window: { [weak self] in self?.activeWindow },
                               report: { [weak self] in self?.activeWindow?.report($0) })
         self.urls = urls
-        for url in pendingURLs { urls.open(url) }
-        pendingURLs = []
 
         // CLI 连这个 socket；另一个 Errand 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
         // 经 socket 来的请求（`errand show`、第二个实例）在这里显示并激活主窗口（C5）。

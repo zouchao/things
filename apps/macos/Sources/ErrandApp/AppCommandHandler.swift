@@ -6,6 +6,7 @@
 import ErrandCommands
 import ErrandCoreStore
 import ErrandList
+import ErrandPlatform
 import ErrandSidebar
 import ErrandStore
 import AppKit
@@ -68,6 +69,8 @@ public protocol AppWindowActions: AnyObject {
     func showSearchResults(_ query: String)
     /// 再开一个窗口显示这个列表（M2：⌃⌘N 是今天，⌘↩ 是选中的项目）。
     func openInNewWindow(_ view: ViewID)
+    /// 显示简介（N26）：一项的创建、修改、完成时间。
+    func showInfo(for id: TaskID)
 }
 
 public extension AppWindowActions {
@@ -87,6 +90,7 @@ public extension AppWindowActions {
     func showTagsWindow() {}
     func showSearchResults(_ query: String) {}
     func openInNewWindow(_ view: ViewID) {}
+    func showInfo(for id: TaskID) {}
 }
 
 @MainActor
@@ -107,10 +111,12 @@ public final class AppCommandHandler {
         self.list = list
     }
 
-    /// 导航命令对应的系统视图（⌘1…⌘7）。
+    /// 导航命令对应的列表：系统视图（⌘1…⌘7）和平时不在侧边栏里的那几个（N29，显示 › 前往）。
     static let navigation: [String: ViewID] = [
         "nav.inbox": .inbox, "nav.today": .today, "nav.upcoming": .upcoming, "nav.anytime": .anytime,
         "nav.someday": .someday, "nav.logbook": .logbook, "nav.trash": .trash,
+        "nav.deadlines": .deadlines, "nav.repeating": .repeating,
+        "nav.all_projects": .allProjects, "nav.logged_projects": .loggedProjects,
     ]
 
     /// 直接对选中项发数据源命令的批量排期类命令。
@@ -153,7 +159,7 @@ public final class AppCommandHandler {
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
         "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project", "todo.convert",
-        "window.new", "nav.open_in_new_window",
+        "window.new", "nav.open_in_new_window", "todo.get_info", "edit.copy_link",
     ]
 
     /// 执行一条命令。
@@ -319,6 +325,10 @@ public final class AppCommandHandler {
         case "help.shortcuts": window?.showShortcutHelp()
         case "edit.paste": try paste()
         case "edit.copy": try copy()
+        case "edit.copy_link": copyLinks(itemTargets)
+        case "todo.get_info":
+            guard itemTargets.count == 1 else { return }
+            window?.showInfo(for: itemTargets[0])
         case "todo.move_copied_here": try moveCopiedHere()
         case "quick_add.show": showQuickAdd?()
         case "quick_add.autofill": showAutofill?()
@@ -465,6 +475,23 @@ public final class AppCommandHandler {
         let rows = try ids.map { ($0, try store.task($0).title) }
         Self.writeCopied(rows, to: pasteboard)
         list()?.announce(rows.count > 1 ? L10n.format("announce.copied_many", rows.count) : L10n["announce.copied"])
+    }
+
+    /// 拷贝链接、显示简介作用于谁（N26）：选中项（计划里的预测行还没有自己的任务，算它的模板），
+    /// 没有选中项时是打开的项目。
+    private var itemTargets: [TaskID] {
+        var ids: [TaskID] = []
+        for id in selection.map({ CoreTaskStore.forecastKey($0)?.0 ?? $0 }) where !ids.contains(id) { ids.append(id) }
+        if ids.isEmpty, case .project(let project) = window?.currentView { return [project] }
+        return ids
+    }
+
+    /// 拷贝链接（N26，Things 的 Share › Copy Link）：`errand://show?id=…`，几项时每行一个。
+    func copyLinks(_ ids: [TaskID]) {
+        guard !ids.isEmpty else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(ids.map { DeepLink.show(taskID: $0).absoluteString }.joined(separator: "\n"), forType: .string)
+        list()?.announce(ids.count > 1 ? L10n.format("announce.copied_many", ids.count) : L10n["announce.copied"])
     }
 
     /// 写入剪贴板：一个纯文本项（全部标题）+ 每个任务一个 `app.errand.ids` 项（与拖拽同一种类型）。

@@ -474,8 +474,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let id = NSUserInterfaceItemIdentifier("TaskRow")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)
         cell.delegate = self
-        cell.tagChoices = allTags
-        cell.tagPanel = tagPanel
+        cell.tagEditor.choices = allTags
+        cell.tagEditor.panel = tagPanel
         cell.notesView.onCommandReturn = { [weak self, weak cell] in
             guard let self, let cell else { return }
             self.cardDidRequestClose(cell.rowID)
@@ -911,14 +911,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard let cell = expandedCell else { return }
         cell.setTagEditing(true)
         cell.layoutSubtreeIfNeeded()
-        let field = cell.tagInput.field
-        if field.currentEditor() == nil || view.window?.firstResponder !== field.currentEditor() {
-            view.window?.makeFirstResponder(field)
-        }
-        if let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
-        }
-        cell.updateTagSuggestions()
+        cell.tagEditor.focus()
     }
 
     func cardDidEndTagEditing(_ id: TaskID, focusList: Bool) {
@@ -1549,10 +1542,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             }
         }
         switch item.special {
-        case .getInfo:
-            // Things 3.11 的 Items › Get Info 显示创建、完成的日期和时间。核心有这些时间戳，但还没经 FFI 给到界面：先置灰。
-            menuItem.action = nil
-            menuItem.isEnabled = false
         case .share:
             menuItem.action = nil
             menuItem.submenu = shareMenu(title: item.title)
@@ -1570,18 +1559,19 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     // MARK: 共享 ›
 
-    /// 选中项的标题和备注，纯文本（没有 URL scheme，所以没有 Things 的「拷贝链接」）。
+    /// 选中项的标题和备注，纯文本。
     private var shareText: String {
         RowContextMenu.shareText(model.orderedSelection.compactMap { tasks[$0] }.map { ($0.title, $0.notes) })
     }
 
-    /// 系统的共享子菜单：拷贝、能接纯文本的常用服务（邮件、信息、隔空投送），最后是系统共享面板「更多…」。
+    /// 系统的共享子菜单：拷贝、拷贝链接（N26，Things 的 Copy Link）、能接纯文本的常用服务（邮件、信息、隔空投送），最后是系统共享面板「更多…」。
     private func shareMenu(title: String) -> NSMenu {
         let menu = NSMenu(title: title)
         menu.autoenablesItems = false
         let copy = NSMenuItem(title: L10n["command.edit.copy"], action: #selector(copyShareText(_:)), keyEquivalent: "")
         copy.target = self
         menu.addItem(copy)
+        menu.addItem(menuItem(RowContextMenu.Item(title: L10n["command.edit.copy_link"], command: "edit.copy_link")))
         let text = shareText
         let services: [NSSharingService.Name] = [.composeEmail, .composeMessage, .sendViaAirDrop]
         let available = services.compactMap { NSSharingService(named: $0) }.filter { $0.canPerform(withItems: [text]) }

@@ -26,7 +26,7 @@ public enum ListKind: String, Sendable, CaseIterable {
 }
 
 public enum PopoverKind: String, Sendable {
-    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker
+    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker, info
 }
 
 public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
@@ -44,6 +44,8 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var pasteboardHasItems: Bool
     /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
     public var repeatUnavailable: RepeatUnavailable?
+    /// 快速添加开着（N28）：「重复…」置灰（Things 3.1.1 在 Quick Entry 里禁用它），不能落到主窗口的选中项上。
+    public var isQuickEntryOpen = false
     /// 选中的全是重复模板（或计划里它的期次，N13）：「修改规则」只对一个可用。
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
@@ -176,11 +178,12 @@ public struct KeyDispatcher: Sendable {
         if context.isRepeatingList, Self.notInRepeatingList.contains(spec.id) { return .notInThisView }
         if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
         if spec.requiresSelection {
-            if context.selectionCount == 0 { return .noSelection }
+            if context.selectionCount == 0, context.view != .project || !Self.onOpenProject.contains(spec.id) { return .noSelection }
             if !spec.batch, context.selectionCount > 1 { return .notBatch }
         }
         switch spec.id {
         case "repeat.set":
+            if context.isQuickEntryOpen { return .notInThisView }
             if let why = context.repeatUnavailable { return why == .repeatCopy ? .repeatCopy : .insideRepeatingProject }
         case "repeat.edit":
             if !context.selectionIsAllTemplates { return .notATemplate }
@@ -190,6 +193,9 @@ public struct KeyDispatcher: Sendable {
         }
         return nil
     }
+
+    /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
+    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
 
     /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
     static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]

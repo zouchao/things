@@ -244,6 +244,23 @@ pub struct ItemRow {
     pub project_completed: usize,
 }
 
+/// 显示简介（N26，Things 的 Get Info）：一项的几个时间，库里存的原值（UTC 毫秒），界面按本机的地区和时区写。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemInfo {
+    pub id: String,
+    /// `todo` 或 `project`。
+    pub kind: String,
+    pub title: String,
+    pub status: ItemStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// 完成或取消的时间，是哪一个看 `status`；未关闭为 `None`。
+    pub closed_at: Option<i64>,
+    /// 移入日志的时间。
+    pub logged_at: Option<i64>,
+    pub trashed_at: Option<i64>,
+}
+
 /// 列表里的分组。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SectionKind {

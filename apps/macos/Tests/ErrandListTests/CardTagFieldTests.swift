@@ -182,14 +182,15 @@ final class CardTagFieldTests: XCTestCase {
         XCTAssertEqual(panel.titles, ["重要", "Errand", "Phone call"], "applied tags are not offered")
 
         type("E", in: editor)
-        XCTAssertEqual(panel.titles, ["Errand", "Phone call"], "prefix first, then contains; case does not matter")
+        XCTAssertEqual(panel.titles, ["Errand", "Phone call", "新建标签“E”"],
+                       "prefix first, then contains, then a new tag; case does not matter")
         XCTAssertEqual(panel.highlighted, 0, "typing highlights the first row")
-        editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
-        XCTAssertEqual(panel.highlighted, 1)
-        editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
-        XCTAssertEqual(panel.highlighted, 1, "stops at the last row")
+        for row in [1, 2, 2] {
+            editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
+            XCTAssertEqual(panel.highlighted, row, "stops at the last row")
+        }
         editor.doCommand(by: #selector(NSResponder.moveUp(_:)))
-        XCTAssertEqual(panel.highlighted, 0)
+        XCTAssertEqual(panel.highlighted, 1)
         XCTAssertEqual(editor.string, "E", "the arrows do not move the caret out of the text")
     }
 
@@ -198,7 +199,7 @@ final class CardTagFieldTests: XCTestCase {
         f.controller.expandCard(f.plain)
         try card(f, f.plain).addTagsButton.performClick(nil)
         type("跑", in: try tagEditor(f, f.plain))
-        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["跑腿"])
+        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["跑腿", "新建标签“跑”"])
         try tagEditor(f, f.plain).doCommand(by: #selector(NSResponder.insertNewline(_:)))
 
         XCTAssertEqual(try titles(f, f.plain), ["跑腿"])
@@ -297,7 +298,7 @@ final class CardTagFieldTests: XCTestCase {
         XCTAssertEqual(try card(f, f.tagged).cardTagRow.selectedIndex, 1)
         type("重", in: try tagEditor(f, f.tagged))
         XCTAssertNil(try card(f, f.tagged).cardTagRow.selectedIndex)
-        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["重要"])
+        XCTAssertEqual(f.controller.tagPanelForTesting.titles, ["重要", "新建标签“重”"])
     }
 
     // MARK: 结束

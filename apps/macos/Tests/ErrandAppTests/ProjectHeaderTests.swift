@@ -179,9 +179,6 @@ final class ProjectHeaderTests: XCTestCase {
         fields.deadlineRow.performClick(nil)
         XCTAssertEqual(main.isPopoverOpenForTesting, .deadline)
         XCTAssertTrue(main.lastPopoverAnchorForTesting?.view === fields.deadlineRow)
-        fields.tagRow.performClick(nil)
-        XCTAssertEqual(main.isPopoverOpenForTesting, .tags)
-        XCTAssertTrue(main.lastPopoverAnchorForTesting?.view === fields.tagRow)
         XCTAssertEqual(fields.whenRow.accessibilityLabel(), "更改计划日期 今天")
         XCTAssertEqual(fields.tagRow.accessibilityLabel(), "标签：视频")
     }
@@ -245,8 +242,6 @@ final class ProjectHeaderTests: XCTestCase {
         XCTAssertTrue(fields.deadlineRow.isHidden)
         XCTAssertTrue(main.projectNotes.isHidden, "areas have no notes in Things")
         XCTAssertEqual(fields.ruleCount, 1, "a line above the tags only")
-        fields.tagRow.performClick(nil)
-        XCTAssertEqual(main.isPopoverOpenForTesting, .tags)
     }
 
     func testOtherListsHaveNoRows() throws {

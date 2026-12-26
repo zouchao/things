@@ -47,7 +47,7 @@ public enum Theme {
     /// 领域的立方体：Things 的单色符号（#414750），侧边栏和分组标题上看起来是中灰，深色下提亮。
     public static let listArea = token("list-area", light: 0x868B94, dark: 0xA7ACB5)
     /// 内容区（列表标题、分组标题、所有项目、移动菜单）里的领域和项目（K3，all-projects-mac.jpg）：
-    /// 领域是绿色立方体、项目是蓝色进度饼；侧边栏里仍是上面的灰色（listArea、pie）。颜色取自 Things 截图。
+    /// 领域是绿色立方体、项目是蓝色进度饼（项目里的分组标题同一个蓝色，N29）；侧边栏里仍是上面的灰色（listArea、pie）。颜色取自 Things 截图。
     public static let areaContent = token("area-content", light: 0x6FA88F, dark: 0x7FC0A2)
     public static let projectContent = token("project-content", light: 0x2457A6, dark: 0x6F9BE8)
     /// 「所有项目」行标题后面未完成数的描边小框（Things 的浅灰框、灰字）。
