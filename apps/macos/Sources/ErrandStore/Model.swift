@@ -304,6 +304,15 @@ public struct TaskSection: Hashable, Sendable {
         case overdue
         /// 「有截止日期」里 12 个月以后的一年（值为该年 1 月 1 日）。
         case year(LocalDay)
+
+        /// 计划里拖进这一组的项改到哪天（ui-design §5.14）：那一天；月份是该月 1 日，已过则是明天。别的组为 nil。
+        public func plannedDay(today: LocalDay) -> LocalDay? {
+            switch self {
+            case .day(let day): day
+            case .month(let first): first > today ? first : today.adding(days: 1)
+            default: nil
+            }
+        }
     }
 
     /// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
@@ -362,6 +371,16 @@ public enum MoveDestination: Hashable, Sendable {
     case inbox, today, anytime, someday, trash
     case project(String)
     case area(String)
+
+    /// 放下就是改计划日期的目标（今天、随时、某天）；移动、删除为 nil。
+    public func when(today: LocalDay) -> When? {
+        switch self {
+        case .today: .on(today, evening: false)
+        case .anytime: .anytime
+        case .someday: .someday
+        case .inbox, .trash, .project, .area: nil
+        }
+    }
 
     /// 侧边栏上可以放下任务的视图。计划和日志不是放置目标。
     public init?(_ view: ViewID) {

@@ -137,6 +137,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public private(set) var lastAnnouncement: String?
     /// 停输多久后自动保存卡片里的修改（T03：300ms）。
     public var draftSaveDelay: Duration = .milliseconds(300)
+    /// 改计划日期（N27）：应用层查是不是要先问「仅此一次 / 更新规则」，再发命令。没有设置时直接改（列表演示和测试）。
+    /// 返回是否已经改好；取消、出错是 false。
+    public var onRedate: (([TaskID], RedateTarget) -> Bool)?
+    /// 同上，拖放时用：要问的等放下结束再问，先返回 false。
+    public var onRedateDropped: (([TaskID], RedateTarget) -> Bool)?
     /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
     /// 没有设置时直接改状态（B3 的列表演示和测试）。
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
@@ -743,7 +748,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         run {
             switch chip {
             // 清除排期回随时（§2.2），不回收件箱
-            case .when: try store.setWhen([id], .anytime)
+            case .when: if let onRedate { _ = onRedate([id], .when(.anytime)) } else { try store.setWhen([id], .anytime) }
             case .deadline: try store.setDeadline([id], nil)
             case .reminder: try (store as? ReminderEditing)?.clearReminder([id])
             }
@@ -825,8 +830,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     func rowCanShowHoverDate(_ id: TaskID) -> Bool {
         guard !isDragging, currentView != .logbook, currentView != .trash, !TaskListModel.isPendingID(id) else { return false }
-        // 预测的期次（还不是任务）没有自己的日期可改。
-        return model.rows.contains { $0.id == id && $0.kind == .task && $0.repeatStyle != .forecast }
+        return model.rows.contains { $0.id == id && $0.kind == .task }
     }
 
     /// 选中这一行（点的不在已选中的多行里时），发 ⌘S 同一条命令；面板挂在这一行下面。
@@ -1248,12 +1252,19 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
         onModelChange(model)
         onMove(result)
-        if let store, let currentView {
+        if let store, currentView == .upcoming, let day = result.section.plannedDay(today: store.today), let onRedateDropped {
+            // 要问的（N27）：答了以后再播报。
+            guard onRedateDropped(result.ids, .when(.on(day, evening: false))) else { return }
+        } else if let store, let currentView {
             run { try store.move(result.ids, in: currentView, to: result.section, after: result.after, before: result.before) }
         }
-        if let first = result.ids.first, let text = model.positionDescription(of: first) {
-            announce(result.ids.count > 1 ? L10n.format("announce.moved_many_at", result.ids.count, text) : text)
-        }
+        announceMoved(result.ids)
+    }
+
+    /// 播报移动后的位置。
+    public func announceMoved(_ ids: [TaskID]) {
+        guard let first = ids.first, let text = model.positionDescription(of: first) else { return }
+        announce(ids.count > 1 ? L10n.format("announce.moved_many_at", ids.count, text) : text)
     }
 
     public func announce(_ text: String) {
@@ -1616,9 +1627,14 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func move(_ ids: [TaskID], to destination: MoveDestination) {
         guard let store else { return }
         commitDraft()
-        run { try store.move(ids, to: destination) }
+        var moved = true
+        if let when = destination.when(today: store.today), let onRedate {
+            moved = onRedate(ids, .when(when))
+        } else {
+            run { try store.move(ids, to: destination) }
+        }
         view.window?.makeFirstResponder(table)
-        announce(ids.count > 1 ? L10n.format("announce.moved_many", ids.count) : L10n["announce.moved"])
+        if moved { announce(ids.count > 1 ? L10n.format("announce.moved_many", ids.count) : L10n["announce.moved"]) }
     }
 
     // MARK: 拖拽排序

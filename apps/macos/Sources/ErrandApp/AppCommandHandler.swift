@@ -42,6 +42,8 @@ public protocol AppWindowActions: AnyObject {
     func pickRepeat(for id: TaskID)
     /// 停止重复前说明模板将转为普通项（§5.7）；返回 true 表示确认。
     func confirmStopRepeat() -> Bool
+    /// 固定日程的重复任务挪到日程里没有的日子（N27）：仅此一次还是更新规则；nil 是取消。
+    func confirmReschedule(_ question: RescheduleQuestion) -> RescheduleAnswer?
     /// 文件 › 新建重复任务（I4）：新建一项并打开重复对话框。
     func newRepeatingToDo()
     /// 领域的重命名（光标放进标题）、删除（先确认），L2。
@@ -72,6 +74,7 @@ public extension AppWindowActions {
     func pickRepeat(for id: TaskID) {}
     func pickWhen(for ids: [TaskID], reminder: Bool) { pickWhen(for: ids) }
     func confirmStopRepeat() -> Bool { true }
+    func confirmReschedule(_ question: RescheduleQuestion) -> RescheduleAnswer? { .exception }
     func newRepeatingToDo() {}
     func renameArea(_ id: String) {}
     func deleteArea(_ id: String) {}
@@ -121,7 +124,7 @@ public final class AppCommandHandler {
     /// 清单项的编辑在卡片里（复选框、输入框、拖动），分组标题的操作在标题的 ··· 菜单和拖动，
     /// 标签的增删改在标签窗口（C3）：菜单项打开对应的地方。
     static let indirect: Set<String> = [
-        "todo.reorder", "when.set",
+        "todo.reorder", "when.set", "repeat.reschedule",
         "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder",
         "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move",
         "area.reorder", "project.reorder",
@@ -239,6 +242,8 @@ public final class AppCommandHandler {
             if !ids.isEmpty { try store.clearReminder(ids) }
         case "repeat.materialise":
             break // 点击预测期次的通知时由 ReminderService 发出，作用于那一期，不作用于选中项
+        case "repeat.reschedule":
+            break // 改日期时在询问框里选「更新规则」（N27，`redate`）
         case "todo.reorder":
             break // 只由拖放触发（B2 §5），键盘用 todo.move_up/down
         case "checklist.edit", "checklist.toggle", "checklist.delete", "checklist.reorder":
@@ -326,14 +331,14 @@ public final class AppCommandHandler {
         guard !ids.isEmpty else { return }
         let today = store.today
         switch id {
-        case "when.today": try store.setWhen(ids, .on(today, evening: false))
-        case "when.evening": try store.setWhen(ids, .on(today, evening: true))
-        case "when.anytime": try store.setWhen(ids, .anytime)
-        case "when.someday": try store.setWhen(ids, .someday)
-        case "when.next_day": try store.shiftWhen(ids, days: 1)
-        case "when.prev_day": try store.shiftWhen(ids, days: -1)
-        case "when.next_week": try store.shiftWhen(ids, days: 7)
-        case "when.prev_week": try store.shiftWhen(ids, days: -7)
+        case "when.today": try redate(ids, .when(.on(today, evening: false)))
+        case "when.evening": try redate(ids, .when(.on(today, evening: true)))
+        case "when.anytime": try redate(ids, .when(.anytime))
+        case "when.someday": try redate(ids, .when(.someday))
+        case "when.next_day": try redate(ids, .step(days: 1))
+        case "when.prev_day": try redate(ids, .step(days: -1))
+        case "when.next_week": try redate(ids, .step(days: 7))
+        case "when.prev_week": try redate(ids, .step(days: -7))
         case "deadline.next_day": try store.shiftDeadline(ids, days: 1)
         case "deadline.prev_day": try store.shiftDeadline(ids, days: -1)
         case "deadline.next_week": try store.shiftDeadline(ids, days: 7)
@@ -341,7 +346,67 @@ public final class AppCommandHandler {
         case "deadline.clear": try store.setDeadline(ids, nil)
         default: break
         }
-        warnConflicts(ids)
+        if id.hasPrefix("deadline.") { warnConflicts(ids) }
+    }
+
+    // MARK: 改计划日期（N27）
+
+    /// 改计划日期的每个入口都到这里：命令、Jump Start、卡片、计划里拖动、拖到侧边栏。
+    /// 固定日程的重复任务挪到日程里没有的日子先问（Things 3.23）；取消什么都不写，返回 nil。
+    /// 返回改好以后的行：预测行换成落实的副本，或更新规则以后的那一期。
+    @discardableResult
+    func redate(_ ids: [TaskID], _ to: RedateTarget) throws -> [TaskID]? {
+        let question = try store.rescheduleQuestion(ids, to)
+        var answer = RescheduleAnswer.exception
+        if let question {
+            guard let chosen = window?.confirmReschedule(question) else { return nil }
+            answer = chosen
+        }
+        let list = list()
+        let (selected, expanded) = (list?.selection ?? [], list?.modelForApp.expandedID)
+        let made = answer == .updateRule ? try store.updateRule(ids, to) : try store.redate(ids, to)
+        let moved = { (id: TaskID) -> TaskID in
+            guard ids.contains(id), let (template, day) = CoreTaskStore.forecastKey(id) else { return id }
+            if answer == .updateRule, let question, question.templateID == template {
+                return made ?? "\(template)@\(question.occurrenceAfter)"
+            }
+            let copies = (try? self.store.repeatCopies(of: template)) ?? []
+            return copies.first { $0.repeatBadge?.occurrence == day }?.id ?? id
+        }
+        // 选中和打开的卡片跟着走：这一行换了 ID，重查时会被当成别的行。
+        if selected.contains(where: { moved($0) != $0 }) {
+            list?.selectIDs(Set(selected.map(moved)))
+            if let expanded, moved(expanded) != expanded { list?.expandCard(moved(expanded)) }
+        }
+        let result = ids.map(moved)
+        warnConflicts(result)
+        return result
+    }
+
+    /// 拖放改日期。要问的等放下结束再问（拖放还没收尾时不能开模态框），取消时列表重查，那一行回到原处。
+    /// 返回是否已经改好。
+    func redateDropped(_ ids: [TaskID], _ to: RedateTarget) -> Bool {
+        do {
+            guard try store.rescheduleQuestion(ids, to) != nil else { return try redate(ids, to) != nil }
+        } catch {
+            window?.report(error)
+            list()?.reloadPage()
+            return false
+        }
+        // 不用主队列：在它的任务里开模态框，框开着的时候主队列就停了。
+        RunLoop.main.perform { [weak self] in
+            MainActor.assumeIsolated { self?.finishDrop(ids, to) }
+        }
+        return false
+    }
+
+    private func finishDrop(_ ids: [TaskID], _ to: RedateTarget) {
+        do {
+            if let moved = try redate(ids, to) { list()?.announceMoved(moved) } else { list()?.reloadPage() }
+        } catch {
+            window?.report(error)
+            list()?.reloadPage()
+        }
     }
 
     /// 重复命令。暂停、恢复、停止可以批量；其余只作用于第一项（§2.4：不批量改规则）。
@@ -352,7 +417,7 @@ public final class AppCommandHandler {
             return
         }
         guard let first = ids.first else { return }
-        let rows = try ids.map(row)
+        let rows = try ids.map(store.row(of:))
         let targets = rows.map { $0.repeatBadge?.templateID ?? $0.id }
         switch id {
         case "repeat.set", "repeat.edit":
@@ -372,16 +437,6 @@ public final class AppCommandHandler {
             }
         default: _ = first
         }
-    }
-
-    /// 选中行的当前值；预测行没有对应的任务，从列表结果里取。
-    private func row(_ id: TaskID) throws -> TaskRow {
-        if let (template, day) = CoreTaskStore.forecastKey(id) {
-            var row = try store.task(template)
-            row.repeatBadge = .forecast(templateID: template, occurrence: day)
-            return row
-        }
-        return try store.task(id)
     }
 
     /// 排期或截止日改完后，开始日晚于截止日的逐个提示（B2 §8 第 2 条）。

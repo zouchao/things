@@ -129,6 +129,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self.dismissedReminderStatus = self.reminders?.status
             self.reminderBanner.show(nil)
         }
+        list.onRedate = { [weak self] ids, to in self?.redate(ids, to) != nil }
+        list.onRedateDropped = { [weak self] ids, to in self?.handler.redateDropped(ids, to) ?? true }
+        sidebar.onRedateDropped = { [weak self] ids, to in _ = self?.handler.redateDropped(ids, to) }
         list.onConfirmClose = { [weak self] ids, status in self?.handler.confirmClose(ids, status) }
         list.onConfirmRemaining = { [weak self] n in self?.confirmClose(remaining: n) ?? .none }
         list.onHeaderChange = { [weak self] _ in self?.refreshHeader() }
@@ -674,7 +677,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// `reminder`：打开在「添加提醒」那一步；一项时它已有的提醒和日期给弹窗（那一行写「提醒 09:00」，时间落在那一天）。
     func makeWhenPicker(for ids: [TaskID], embedded: Bool = false, reminder: Bool = false,
                         close: (() -> Void)? = nil) -> DatePickerController {
-        let rows = ids.compactMap { try? store.task($0) }
+        let rows = ids.compactMap { try? store.row(of: $0) }
         let hasDate = rows.contains { row in
             switch row.when {
             case .on, .someday: true
@@ -703,20 +706,29 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     /// Jump Start 的选择：按钮和日历走 setWhen；输入框的文字交给核心的 JumpStart（同一个日期解析，带时间时同时设提醒）。
     /// 第一次设提醒时请求通知权限（用户操作之后，不在启动时）。
     func apply(_ choice: DatePickerController.Choice, toWhenOf ids: [TaskID]) {
+        let to: RedateTarget
+        switch choice {
+        case .when(let when): to = .when(when)
+        case .text(let text): to = .text(text)
+        // 建议行：规范文字交给核心的 Jump Start（带时间时同时设提醒），一次撤销。
+        case .suggestion(let c): to = .text(c.text)
+        case .deadline: return
+        }
+        guard let moved = redate(ids, to) else { return }
+        if moved.contains(where: { (try? store.row(of: $0))?.reminderTime != nil }),
+           reminders?.status.permission == .notDetermined {
+            reminders?.requestPermission()
+        }
+    }
+
+    /// 改计划日期（N27：重复任务可能先问）。取消或出错返回 nil，出错时报给用户。
+    private func redate(_ ids: [TaskID], _ to: RedateTarget) -> [TaskID]? {
         do {
-            switch choice {
-            case .when(let when): try store.setWhen(ids, when)
-            case .text(let text): try store.jumpStart(ids, text: text)
-            // 建议行：规范文字交给核心的 Jump Start（带时间时同时设提醒），一次撤销。
-            case .suggestion(let c): try store.jumpStart(ids, text: c.text)
-            case .deadline: return
-            }
-            if ids.contains(where: { (try? store.task($0))?.reminderTime != nil }),
-               reminders?.status.permission == .notDetermined {
-                reminders?.requestPermission()
-            }
-            handler.warnConflicts(ids)
-        } catch { report(error) }
+            return try handler.redate(ids, to)
+        } catch {
+            report(error)
+            return nil
+        }
     }
 
     /// 对账状态：未覆盖时在列表上方提示数量与最早时刻；错过的汇总一次（design.md §4.6）。
@@ -803,6 +815,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         alert.addButton(withTitle: localizer["command.repeat.stop"])
         alert.addButton(withTitle: localizer["settings.cancel"])
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    public func confirmReschedule(_ question: RescheduleQuestion) -> RescheduleAnswer? {
+        if let rescheduleOverride { return rescheduleOverride(question) }
+        return OrganizeAlerts.rescheduleAnswer(OrganizeAlerts.reschedule(question, localizer: localizer).runModal())
     }
 
     public func confirmDelete(items: Int, headings: Int) -> Bool {
@@ -1130,6 +1147,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 测试：停止重复的确认框直接给答案。
     var confirmStopOverride: (() -> Bool)?
+    /// 测试用：代替改重复任务日期的询问框（N27）。
+    var rescheduleOverride: ((RescheduleQuestion) -> RescheduleAnswer?)?
     /// 测试用：代替删除、关闭项目的询问框（L2）。
     var confirmDeleteOverride: ((Int, Int) -> Bool)?
     var confirmCloseOverride: ((Int) -> RemainingChoice??)?

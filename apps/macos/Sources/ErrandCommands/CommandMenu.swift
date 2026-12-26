@@ -25,8 +25,9 @@ public struct CommandMenuBuilder {
     /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
     static let appMenuCommands = ["app.settings"]
 
-    /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）。
-    public static let notInMenu: Set<String> = ["repeat.edit"]
+    /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）；
+    /// 「更新重复规则」只在改日期的询问框里（N27）。
+    public static let notInMenu: Set<String> = ["repeat.edit", "repeat.reschedule"]
 
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
         + ["menu.markdown"] + MarkdownAction.allCases.map(\.resourceKey) + TextFindAction.allCases.map(\.resourceKey)
