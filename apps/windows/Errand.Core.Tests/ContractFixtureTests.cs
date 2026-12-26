@@ -64,6 +64,15 @@ public class ContractFixtureTests
                     else
                         CheckSections(sections, step.GetProperty("expect_sections"), at);
                 }
+                else if (step.TryGetProperty("reschedule_question", out var redate))
+                {
+                    var q = core.RescheduleQuestion(Resolve(redate.GetProperty("ids")), RescheduleTo(redate));
+                    var want = step.GetProperty("expect_question");
+                    Assert.True((want.ValueKind == JsonValueKind.Null) == (q is null), $"{at}: question {q}");
+                    if (q is not null)
+                        Same(new[] { "template_id", "title", "from", "to", "occurrence_after" }.Select(k => Resolve(Str(want, k))).ToArray(),
+                            [q.TemplateId, q.Title, q.From, q.To, q.OccurrenceAfter], $"{at}: question");
+                }
                 else if (step.TryGetProperty("item", out var itemId))
                 {
                     var row = core.Item(Resolve(itemId.GetString()!));
@@ -346,6 +355,8 @@ public class ContractFixtureTests
                 case "reminder.set": command = new FfiCommand.SetReminder(Ids(), Text("time")); break;
                 case "reminder.clear": command = new FfiCommand.ClearReminder(Ids()); break;
                 case "repeat.materialise": command = new FfiCommand.MaterialiseOccurrence(Text("id"), Text("date")); break;
+                case "repeat.reschedule": command = new FfiCommand.RescheduleRule(Ids(), RescheduleTo(a)); break;
+                case "when.next_day": command = new FfiCommand.ShiftWhen(Ids(), "next_day"); break;
                 case "when.today": command = new FfiCommand.SetWhen(Ids(), "today", null); break;
                 case "when.evening": command = new FfiCommand.SetWhen(Ids(), "evening", null); break;
                 case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
@@ -384,6 +395,15 @@ public class ContractFixtureTests
             }
             Assert.True(ErrandFfiMethods.CommandId(command) == id, $"{at}: command id");
             return core.Execute(command, []);
+        }
+
+        /// N27：改到哪一天，`date`、`text`、`step` 或 `when`。
+        private static FfiRescheduleTo RescheduleTo(JsonElement a)
+        {
+            if (a.TryGetProperty("date", out var day)) return new FfiRescheduleTo.When("on", day.GetString());
+            if (a.TryGetProperty("text", out var text)) return new FfiRescheduleTo.Text(text.GetString()!);
+            if (a.TryGetProperty("step", out var by)) return new FfiRescheduleTo.Step(by.GetString()!);
+            return new FfiRescheduleTo.When(Str(a, "when"), null);
         }
 
         private void CheckRows(FfiTodoRow[] rows, JsonElement expected, string at)

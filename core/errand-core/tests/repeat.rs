@@ -7,7 +7,7 @@ mod support;
 use errand_core::{
     Command, ContainerKind, Core, CreateTarget, ErrorCode, ItemRow, ItemStatus, ListKey, LogMode,
     ManualClock, RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind, SystemEvent, View,
-    ViewKey, When, WhenInput,
+    ViewKey, When,
 };
 use support::*;
 
@@ -243,15 +243,11 @@ fn editing_a_copy_changes_only_that_copy_and_editing_the_template_changes_future
 }
 
 #[test]
-fn templates_reject_date_commands_and_tasks_under_repeating_projects_cannot_repeat() {
+fn templates_reject_deadline_commands_and_tasks_under_repeating_projects_cannot_repeat() {
     let (core, _clock) = at("2026-12-18");
     let id = anytime(&core, "周报");
     set_repeat(&core, &id, schedule("FREQ=WEEKLY;BYDAY=MO"));
     for command in [
-        Command::SetWhen {
-            ids: vec![id.clone()],
-            when: WhenInput::Today,
-        },
         Command::SetDeadline {
             ids: vec![id.clone()],
             deadline: "2026-12-30".into(),

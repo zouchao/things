@@ -32,6 +32,41 @@ public enum RepeatBadge: Hashable, Sendable {
     }
 }
 
+/// 改到哪一天（N27）：日期命令的三种写法。
+public enum RedateTarget: Hashable, Sendable {
+    case when(When)
+    /// ±1 天、±1 周。
+    case step(days: Int)
+    /// Jump Start 输入框的文字，可以带时间。
+    case text(String)
+}
+
+/// 改重复任务的日期前要问的（N27，Things 3.23）：固定日程的一期挪到日程里没有的日子。
+public struct RescheduleQuestion: Hashable, Sendable {
+    public let templateID: TaskID
+    public let title: String
+    public let from: LocalDay
+    public let to: LocalDay
+    /// 更新规则以后，这一期的期次键。
+    public let occurrenceAfter: LocalDay
+
+    public init(templateID: TaskID, title: String, from: LocalDay, to: LocalDay, occurrenceAfter: LocalDay) {
+        self.templateID = templateID
+        self.title = title
+        self.from = from
+        self.to = to
+        self.occurrenceAfter = occurrenceAfter
+    }
+}
+
+/// Things 的 Make Exception / Update Rule；取消是 nil。
+public enum RescheduleAnswer: Hashable, Sendable {
+    /// 只移动这一份，规则不变。
+    case exception
+    /// 改规则，以后的都跟着新日期。
+    case updateRule
+}
+
 public enum RepeatMode: String, Hashable, Sendable {
     case schedule
     case afterCompletion = "after_completion"

@@ -190,7 +190,31 @@ final class GetInfoTests: XCTestCase {
 
     // MARK: 关掉
 
+    /// 「好」、它的回车键，和面板收到的 Esc（cancelOperation）。不发按键事件，锁屏时也测得到。
     func testEscapeAndOKClose() throws {
+        let a = try todo("a")
+        main.show(.anytime)
+        main.list.selectIDs([a])
+        main.handler.perform("todo.get_info")
+        let panel = try XCTUnwrap(main.panelForTesting)
+        panel.cancelOperation(nil)
+        XCTAssertNil(main.panelForTesting, "Esc")
+        XCTAssertNil(main.isPopoverOpenForTesting)
+        main.handler.perform("todo.get_info")
+        let ok = try XCTUnwrap(dialog?.okButton)
+        // 不看 keyEquivalent：面板不是 key 时 AppKit 把默认按钮的它报成空的。
+        XCTAssertTrue(panel.defaultButtonCell === ok.cell, "Return")
+        ok.performClick(nil)
+        XCTAssertNil(main.panelForTesting, "OK")
+        XCTAssertNil(main.isPopoverOpenForTesting)
+        XCTAssertEqual(main.list.selection, [a])
+    }
+
+    /// 真的按键。锁屏或显示器睡眠时没有窗口能成为 key，AppKit 把发给面板的按键丢掉，测不了（也会误报）。
+    func testTheKeysReachTheDialog() throws {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+        try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
+                      "needs an awake, unlocked display: no window becomes key otherwise")
         let a = try todo("a")
         main.show(.anytime)
         main.list.selectIDs([a])
@@ -206,10 +230,6 @@ final class GetInfoTests: XCTestCase {
             XCTAssertNil(main.panelForTesting, key == "\r" ? "Return" : "Esc")
             XCTAssertNil(main.isPopoverOpenForTesting)
         }
-        main.handler.perform("todo.get_info")
-        dialog?.okButton.performClick(nil)
-        XCTAssertNil(main.panelForTesting)
-        XCTAssertEqual(main.list.selection, [a])
     }
 
     func testShowingAnotherListClosesIt() throws {

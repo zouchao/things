@@ -68,11 +68,6 @@ public extension CoreTaskStore {
         return [day, reminder].compactMap { $0 }.joined(separator: " ")
     }
 
-    /// Jump Start 输入框：整段文字是日期（tom、wed 8pm、4天后）；带时间时同时设置提醒。一个撤销组。
-    func jumpStart(_ ids: [TaskID], text: String) throws {
-        _ = try Self.wrap { try core.execute(command: .jumpStart(ids: ids, text: text), expected: []) }
-    }
-
     /// 列表中粘贴多行（T26 前半句）：每行一个任务，去掉列表符号，归属 `view`；有 `after` 时依次放在它下面。
     /// 一个命令、一个撤销组。没有可建的行时返回空数组、不进撤销栈。
     @discardableResult

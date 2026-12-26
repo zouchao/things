@@ -42,13 +42,13 @@ final class CoreTaskStoreEntryTests: XCTestCase {
         let a = try store.create(title: "A", notes: "", in: .inbox, after: nil)
         let b = try store.create(title: "B", notes: "", in: .inbox, after: a)
         let before = store.revision
-        try store.jumpStart([a, b], text: "wed 8pm")
+        try store.redate([a, b], .text("wed 8pm"))
         XCTAssertEqual(store.revision, before + 1)
         for id in [a, b] {
             XCTAssertEqual(try store.task(id).when, .on(LocalDay(year: 2026, month: 12, day: 23), evening: false))
             XCTAssertEqual(try store.coreForTesting.item(id: id).reminderTime, "20:00")
         }
-        XCTAssertThrowsError(try store.jumpStart([a], text: "2月30日")) {
+        XCTAssertThrowsError(try store.redate([a], .text("2月30日"))) {
             XCTAssertEqual(($0 as? StoreError)?.code, "invalid_argument")
         }
     }

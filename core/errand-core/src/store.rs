@@ -145,6 +145,8 @@ impl Store {
                 }
             }
         }
+        // 撤销落实会删掉副本那一行：还原前后都看。
+        let has_copies = copies_among(tx, &item_ids)?;
         let applied = undo::step(tx, direction, now_ms())?;
         let mut ids = Vec::new();
         for row in applied.iter().filter(|a| a.table == "items") {
@@ -190,12 +192,13 @@ impl Store {
             views.sort_by_key(|v| views::view_rank(*v));
             lists.sort();
         }
-        // 重复规则和跳过的期次决定计划视图的预测行，成员推导看不出来。
-        if peek
+        // 重复规则、跳过的期次和副本决定计划视图的预测行，成员推导看不出来（副本可能在今天、某天）。
+        let forecasts = peek
             .iter()
             .any(|(t, _)| t == "repeat_rules" || t == "skipped_occurrences")
-            && !views.contains(&crate::View::Upcoming)
-        {
+            || has_copies
+            || copies_among(tx, &item_ids)?;
+        if forecasts && !views.contains(&crate::View::Upcoming) {
             views.push(crate::View::Upcoming);
             views.sort_by_key(|v| views::view_rank(*v));
         }
@@ -655,6 +658,15 @@ pub(crate) fn setting(conn: &Connection, key: &str) -> Result<Option<String>, Co
             r.get(0)
         })
         .optional()?)
+}
+
+fn copies_among(conn: &Connection, ids: &[String]) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM items WHERE repeat_rule_id IS NOT NULL
+           AND id IN (SELECT value FROM json_each(?1)))",
+        [views::serde_json_array(ids)],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), CoreError> {

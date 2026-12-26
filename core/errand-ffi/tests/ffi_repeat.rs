@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use errand_ffi::{command_id, ErrandCore, FfiCommand, FfiError, FfiRepeatSpec};
+use errand_ffi::{command_id, ErrandCore, FfiCommand, FfiError, FfiRepeatSpec, FfiRescheduleTo};
 
 fn core() -> Arc<ErrandCore> {
     ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
@@ -211,4 +211,74 @@ fn day_report_lists_generated_copies() {
     core.set_today("2026-12-20".into()).unwrap();
     let report = core.notify_system_event("tick".into()).unwrap();
     assert_eq!(report.generated.len(), 2);
+}
+
+/// N27：改日期前先问；「更新规则」和「只改这一次」都能从预测行的 ID 发。
+#[test]
+fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
+    let core = core();
+    let t = anytime(&core, "例会");
+    core.execute(
+        FfiCommand::SetRepeat {
+            id: t.clone(),
+            spec: spec("schedule", "FREQ=WEEKLY;BYDAY=MO", None),
+        },
+        vec![],
+    )
+    .unwrap();
+    let ids = vec![format!("{t}@2026-12-21")];
+    let on = |day: &str| FfiRescheduleTo::When {
+        when: "on".into(),
+        date: Some(day.into()),
+    };
+    let q = core
+        .reschedule_question(ids.clone(), on("2026-12-22"))
+        .unwrap()
+        .unwrap();
+    assert_eq!((q.template_id.as_str(), q.title.as_str()), (&*t, "例会"));
+    assert_eq!((&*q.from, &*q.to), ("2026-12-21", "2026-12-22"));
+    assert_eq!(q.occurrence_after, "2026-12-22");
+    for to in [
+        on("2026-12-28"),
+        FfiRescheduleTo::Step {
+            step: "next_week".into(),
+        },
+        FfiRescheduleTo::Text {
+            text: "someday".into(),
+        },
+    ] {
+        assert_eq!(core.reschedule_question(ids.clone(), to).unwrap(), None);
+    }
+
+    let update = FfiCommand::RescheduleRule {
+        ids: ids.clone(),
+        to: FfiRescheduleTo::Step {
+            step: "next_day".into(),
+        },
+    };
+    assert_eq!(command_id(update.clone()).unwrap(), "repeat.reschedule");
+    core.execute(update, vec![]).unwrap();
+    assert_eq!(
+        core.repeat_rule(t.clone()).unwrap().rrule,
+        "FREQ=WEEKLY;BYDAY=TU"
+    );
+    core.execute(FfiCommand::Undo, vec![]).unwrap();
+    let out = core
+        .execute(
+            FfiCommand::SetWhen {
+                ids,
+                when: "on".into(),
+                date: Some("2026-12-22".into()),
+            },
+            vec![],
+        )
+        .unwrap();
+    let copy = core.item(out.created_id.unwrap()).unwrap();
+    assert_eq!(copy.start_date.as_deref(), Some("2026-12-22"));
+    assert_eq!(core.repeat_rule(t).unwrap().rrule, "FREQ=WEEKLY;BYDAY=MO");
+    let bad = FfiRescheduleTo::Step { step: "x".into() };
+    assert_eq!(
+        code(core.reschedule_question(vec![], bad).unwrap_err()),
+        "invalid_argument"
+    );
 }

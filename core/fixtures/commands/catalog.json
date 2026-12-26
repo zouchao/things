@@ -903,6 +903,17 @@
       "scope": "list"
     },
     {
+      "batch": false,
+      "enabled": true,
+      "group": "dates",
+      "id": "repeat.reschedule",
+      "milestone": "m2",
+      "requirement": "T14",
+      "requires_selection": false,
+      "resource_key": "command.repeat.reschedule",
+      "scope": "list"
+    },
+    {
       "batch": true,
       "enabled": true,
       "group": "dates",

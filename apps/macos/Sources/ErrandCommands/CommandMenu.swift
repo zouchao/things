@@ -32,8 +32,9 @@ public struct CommandMenuBuilder {
     /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
     static let appMenuCommands = ["app.settings"]
 
-    /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）。
-    public static let notInMenu: Set<String> = ["repeat.edit"]
+    /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）；
+    /// 「更新重复规则」只在改日期的询问框里（N27）。
+    public static let notInMenu: Set<String> = ["repeat.edit", "repeat.reschedule"]
 
     /// 编辑 ▸ 拷贝为（N26，Things 3.26 的 Edit › Copy As）：这些命令收进子菜单，用子菜单里的短标题。
     static let copyAs = ["edit.copy_link": "menu.edit.copy_as.link"]

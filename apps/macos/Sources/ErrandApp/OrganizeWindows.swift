@@ -29,6 +29,27 @@ enum OrganizeAlerts {
         }
     }
 
+    /// 固定日程的重复任务挪到日程里没有的日子（N27，Things 3.23 的 Make Exception / Update Rule）。
+    static func reschedule(_ q: RescheduleQuestion, localizer: Localizer) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = String(format: localizer["reschedule.title"], q.title.isEmpty ? localizer["row.untitled"] : q.title,
+                                   RowFormat.cardDate(q.from), RowFormat.cardDate(q.to))
+        alert.informativeText = localizer["reschedule.info"]
+        alert.addButton(withTitle: localizer["reschedule.exception"])
+        alert.addButton(withTitle: localizer["reschedule.update_rule"])
+        // 标题和 AppKit 自己的「取消」一样时它会自动配 Esc；这里写明，不依赖两边的语言一致。
+        alert.addButton(withTitle: localizer["settings.cancel"]).keyEquivalent = "\u{1b}"
+        return alert
+    }
+
+    static func rescheduleAnswer(_ response: NSApplication.ModalResponse) -> RescheduleAnswer? {
+        switch response {
+        case .alertFirstButtonReturn: .exception
+        case .alertSecondButtonReturn: .updateRule
+        default: nil
+        }
+    }
+
     static func confirmEmptyTrash(items: Int, headings: Int, localizer: Localizer) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(format: localizer["trash.empty_confirm"], items, headings)

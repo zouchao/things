@@ -20,6 +20,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// ⌘ 点项目、领域（M2，Things）：在新窗口打开，这个窗口的选中不变。
     public var onOpenInNewWindow: ((ViewID) -> Void)?
     public var onError: ((Error) -> Void)?
+    /// 任务拖到今天、随时、某天（N27）：窗口层改日期，重复任务可能先问。没有设置时直接改。
+    public var onRedateDropped: (([TaskID], RedateTarget) -> Void)?
     /// 底栏的按钮和菜单：project.create、area.create、app.settings（和菜单、快捷键同一条命令）。
     public var onCommand: ((String) -> Void)?
     /// 领域行右键菜单的「标签…」（K4）：窗口打开标签编辑器。
@@ -587,6 +589,10 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
         let ids = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .errandIDs) }
         guard model.rows.indices.contains(row), let item = model.rows[row].item else { return false }
+        if !ids.isEmpty, let onRedateDropped, let when = model.destination(for: item.view)?.when(today: store.today) {
+            onRedateDropped(ids, .when(when))
+            return true
+        }
         do {
             return try model.drop(ids, on: item.view, store: store)
         } catch {

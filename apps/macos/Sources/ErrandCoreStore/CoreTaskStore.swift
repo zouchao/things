@@ -122,9 +122,7 @@ public final class CoreTaskStore: TaskStore {
         }
     }
 
-    public func setWhen(_ ids: [TaskID], _ when: When) throws {
-        try execute(Self.setWhen(ids, when, today: today))
-    }
+    public func setWhen(_ ids: [TaskID], _ when: When) throws { try redate(ids, .when(when)) }
 
     public func setDeadline(_ ids: [TaskID], _ deadline: LocalDay?) throws {
         if let deadline {
@@ -139,13 +137,11 @@ public final class CoreTaskStore: TaskStore {
         // 契约：被移动的行保持它们在列表里的相对顺序。核心按参数顺序放，所以先按当前顺序排好。
         let order = try query(view).rows.map(\.id)
         let ids = ids.sorted { (order.firstIndex(of: $0) ?? .max) < (order.firstIndex(of: $1) ?? .max) }
+        if view == .upcoming, let day = section.plannedDay(today: today) {
+            try setWhen(ids, .on(day, evening: false))
+            return
+        }
         switch (view, section) {
-        case (.upcoming, .day(let day)):
-            try execute(.setWhen(ids: ids, when: "on", date: day.description))
-        case (.upcoming, .month(let first)):
-            // ui-design §5.14：拖到月份是该月 1 日，1 日已过则改为明天（由调用方计算，B2 §7）。
-            let start = first > today ? first : today.adding(days: 1)
-            try execute(.setWhen(ids: ids, when: "on", date: start.description))
         // 今天只给一个邻居（K4）：分组的今天里，组内相邻的两行在今天的整体顺序里不一定相邻；
         // 「放在它前面 / 后面」在不分组时也一样。拖进别的领域、项目组只改今天的顺序，不改归属。
         case (.today, .evening), (.today, .eveningGroup):
@@ -170,9 +166,9 @@ public final class CoreTaskStore: TaskStore {
     public func move(_ ids: [TaskID], to destination: MoveDestination) throws {
         switch destination {
         case .inbox: try execute(.move(ids: ids, to: "inbox"))
-        case .today: try execute(.setWhen(ids: ids, when: "today", date: nil))
-        case .anytime: try execute(.setWhen(ids: ids, when: "anytime", date: nil))
-        case .someday: try execute(.setWhen(ids: ids, when: "someday", date: nil))
+        case .today: try setWhen(ids, .on(today, evening: false))
+        case .anytime: try setWhen(ids, .anytime)
+        case .someday: try setWhen(ids, .someday)
         case .trash: try execute(.delete(ids: ids))
         case .project(let id): try execute(.move(ids: ids, to: "project:\(id)"))
         case .area(let id): try execute(.move(ids: ids, to: "area:\(id)"))
@@ -237,11 +233,6 @@ public final class CoreTaskStore: TaskStore {
         try execute(.move(ids: ids, to: "heading:\(heading)"))
     }
 
-    /// 开始日期 ±1 天 / ±1 周（⌃] ⌃[ ⌃⇧] ⌃⇧[）；没有开始日期的从今天算。
-    public func shiftWhen(_ ids: [TaskID], days: Int) throws {
-        try execute(.shiftWhen(ids: ids, step: Self.step(days)))
-    }
-
     /// 截止日期 ±1 天 / ±1 周（⌃. ⌃, ⌃⇧. ⌃⇧,）。
     public func shiftDeadline(_ ids: [TaskID], days: Int) throws {
         try execute(.shiftDeadline(ids: ids, step: Self.step(days)))
@@ -259,6 +250,26 @@ public final class CoreTaskStore: TaskStore {
     /// 一行的当前值（含版本号）。
     public func task(_ id: TaskID) throws -> TaskRow {
         Self.row(try Self.wrap { try core.item(id: id) }, today: today)
+    }
+
+    /// 选中行的当前值：预测行（`模板ID@期次`）没有对应的任务，用模板的内容和这一期的日子；
+    /// 模板的日子是它下一期的（改日期作用于那一期，N27）。
+    public func row(of id: TaskID) throws -> TaskRow {
+        guard let (template, day) = Self.forecastKey(id) else {
+            var row = try task(id)
+            if row.repeatBadge?.isTemplate == true,
+               let next = try query(.repeating).rows.first(where: { $0.id == id })?.nextAppear {
+                row.when = .on(next, evening: false)
+            }
+            return row
+        }
+        var row = try task(template)
+        let setting = try repeatRule(template).setting
+        row.repeatBadge = .forecast(templateID: template, occurrence: day)
+        row.when = .on(day.adding(days: -(setting.leadDays ?? 0)), evening: false)
+        row.deadline = setting.leadDays == nil ? nil : day
+        row.reminderTime = setting.reminderTime
+        return row
     }
 
     /// 显示简介（N26）：创建、修改、完成或取消、归档、回收的时间，只读。
@@ -422,6 +433,45 @@ public final class CoreTaskStore: TaskStore {
     @discardableResult
     public func completeOccurrence(_ id: TaskID, on day: LocalDay) throws -> TaskID? {
         try execute(.completeOccurrence(id: id, date: day.description)).createdId
+    }
+
+    /// 改日期前要不要问「仅此一次 / 更新规则」（N27）；nil 直接改。只读。
+    public func rescheduleQuestion(_ ids: [TaskID], _ to: RedateTarget) throws -> RescheduleQuestion? {
+        guard let q = try Self.wrap({ try core.rescheduleQuestion(ids: ids, to: rescheduleTo(to)) }),
+              let from = LocalDay(q.from), let day = LocalDay(q.to), let after = LocalDay(q.occurrenceAfter) else { return nil }
+        return RescheduleQuestion(templateID: q.templateId, title: q.title, from: from, to: day, occurrenceAfter: after)
+    }
+
+    /// 改日期。预测行、模板先落实那一期的副本（仅此一次），返回新副本的 ID。一个撤销组。
+    @discardableResult
+    public func redate(_ ids: [TaskID], _ to: RedateTarget) throws -> TaskID? {
+        let command: FfiCommand = switch to {
+        case .when(let when): Self.setWhen(ids, when, today: today)
+        case .step(let days): .shiftWhen(ids: ids, step: Self.step(days))
+        case .text(let text): .jumpStart(ids: ids, text: text)
+        }
+        return try execute(command).createdId
+    }
+
+    /// 更新规则（N27）：那一期挪过去，以后的都跟着走；选中的其他项照常改日期。一个撤销组。
+    /// 挪到今天时当场生成，返回那一份的 ID。
+    @discardableResult
+    public func updateRule(_ ids: [TaskID], _ to: RedateTarget) throws -> TaskID? {
+        try execute(.rescheduleRule(ids: ids, to: rescheduleTo(to))).createdId
+    }
+
+    private func rescheduleTo(_ to: RedateTarget) -> FfiRescheduleTo {
+        switch to {
+        case .step(let days): return .step(step: Self.step(days))
+        case .text(let text): return .text(text: text)
+        case .when(let when):
+            switch when {
+            case .inbox, .anytime: return .when(when: "anytime", date: nil)
+            case .someday: return .when(when: "someday", date: nil)
+            case .on(let day, let evening) where day == today: return .when(when: evening ? "evening" : "today", date: nil)
+            case .on(let day, _): return .when(when: "on", date: day.description)
+            }
+        }
     }
 
     /// 模板或副本的规则；普通项抛 `not_found`。

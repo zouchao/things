@@ -158,6 +158,7 @@ public struct MacKeymap: Sendable {
         "repeat.create_next": "template card, Upcoming and the Repeating list (requirements §2.4); no key in §7",
         "repeat.skip": "row menu on an upcoming occurrence; no key in §7",
         "repeat.complete_occurrence": "checking a forecast row or ⌘K on it (ui-design §5.1); no key of its own",
+        "repeat.reschedule": "Update Rule in the question asked when a repeating to-do is moved (ui-design §5.7); no key of its own",
         "repeat.materialise": "clicking a reminder of a future occurrence (design §4.6); no key of its own",
         "reminder.clear": "Clear in Jump Start and the × on the card's date row; no key in §7",
         "checklist.edit": "typing in a checklist row of the open card; no key in §7",

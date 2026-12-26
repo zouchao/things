@@ -49,10 +49,10 @@ use errand_core::nlp_date::{CandidateLabel, CandidateMode, DateCandidate, Parsed
 use errand_core::quick_entry::EntryInput;
 use errand_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use errand_core::{
-    ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, ItemRow, ItemStatus, ListKey,
-    ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey, Remaining,
-    RepeatMode, RepeatSpec, Section, SectionKind, Status, SystemEvent, TodoRow, View, ViewKey,
-    When, WhenInput,
+    ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, DayStep, ItemRow, ItemStatus,
+    ListKey, ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey,
+    Remaining, RepeatMode, RepeatSpec, RescheduleTo, Section, SectionKind, Status, SystemEvent,
+    TodoRow, View, ViewKey, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -114,6 +114,23 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 check_dates(step, filter, &result.sections, &mut aliases).map_err(at)?;
             } else {
                 check_sections(&step["expect_sections"], &result.sections, &aliases).map_err(at)?;
+            }
+        } else if let Some(input) = step.get("reschedule_question") {
+            let q = core
+                .reschedule_question(
+                    &ids_of(input, &aliases),
+                    &reschedule_to(input, &aliases).map_err(at)?,
+                )
+                .map_err(|e| at(e.to_string()))?;
+            let got = q.map_or(Value::Null, |q| {
+                serde_json::json!({
+                    "template_id": q.template_id, "title": q.title, "from": q.from, "to": q.to,
+                    "occurrence_after": q.occurrence_after,
+                })
+            });
+            let want = resolve_value(&step["expect_question"], &aliases);
+            if got != want {
+                return Err(at(format!("question {got}, expected {want}")));
             }
         } else if let Some(id) = step.get("item") {
             let row = core
@@ -351,6 +368,33 @@ fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
         .map(|s| resolve(s, aliases))
 }
 
+/// N27：改到哪一天，`date`（日期）、`when`（`today` 等）、`step`（`next_day` 等）或 `text`（输入框文字）。
+fn reschedule_to(action: &Value, aliases: &Aliases) -> Result<RescheduleTo, String> {
+    let get = |key: &str| opt_str(action, key, aliases);
+    if let Some(day) = get("date") {
+        return Ok(RescheduleTo::When(WhenInput::On(day)));
+    }
+    if let Some(text) = get("text") {
+        return Ok(RescheduleTo::Text(text));
+    }
+    if let Some(step) = get("step") {
+        return Ok(RescheduleTo::Step(match step.as_str() {
+            "next_day" => DayStep::NextDay,
+            "prev_day" => DayStep::PrevDay,
+            "next_week" => DayStep::NextWeek,
+            "prev_week" => DayStep::PrevWeek,
+            other => return Err(format!("unknown step `{other}`")),
+        }));
+    }
+    Ok(RescheduleTo::When(match get("when").as_deref() {
+        Some("today") => WhenInput::Today,
+        Some("evening") => WhenInput::Evening,
+        Some("anytime") => WhenInput::Anytime,
+        Some("someday") => WhenInput::Someday,
+        other => return Err(format!("unknown when {other:?}")),
+    }))
+}
+
 fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
     let ids = || ids_of(action, aliases);
     let text = |key: &str| opt_str(action, key, aliases).unwrap_or_default();
@@ -449,6 +493,14 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "repeat.materialise" => Command::MaterialiseOccurrence {
             id: text("id"),
             date: text("date"),
+        },
+        "repeat.reschedule" => Command::RescheduleRule {
+            ids: ids(),
+            to: reschedule_to(action, aliases)?,
+        },
+        "when.next_day" => Command::ShiftWhen {
+            ids: ids(),
+            step: DayStep::NextDay,
         },
         "when.today" => Command::SetWhen {
             ids: ids(),
