@@ -5,11 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::date::Day;
 use crate::domain::{
-    AreaRow, ContainerKind, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section,
+    AreaRow, ContainerKind, ItemInfo, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section,
     SectionKind, Sidebar, ViewKey, ViewResult, When,
 };
 use crate::{CoreError, View};
@@ -620,6 +620,30 @@ pub(crate) fn load_one(conn: &Connection, id: &str, today: Day) -> Result<Loaded
     load_ids(conn, &[id.to_owned()], today)?
         .pop()
         .ok_or_else(|| CoreError::NotFound { id: id.to_owned() })
+}
+
+/// 显示简介（N26）：这几个时间只有对话框要，不放进每一行（`ItemRow`）。
+pub(crate) fn item_info(conn: &Connection, id: &str) -> Result<ItemInfo, CoreError> {
+    conn.query_row(
+        "SELECT id, kind, title, status, created_at, updated_at, closed_at, logged_at, trashed_at
+         FROM items WHERE id = ?1 AND deleted_at IS NULL",
+        [id],
+        |r| {
+            Ok(ItemInfo {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                title: r.get(2)?,
+                status: ItemStatus::parse(&r.get::<_, String>(3)?),
+                created_at: r.get(4)?,
+                updated_at: r.get(5)?,
+                closed_at: r.get(6)?,
+                logged_at: r.get(7)?,
+                trashed_at: r.get(8)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound { id: id.to_owned() })
 }
 
 /// 不引入 serde：ID 是 UUID 或测试里的短字符串，按 JSON 字符串转义拼一个数组。
