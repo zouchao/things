@@ -395,7 +395,7 @@ final class RepeatRescheduleTests: XCTestCase {
         XCTAssertNil(OrganizeAlerts.rescheduleAnswer(.cancel))
     }
 
-    /// 真的把键送进询问框：回车是「仅此一次」，Esc 是「取消」（中文标题的取消按钮 AppKit 不会自动配 Esc）。不显示窗口。
+    /// 真的把键送进询问框：回车是「仅此一次」，Esc 是「取消」。不显示窗口。
     func testReturnAndEscapeReachTheirButtons() throws {
         final class Recorder: NSObject {
             var pressed: [String] = []

@@ -37,7 +37,7 @@ enum OrganizeAlerts {
         alert.informativeText = localizer["reschedule.info"]
         alert.addButton(withTitle: localizer["reschedule.exception"])
         alert.addButton(withTitle: localizer["reschedule.update_rule"])
-        // AppKit 只给英文的 Cancel 自动配 Esc。
+        // 标题和 AppKit 自己的「取消」一样时它会自动配 Esc；这里写明，不依赖两边的语言一致。
         alert.addButton(withTitle: localizer["settings.cancel"]).keyEquivalent = "\u{1b}"
         return alert
     }
