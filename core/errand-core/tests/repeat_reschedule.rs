@@ -793,3 +793,140 @@ fn undo_and_redo_tell_upcoming_even_when_the_copy_was_elsewhere() {
         }
     }
 }
+
+/// 后面一期已经提前完成、另一期已经跳过：规则挪了以后，对应的那两期不再出现。
+#[test]
+fn later_occurrences_already_done_or_skipped_do_not_come_back() {
+    let (core, clock, t) = repeating("FREQ=WEEKLY;BYDAY=MO");
+    run(
+        &core,
+        Command::CompleteOccurrence {
+            id: t.clone(),
+            date: "2026-12-28".into(),
+        },
+    );
+    run(
+        &core,
+        Command::SkipOccurrence {
+            id: t.clone(),
+            date: "2027-01-04".into(),
+        },
+    );
+    check_undo(&core, &t, "repeat.reschedule", || {
+        update(&core, &at(&t, "2026-12-21"), "2026-12-22")
+    });
+    let forecasts: Vec<String> = planned(&core)
+        .into_iter()
+        .filter(|(_, k)| *k == F)
+        .map(|(d, _)| d)
+        .collect();
+    assert_eq!(forecasts[..2], ["2026-12-22", "2027-01-12"]);
+    clock.set("2027-01-12");
+    let made = core.notify_system_event(SystemEvent::Wake).unwrap();
+    assert_eq!(made.generated.len(), 2, "Dec 22 and Jan 12");
+}
+
+mod any_rule {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn rules() -> impl Strategy<Value = String> {
+        let days = prop::sample::subsequence(vec!["MO", "TU", "WE", "TH", "FR", "SA", "SU"], 1..4);
+        let dates = prop::sample::subsequence(vec!["1", "10", "15", "29", "30", "31", "-1"], 1..3);
+        let nth = (
+            prop::sample::select(vec![1, 2, 3, 4, 5, -1]),
+            prop::sample::select(vec!["MO", "WE", "FR", "SU"]),
+        );
+        let months = prop::sample::subsequence(vec!["1", "2", "3", "6", "12"], 1..3);
+        prop_oneof![
+            (2..9i64).prop_map(|n| format!("FREQ=DAILY;INTERVAL={n}")),
+            (1..4i64, days)
+                .prop_map(|(n, d)| format!("FREQ=WEEKLY;INTERVAL={n};BYDAY={}", d.join(","))),
+            (1..4i64, dates.clone())
+                .prop_map(|(n, d)| format!("FREQ=MONTHLY;INTERVAL={n};BYMONTHDAY={}", d.join(","))),
+            nth.prop_map(|(n, d)| format!("FREQ=MONTHLY;BYDAY={n}{d}")),
+            Just("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1".to_owned()),
+            (months, dates).prop_map(|(m, d)| format!(
+                "FREQ=YEARLY;BYMONTH={};BYMONTHDAY={}",
+                m.join(","),
+                d.join(",")
+            )),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(300))]
+
+        /// 任何规则、任何一期、任何新日子：挪的那一期恰好在新日子出现一次，之前的一期都没动，
+        /// 改后的规则认这一天（再挪到同一天不问），一次撤销完全恢复。
+        #[test]
+        fn the_moved_occurrence_lands_once_and_earlier_ones_stay(
+            rule in rules(),
+            begin in 0..800i64,
+            nth in 0..3usize,
+            by in prop_oneof![-20..0i64, 1..40i64],
+            lead in prop_oneof![Just(None), (0..6i64).prop_map(Some)],
+        ) {
+            let today = day(begin);
+            let (core, _, t) = repeating_from(&today, &rule, lead);
+            let o = core.occurrences_between(&today, &day(begin + 4000)).unwrap();
+            prop_assume!(o.len() > nth);
+            let (key, from) = (o[nth].occurrence_date.clone(), o[nth].appear.clone());
+            let to = shift(&from, by);
+            let id = at(&t, &key);
+            if !asks(&core, &id, to_day(&to)) {
+                return Ok(());
+            }
+            let before = snapshot(&core, &t);
+            let shown = |core: &Core| -> Vec<String> {
+                let mut all: Vec<String> = copies(core, &t).iter().filter_map(start).collect();
+                all.extend(core.occurrences_between(&today, &day(begin + 4000)).unwrap()
+                    .into_iter().map(|o| o.appear));
+                all.sort();
+                all
+            };
+            let was = shown(&core);
+            update(&core, &id, &to);
+            let now = shown(&core);
+            prop_assert_eq!(now.iter().filter(|d| **d == to).count(), 1, "{} once in {:?}", to, &now[..now.len().min(8)]);
+            let first = from.clone().min(to.clone());
+            let earlier = |all: &[String]| all.iter().filter(|d| **d < first).cloned().collect::<Vec<_>>();
+            prop_assert_eq!(earlier(&now), earlier(&was));
+            prop_assert!(!now.contains(&from) || was.iter().filter(|d| **d == from).count() > 1 || by < 0, "{} left behind", from);
+            undo(&core);
+            prop_assert_eq!(snapshot(&core, &t), before);
+        }
+    }
+
+    /// `day` 往后数 `by` 天（逐日走，不依赖核心自己的历法）。
+    fn shift(day: &str, by: i64) -> String {
+        let part = |r: std::ops::Range<usize>| day[r].parse::<i64>().unwrap();
+        let (mut y, mut m, mut d) = (part(0..4), part(5..7), part(8..10));
+        let len = |y: i64, m: i64| match m {
+            2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        for _ in 0..by.abs() {
+            d += by.signum();
+            if d > len(y, m) {
+                (m, d) = (m + 1, 1);
+                if m > 12 {
+                    (y, m) = (y + 1, 1);
+                }
+            } else if d < 1 {
+                m -= 1;
+                if m < 1 {
+                    (y, m) = (y - 1, 12);
+                }
+                d = len(y, m);
+            }
+        }
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
+    fn day(n: i64) -> String {
+        shift(D, n)
+    }
+}
