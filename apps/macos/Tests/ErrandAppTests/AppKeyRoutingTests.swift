@@ -77,6 +77,47 @@ final class AppKeyRoutingTests: XCTestCase {
         XCTAssertEqual(field.stringValue, "", "and discards what was typed (Things)")
     }
 
+    /// N28：Things 的 Quick Entry 不能设重复（发布说明 3.1.1「Disabled the Items → Make Repeating command in Quick Entry
+    /// pane」）。面板里按 ⇧⌘R 什么都不发生，更不能落到主窗口的选中项上；菜单「重复…」在面板开着时置灰。
+    func testShiftCommandRInQuickEntryDoesNothingAndNeverReachesTheMainWindow() throws {
+        let t = try launch()
+        let main = try XCTUnwrap(t.app.main), store = try XCTUnwrap(t.app.store)
+        let window = try XCTUnwrap(main.window)
+        main.show(.anytime)
+        let a = try store.create(title: "浇花", notes: "", in: .anytime, after: nil)
+        main.list.selectIDs([a])
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(main.list.tableForFocus)
+        let item = try XCTUnwrap(NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
+            .first { $0.identifier?.rawValue == "repeat.set" })
+        let router = try XCTUnwrap(item.target as? CommandRouter)
+        XCTAssertTrue(router.validateMenuItem(item), "one open to-do is selected in the main window")
+
+        let quickAdd = try XCTUnwrap(t.app.quickAdd)
+        quickAdd.show()
+        let panel = quickAdd.panel, quick = panel.windowForTesting, field = panel.titleFieldForTesting
+        defer { quick.orderOut(nil) }
+        XCTAssertTrue(quick.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("买牛奶", replacementRange: editor.selectedRange())
+        let draft = panel.draft
+
+        press(key(15, "r", [.command, .shift], in: quick))
+
+        XCTAssertNil(main.panelForTesting, "no Repeat dialog on the main window's selection")
+        XCTAssertNil(quickAdd.picker, "and none on Quick Entry")
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.draft, draft, "what was typed stays")
+        XCTAssertEqual(main.list.selection, [a])
+        XCTAssertNil(try store.task(a).repeatBadge)
+        XCTAssertFalse(router.validateMenuItem(item), "Items › Repeat… is disabled while Quick Entry is open (Things 3.1.1)")
+
+        panel.cancel()
+        XCTAssertTrue(router.validateMenuItem(item), "and back once it is closed")
+        press(key(15, "r", [.command, .shift], in: window))
+        XCTAssertNotNil(main.panelForTesting, "the same key in the main window opens it")
+    }
+
     func testCommandWClosesTheMainWindowWithoutQuitting() throws {
         let t = try launch()
         let main = try XCTUnwrap(t.app.main?.window)

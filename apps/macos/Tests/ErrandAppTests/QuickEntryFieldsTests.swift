@@ -130,4 +130,103 @@ final class QuickEntryFieldsTests: XCTestCase {
         XCTAssertEqual(panel.draft.title, "买礼物", "Quick Entry keeps what was typed")
         XCTAssertEqual(panel.phaseForTesting, .editing)
     }
+
+    /// N28：⇧⌘A 打开 When 的「添加提醒」那一步（主窗口的同一步），已有的日子留着，打时间就好。只开这一个选择器。
+    func testTheReminderShortcutOpensWhenOnItsReminderStep() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let quick = coordinator(store)
+        let panel = quick.panel, window = panel.windowForTesting
+        panel.beginEditingOffscreenForTesting()
+        defer { window.childWindows?.forEach { $0.orderOut(nil) } }
+        quick.chooseDestination(from: panel.destinationButton)
+        XCTAssertTrue(window.performKeyEquivalent(with: try shiftCommandA(in: window)))
+        XCTAssertNil(quick.destinationMenu, "one popup at a time")
+        let picker = try XCTUnwrap(quick.picker as? DatePickerController)
+        XCTAssertTrue(picker.isAddingReminder)
+        XCTAssertEqual(window.childWindows?.count, 1)
+        picker.typeForTesting("3pm")
+        picker.pickHighlightedForTesting()
+        XCTAssertNil(quick.picker)
+        XCTAssertEqual(panel.draft.when, .on(d, evening: false))
+        XCTAssertEqual(panel.draft.reminder, "15:00")
+        XCTAssertTrue(panel.fields.whenText?.contains("15:00") == true)
+
+        // 已经选了 12 月 22 日：时间落在那一天。
+        let day = LocalDay(year: 2026, month: 12, day: 22)
+        panel.setWhen(.on(day, evening: false), reminder: nil)
+        XCTAssertTrue(window.performKeyEquivalent(with: try shiftCommandA(in: window)))
+        let again = try XCTUnwrap(quick.picker as? DatePickerController)
+        again.typeForTesting("9am")
+        again.pickHighlightedForTesting()
+        XCTAssertEqual(panel.draft.when, .on(day, evening: false))
+        XCTAssertEqual(panel.draft.reminder, "09:00")
+
+        // ⌘S 照旧从头开始，不在提醒那一步。
+        quick.pick(.when, from: panel.fields.whenRow)
+        XCTAssertEqual((quick.picker as? DatePickerController)?.isAddingReminder, false)
+    }
+
+    /// N28：快速添加有的每个字段都从面板上设（⇧⌘A 的提醒、拖过顺序的清单也在内），一次保存是一个命令、一次撤销。
+    /// 没有重复：Things 的 Quick Entry 不能设。
+    func testEveryFieldSetInThePanelIsOneUndoableCreate() throws {
+        let reduce = ChecklistDrag.reducesMotion
+        ChecklistDrag.reducesMotion = { true }
+        defer { ChecklistDrag.reducesMotion = reduce }
+        let store = try CoreTaskStore.inMemory(today: d)
+        let errand = try store.createTag("跑腿")
+        let p = try store.createProject("准备节日")
+        let before = store.history.undoCommandID
+        let quick = coordinator(store)
+        let panel = quick.panel, window = panel.windowForTesting
+        panel.beginEditingOffscreenForTesting()
+        defer { window.childWindows?.forEach { $0.orderOut(nil) } }
+        quick.setDestination(.project(p))
+        panel.titleFieldForTesting.stringValue = "买礼物"
+        panel.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: panel.titleFieldForTesting))
+        panel.notes.string = "给小李"
+        panel.textDidChange(Notification(name: NSText.didChangeNotification, object: panel.notes))
+        panel.setWhen(.on(LocalDay(year: 2026, month: 12, day: 25), evening: false), reminder: nil)
+        XCTAssertTrue(window.performKeyEquivalent(with: try shiftCommandA(in: window)))
+        let picker = try XCTUnwrap(quick.picker as? DatePickerController)
+        picker.typeForTesting("8pm")
+        picker.pickHighlightedForTesting()
+        panel.setDeadline(LocalDay(year: 2026, month: 12, day: 31))
+        panel.setTags([QuickAddTag(id: errand, title: "跑腿"), QuickAddTag(id: nil, title: "节日")])
+        for item in ["包装", "选卡片"] {
+            panel.addChecklistItem()
+            panel.fields.checklistFieldsForTesting.last?.stringValue = item
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let row = try XCTUnwrap(panel.fields.checklistFieldsForTesting[0].superview as? ChecklistRowView)
+        let handle = try XCTUnwrap(row.handle)
+        let at = { (type: NSEvent.EventType, dy: CGFloat) -> NSEvent in
+            let p = row.convert(NSPoint(x: row.bounds.maxX - 8, y: row.bounds.midY), to: nil)
+            return NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: p.y - dy), modifierFlags: [], timestamp: 0,
+                                      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        handle.beginTracking(at(.leftMouseDown, 0))
+        XCTAssertTrue(handle.track(at(.leftMouseUp, TaskListModel.checklistRowHeight)))
+        XCTAssertTrue(panel.saveAndClose())
+
+        let id = try XCTUnwrap(store.query(.project(p)).rows.first?.id)
+        let saved = try store.task(id)
+        XCTAssertEqual(saved.title, "买礼物")
+        XCTAssertEqual(saved.notes, "给小李")
+        XCTAssertEqual(saved.when, .on(LocalDay(year: 2026, month: 12, day: 25), evening: false))
+        XCTAssertEqual(try store.reminderTime(of: id), "20:00")
+        XCTAssertEqual(saved.deadline, LocalDay(year: 2026, month: 12, day: 31))
+        XCTAssertEqual(saved.tagIDs.count, 2)
+        XCTAssertEqual(try store.checklist(of: id).map(\.title), ["选卡片", "包装"], "in the dragged order")
+        XCTAssertNil(saved.repeatBadge)
+        try store.undo()
+        XCTAssertEqual(try store.query(.project(p)).rows, [], "one undo takes it all back")
+        XCTAssertEqual(try store.tags().map(\.title), ["跑腿"])
+        XCTAssertEqual(store.history.undoCommandID, before)
+    }
+
+    private func shiftCommandA(in window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, characters: "a",
+                                       charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0))
+    }
 }

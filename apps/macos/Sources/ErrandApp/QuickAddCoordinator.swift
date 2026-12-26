@@ -209,6 +209,7 @@ public final class QuickAddCoordinator {
         guard let window = anchor.window else { return }
         let controller: NSViewController = switch kind {
         case .when: whenPicker()
+        case .reminder: whenPicker(addingReminder: true)
         case .deadline: deadlinePicker()
         case .tags: tagPicker()
         }
@@ -222,7 +223,8 @@ public final class QuickAddCoordinator {
 
     private func closePicker() { pickerPanel.hide() }
 
-    func whenPicker() -> DatePickerController {
+    /// `addingReminder`：⇧⌘A，停在「添加提醒」那一步（和主窗口一样）。
+    func whenPicker(addingReminder: Bool = false) -> DatePickerController {
         let draft = panel.draft
         let hasDate = draft.when != nil && draft.when != .anytime
         let day: String? = switch draft.when {
@@ -233,7 +235,7 @@ public final class QuickAddCoordinator {
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
                                     preview: { [store] in try? store.parseDate($0) },
                                     suggest: { [store] in store.dateCandidates($0, deadline: false) },
-                                    reminder: draft.reminder, reminderDay: day) { [weak self] choice in
+                                    reminder: draft.reminder, reminderDay: day, addingReminder: addingReminder) { [weak self] choice in
             guard let self else { return }
             closePicker()
             guard let choice else { return }

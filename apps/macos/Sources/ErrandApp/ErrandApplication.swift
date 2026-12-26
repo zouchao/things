@@ -231,7 +231,11 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // 路由器按活动窗口的焦点上下文分派，交给活动窗口执行。
         let router = CommandRouter(
             dispatcher: dispatcher,
-            context: { [weak self] in self?.activeWindow?.focusContext ?? FocusContext(view: .today, listFocused: false) },
+            context: { [weak self] in
+                var context = self?.activeWindow?.focusContext ?? FocusContext(view: .today, listFocused: false)
+                context.isQuickEntryOpen = self?.quickAdd?.panel.isVisible ?? false
+                return context
+            },
             perform: { [weak self] id in self?.activeWindow?.handler.perform(id) },
             typeTravel: { [weak self] text in self?.activeWindow?.openQuickFind(typing: text) })
         // ⌃ + 标签快捷键开关选中项的标签，⌃⌥ + 快捷键按标签筛选（ui-design §7 标签分组）。

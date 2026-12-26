@@ -9,7 +9,9 @@
 // 用 When 图标明确选了日期时，选的赢：标题按原文保存，不再识别（预览行写明）。
 // 按键照 Things（N20，支持文章 2249437）：回车（标题里）、⌘回车（哪里都行）、「保存」保存并关闭；
 // Esc、「取消」关掉并丢弃写的东西，不问；开着时再按全局快捷键保存并关闭。
-// ⌘S、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M 和主窗口一样打开 When、标签、清单、截止日、移动（Things：主窗口的快捷键在 Quick Entry 里都能用）。
+// ⌘S、⇧⌘A、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M 和主窗口一样打开 When、When 的「添加提醒」、标签、清单、截止日、移动
+// （Things：主窗口的快捷键在 Quick Entry 里都能用）。没有重复：Things 3.1.1 在 Quick Entry 里禁用了它（N28）。
+// 标题上面的那一条拖动面板（Things 3.23.4、3.26，N28）。
 // N21：点到面板外面（别的应用、桌面、Errand 的主窗口）或别的应用拿走了键盘，就和 Esc 一样关掉并丢弃（PopupStack，
 // 窗口型：点击照常传下去）。面板上开着的选择器、目标菜单是它的上层：用它们、点面板本身都不关面板。
 //
@@ -24,7 +26,7 @@ import ErrandStore
 /// 输入框的字段编辑器不把它当作命令发给代理。
 final class QuickAddPanelWindow: NSPanel {
     var onCommandReturn: (() -> Bool)?
-    /// 面板里的快捷键（⌘S、⇧⌘T、⇧⌘C、⇧⌘D）：返回 true 表示处理了。
+    /// 面板里的快捷键（⌘S、⇧⌘A、⇧⌘T、⇧⌘C、⇧⌘D、⇧⌘M）：返回 true 表示处理了。
     var onShortcut: ((NSEvent) -> Bool)?
 
     /// 点到标题里的一个高亮片段：参数是字符下标，返回 true 表示已处理（撤回这一段），吞掉这次点击。
@@ -283,7 +285,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         texts.alignment = .leading
         texts.spacing = 2
         texts.detachesHiddenViews = true
-        for view in [checkbox, field, notesScroll, texts, fields] as [NSView] {
+        let dragStrip = WindowDragStrip()
+        for view in [checkbox, field, notesScroll, texts, fields, dragStrip] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(view)
         }
@@ -337,6 +340,11 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             footer.heightAnchor.constraint(equalToConstant: Self.footerHeight),
+
+            dragStrip.topAnchor.constraint(equalTo: card.topAnchor),
+            dragStrip.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            dragStrip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            dragStrip.bottomAnchor.constraint(equalTo: field.topAnchor),
 
             checkbox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
             checkbox.centerYAnchor.constraint(equalTo: field.centerYAnchor),
@@ -463,6 +471,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     private func request(_ command: String, from anchor: NSView) {
         let pick: QuickAddPick? = switch command {
         case "when.jump_start": .when
+        case "reminder.set": .reminder
         case "tags.edit": .tags
         case "deadline.set": .deadline
         case "checklist.add": nil
@@ -472,7 +481,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         onPick?(pick, fields.anchor(for: command))
     }
 
-    /// 面板里的快捷键：和主窗口同一组键（MacKeymap）打开 When、标签、清单、截止日、移动（⇧⌘M，目标按钮的菜单）。
+    /// 面板里的快捷键：和主窗口同一组键（MacKeymap）打开 When、提醒（When 的那一步）、标签、清单、截止日、移动（⇧⌘M，目标按钮的菜单）。
     /// 输入法组字时不管。
     private func shortcut(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, let press = KeyPress(event),
@@ -480,7 +489,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
               let id = MacKeymap.standard.commandID(for: KeyChord(press.key, press.modifiers))
         else { return false }
         switch id {
-        case "when.jump_start", "tags.edit", "checklist.add", "deadline.set":
+        case "when.jump_start", "reminder.set", "tags.edit", "checklist.add", "deadline.set":
             request(id, from: fields.anchor(for: id))
             return true
         case "todo.move" where onChooseDestination != nil:
@@ -624,6 +633,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     }
 
     private func syncDraft() {
+        fields.settleChecklistDrag()
         state.edit(title: field.stringValue, notes: notes.string)
         state.setChecklist(fields.checklist)
     }
@@ -718,6 +728,42 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     }
 }
 
+/// 面板的上边：标题上面的空白，按住拖动整个面板。焦点留在正在打字的地方。
+/// 自己跟踪鼠标，不用 `performDrag`：N28 试跑时（macOS 27，屏幕上有一个系统授权框）用它拖，松手后系统把面板挪到了
+/// 屏幕右边，原因没查清；自己跟踪就停在松手的地方。
+final class WindowDragStrip: NSView {
+    /// 指针在屏幕上的位置（测试换掉）。
+    static var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+    /// 按下时指针离窗口左下角多远。
+    private var grab = NSPoint.zero
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        beginDrag(at: Self.pointer())
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            drag(to: Self.pointer())
+            if next.type == .leftMouseUp { return }
+        }
+    }
+
+    func beginDrag(at point: NSPoint) {
+        guard let origin = window?.frame.origin else { return }
+        grab = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
+    }
+
+    /// 上边不进菜单栏：进去就抓不到了。
+    func drag(to point: NSPoint) {
+        guard let window else { return }
+        var origin = NSPoint(x: point.x - grab.x, y: point.y - grab.y)
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) {
+            origin.y = min(origin.y, screen.visibleFrame.maxY - window.frame.height)
+        }
+        window.setFrameOrigin(origin)
+    }
+}
+
 /// 底栏的「取消」「保存」（Things 的 Quick Entry：灰底白字、蓝底白字的圆角按钮），颜色是 Theme 的 token，按当时的外观画。
 final class FooterButton: NSButton {
     private let fill: NSColor
@@ -758,7 +804,8 @@ final class FooterButton: NSButton {
 }
 
 /// 面板要调用方打开的选择器（N19）：和卡片里同一个 Jump Start、标签面板、截止日面板。
-public enum QuickAddPick: Equatable, Sendable { case when, tags, deadline }
+/// `reminder` 是停在「添加提醒」那一步的 Jump Start（⇧⌘A，N28）。
+public enum QuickAddPick: Equatable, Sendable { case when, reminder, tags, deadline }
 
 #if DEBUG
 extension QuickAddPanelController {

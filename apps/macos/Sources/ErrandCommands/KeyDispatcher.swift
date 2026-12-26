@@ -44,6 +44,8 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var pasteboardHasItems: Bool
     /// 选中项不能设重复的原因（I4，Things）：副本、重复项目里的任务。窗口按选中的行算好。
     public var repeatUnavailable: RepeatUnavailable?
+    /// 快速添加开着（N28）：「重复…」置灰（Things 3.1.1 在 Quick Entry 里禁用它），不能落到主窗口的选中项上。
+    public var isQuickEntryOpen = false
     /// 选中的全是重复模板（或计划里它的期次，N13）：「修改规则」只对一个可用。
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
@@ -181,6 +183,7 @@ public struct KeyDispatcher: Sendable {
         }
         switch spec.id {
         case "repeat.set":
+            if context.isQuickEntryOpen { return .notInThisView }
             if let why = context.repeatUnavailable { return why == .repeatCopy ? .repeatCopy : .insideRepeatingProject }
         case "repeat.edit":
             if !context.selectionIsAllTemplates { return .notATemplate }

@@ -20,6 +20,8 @@ public final class QuickEntryFieldsView: NSView {
     let tagRow = CardTagRow()
     let checklistStack = NSStackView()
     private(set) var checklistFields: [PasteAwareTextField] = []
+    /// 拖动清单项（N28）：和卡片同一个拖动。
+    private lazy var checklistDrag = ChecklistDrag(stack: checklistStack) { [weak self] in self?.window?.contentView }
     private let iconBar = NSStackView()
     private let lowerStack = NSStackView()
 
@@ -109,12 +111,18 @@ public final class QuickEntryFieldsView: NSView {
         tagRow.show(tags)
         tagRow.isHidden = tags.isEmpty
         tagsButton.isHidden = !tags.isEmpty
-        if let checklist, checklist != self.checklist { setChecklist(checklist) }
+        if let checklist {
+            checklistDrag.reset()
+            if checklist != self.checklist { setChecklist(checklist) }
+        }
         checklistButton.isHidden = !checklistFields.isEmpty
         onHeightChange?()
     }
 
     public var checklist: [String] { checklistFields.map(\.stringValue) }
+
+    /// 保存前：刚松手、还在落下的那一项先换好顺序。
+    public func settleChecklistDrag() { checklistDrag.settle() }
 
     private func setChecklist(_ items: [String]) {
         while checklistFields.count > items.count { removeRow(at: checklistFields.count - 1) }
@@ -125,6 +133,7 @@ public final class QuickEntryFieldsView: NSView {
 
     /// ⇧⌘C 和清单图标：在最后加一项并把焦点放进去（已有空的最后一项时直接聚焦它）。
     public func addChecklistItem() {
+        settleChecklistDrag()
         if let last = checklistFields.last, last.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
             return focus(last)
         }
@@ -146,6 +155,7 @@ public final class QuickEntryFieldsView: NSView {
         field.onTextChange = { [weak self] _ in self?.commitChecklist() }
         // 回车：在下面新建一项（Things 的卡片一样）；空的一项回车结束清单，回到备注。
         field.onReturn = { [weak self, weak field] text in
+            self?.settleChecklistDrag()
             guard let self, let field, let i = checklistFields.firstIndex(where: { $0 === field }) else { return }
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 removeRow(at: i)
@@ -158,17 +168,35 @@ public final class QuickEntryFieldsView: NSView {
         }
         // 空的一项按 ⌫：删掉，焦点到上一项（没有就回备注）。
         field.onDeleteEmpty = { [weak self, weak field] in
+            self?.settleChecklistDrag()
             guard let self, let field, let i = checklistFields.firstIndex(where: { $0 === field }) else { return }
             removeRow(at: i)
             commitChecklist()
             if i > 0 { focus(checklistFields[i - 1]) } else { onLeaveChecklist?() }
         }
-        let row = ChecklistRowView(box: nil, field: field)
+        let row = ChecklistRowView(box: nil, field: field, movable: true)
+        row.handle?.onBegin = { [weak self, weak row] p in if let row { self?.checklistDrag.begin(row, at: p) } }
+        row.handle?.onDrag = { [weak self] p in self?.checklistDrag.move(to: p) }
+        row.handle?.onDrop = { [weak self] p in self?.checklistDrag.end(at: p) { order, _ in self?.reorderChecklist(order) } }
+        row.handle?.onCancel = { [weak self] in self?.checklistDrag.cancel() }
         checklistFields.insert(field, at: index)
         checklistStack.insertArrangedSubview(row, at: index)
         row.widthAnchor.constraint(equalTo: checklistStack.widthAnchor).isActive = true
         refreshChecklist()
         return field
+    }
+
+    /// 拖好了：行视图挪到新位置（不离开窗口，正在编辑的那一项焦点不丢）。
+    private func reorderChecklist(_ order: [ChecklistRowView]) {
+        let fields = order.compactMap { $0.field as? PasteAwareTextField }
+        guard fields != checklistFields else { return }
+        checklistFields = fields
+        for (i, row) in order.enumerated() where checklistStack.arrangedSubviews.firstIndex(of: row) != i {
+            checklistStack.removeArrangedSubview(row)
+            checklistStack.insertArrangedSubview(row, at: i)
+        }
+        refreshChecklist()
+        commitChecklist()
     }
 
     private func removeRow(at index: Int) {
@@ -219,7 +247,8 @@ public final class QuickEntryFieldsView: NSView {
     /// 选择器挂在哪里：设了的那一行，没设时是那个图标。
     public func anchor(for command: String) -> NSView {
         switch command {
-        case "when.jump_start": whenRow.isHidden ? whenButton : whenRow
+        // 提醒没有自己的图标：Things 的提醒在 When 里设。
+        case "when.jump_start", "reminder.set": whenRow.isHidden ? whenButton : whenRow
         case "deadline.set": deadlineRow.isHidden ? deadlineButton : deadlineRow
         case "tags.edit": tagRow.isHidden ? tagsButton : tagRow
         default: checklistButton
