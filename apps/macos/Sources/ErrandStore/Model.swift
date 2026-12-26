@@ -497,6 +497,33 @@ public struct UndoHistory: Hashable, Sendable {
     }
 }
 
+/// 显示简介（N26，Things 的 Get Info）：一项的几个时间，核心存的原值。
+public struct ItemInfo: Hashable, Sendable {
+    public let id: TaskID
+    public let isProject: Bool
+    public let title: String
+    public let status: TaskStatus
+    public let createdAt: Date
+    public let updatedAt: Date
+    /// 完成或取消的时间，是哪一个看 `status`。
+    public let closedAt: Date?
+    public let loggedAt: Date?
+    public let trashedAt: Date?
+
+    public init(id: TaskID, isProject: Bool, title: String, status: TaskStatus, createdAt: Date, updatedAt: Date,
+                closedAt: Date? = nil, loggedAt: Date? = nil, trashedAt: Date? = nil) {
+        self.id = id
+        self.isProject = isProject
+        self.title = title
+        self.status = status
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.closedAt = closedAt
+        self.loggedAt = loggedAt
+        self.trashedAt = trashedAt
+    }
+}
+
 /// 一份快照（design.md §6.1），设置 → 高级 → 备份与恢复列出它们。
 public struct SnapshotRecord: Hashable, Sendable, Identifiable {
     public enum Kind: String, Sendable {

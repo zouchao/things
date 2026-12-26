@@ -35,10 +35,11 @@ final class WindowRestoreTests: XCTestCase {
         super.tearDown()
     }
 
-    private func launch() -> TestApp {
+    private func launch(opening url: String? = nil) -> TestApp {
         let defaults = scratchDefaults()
         let t = TestApp(directory: dir, defaults: defaults, restoresWindows: true)
         t.app.windowLayoutSaveDelay = 0
+        if let url { t.app.openURL(url) }
         t.launch()
         apps.append(t)
         return t
@@ -101,6 +102,26 @@ final class WindowRestoreTests: XCTestCase {
         XCTAssertTrue(second.app.activeWindow === byView[.project(project)], "the key window comes back on top")
         XCTAssertTrue(second.app.main === windows.first, "the first restored window is the one that only hides on close")
         XCTAssertEqual(second.app.windowLayoutStackOrder.last, .project(project), "key window last in the saved order")
+    }
+
+    /// N26：应用没开着时点 `errand://` 链接，系统在启动完成前就交来。窗口先按布局恢复，再打开链接，
+    /// 不然恢复会把链接指向的列表换回上次的。
+    func testALinkThatLaunchesTheAppWinsOverTheRestoredList() throws {
+        let first = launch()
+        let store = try XCTUnwrap(first.app.store)
+        let project = try store.createProject("装修")
+        let task = try store.create(title: "量尺寸", notes: "", in: .project(project), after: nil)
+        first.app.main?.show(.logbook)
+        quit(first)
+
+        let second = launch(opening: "errand://show?id=\(task)")
+        XCTAssertEqual(second.app.windows.count, 1)
+        XCTAssertEqual(second.app.main?.currentView, .project(project))
+        XCTAssertEqual(second.app.main?.list.modelForApp.selectedIDs, [task])
+        XCTAssertEqual(second.app.windowLayoutStackOrder, [.project(project)])
+        quit(second)
+
+        XCTAssertEqual(launch().app.main?.currentView, .project(project), "the layout saved after the link is the new list")
     }
 
     func testTheSidebarWidthComesBack() throws {

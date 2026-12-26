@@ -26,7 +26,7 @@ public enum ListKind: String, Sendable, CaseIterable {
 }
 
 public enum PopoverKind: String, Sendable {
-    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker
+    case quickFind, jumpStart, deadline, move, navigation, tags, repeatPicker, info
 }
 
 public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
@@ -176,7 +176,7 @@ public struct KeyDispatcher: Sendable {
         if context.isRepeatingList, Self.notInRepeatingList.contains(spec.id) { return .notInThisView }
         if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
         if spec.requiresSelection {
-            if context.selectionCount == 0 { return .noSelection }
+            if context.selectionCount == 0, context.view != .project || !Self.onOpenProject.contains(spec.id) { return .noSelection }
             if !spec.batch, context.selectionCount > 1 { return .notBatch }
         }
         switch spec.id {
@@ -190,6 +190,9 @@ public struct KeyDispatcher: Sendable {
         }
         return nil
     }
+
+    /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
+    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
 
     /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
     static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]

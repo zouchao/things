@@ -387,7 +387,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 | 入口 | 示例 |
 |---|---|
 | URL scheme | `errand://add?title=写周报&when=friday&deadline=2027-01-08&list=工作&tags=写作` |
-|  | `errand://show?id=<uuid>` / `errand://show?view=today` |
+|  | `errand://show?id=<uuid>` / `errand://show?view=today`；界面里的「拷贝链接」给出前一种（N26） |
 | CLI | `errand add "写周报" --when fri --list 工作`、`errand list today --json` |
 
 - CLI 通过本地 Unix socket / Windows 命名管道连接应用；未运行时启动同一写入宿主，握手失败返回错误，不另开写者。

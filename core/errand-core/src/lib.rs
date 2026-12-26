@@ -29,9 +29,9 @@ pub use backup::{fail_next_restore, RestoreFailpoint};
 pub use clock::{Clock, FixedClock, ManualClock};
 pub use day_clock::{DayReport, SystemEvent};
 pub use domain::{
-    AreaRow, ContainerKind, CreateTarget, DayStep, DeletePreview, Expected, ItemRow, ItemStatus,
-    ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section, SectionKind,
-    Sidebar, ViewKey, ViewResult, When, WhenInput,
+    AreaRow, ContainerKind, CreateTarget, DayStep, DeletePreview, Expected, ItemInfo, ItemRow,
+    ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section,
+    SectionKind, Sidebar, ViewKey, ViewResult, When, WhenInput,
 };
 pub use domain::{
     ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, SearchPage,
@@ -706,6 +706,11 @@ impl Core {
             return Err(CoreError::NotFound { id: id.to_owned() });
         }
         Ok(item.row)
+    }
+
+    /// 显示简介（N26）：一项的创建、修改、关闭、归档、回收时间，只读；已永久删除的返回 `not_found`。
+    pub fn item_info(&self, id: &str) -> Result<ItemInfo, CoreError> {
+        views::item_info(self.store.conn(), id)
     }
 
     /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。

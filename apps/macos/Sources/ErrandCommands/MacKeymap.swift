@@ -168,6 +168,8 @@ public struct MacKeymap: Sendable {
         "heading.move": "the heading's ··· menu opens the Move menu with projects only (I2, Things); no key of its own",
         "todo.remove_from_project": "the row's context menu (I2, Things: Remove From Project); no key of its own",
         "todo.convert": "the row's context menu and Items menu (N12, Things: Convert to Project…); Things has no key for it",
+        "todo.get_info": "the row's context menu and Items menu (N26, Things: Get Info…); Things has no key for it",
+        "edit.copy_link": "Share › Copy Link and Edit › Copy As › Link (N26, Things); Things has no key for it",
         "trash.empty": "the Empty Trash button in the Trash, after confirming; no key in §7",
         "tag.create": "the Tags window (⌃⌘T); no key in §7",
         "tag.rename": "the Tags window (⌃⌘T); no key in §7",

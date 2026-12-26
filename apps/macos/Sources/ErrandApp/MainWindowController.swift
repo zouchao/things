@@ -221,6 +221,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
+        sidebar.onProjectCommand = { [weak self] command, project in
+            if command == "edit.copy_link" { self?.handler.copyLinks([project]) } else { self?.showInfo(for: project) }
+        }
         sidebar.onCreate = { [weak self] draft, title in self?.createList(draft, title: title) }
         sidebar.onRename = { [weak self] view, title in self?.renameList(view, to: title) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
@@ -401,8 +404,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         let target = modifiers.contains(.command) ? onNewWindow?(.today) : self
         do {
             switch try store.openURL(url.absoluteString) {
-            // 指向项目的链接打开这个项目（Things 的 show?id= 一样），任务在所属列表里选中。
-            case .showItem(let id) where (try? store.task(id))?.isProject == true: target?.show(.project(id))
             case .created(let id), .showItem(let id): target?.reveal(id)
             case .showView(let view): target?.show(view)
             }
@@ -415,8 +416,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     public var currentView: ViewID { list.currentView ?? .today }
 
     public func show(_ view: ViewID) {
-        // 换列表时日期面板挂着的那一行不在了（J3）。
-        if popoverKind == .jumpStart || popoverKind == .deadline { closePopover() }
+        // 换列表时日期面板、简介（N26）挂着的那一行不在了（J3）。
+        if popoverKind == .jumpStart || popoverKind == .deadline || popoverKind == .info { closePopover() }
         sidebar.select(view)
         if list.currentView != view { list.show(view) }
         window?.makeFirstResponder(list.tableForFocus)
@@ -1099,6 +1100,18 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.selectIDs([id])
     }
 
+    /// 显示简介（N26，Things 的 Get Info）：挂在选中的行下面；打开的项目挂在大标题下面，侧边栏的项目挂在它那一行下面。
+    public func showInfo(for id: TaskID) {
+        list.commitDraft()
+        do {
+            let dialog = ItemInfoController(info: try store.itemInfo(id), localizer: localizer) { [weak self] in self?.closePopover() }
+            let anchor: PopoverAnchor? = if list.selection.contains(where: { $0 == id || CoreTaskStore.forecastKey($0)?.0 == id }) { nil }
+                else if currentView == .project(id) { PopoverAnchor(view: titleView.label, rect: titleView.label.bounds) }
+                else { sidebar.anchorRect(of: .project(id)).map { PopoverAnchor(view: $0.0, rect: $0.1) } }
+            present(dialog, kind: .info, anchor: anchor)
+        } catch { report(error) }
+    }
+
     func jumpForTesting(_ destination: QuickFindDestination) { jump(destination) }
 
     /// 文件 › 新建重复任务（Things 的 File › New Repeating To-Do）：在当前列表（不能新建时在随时）新建一项，
@@ -1134,17 +1147,38 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     var confirmDeleteOverride: ((Int, Int) -> Bool)?
     var confirmCloseOverride: ((Int) -> RemainingChoice??)?
 
-    /// 在所属列表里选中一个任务（快速查找、`errand://show?id=`、外部新建之后）。
-    public func reveal(_ id: TaskID) { handlerReveal(id) }
+    /// 链接、通知、外部新建指向的那一项：项目打开它（Things 的 `show?id=`：「Navigate into project」），
+    /// 任务在它所在的列表里选中。垃圾箱里的项目在垃圾箱里选中。
+    public func reveal(_ id: TaskID) {
+        if let info = try? store.itemInfo(id), info.isProject, info.trashedAt == nil { show(.project(id)) } else { handlerReveal(id) }
+    }
 
     private func handlerReveal(_ id: TaskID) {
-        guard let row = try? store.task(id) else { return }
-        let home: ViewID = switch row.container {
-        case .project(let p): .project(p)
-        case .area(let a): .area(a)
-        case .none: Self.home(of: row, today: store.today)
+        guard let row = try? store.task(id), let info = try? store.itemInfo(id) else { return }
+        // 垃圾箱、日志里的项（N26）不在它的项目、领域里显示；随项目进了垃圾箱的任务自己没有行，选中那个项目。
+        let home: ViewID
+        if info.trashedAt != nil {
+            home = .trash
+        } else if case .project(let p) = row.container, (try? store.itemInfo(p))?.trashedAt != nil {
+            return handlerReveal(p)
+        } else if info.loggedAt != nil {
+            home = .logbook
+        } else {
+            home = switch row.container {
+            case .project(let p): .project(p)
+            case .area(let a): .area(a)
+            // 没有归属的模板只在「重复」列表里。
+            case .none: row.repeatBadge?.isTemplate == true ? .repeating : Self.home(of: row, today: store.today)
+            }
         }
         show(home)
+        // 被标签筛选或「隐藏以后的项」挡着时先显示出来（Things 也展开 Later Items 再定位）。
+        var isHidden: Bool { !list.modelForApp.rows.contains { $0.id == id } }
+        if isHidden { list.setTagFilter(nil) }
+        if isHidden, home.hasLaterItems, (try? store.hideLater()) == true {
+            do { try store.setHideLater(false) } catch { report(error) }
+            list.reloadPage()
+        }
         list.selectIDs([id])
     }
 
@@ -1158,8 +1192,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 所有弹窗都是没有箭头的面板（J3 的 Jump Start，L4 推广到全部，Things 一样）：挂在行、按钮或列表名正下方。
         let placement: AnchoredPanel.Placement = fixed != nil ? .leftAligned
             : anchor.view === list.tableForFocus ? .underRow : .centered
-        // Jump Start、截止日、移动菜单、导航、标签、重复对话框是深色的（Things 浅色外观下也是，M1）；查找跟着系统外观。
-        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation, .tags, .repeatPicker].contains(kind) ? .dark : .standard
+        // Jump Start、截止日、移动菜单、导航、标签、重复、简介对话框是深色的（Things 浅色外观下也是，M1）；查找跟着系统外观。
+        let style: AnchoredPanel.Style = [.jumpStart, .deadline, .move, .navigation, .tags, .repeatPicker, .info].contains(kind) ? .dark : .standard
         panel.show(controller, in: window, placement: placement, style: style) { [weak view = anchor.view] in
             guard let view, let window = view.window else { return nil }
             return window.convertToScreen(view.convert(anchor.rect, to: nil))
@@ -1183,6 +1217,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .repeatPicker: "repeat.set"
         case .tags: "tags.edit"
         case .move: "todo.move"
+        case .info: "todo.get_info"
         case .quickFind, .navigation: nil
         }
         if let command, let (view, rect) = list.anchorRect(for: command) {

@@ -158,6 +158,17 @@
       "batch": false,
       "enabled": true,
       "group": "edit",
+      "id": "todo.get_info",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": true,
+      "resource_key": "command.todo.get_info",
+      "scope": "list"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "edit",
       "id": "todo.convert",
       "milestone": "m2",
       "requirement": "T07",
@@ -174,6 +185,17 @@
       "requirement": "T26",
       "requires_selection": true,
       "resource_key": "command.edit.copy",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "edit.copy_link",
+      "milestone": "m2",
+      "requirement": "T25",
+      "requires_selection": true,
+      "resource_key": "command.edit.copy_link",
       "scope": "list"
     },
     {

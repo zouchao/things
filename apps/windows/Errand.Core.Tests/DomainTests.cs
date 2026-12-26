@@ -27,6 +27,23 @@ public class DomainTests
         Assert.Equal([("day", "2026-12-19")], upcoming.Select(s => (s.Kind, s.Date)));
     }
 
+    /// N26（显示简介）：创建、完成的时间是 UTC 毫秒；没有发生的是 null。
+    [Fact]
+    public void ItemInfoCarriesTheStoredTimes()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var p = core.Execute(new FfiCommand.CreateProject("Rome", "", null), []).CreatedId!;
+        var open = core.ItemInfo(p);
+        Assert.Equal((p, "project", "Rome", "open"), (open.Id, open.Kind, open.Title, open.Status));
+        Assert.InRange(open.CreatedAt, before, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        Assert.Equal((null, null, null), (open.ClosedAt, open.LoggedAt, open.TrashedAt));
+        core.Execute(new FfiCommand.Complete([p]), []);
+        var done = core.ItemInfo(p);
+        Assert.Equal("completed", done.Status);
+        Assert.True(done.ClosedAt >= done.CreatedAt);
+    }
+
     /// K3：「所有项目」按领域分组，以后的项目在 later 组，已关闭的在最后的 logged 组；行带进度。
     [Fact]
     public void AllProjectsGroupsByAreaWithLaterAndLogged()

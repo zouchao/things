@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 use errand_core::WindowState;
 use errand_core::{
     commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
-    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemRow, ListKey, ListTarget,
-    LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit, SearchScope,
-    Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When, WhenInput,
+    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemInfo, ItemRow, ListKey,
+    ListTarget, LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit,
+    SearchScope, Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When,
+    WhenInput,
 };
 use errand_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
@@ -781,6 +782,39 @@ impl From<History> for FfiHistory {
     }
 }
 
+/// 显示简介（N26）：字段同核心的 `ItemInfo`，时间是 UTC 毫秒。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiItemInfo {
+    pub id: String,
+    /// `todo` 或 `project`。
+    pub kind: String,
+    pub title: String,
+    /// `open` / `completed` / `canceled`。
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// 完成或取消的时间（看 `status`）。
+    pub closed_at: Option<i64>,
+    pub logged_at: Option<i64>,
+    pub trashed_at: Option<i64>,
+}
+
+impl From<ItemInfo> for FfiItemInfo {
+    fn from(i: ItemInfo) -> Self {
+        FfiItemInfo {
+            id: i.id,
+            kind: i.kind,
+            title: i.title,
+            status: i.status.as_str().into(),
+            created_at: i.created_at,
+            updated_at: i.updated_at,
+            closed_at: i.closed_at,
+            logged_at: i.logged_at,
+            trashed_at: i.trashed_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSnapshot {
     pub path: String,
@@ -1202,6 +1236,11 @@ impl ErrandCore {
     /// 一行的当前值（含版本号）。
     pub fn item(&self, id: String) -> Result<FfiItemRow, FfiError> {
         Ok(self.core.lock().expect("core lock").item(&id)?.into())
+    }
+
+    /// 显示简介（N26）：一项的几个时间，只读。
+    pub fn item_info(&self, id: String) -> Result<FfiItemInfo, FfiError> {
+        Ok(self.core.lock().expect("core lock").item_info(&id)?.into())
     }
 
     pub fn sidebar(&self) -> Result<FfiSidebar, FfiError> {

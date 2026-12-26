@@ -650,3 +650,46 @@ fn sidebar_reports_todays_due_count() {
     let today = sidebar.counts.iter().find(|c| c.view == "today").unwrap();
     assert_eq!(today.count, 2);
 }
+
+/// N26（显示简介）：字段一一对应地到绑定层，时间是 UTC 毫秒。
+#[test]
+fn item_info_crosses_the_binding_with_every_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("errand.sqlite");
+    let core = ErrandCore::open(path.to_string_lossy().into(), Some("2026-12-18".into())).unwrap();
+    let a = create(&core, "交报告", "anytime");
+    let open = core.item_info(a.clone()).unwrap();
+    assert_eq!(
+        (open.id.as_str(), open.kind.as_str(), open.title.as_str()),
+        (a.as_str(), "todo", "交报告")
+    );
+    assert_eq!(open.status, "open");
+    assert_eq!(
+        (open.closed_at, open.logged_at, open.trashed_at),
+        (None, None, None)
+    );
+    core.complete(vec![a.clone()]).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE items SET created_at = 1, updated_at = 2, closed_at = 3, logged_at = 4, trashed_at = 5",
+            [],
+        )
+        .unwrap();
+    let info = core.item_info(a).unwrap();
+    assert_eq!(info.status, "completed");
+    assert_eq!(
+        (
+            info.created_at,
+            info.updated_at,
+            info.closed_at,
+            info.logged_at,
+            info.trashed_at
+        ),
+        (1, 2, Some(3), Some(4), Some(5))
+    );
+    assert_eq!(
+        code(core.item_info("missing".into()).unwrap_err()),
+        "not_found"
+    );
+}
