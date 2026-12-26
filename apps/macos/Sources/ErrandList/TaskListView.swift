@@ -469,8 +469,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let id = NSUserInterfaceItemIdentifier("TaskRow")
         let cell = (tableView.makeView(withIdentifier: id, owner: self) as? TaskCellView) ?? TaskCellView(identifier: id)
         cell.delegate = self
-        cell.tagChoices = allTags
-        cell.tagPanel = tagPanel
+        cell.tagEditor.choices = allTags
+        cell.tagEditor.panel = tagPanel
         cell.notesView.onCommandReturn = { [weak self, weak cell] in
             guard let self, let cell else { return }
             self.cardDidRequestClose(cell.rowID)
@@ -907,14 +907,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         guard let cell = expandedCell else { return }
         cell.setTagEditing(true)
         cell.layoutSubtreeIfNeeded()
-        let field = cell.tagInput.field
-        if field.currentEditor() == nil || view.window?.firstResponder !== field.currentEditor() {
-            view.window?.makeFirstResponder(field)
-        }
-        if let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
-        }
-        cell.updateTagSuggestions()
+        cell.tagEditor.focus()
     }
 
     func cardDidEndTagEditing(_ id: TaskID, focusList: Bool) {

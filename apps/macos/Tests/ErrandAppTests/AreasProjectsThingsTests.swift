@@ -250,17 +250,13 @@ final class AreasProjectsThingsTests: XCTestCase {
         }
     }
 
-    /// 项目、领域 ··· 菜单里打开的弹窗（移动、标签）都是 L4 的无箭头面板。
-    func testTheProjectAndAreaMenusOpenTheirPopoversInTheAnchoredPanel() throws {
+    /// 项目 ··· 菜单里的「移动…」打开的是 L4 的无箭头面板（「标签…」在标题下面打字：ProjectHeaderEditingTests）。
+    func testTheProjectMenuOpensMoveInTheAnchoredPanel() throws {
         let store = try CoreTaskStore.inMemory(today: d)
-        let a = try store.createArea("工作")
-        let p = try store.createProject("周报", area: a)
+        let p = try store.createProject("周报")
         let main = window(store)
         main.show(.project(p))
         try fire(main.projectMenu(from: main.titleView.more), "移动…")
         XCTAssertNotNil(main.panelForTesting, "Move opens in the AnchoredPanel")
-        main.show(.area(a))
-        try fire(main.areaMenu(from: main.titleView.more), "标签…")
-        XCTAssertNotNil(main.panelForTesting, "Tags opens in the AnchoredPanel")
     }
 }

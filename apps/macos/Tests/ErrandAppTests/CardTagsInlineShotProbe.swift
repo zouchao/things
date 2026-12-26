@@ -51,7 +51,7 @@ final class CardTagsInlineShotProbe: XCTestCase {
             func editor() throws -> NSTextView { try XCTUnwrap(try cell().tagInput.field.currentEditor() as? NSTextView) }
             func shot(_ step: String) throws {
                 settle()
-                try cell().updateTagSuggestions()
+                try cell().tagEditor.updateSuggestions()
                 let view = try XCTUnwrap(window.contentView?.superview ?? window.contentView)
                 view.layoutSubtreeIfNeeded()
                 let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
