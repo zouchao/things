@@ -42,7 +42,7 @@ pub use migrations::{SCHEMA_VERSION, SYNCED_TABLES};
 pub use organize::checklist_lines_from_paste;
 pub use repeat::{
     repeat_dates, Occurrence, RepeatInfo, RepeatKind, RepeatMode, RepeatPreview, RepeatRule,
-    RepeatSpec, RepeatState,
+    RepeatSpec, RepeatState, RescheduleQuestion, RescheduleTo,
 };
 pub use search::{
     highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, TextRange,
@@ -321,6 +321,14 @@ pub enum Command {
         id: String,
         date: String,
     },
+    /// 「更新规则」（N27，Things 3.23 的 Update Rule）：选中的那一期（预测行 `模板@期次` 或模板）挪到新的日子，
+    /// 以后的跟着走，之前的留在原来的日子；提前天数不变，截止日跟着走。选中的其他项照常改日期，一个撤销组。
+    /// `reschedule_question` 为空时没有规则可改，返回 `invalid_argument`。
+    /// 「只改这一次」是日期命令（`when.*`）本身：先落实那一期的副本再改期。
+    RescheduleRule {
+        ids: Vec<String>,
+        to: RescheduleTo,
+    },
     /// 在标签编辑器里输入新名字回车（G2）：新建标签并加到这些项上，一个命令、一个撤销组。
     /// 命令 ID 同 `CreateTag`。任一 ID 不存在时整组不写。
     CreateTagOn {
@@ -459,6 +467,7 @@ impl Command {
             Command::SetReminder { .. } => "reminder.set",
             Command::ClearReminder { .. } => "reminder.clear",
             Command::MaterialiseOccurrence { .. } => "repeat.materialise",
+            Command::RescheduleRule { .. } => "repeat.reschedule",
             Command::CreateTagOn { .. } => "tag.create",
             Command::CreateProjectWith { .. } => "project.create",
             Command::MoveHeading { .. } => "heading.move",
@@ -760,6 +769,16 @@ impl Core {
     /// 完成后模式一次：假设今天完成，下一份的日期。规则不合法返回 `invalid_argument`。
     pub fn repeat_preview(&self, spec: &RepeatSpec) -> Result<Vec<RepeatPreview>, CoreError> {
         repeat::preview(spec, self.today()?)
+    }
+
+    /// 改日期之前：要不要问「只改这一次 / 更新规则」（N27，Things 3.23）。`None` 直接发日期命令。
+    pub fn reschedule_question(
+        &self,
+        ids: &[String],
+        to: &RescheduleTo,
+    ) -> Result<Option<RescheduleQuestion>, CoreError> {
+        let ctx = ops::Ctx::new(self.store.conn(), "repeat.reschedule", self.today()?);
+        repeat::question(&ctx, ids, to)
     }
 
     /// 提醒排期（C4）：出现日在 `[from, to]` 内、尚未落实也未跳过的期次。已生成的副本是普通任务。

@@ -480,9 +480,9 @@ fn weekly() -> RepeatSpec {
     }
 }
 
-/// C1 的模板拒绝改日期（`repeat::check`）；Jump Start 是改日期的另一个入口，同样拒绝、不写。
+/// 改日期作用于模板时挪它的下一期（N27）；Jump Start 是改日期的另一个入口，带时间时那一期的副本带上提醒。
 #[test]
-fn jump_start_on_a_repeating_template_is_rejected_like_when_set() {
+fn jump_start_on_a_repeating_template_moves_its_next_occurrence() {
     let (core, _) = core();
     let plain = anytime(&core, "普通");
     let t = anytime(&core, "周报");
@@ -493,18 +493,20 @@ fn jump_start_on_a_repeating_template_is_rejected_like_when_set() {
             spec: weekly(),
         },
     );
-    let before = (core.item(&t).unwrap(), core.history());
-    for ids in [vec![t.clone()], vec![plain.clone(), t.clone()]] {
-        let err = core
-            .execute(Command::JumpStart {
-                ids,
-                text: "tomorrow 8pm".into(),
-            })
-            .unwrap_err();
-        assert_eq!(err.code().as_str(), "invalid_argument", "{err}");
-    }
-    assert_eq!((core.item(&t).unwrap(), core.history()), before);
-    assert_eq!(core.item(&plain).unwrap().when, When::Anytime);
+    let template = core.item(&t).unwrap();
+    let out = run(
+        &core,
+        Command::JumpStart {
+            ids: vec![plain.clone(), t.clone()],
+            text: "tomorrow 8pm".into(),
+        },
+    );
+    let copy = core.item(&out.created_id().unwrap()).unwrap();
+    let plain = core.item(&plain).unwrap();
+    assert_eq!(copy.when, plain.when);
+    assert_eq!(copy.reminder_time.as_deref(), Some("20:00"));
+    assert_eq!(plain.reminder_time.as_deref(), Some("20:00"));
+    assert_eq!(core.item(&t).unwrap(), template);
 }
 
 /// 快速添加、外部入口和粘贴只建普通任务，不会产生模板；按名称找列表时跳过模板项目。

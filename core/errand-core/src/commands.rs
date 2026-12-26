@@ -218,6 +218,7 @@ static CATALOG: &[CommandSpec] = commands![
     "repeat.skip", Dates, List, false, true, "T14", M2;
     "repeat.complete_occurrence", Dates, List, false, true, "T14", M2;
     "repeat.materialise", Dates, List, false, false, "T17", M2;
+    "repeat.reschedule", Dates, List, false, false, "T14", M2;
     "reminder.set", Dates, List, true, true, "T17", M2;
     "reminder.clear", Dates, List, true, true, "T17", M2;
 

@@ -8,6 +8,10 @@
 use crate::date::{days_in_month, Day};
 use crate::CoreError;
 
+mod reschedule;
+pub(crate) use reschedule::{forecast_key, question, rows_to_date, update_rule};
+pub use reschedule::{RescheduleQuestion, RescheduleTo};
+
 fn invalid(reason: impl Into<String>) -> CoreError {
     CoreError::Invalid {
         reason: reason.into(),
@@ -930,7 +934,8 @@ fn first_key_from(rule: &Rule, anchor: Day, from: Day) -> (Option<Day>, Option<i
     }
 }
 
-/// ops::run 调用：命令开始前拒绝作用于模板的日期、取消、重开命令，以及嵌套重复。
+/// ops::run 调用：命令开始前拒绝作用于模板的截止日、取消、重开命令，以及嵌套重复。
+/// 改计划日期（`when.*`）作用于模板的下一期（`rows_to_date`）。
 pub(crate) fn check(
     conn: &Connection,
     command: &Command,
@@ -947,12 +952,9 @@ pub(crate) fn check(
             .collect::<Result<_, _>>()?)
     };
     match command {
-        Command::SetWhen { .. }
-        | Command::ShiftWhen { .. }
-        | Command::SetDeadline { .. }
+        Command::SetDeadline { .. }
         | Command::ClearDeadline { .. }
         | Command::ShiftDeadline { .. }
-        | Command::JumpStart { .. }
         | Command::Cancel { .. }
         | Command::Reopen { .. } => {
             if let Some(t) = template_ids()?.first() {
@@ -991,7 +993,7 @@ pub(crate) fn check(
     Ok(())
 }
 
-/// 九个重复命令（ops::apply 分派过来）。
+/// 重复命令（ops::apply 分派过来）。
 pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
     ctx.views.push(View::Upcoming);
     match command {
@@ -1044,13 +1046,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
                 return Err(invalid("only a fixed schedule has occurrences to skip"));
             }
             ensure_pending_key(ctx.conn, &row, key)?;
-            let skip_id = uuid::Uuid::now_v7().to_string();
-            ctx.group.touch(ctx.conn, "skipped_occurrences", &skip_id)?;
-            ctx.conn.execute(
-                "INSERT INTO skipped_occurrences (id, rule_id, occurrence_date, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?4)",
-                params![skip_id, rule_id, key.to_string(), ctx.now],
-            )?;
+            reschedule::skip(ctx, &rule_id, key)?;
             Ok(None)
         }
         Command::CompleteOccurrence { id, date } => {
@@ -1070,6 +1066,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             ensure_pending_key(ctx.conn, &row, key)?;
             materialise(ctx, &row, key, row.appear(key)).map(Some)
         }
+        Command::RescheduleRule { ids, to } => update_rule(ctx, ids, to),
         _ => unreachable!("not a repeat command"),
     }
 }

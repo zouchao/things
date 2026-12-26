@@ -72,6 +72,7 @@ fn every_core_command() -> Vec<Command> {
             | Command::SetReminder { .. }
             | Command::ClearReminder { .. }
             | Command::MaterialiseOccurrence { .. }
+            | Command::RescheduleRule { .. }
             | Command::CreateTagOn { .. }
             | Command::CreateProjectWith { .. }
             | Command::MoveHeading { .. }
@@ -255,6 +256,10 @@ fn every_core_command() -> Vec<Command> {
         Command::MaterialiseOccurrence {
             id: String::new(),
             date: String::new(),
+        },
+        Command::RescheduleRule {
+            ids: ids(),
+            to: errand_core::RescheduleTo::Step(DayStep::NextDay),
         },
         Command::CreateTagOn {
             title: String::new(),

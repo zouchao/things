@@ -220,18 +220,8 @@ pub(crate) fn create(
     Ok(Some(id))
 }
 
-/// Jump Start 输入框：整段是日期。带时间时同时设置提醒；不带时间改日期保留原提醒（UX05）。
-pub(crate) fn jump_start(
-    sink: &mut impl Sink,
-    ids: &[String],
-    text: &str,
-) -> Result<Option<String>, CoreError> {
-    let (when, time) = nlp_date::parse_when(text, &sink.today().to_string())?;
-    schedule(sink, ids, when, time.as_deref())?;
-    Ok(None)
-}
-
-fn schedule(
+/// 排期，带时间时同时设置提醒；不带时间改日期保留原提醒（UX05）。
+pub(crate) fn schedule(
     sink: &mut impl Sink,
     ids: &[String],
     when: ParsedWhen,

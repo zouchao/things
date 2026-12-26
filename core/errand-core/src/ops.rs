@@ -118,7 +118,14 @@ fn pending_log(conn: &Connection) -> Result<Vec<String>, CoreError> {
 }
 
 /// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
+/// 预测行（`模板@期次`）不是库里的项，不算；命令新建的副本在 `touched` 里。
 fn targets(command: &Command) -> Vec<String> {
+    let mut ids = command_ids(command);
+    ids.retain(|id| crate::repeat::forecast_key(id).is_none());
+    ids
+}
+
+fn command_ids(command: &Command) -> Vec<String> {
     match command {
         Command::Edit { id, .. } => vec![id.clone()],
         Command::Complete { ids }
@@ -145,7 +152,8 @@ fn targets(command: &Command) -> Vec<String> {
         | Command::MaterialiseOccurrence { id, .. } => vec![id.clone()],
         Command::PauseRepeat { ids }
         | Command::ResumeRepeat { ids, .. }
-        | Command::StopRepeat { ids } => ids.clone(),
+        | Command::StopRepeat { ids }
+        | Command::RescheduleRule { ids, .. } => ids.clone(),
         Command::Close { ids, .. }
         | Command::SetTags { ids, .. }
         | Command::ToggleTag { ids, .. }
@@ -268,7 +276,7 @@ pub(crate) fn run(
     })
 }
 
-fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
+pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
     match command {
         Command::CreateTodo { title } => create(
             ctx,
@@ -388,7 +396,12 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
                 WhenInput::Someday => ("someday", None, 0),
                 WhenInput::On(d) => ("dated", Some(parse_day(d)?.to_string()), 0),
             };
-            for id in ids {
+            let same_day = match when {
+                WhenInput::On(d) => Some(parse_day(d)?),
+                _ => None,
+            };
+            let (ids, made) = crate::repeat::rows_to_date(ctx, ids, same_day)?;
+            for id in &ids {
                 ctx.item(id)?;
                 let mut cols = vec![
                     ("start_bucket", text(bucket)),
@@ -401,10 +414,11 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
                 }
                 ctx.set(id, &cols)?;
             }
-            Ok(None)
+            Ok(made)
         }
         Command::ShiftWhen { ids, step } => {
-            for id in ids {
+            let (ids, made) = crate::repeat::rows_to_date(ctx, ids, None)?;
+            for id in &ids {
                 let item = ctx.item(id)?;
                 let base = item.start_day().unwrap_or(ctx.today);
                 let date = base.add_days(step.days()).to_string();
@@ -413,7 +427,7 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
                     &[("start_bucket", text("dated")), ("start_date", text(&date))],
                 )?;
             }
-            Ok(None)
+            Ok(made)
         }
         Command::SetDeadline { ids, deadline } => {
             let d = parse_day(deadline)?.to_string();
@@ -569,7 +583,8 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
         | Command::CreateNextOccurrence { .. }
         | Command::SkipOccurrence { .. }
         | Command::CompleteOccurrence { .. }
-        | Command::MaterialiseOccurrence { .. } => crate::repeat::apply(ctx, command),
+        | Command::MaterialiseOccurrence { .. }
+        | Command::RescheduleRule { .. } => crate::repeat::apply(ctx, command),
         Command::SetReminder { ids, time } => {
             if !crate::reminder::is_clock_time(time) {
                 return Err(invalid(format!("`{time}` is not HH:MM")));
@@ -601,7 +616,17 @@ fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreErr
             Ok(None)
         }
         Command::QuickEntry(input) => quick_entry::create(ctx, input),
-        Command::JumpStart { ids, text } => quick_entry::jump_start(ctx, ids, text),
+        Command::JumpStart { ids, text } => {
+            // 带时间时还要设提醒，所以本来就在那天的期次也落实。
+            let (when, time) = crate::nlp_date::parse_when(text, &ctx.today())?;
+            let same_day = match (&when, &time) {
+                (crate::nlp_date::ParsedWhen::On(d), None) => Some(parse_day(d)?),
+                _ => None,
+            };
+            let (ids, made) = crate::repeat::rows_to_date(ctx, ids, same_day)?;
+            quick_entry::schedule(ctx, &ids, when, time.as_deref())?;
+            Ok(made)
+        }
         Command::CreateTodos {
             text,
             target,
