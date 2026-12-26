@@ -233,11 +233,6 @@ public final class CoreTaskStore: TaskStore {
         try execute(.move(ids: ids, to: "heading:\(heading)"))
     }
 
-    /// 开始日期 ±1 天 / ±1 周（⌃] ⌃[ ⌃⇧] ⌃⇧[）；没有开始日期的从今天算。
-    public func shiftWhen(_ ids: [TaskID], days: Int) throws {
-        try redate(ids, .step(days: days))
-    }
-
     /// 截止日期 ±1 天 / ±1 周（⌃. ⌃, ⌃⇧. ⌃⇧,）。
     public func shiftDeadline(_ ids: [TaskID], days: Int) throws {
         try execute(.shiftDeadline(ids: ids, step: Self.step(days)))

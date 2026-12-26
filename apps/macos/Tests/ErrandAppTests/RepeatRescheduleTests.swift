@@ -242,6 +242,27 @@ final class RepeatRescheduleTests: XCTestCase {
         XCTAssertNil(main.lastReportedErrorForTesting)
     }
 
+    /// 卡片里的日期：原地的输入框走同一个询问；点掉计划日期是「随时」，不问，也落实成副本。
+    func testTheDateFieldsInTheCard() throws {
+        select(key(mon))
+        main.list.expandCard(key(mon))
+        XCTAssertTrue(main.list.editDateInOpenCard(.when))
+        let picker = try XCTUnwrap(main.list.makeInlineDatePicker?([key(mon)], .when) {} as? DatePickerController)
+        picker.typeForTesting("2026-12-22")
+        picker.pickHighlightedForTesting()
+        assertAsked(tue, "card field")
+        XCTAssertEqual(try copies(), [tue])
+        try store.undo()
+
+        asked = []
+        select(key(mon))
+        main.list.expandCard(key(mon))
+        main.list.card(key(mon), didRemoveChip: .when)
+        XCTAssertEqual(asked, [])
+        XCTAssertEqual(try store.repeatCopies(of: t).map(\.when), [.anytime])
+        XCTAssertNil(main.lastReportedErrorForTesting)
+    }
+
     /// 移到今天（⌥⌘V 走的同一条路）：取消了就不播报「已移动」。
     func testCancelIsNotAnnouncedAsAMove() throws {
         answer = nil
@@ -372,5 +393,28 @@ final class RepeatRescheduleTests: XCTestCase {
         XCTAssertEqual(OrganizeAlerts.rescheduleAnswer(.alertSecondButtonReturn), .updateRule)
         XCTAssertNil(OrganizeAlerts.rescheduleAnswer(.alertThirdButtonReturn))
         XCTAssertNil(OrganizeAlerts.rescheduleAnswer(.cancel))
+    }
+
+    /// 真的把键送进询问框：回车是「仅此一次」，Esc 是「取消」（中文标题的取消按钮 AppKit 不会自动配 Esc）。不显示窗口。
+    func testReturnAndEscapeReachTheirButtons() throws {
+        final class Recorder: NSObject {
+            var pressed: [String] = []
+            @objc func press(_ sender: NSButton) { pressed.append(sender.title) }
+        }
+        let q = RescheduleQuestion(templateID: t, title: "周会", from: mon, to: tue, occurrenceAfter: tue)
+        let alert = OrganizeAlerts.reschedule(q, localizer: L10n.current)
+        alert.layout()
+        let recorder = Recorder()
+        for button in alert.buttons {
+            button.target = recorder
+            button.action = #selector(Recorder.press(_:))
+        }
+        for (characters, code) in [("\r", UInt16(36)), ("\u{1b}", 53)] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                       windowNumber: alert.window.windowNumber, context: nil, characters: characters,
+                                                       charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            XCTAssertTrue(alert.window.performKeyEquivalent(with: event))
+        }
+        XCTAssertEqual(recorder.pressed, ["仅此一次", "取消"])
     }
 }

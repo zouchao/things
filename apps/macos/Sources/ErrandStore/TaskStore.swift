@@ -186,6 +186,4 @@ public struct DateCandidate: Equatable, Sendable {
 public protocol DateEntering: AnyObject {
     /// `deadline`：截止日模式（没有今晚、某天、随时，丢掉时间）。只读。
     func dateCandidates(_ text: String, deadline: Bool) -> [DateCandidate]
-    /// 整段文字是日期；带时间时同时设置提醒。一个撤销组。
-    func jumpStart(_ ids: [TaskID], text: String) throws
 }
