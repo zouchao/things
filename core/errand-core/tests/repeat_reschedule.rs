@@ -775,3 +775,21 @@ fn a_repeating_project_occurrence_moves_with_its_to_dos() {
         ["整理数据"]
     );
 }
+
+/// 计划里的预测行没有自己的数据行：从今天、某天撤回时，通知里也要有计划视图，否则它不回来。
+#[test]
+fn undo_and_redo_tell_upcoming_even_when_the_copy_was_elsewhere() {
+    let (core, _, t) = repeating("FREQ=WEEKLY;BYDAY=MO");
+    for when in [WhenInput::Today, WhenInput::Someday] {
+        let ids = vec![at(&t, "2026-12-21")];
+        for command in [
+            Command::SetWhen { ids, when },
+            Command::Undo,
+            Command::Redo,
+            Command::Undo,
+        ] {
+            let out = run(&core, command.clone());
+            assert!(out.change().views.contains(&View::Upcoming), "{command:?}");
+        }
+    }
+}
