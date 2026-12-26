@@ -8,7 +8,7 @@
 - 每次操作是一步撤销；撤销、重做后规则和副本与原来一样。
 - **没做**：重复项目「提前开始」的提示（第 7 节）。
 - **没验证**：正在运行的应用里真实弹出的模态询问框（第 6 节）。
-- **合并到现在的 main（`9fccc27`）有一处冲突**，两边都保留即可（第 8 节）。
+- **已合并 main `9fccc27`**。合并后 `GetInfoTests` 失败是锁屏造成的，不是 N27 的问题（第 10 节）。
 
 ## 2. Things 怎么做
 
@@ -141,3 +141,37 @@
 | `3cbb7a9` | 核心：补两个测试 |
 | `7701940` | 文档 |
 | 最后一个 | 这份报告 |
+
+## 10. 后续：合并 main 以后 `GetInfoTests.testEscapeAndOKClose` 失败
+
+**结论**：失败的原因是屏幕锁着，不是合并。没有改应用代码，只改了测试。
+
+**证据**：
+- 锁屏时，没有改动的 main `9fccc27` 单独跑这个测试，两次都以同样的 4 条断言失败；整轮也只有它失败。合并后的代码结果一样。
+- 系统日志里屏幕在 22:43:03 锁上，系统登记的锁屏时间是 22:48:03。main 上通过是锁屏以前的事，合并 N27 的提交是 22:46:21。
+- 第 8 节的试合并里也有这个测试，用的是原来的写法，当时没有锁屏标志（没有显示测试被跳过），它是通过的。
+- 锁屏时前台是 `loginwindow`，探针里面板和主窗口的 `isKeyWindow` 都是 false，发给面板的 Esc 和回车没有任何反应。
+- 让面板谎报自己是 key 以后，回车就能关掉它；Esc 还是不行。所以「不是 key」对回车是直接验证过的，对 Esc 是从锁屏前后的对比推出来的。
+
+**改法**：原来的测试把真实按键发给面板，锁屏时测不了，拆成两个：
+
+| 测试 | 测什么 | 锁屏时 |
+|---|---|---|
+| `testEscapeAndOKClose` | 面板收到 Esc 的处理、「好」是默认按钮（回车）、点「好」 | 照常跑 |
+| `testTheKeysReachTheDialog` | 真的发 Esc 和回车 | 跳过，和其他显示测试同一个条件 |
+
+还原检查：去掉 Esc 的处理、去掉「好」的回车、让「好」不做事，三处都让 `testEscapeAndOKClose` 变红。
+
+**合并后的检查**：
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --no-fail-fast` | 590 通过，0 失败，4 个忽略 |
+| clippy、`fmt --check` | 通过 |
+| `scripts/swift-test.sh` 两遍 | 两遍都是 0 失败 |
+| `scripts/csharp-binding-smoke.sh` | 49 / 49 |
+| `scripts/app-smoke.sh` | ok |
+
+**因为锁屏跳过的显示测试有 12 个，解锁以后要再跑一遍**：`CardLayoutTests` 5 个、`ChecklistInteractionTests` 3 个，`NewTaskUserPathTests`、`PopoverAnchorTests`、`QuickEntryLayoutTests`、`GetInfoTests.testTheKeysReachTheDialog` 各 1 个。最后这个是新拆出来的，还没有在解锁的屏幕上跑过。其余跳过的都是截图探针。
+
+提交：`1dcb38a` 合并 main，`79c70f3` 改测试，最后一个是这一节。
