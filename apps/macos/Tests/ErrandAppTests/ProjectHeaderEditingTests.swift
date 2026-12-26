@@ -235,6 +235,18 @@ final class ProjectHeaderEditingTests: XCTestCase {
         XCTAssertTrue(f.fields.tagRow.isHidden)
     }
 
+    /// 侧边栏自己换列表（项目在别处被删掉）不经过 `show`，焦点留在原处：不能接着给另一个列表打标签。
+    func testTheSidebarSwitchingListsEndsTheEditingToo() throws {
+        let f = try fixture()
+        let other = try f.store.createProject("搬家")
+        f.fields.beginTagEditing()
+        type("旅", in: try editor(f))
+        f.main.sidebar.onSelect?(.project(other))
+        XCTAssertFalse(f.fields.tagField.isEditing)
+        XCTAssertFalse(f.fields.tagPanel.isVisible)
+        XCTAssertTrue(f.fields.tagRow.isHidden, "the other project has no tags")
+    }
+
     func testAnAreaTypesItsTagsInPlaceToo() throws {
         let f = try fixture()
         let a = try f.store.createArea("家")
@@ -328,6 +340,18 @@ final class ProjectHeaderEditingTests: XCTestCase {
         spin { row.reminder == nil }
         XCTAssertNil(row.reminder)
         XCTAssertFalse(row.attributedTitle.containsAttachments)
+    }
+
+    /// 已完成的项目不会再提醒（和卡片一样）。
+    func testACompletedProjectShowsNoReminder() throws {
+        let f = try fixture()
+        try f.store.setWhen([f.project], .on(d, evening: false))
+        try f.store.setReminder([f.project], time: "09:00")
+        f.main.refreshHeader()
+        XCTAssertEqual(f.fields.whenRow.reminder, "09:00")
+        try f.store.setStatus([f.project], .completed)
+        f.main.refreshHeader()
+        XCTAssertNil(f.fields.whenRow.reminder)
     }
 
     // MARK: 颜色
