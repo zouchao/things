@@ -65,6 +65,9 @@ fn every_core_command() -> Vec<Command> {
             | Command::RestoreHeading { .. }
             | Command::ConvertHeading { .. }
             | Command::ConvertTodo { .. }
+            | Command::CreateNote(_)
+            | Command::ConvertToNote { .. }
+            | Command::ConvertToTodo { .. }
             | Command::Close { .. }
             | Command::EmptyTrash
             | Command::Undo
@@ -235,6 +238,9 @@ fn every_core_command() -> Vec<Command> {
         Command::RestoreHeading { id: String::new() },
         Command::ConvertHeading { id: String::new() },
         Command::ConvertTodo { id: String::new() },
+        Command::CreateNote(NewTodo::default()),
+        Command::ConvertToNote { ids: ids() },
+        Command::ConvertToTodo { ids: ids() },
         Command::Close {
             ids: ids(),
             status: ItemStatus::Completed,
@@ -351,6 +357,8 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::SetReminder { .. }
                 | Command::ClearReminder { .. }
                 | Command::Duplicate { .. }
+                | Command::ConvertToNote { .. }
+                | Command::ConvertToTodo { .. }
         );
         let spec = commands::find(command.id()).unwrap();
         assert_eq!(spec.batch, batch, "{}", spec.id);

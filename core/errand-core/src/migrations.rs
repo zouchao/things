@@ -23,9 +23,10 @@ struct Migration {
 }
 
 /// 正式版之前 baseline 可以原地修改：结构变了的旧库在打开时被移到旁边（N10，用户的规则：
-/// 正式版前不为旧数据妥协）。正式版之后只能追加，已发布的迁移不得修改，旧库按版本号逐个补跑。
+/// 正式版前不为旧数据妥协）。兼容只看名字，所以改了结构就要换名字：N31 加了 `note`，叫 `baseline_notes`。
+///正式版之后只能追加，已发布的迁移不得修改，旧库按版本号逐个补跑。
 const MIGRATIONS: &[Migration] = &[Migration {
-    name: "baseline",
+    name: "baseline_notes",
     sql: BASELINE,
 }];
 
@@ -85,7 +86,7 @@ CREATE TABLE areas (
 
 CREATE TABLE items (
   id TEXT PRIMARY KEY NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('todo','project')),
+  kind TEXT NOT NULL CHECK (kind IN ('todo','project','note')),
   title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','canceled')),
   project_id TEXT REFERENCES items(id),
@@ -109,10 +110,13 @@ CREATE TABLE items (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   version INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1), deleted_at INTEGER,
   CHECK (NOT (project_id IS NOT NULL AND area_id IS NOT NULL)),
-  CHECK (kind = 'todo' OR (project_id IS NULL AND heading_id IS NULL)),
+  CHECK (kind != 'project' OR (project_id IS NULL AND heading_id IS NULL)),
+  -- 注（N31）：没有完成状态、截止日、提醒和重复。
+  CHECK (kind != 'note' OR (status = 'open' AND deadline IS NULL AND reminder_time IS NULL
+                            AND is_template = 0 AND repeat_rule_id IS NULL)),
   CHECK (heading_id IS NULL OR project_id IS NOT NULL),
   FOREIGN KEY (heading_id, project_id) REFERENCES headings(id, project_id),
-  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND area_id IS NULL AND kind = 'todo')),
+  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND area_id IS NULL AND kind != 'project')),
   CHECK (evening = 0 OR start_date IS NOT NULL),
   CHECK ((repeat_rule_id IS NULL) = (occurrence_date IS NULL)),
   CHECK (is_template = 0 OR repeat_rule_id IS NULL),
@@ -212,7 +216,7 @@ CREATE TABLE window_state (
 -- 搜索投影：每个实体一行，title/body 存规范化文本；原文留在领域表。
 CREATE TABLE search_docs (
   doc_id INTEGER PRIMARY KEY, entity_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('todo','project','area','heading','tag')),
+  kind TEXT NOT NULL CHECK (kind IN ('todo','project','note','area','heading','tag')),
   title TEXT NOT NULL, body TEXT NOT NULL, UNIQUE (kind, entity_id)
 ) STRICT;
 
@@ -249,7 +253,7 @@ CREATE TRIGGER headings_project_is_project_update BEFORE UPDATE OF project_id ON
 WHEN NOT EXISTS (SELECT 1 FROM items WHERE id = NEW.project_id AND kind = 'project')
 BEGIN SELECT RAISE(ABORT, 'headings.project_id must reference a project'); END;
 
--- 有子项（任务或分组标题）的项目不能改成任务。
+-- 有子项（任务、注或分组标题）的项目不能改成别的。
 CREATE TRIGGER items_project_keeps_kind BEFORE UPDATE OF kind ON items
 WHEN OLD.kind = 'project' AND NEW.kind != 'project'
   AND (EXISTS (SELECT 1 FROM items WHERE project_id = OLD.id)

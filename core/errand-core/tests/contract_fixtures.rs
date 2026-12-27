@@ -539,6 +539,14 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         },
         "project.duplicate" => Command::DuplicateProject { id: text("id") },
         "todo.convert" => Command::ConvertTodo { id: text("id") },
+        "note.create" => Command::CreateNote(NewTodo {
+            title: text("title"),
+            notes: text("notes"),
+            target: create_target(&text("target"))?,
+            after: opt_str(action, "after", aliases),
+        }),
+        "todo.convert_to_note" => Command::ConvertToNote { ids: ids() },
+        "note.convert_to_todo" => Command::ConvertToTodo { ids: ids() },
         "todo.duplicate" => Command::Duplicate { ids: ids() },
         "heading.move" => Command::MoveHeading {
             id: text("id"),

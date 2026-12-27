@@ -148,7 +148,7 @@ impl Lib {
                     7 => CreateTarget::Project(pick(&self.projects, *n)?.clone()),
                     _ => CreateTarget::Heading(pick(&self.headings, *n)?.clone()),
                 };
-                Command::Create(NewTodo {
+                let new = NewTodo {
                     title: format!("任务 {n} report"),
                     notes: if n % 3 == 0 {
                         "备注 report".into()
@@ -157,7 +157,13 @@ impl Lib {
                     },
                     target,
                     after: None,
-                })
+                };
+                // 四个里有一个是注（N31）：计数、进度和成员的规则两条路径要一致。
+                if n % 4 == 1 {
+                    Command::CreateNote(new)
+                } else {
+                    Command::Create(new)
+                }
             }
             Op::Project(n) => Command::CreateProject {
                 title: format!("项目 {n} report"),

@@ -50,6 +50,8 @@ enum Op {
     Nudge(u8),
     Delete(u8),
     Restore(u8),
+    ToNote(u8),
+    ToTodo(u8),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -71,6 +73,8 @@ fn op() -> impl Strategy<Value = Op> {
         i.prop_map(Op::Nudge),
         i.prop_map(Op::Delete),
         i.prop_map(Op::Restore),
+        i.prop_map(Op::ToNote),
+        i.prop_map(Op::ToTodo),
     ]
 }
 
@@ -139,6 +143,8 @@ fn command(op: &Op, todos: &[String], area: &str) -> Option<Command> {
             direction: Nudge::Up,
         },
         Op::Delete(n) => Command::Delete { ids: one(n)? },
+        Op::ToNote(n) => Command::ConvertToNote { ids: one(n)? },
+        Op::ToTodo(n) => Command::ConvertToTodo { ids: one(n)? },
         Op::Restore(n) => Command::Restore {
             ids: one(n)?,
             to: Some(ListTarget::NoList),

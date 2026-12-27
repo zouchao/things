@@ -1,0 +1,63 @@
+{
+  "name": "notes",
+  "description": "N31：列表里的注（Things 右键菜单的 Convert to Note）。`note.create` 和新建任务一样带目标和 `after`；注有标题、正文、When、标签和所属列表，没有完成状态、截止日、提醒、重复和清单，也不算进侧边栏的数量和项目进度。`todo.convert_to_note` 让同一个 ID 原地变成注：清掉截止日和提醒，清单接在正文后面（`- [ ]` / `- [x]`）。`note.convert_to_todo` 变回未完成的任务，正文不拆。都是一个撤销组；项目、重复、已关闭、回收的不能转，整组拒绝、不写入。完成、截止日、提醒这些命令：选中的全是注时拒绝。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "p" },
+    { "do": { "command": "todo.create", "title": "交接", "deadline": "2026-12-31", "list": "$p" }, "save_created_as": "t" },
+    { "do": { "command": "todo.create", "title": "打包", "target": "project:$p" }, "save_created_as": "u" },
+    {
+      "do": { "command": "note.create", "title": "门禁", "notes": "1234#", "target": "project:$p", "after": "$t" },
+      "save_created_as": "n",
+      "expect_change": { "views": ["anytime"], "lists": ["project:$p"] }
+    },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        {
+          "kind": "plain",
+          "rows": [
+            { "id": "$t", "kind": "todo" },
+            { "id": "$n", "kind": "note", "title": "门禁", "status": "open", "project_id": "$p" },
+            { "id": "$u", "kind": "todo" }
+          ]
+        }
+      ]
+    },
+    { "sidebar": { "anytime": 2 } },
+    {
+      "do": { "command": "todo.complete", "ids": ["$n"] },
+      "expect_error": { "code": "invalid_argument", "retryable": false },
+      "expect_no_change": true
+    },
+    { "do": { "command": "checklist.add", "item": "$t", "titles": ["水表", "电表"] }, "save_created_as": "c1" },
+    { "do": { "command": "checklist.toggle", "id": "$c1" } },
+    {
+      "do": { "command": "todo.convert_to_note", "ids": ["$t"] },
+      "expect_change": { "ids": ["$t"], "views": ["upcoming", "anytime"], "lists": ["project:$p"] }
+    },
+    {
+      "item": "$t",
+      "expect_item": {
+        "kind": "note", "title": "交接", "notes": "- [x] 水表\n- [ ] 电表", "deadline": null,
+        "start_bucket": "anytime", "project_id": "$p", "checklist_total": 0
+      }
+    },
+    { "sidebar": { "anytime": 1 } },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.convert_to_note", "redo_label": null } },
+    { "do": { "command": "edit.undo" } },
+    {
+      "item": "$t",
+      "expect_item": { "kind": "todo", "notes": "", "deadline": "2026-12-31", "checklist_done": 1, "checklist_total": 2 }
+    },
+    { "do": { "command": "note.convert_to_todo", "ids": ["$n"] }, "expect_change": { "ids": ["$n"], "views": ["anytime"], "lists": ["project:$p"] } },
+    { "item": "$n", "expect_item": { "kind": "todo", "status": "open", "notes": "1234#" } },
+    { "sidebar": { "anytime": 3 } },
+    {
+      "do": { "command": "todo.convert_to_note", "ids": ["$n", "$p"] },
+      "expect_error": { "code": "invalid_argument", "retryable": false },
+      "expect_no_change": true
+    },
+    { "item": "$n", "expect_item": { "kind": "todo" } }
+  ]
+}

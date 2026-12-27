@@ -160,6 +160,8 @@ fn command_ids(command: &Command) -> Vec<String> {
         | Command::CreateTagOn { ids, .. }
         | Command::CreateProjectWith { ids, .. }
         | Command::CreateHeadingAt { ids, .. }
+        | Command::ConvertToNote { ids }
+        | Command::ConvertToTodo { ids }
         | Command::Duplicate { ids } => ids.clone(),
         Command::DuplicateProject { id }
         | Command::ReorderProject { id, .. }
@@ -207,6 +209,9 @@ pub(crate) fn run(
         Command::LogCompleted => pending_log(conn)?,
         Command::EmptyTrash => crate::organize::trash_contents(conn)?,
         Command::DeleteArea { id } => crate::containers::area_members(conn, id)?,
+        Command::ArchiveHeading { id, .. } | Command::RestoreHeading { id } => {
+            crate::organize::heading_notes(conn, id)?
+        }
         _ => ids.clone(),
     };
     let before = views::membership_map(conn, &watched, today)?;
@@ -280,12 +285,14 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
     match command {
         Command::CreateTodo { title } => create(
             ctx,
+            "todo",
             &NewTodo {
                 title: title.clone(),
                 ..NewTodo::default()
             },
         ),
-        Command::Create(new) => create(ctx, new),
+        Command::Create(new) => create(ctx, "todo", new),
+        Command::CreateNote(new) => create(ctx, "note", new),
         Command::CreateProject { title, notes, area } => {
             if let Some(a) = area {
                 views::ensure_list_exists(ctx.conn, &ListKey::Area(a.clone()))?;
@@ -431,7 +438,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         }
         Command::SetDeadline { ids, deadline } => {
             let d = parse_day(deadline)?.to_string();
-            set_deadline(ctx, ids, Some(d))?;
+            let ids = without_notes(ctx, ids, "deadline")?;
+            set_deadline(ctx, &ids, Some(d))?;
             Ok(None)
         }
         Command::ClearDeadline { ids } => {
@@ -439,7 +447,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::ShiftDeadline { ids, step } => {
-            for id in ids {
+            for id in &without_notes(ctx, ids, "deadline")? {
                 let item = ctx.item(id)?;
                 let base = item.deadline_day().unwrap_or(ctx.today);
                 set_deadline(
@@ -589,7 +597,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             if !crate::reminder::is_clock_time(time) {
                 return Err(invalid(format!("`{time}` is not HH:MM")));
             }
-            for id in ids {
+            for id in &without_notes(ctx, ids, "reminder")? {
                 let item = ctx.item(id)?;
                 if item.template() {
                     return Err(invalid(format!(
@@ -652,6 +660,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         | Command::RestoreHeading { .. }
         | Command::ConvertHeading { .. }
         | Command::ConvertTodo { .. }
+        | Command::ConvertToNote { .. }
+        | Command::ConvertToTodo { .. }
         | Command::Close { .. }
         | Command::EmptyTrash => crate::organize::apply(ctx, command),
         Command::RenameArea { id, title } => {
@@ -702,6 +712,10 @@ impl quick_entry::Sink for Ctx<'_> {
     }
 
     fn set_reminder(&mut self, id: &str, time: Option<&str>) -> Result<(), CoreError> {
+        // Jump Start 带时间：注只排日期，没有提醒（N31）。
+        if self.item(id)?.note() {
+            return Ok(());
+        }
         self.set(id, &[("reminder_time", opt(time.map(str::to_owned)))])
     }
 }
@@ -711,7 +725,8 @@ pub(crate) fn invalid(reason: String) -> CoreError {
 }
 
 /// UX01：标题只有空白时存成空标题；标题和备注都空的新建不入库、不占撤销。
-fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError> {
+/// `kind`：`todo` 或 `note`（N31），除此之外两者的新建完全一样。
+fn create(ctx: &mut Ctx<'_>, kind: &str, new: &NewTodo) -> Result<Option<String>, CoreError> {
     let title = if new.title.trim().is_empty() {
         ""
     } else {
@@ -780,7 +795,7 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
     ctx.conn.execute(
         "INSERT INTO items (id, kind, title, notes, area_id, project_id, heading_id, start_bucket,
                             start_date, evening, sort_order, created_at, updated_at)
-         VALUES (?1, 'todo', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+         VALUES (?1, ?12, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
         rusqlite::params![
             id,
             title,
@@ -792,7 +807,8 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
             date,
             evening,
             ctx.next_sort()?,
-            ctx.now
+            ctx.now,
+            kind
         ],
     )?;
     if let Some(after) = &new.after {
@@ -829,6 +845,20 @@ fn create(ctx: &mut Ctx<'_>, new: &NewTodo) -> Result<Option<String>, CoreError>
         }
     }
     Ok(Some(id))
+}
+
+/// 注没有完成状态、截止日、提醒（N31）：混选时跳过注、只作用在任务和项目上；选中的全是注时拒绝。
+fn without_notes(ctx: &Ctx<'_>, ids: &[String], what: &str) -> Result<Vec<String>, CoreError> {
+    let mut rest = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !ctx.item(id)?.note() {
+            rest.push(id.clone());
+        }
+    }
+    match ids.first() {
+        Some(id) if rest.is_empty() => Err(invalid(format!("`{id}` is a note; it has no {what}"))),
+        _ => Ok(rest),
+    }
 }
 
 fn set_deadline(
@@ -869,7 +899,7 @@ pub(crate) fn close(
     status: ItemStatus,
 ) -> Result<Option<String>, CoreError> {
     reject_areas(ctx.conn, ids)?;
-    for id in ids {
+    for id in &without_notes(ctx, ids, "completion state")? {
         let item = ctx.item(id)?;
         // 勾选模板等于完成最近一期，模板本身不关闭（design.md §4.3）。
         if item.template() {
