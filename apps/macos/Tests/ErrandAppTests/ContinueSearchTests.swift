@@ -106,8 +106,8 @@ final class ContinueSearchTests: XCTestCase {
         let table = panel.tableForTesting
         XCTAssertEqual(table.numberOfRows, 1, "only Continue Search: no title matches the checklist text")
         XCTAssertEqual(table.selectedRow, 0, "it is selected")
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTextField)
-        XCTAssertEqual(cell.stringValue, "继续搜索")
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? QuickFindRowView)
+        XCTAssertEqual(cell.title.stringValue, "继续搜索")
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         let page = try XCTUnwrap(main.popoverControllerForTesting as? SearchResultsController)
         XCTAssertEqual(page.model.rows.map(\.result.id), [todo])

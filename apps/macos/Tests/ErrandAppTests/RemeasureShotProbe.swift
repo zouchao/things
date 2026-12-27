@@ -71,15 +71,22 @@ final class RemeasureShotProbe: XCTestCase {
         for window in windows {
             let view = try XCTUnwrap(window.styleMask.contains(.titled) ? window.contentView?.superview : window.contentView)
             view.layoutSubtreeIfNeeded()
+            // 毛玻璃的底离屏画不出来：藏起来，换成差不多的实色。
+            for material in window === windows[0] ? [] : view.subviews.filter({ $0 is NSVisualEffectView && !$0.isHidden }) {
+                material.isHidden = true
+                view.effectiveAppearance.performAsCurrentDrawingAppearance { view.layer?.backgroundColor = Theme.sidebar.cgColor }
+            }
             let rep = try bitmap(view.bounds.size)
             view.cacheDisplay(in: view.bounds, to: rep)
             let frame = window.frame.offsetBy(dx: -area.minX, dy: -area.minY)
+            NSGraphicsContext.saveGraphicsState()
+            // 离屏画不剪圆角：自己剪。
             if window !== windows[0] {
-                // 浅色面板是半透明材质，画不出它的底：先铺一层。
-                Theme.sidebar.setFill()
-                NSBezierPath(roundedRect: frame, xRadius: AnchoredPanel.cornerRadius, yRadius: AnchoredPanel.cornerRadius).fill()
+                let radius = view.layer?.cornerRadius ?? 0
+                NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).setClip()
             }
             rep.draw(in: frame)
+            NSGraphicsContext.restoreGraphicsState()
         }
         NSGraphicsContext.restoreGraphicsState()
         try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))

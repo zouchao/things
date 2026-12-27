@@ -289,6 +289,9 @@ public struct MarkdownStyle {
     public let font: NSFont
     public let color: NSColor
 
+    /// 备注：正文字号，淡一档的颜色。卡片和快速添加的备注都是（N19）。
+    public static var notes: MarkdownStyle { MarkdownStyle(font: Theme.Font.body, color: Theme.fg2) }
+
     public init(font: NSFont, color: NSColor) {
         self.font = font
         self.color = color

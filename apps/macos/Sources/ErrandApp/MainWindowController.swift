@@ -99,10 +99,19 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             localizer: localizer,
             search: { [store] query in
                 // 核心句柄内部有锁，可以在后台调用，不阻塞主线程（B4 §6 第 1 条）。
-                try await Task.detached { try store.search(query) }.value.compactMap { hit in
-                    TaskHit.Kind(rawValue: hit.kind).map {
-                        TaskHit(id: hit.id, kind: $0, title: hit.title, isOpen: !hit.isDone, inTitle: hit.inTitle,
-                                projectID: hit.projectID)
+                let hits = try await Task.detached { try store.search(query) }.value
+                // 最多 8 条任务和几个分组标题：所在的项目或领域名逐条读。
+                return await MainActor.run {
+                    hits.compactMap { hit in
+                        TaskHit.Kind(rawValue: hit.kind).map { kind in
+                            let container: String? = switch kind {
+                            case .todo, .note: (try? store.task(hit.id))?.containerTitle
+                            case .heading: hit.projectID.flatMap { try? store.task($0).title }
+                            case .area, .project, .tag: nil
+                            }
+                            return TaskHit(id: hit.id, kind: kind, title: hit.title, isOpen: !hit.isDone, inTitle: hit.inTitle,
+                                           projectID: hit.projectID, container: container)
+                        }
                     }
                 }
             },

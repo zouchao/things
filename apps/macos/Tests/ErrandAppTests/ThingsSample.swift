@@ -66,6 +66,10 @@ struct ThingsSample {
             try store.setWhen([id], .on(today.adding(days: days), evening: false))
         }
         try store.editTags([dinner], add: [phone], remove: [])
+        // 只在快速查找里出现（quickfind-mac-poster.jpg）：某天的项目，不进上面几页。
+        let weekly = try store.createProject("Weekly Review", area: hobbies)
+        _ = try task("Review most important areas and projects", .project(weekly))
+        try store.setWhen([weekly], .someday)
     }
 
     /// 摆出 Things 截图里的一页。

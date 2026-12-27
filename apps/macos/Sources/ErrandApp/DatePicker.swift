@@ -31,8 +31,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         case suggestion(DateCandidate)
     }
 
-    private static let width: CGFloat = 236
-    private static let cell = NSSize(width: 30, height: 24)
+    // N38（when-picker-mac.jpg、natural-language-mac-sheet.jpg，按正文 14pt 换算）。
+    private static let width: CGFloat = 218
+    private static let inset: CGFloat = 5
+    private static let cell = NSSize(width: 29, height: 21.5)
 
     private let localizer: Localizer
     private let mode: Mode
@@ -99,6 +101,12 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private let hasSuggestions: Bool
+    /// 自己的输入框；嵌入模式没有。
+    private var fieldBox: PanelFieldBox?
+    private var placeholder: String { localizer[mode == .when ? "date_field.when" : "date_field.deadline"] }
+    /// 空着的输入框（只有字，没有框）下面空得少，画出框以后和建议行离开一点。
+    private static let fieldToChoices: CGFloat = 2
+    private static let fieldToSuggestions: CGFloat = 7
 
     var previewText: String { previewLabel.stringValue }
 
@@ -117,10 +125,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 2
+        stack.spacing = 0
         // 打字时藏起来的选项不占高度：下拉列表缩到只有建议行那么高（Things）。
         stack.detachesHiddenViews = true
-        stack.edgeInsets = NSEdgeInsets(top: 8, left: 6, bottom: 8, right: 6)
+        stack.edgeInsets = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -131,7 +139,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
             // 建议行比 Jump Start 那一列宽时（「周三 3月17日 2027 20:00  89 天后」），整列跟着变宽。
             stack.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.width),
         ])
-        let rowWidth = Self.width - 12
+        let rowWidth = Self.width - 2 * Self.inset
         func row(_ selection: JumpStartModel.Selection, _ key: String, _ symbol: String?, _ tint: NSColor?, id: String,
                  grey: Bool = false) -> PickerButton {
             let b = PickerButton(title: localizer[key], symbol: symbol, tint: tint, grey: grey)
@@ -146,7 +154,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
 
         choices.orientation = .vertical
         choices.alignment = .leading
-        choices.spacing = 2
+        choices.spacing = 0
         choices.detachesHiddenViews = true
         suggestionList.isHidden = true
         suggestionList.onPick = { [weak self] i in self?.pickSuggestion(i) }
@@ -154,18 +162,21 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         suggestionList.widthAnchor.constraint(greaterThanOrEqualToConstant: rowWidth).isActive = true
         // 截止日也有输入框（I3，Things：⇧⌘D 打「10w」）；嵌入模式的输入框在卡片里。
         if !embedded, mode == .when || hasSuggestions {
-            input.placeholderString = localizer[mode == .when ? "jump_start.placeholder" : "date_field.deadline"]
+            input.placeholderString = placeholder
             input.delegate = self
-            input.focusRingType = .none
+            let fieldBox = PanelFieldBox(field: input, radius: 6, plainWhenEmpty: true, clearLabel: localizer["jump_start.clear"])
+            fieldBox.onClear = { [weak self] in self?.inputChanged() }
+            self.fieldBox = fieldBox
             input.setAccessibilityLabel(localizer["command.when.jump_start"])
             input.setAccessibilityIdentifier("jumpstart.input")
-            input.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
             previewLabel.font = .systemFont(ofSize: 11)
             previewLabel.textColor = Theme.fg2
             previewLabel.isHidden = true
-            stack.addArrangedSubview(input)
+            stack.addArrangedSubview(fieldBox)
             stack.addArrangedSubview(previewLabel)
-            stack.setCustomSpacing(6, after: input)
+            // 建议行更宽时框跟着变宽。
+            fieldBox.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -Self.inset).isActive = true
+            stack.setCustomSpacing(Self.fieldToChoices, after: fieldBox)
             stack.setCustomSpacing(6, after: previewLabel)
         }
         stack.addArrangedSubview(suggestionList)
@@ -180,6 +191,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         calendar.setAccessibilityLabel(localizer[mode == .when ? "command.when.jump_start" : "command.deadline.set"])
         calendar.widthAnchor.constraint(equalToConstant: rowWidth).isActive = true
         choices.addArrangedSubview(calendar)
+        choices.setCustomSpacing(3, after: calendar)
         if mode == .when {
             choices.addArrangedSubview(row(.someday, "jump_start.someday", "archivebox.fill", Theme.someday, id: "jumpstart.someday"))
         }
@@ -232,14 +244,14 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         }
         let weekdays = MonthGrid.weekdaySymbols(locale: locale).map { symbol -> NSView in
             let l = NSTextField(labelWithString: symbol)
-            l.font = .systemFont(ofSize: 10, weight: .semibold)
+            l.font = .systemFont(ofSize: 10, weight: .bold)
             l.textColor = Theme.fg2
             l.alignment = .center
             return l
         }
         let gridView = NSGridView(views: [weekdays])
-        gridView.rowSpacing = 1
-        gridView.columnSpacing = 1
+        gridView.rowSpacing = 0
+        gridView.columnSpacing = 0
         var cells: [NSView] = []
         for cell in grid.cells {
             switch cell {
@@ -267,9 +279,9 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         }
         for i in 0..<gridView.numberOfColumns { gridView.column(at: i).width = Self.cell.width; gridView.column(at: i).xPlacement = .fill }
         for i in 1..<gridView.numberOfRows { gridView.row(at: i).height = Self.cell.height; gridView.row(at: i).yPlacement = .fill }
-        gridView.row(at: 0).bottomPadding = 2
+        gridView.row(at: 0).height = 21
+        gridView.row(at: 0).yPlacement = .center
         calendar.addArrangedSubview(gridView)
-        calendar.setCustomSpacing(4, after: gridView)
         resize()
     }
 
@@ -322,7 +334,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     /// 从「添加提醒」那一行进来的，Esc 回到选项。
     private func endReminder() {
         isAddingReminder = false
-        input.placeholderString = localizer["jump_start.placeholder"]
+        input.placeholderString = placeholder
         input.stringValue = ""
         setText("")
     }
@@ -344,6 +356,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     /// 卡片的输入框（嵌入模式）或自己的输入框里的文字变了（已上屏的）。
     func setText(_ text: String) {
         self.text = text
+        fieldBox?.refresh()
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if isAddingReminder, trimmed.isEmpty {
             // 还没打字：一行灰字说怎么写（嵌入模式里卡片的输入框不换提示）。
@@ -373,8 +386,10 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
             if typing, stack.arrangedSubviews.contains(choices) {
                 stack.removeArrangedSubview(choices)
                 choices.removeFromSuperview()
+                if let fieldBox { stack.setCustomSpacing(Self.fieldToSuggestions, after: fieldBox) }
             } else if !typing, !stack.arrangedSubviews.contains(choices) {
                 stack.addArrangedSubview(choices)
+                if let fieldBox { stack.setCustomSpacing(Self.fieldToChoices, after: fieldBox) }
             }
         }
         if hasSuggestions { previewLabel.isHidden = true }
@@ -466,7 +481,12 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
 
     func controlTextDidChange(_ obj: Notification) {
         // 输入法组字期间的拼音不是输入（G1）。
+        fieldBox?.refresh()
         if (input.currentEditor() as? NSTextView)?.hasMarkedText() == true { return }
+        inputChanged()
+    }
+
+    private func inputChanged() {
         text = input.stringValue
         if hasSuggestions { setText(text) } else { refresh() }
     }
@@ -545,6 +565,7 @@ final class PickerButton: NSButton {
     var onHover: (() -> Void)?
     /// 图标的 SF Symbol 名（今天那格是 star.fill）。
     let symbol: String?
+    static let rowHeight: CGFloat = 24
     private let grey: Bool
     private let tint: NSColor?
     private let centered: Bool
@@ -577,8 +598,9 @@ final class PickerButton: NSButton {
         imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         imageHugsTitle = true
         alignment = centered ? .center : .left
-        font = centered ? .systemFont(ofSize: 12, weight: .medium) : .systemFont(ofSize: 13, weight: .semibold)
-        heightAnchor.constraint(equalToConstant: centered ? 24 : 26).isActive = true
+        font = .systemFont(ofSize: 13, weight: .medium)
+        // 月历的格子由网格给高度。
+        if !centered { heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true }
         updateTitle()
     }
 
@@ -621,15 +643,23 @@ final class PickerButton: NSButton {
     override func mouseEntered(with event: NSEvent) { onHover?() }
 }
 
-/// 行的图标和文字离左边留 6pt（Things 的行有内边距）；图标和文字之间留 6pt。
+/// 行的图标在同一列正中，文字从同一个 x 开始，不管图标多宽（Things 一样）；没有图标的行（清除）文字也在那里。
 private final class InsetButtonCell: NSButtonCell {
-    override func drawingRect(forBounds rect: NSRect) -> NSRect {
-        rect.insetBy(dx: alignment == .center ? 0 : 6, dy: 0)
+    private static let iconCenter: CGFloat = 12
+    private static let text: CGFloat = 25
+
+    override func imageRect(forBounds rect: NSRect) -> NSRect {
+        var r = super.imageRect(forBounds: rect)
+        if alignment != .center { r.origin.x = rect.minX + Self.iconCenter - r.width / 2 }
+        return r
     }
 
     override func titleRect(forBounds rect: NSRect) -> NSRect {
         var r = super.titleRect(forBounds: rect)
-        if image != nil, alignment != .center { r.origin.x += 6 }
+        if alignment != .center {
+            r.origin.x = rect.minX + Self.text
+            r.size.width = rect.maxX - r.minX
+        }
         return r
     }
 }
@@ -642,6 +672,8 @@ extension DatePickerController {
         if hasSuggestions { setText(text) } else { refresh() }
     }
 
+    var fieldBoxForTesting: PanelFieldBox { fieldBox! }
+    var suggestionListForTesting: SuggestionRowsView { suggestionList }
     var suggestionTexts: [(title: String, detail: String)] { suggestionList.rows.map { ($0.title, $0.detail) } }
     var reminderRowTitle: String? { buttons[.addReminder]?.title }
     func pickHighlightedForTesting() { _ = handle(#selector(NSResponder.insertNewline(_:))) }
@@ -649,9 +681,8 @@ extension DatePickerController {
     var isChoicesHidden: Bool { choices.isHidden }
     var hasClearRow: Bool { buttons[.clear] != nil && !choices.isHidden }
 
-    func isHighlighted(_ id: String) -> Bool {
-        buttons.values.first { $0.accessibilityIdentifier() == id }?.isCurrent ?? false
-    }
+    func isHighlighted(_ id: String) -> Bool { buttonForTesting(id)?.isCurrent ?? false }
+    func buttonForTesting(_ id: String) -> PickerButton? { buttons.values.first { $0.accessibilityIdentifier() == id } }
 }
 #endif
 
@@ -674,8 +705,8 @@ final class SuggestionRowsView: NSView {
 
     static let rowHeight: CGFloat = 24
     static let background = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
-    private static let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-    private static let detailFont = NSFont.systemFont(ofSize: 12, weight: .regular)
+    private static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+    private static let detailFont = NSFont.systemFont(ofSize: 13)
     private static let text = NSColor(white: 0.96, alpha: 1)
     private static let grey = NSColor(white: 0.62, alpha: 1)
 

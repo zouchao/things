@@ -9,6 +9,7 @@ import ErrandStore
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
+@testable import ErrandPlatform
 @testable import ErrandSidebar
 
 @MainActor
@@ -298,12 +299,144 @@ final class ThingsLayoutTests: XCTestCase {
         check((x[0] + x[3]) / 2, pane.midX, "centred")
     }
 
+    // MARK: 弹窗
+
+    /// 弹窗里的视图，y 从弹窗的上边往下。
+    private func inPanel(_ view: NSView) throws -> NSRect {
+        let panel = try XCTUnwrap(view.window)
+        let r = view.convert(view.bounds, to: nil)
+        return NSRect(x: r.minX, y: panel.frame.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// when-picker-mac.jpg、natural-language-mac-sheet.jpg：宽 218；选项每行 24，月历一格 29 × 21.5。
+    func testTheWhenPopover() throws {
+        try sample.show("when", in: main)
+        settle()
+        let picker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
+        let panel = try XCTUnwrap(picker.view.window)
+        check(panel.frame.width, 218, "width")
+        func button(_ id: String) throws -> PickerButton { try XCTUnwrap(picker.buttonForTesting(id), id) }
+        func y(_ id: String) throws -> CGFloat { try inPanel(button(id)).midY }
+        // 空的时候只有居中的「When」，没有框；第一行在它下面 27。
+        check(try inPanel(picker.input).midY, 16, "the word When", accuracy: 1.5)
+        XCTAssertEqual(picker.input.placeholderString, "When")
+        XCTAssertFalse(picker.fieldBoxForTesting.showsBox)
+        let word = ("When" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
+        check(try inPanel(picker.input).minX + 2 + word / 2, 109, "centred")
+        check(try y("jumpstart.today"), 43, "top to Today")
+        check(try y("jumpstart.evening") - y("jumpstart.today"), 24, "choice to choice")
+        let first = try button("jumpstart.day.2026-11-19"), below = try button("jumpstart.day.2026-11-26")
+        check(try inPanel(first).midY - y("jumpstart.evening"), 44, "This Evening to the first week")
+        check(try inPanel(below).midY - inPanel(first).midY, 21.5, "week to week", accuracy: 0.6)
+        check(try inPanel(button("jumpstart.day.2026-11-20")).midX - inPanel(first).midX, 29, "day to day", accuracy: 0.6)
+        check(try y("jumpstart.someday") - y("jumpstart.day.2026-11-30"), 26, "last week to Someday")
+        check(try y("jumpstart.reminder") - y("jumpstart.someday"), 24, "Someday to Add Reminder")
+        // 图标在同一列，字从同一个 x 开始（＋ 比 ★ 窄也一样）。
+        for id in ["jumpstart.today", "jumpstart.evening", "jumpstart.someday", "jumpstart.reminder"] {
+            let b = try button(id), at = try inPanel(b)
+            let cell = try XCTUnwrap(b.cell as? NSButtonCell)
+            check(at.minX + cell.titleRect(forBounds: b.bounds).minX, 30, "\(id): title")
+            check(at.minX + cell.imageRect(forBounds: b.bounds).midX, 17, "\(id): icon")
+            XCTAssertEqual(b.font, .systemFont(ofSize: 13, weight: .medium), id)
+        }
+        check(try inPanel(button("jumpstart.today")).minX, 5, "left of the highlight", accuracy: 0.5)
+        check(try inPanel(button("jumpstart.today")).height, 24, "the highlight", accuracy: 0.5)
+    }
+
+    /// natural-language-mac-sheet.jpg：打字以后是一个带放大镜和 ✕ 的框，下面是建议行。
+    func testTypingInTheWhenPopover() throws {
+        try sample.show("when", in: main)
+        let picker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
+        picker.typeForTesting("fri")
+        settle()
+        let box = picker.fieldBoxForTesting
+        XCTAssertTrue(box.showsBox)
+        check(try inPanel(box).minY, 5, "above the field", accuracy: 0.5)
+        check(try inPanel(box).height, 24, "the field")
+        let list = picker.suggestionListForTesting
+        check(try inPanel(list).minY - inPanel(box).maxY, 7, "field to the first suggestion")
+        XCTAssertEqual(SuggestionRowsView.rowHeight, 24)
+        let panel = try XCTUnwrap(picker.view.window)
+        check(panel.frame.height - (try inPanel(list).maxY), 5, "below the last")
+        box.clear.performClick(nil)
+        settle()
+        XCTAssertFalse(box.showsBox, "✕ empties the field")
+        XCTAssertFalse(picker.isChoicesHidden)
+    }
+
+    /// quickfind-mac-poster.jpg、mac-quickfind-continuesearch-poster.jpg：宽 278，圆的查找框，每行有图标，组之间一条细线。
+    func testQuickFind() throws {
+        try sample.show("quickfind", in: main)
+        let find = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
+        XCTAssertTrue(RunLoopWait.until { find.controller.model.pendingSearch == nil && find.tableForTesting.numberOfRows > 3 })
+        settle()
+        let panel = try XCTUnwrap(find.view.window)
+        check(panel.frame.width, 278, "width")
+        check(window.frame.maxY - panel.frame.maxY, 38, "from the window's top", accuracy: 5)
+        let box = find.fieldBoxForTesting
+        check(try inPanel(box).minX, 7, "left of the field")
+        check(try inPanel(box).minY, 7, "above the field")
+        check(try inPanel(box).height, 24, "the field")
+        let table = find.tableForTesting
+        let rows = (0..<table.numberOfRows).map { table.view(atColumn: 0, row: $0, makeIfNecessary: true)! }
+        XCTAssertEqual(rows.map { ($0 as? QuickFindRowView)?.title.stringValue }, ["Important", nil, "Review most important areas and projects", nil, "Continue Search"],
+                       "a line between the groups, no headings")
+        let tag = try XCTUnwrap(rows[0] as? QuickFindRowView), todo = try XCTUnwrap(rows[2] as? QuickFindRowView),
+            more = try XCTUnwrap(rows[4] as? QuickFindRowView)
+        check(try inPanel(tag).minY - inPanel(box).maxY, 7, "field to the first row")
+        check(try inPanel(tag).height, 23, "one line")
+        check(try inPanel(todo).height, 38, "a to-do with its project")
+        check(try inPanel(todo).minY - inPanel(tag).maxY, 11, "the line and the space around it")
+        XCTAssertEqual(todo.detail.stringValue, "Weekly Review")
+        check(try inPanel(todo.detail).midY - inPanel(todo.title).midY, 15, "title to project")
+        for row in [tag, todo, more] {
+            check(try inPanel(row.icon).midX, 19, "\(row.title.stringValue): icon")
+            check(try inPanel(row.title).minX + 2, 32, "\(row.title.stringValue): text")
+            XCTAssertNotNil(row.icon.image, row.title.stringValue)
+            XCTAssertEqual(row.title.font?.pointSize, 13)
+        }
+        check(panel.frame.height - (try inPanel(more).maxY), 8, "below the last row")
+        XCTAssertEqual(panel.contentView?.layer?.cornerRadius, 18)
+        box.clear.performClick(nil)
+        settle()
+        XCTAssertEqual(find.fieldForTesting.stringValue, "", "✕ empties the field")
+        XCTAssertGreaterThan(table.numberOfRows, 5, "all the lists again")
+        XCTAssertGreaterThan(panel.frame.height, 300, "the panel is as tall as its rows")
+    }
+
+    /// quick-entry-mac-user.png（图标间距 32 定的比例）：587 × 170。
+    func testQuickEntry() throws {
+        let quick = QuickAddCoordinator(store: sample.store, localizer: Localizer(languages: ["en"]), defaults: scratchDefaults())
+        let c = quick.panel
+        c.beginEditingOffscreenForTesting()
+        let panel = c.windowForTesting
+        panel.contentView?.layoutSubtreeIfNeeded()
+        check(panel.frame.width, 587, "width", accuracy: 1.5)
+        check(panel.frame.height, 170, "height", accuracy: 1.5)
+        let title = try inPanel(c.field), notes = try inPanel(c.notes).minY + 8.5, icons = try inPanel(c.fields.whenButton)
+        check(title.midY, 32, "top to the title")
+        check(notes - title.midY, 27, "title to the notes")
+        check(icons.midY - notes, 52, "notes to the icons", accuracy: 1.5)
+        check(try inPanel(c.footer).minY - icons.midY, 25, "icons to the footer", accuracy: 1.5)
+        check(try inPanel(c.footer).height, 35, "footer")
+        check(try inPanel(c.checkbox).midX, 28, "checkbox")
+        check(title.minX + 2, 43, "title")
+        check(try inPanel(c.notes).minX, 43, "notes under the title", accuracy: 0.5)
+        XCTAssertEqual(c.notes.markdownStyle.font.pointSize, 14)
+        check(try inPanel(c.fields.tagsButton).midX - icons.midX, 32, "icon to icon", accuracy: 1.5)
+        check(587 - (try inPanel(c.fields.deadlineButton).midX), 31, "flag to the right edge", accuracy: 1.5)
+        check(try inPanel(c.saveButton).width, 78, "button")
+        check(try inPanel(c.saveButton).height, 24, "button height")
+        check(try inPanel(c.saveButton).minX - inPanel(c.cancelButton).maxX, 5, "between the buttons")
+        check(587 - (try inPanel(c.saveButton).maxX), 6, "Save to the right edge", accuracy: 1.5)
+    }
+
     // MARK: 和 Errand.app 一样的外观
 
     func testTheSameInTheLookErrandAppGets() throws {
         try XCTSkipIf(AppLookHost.isCurrent, "this is that run")
         let result = try AppLookHost.run("ErrandAppTests.ThingsLayoutTests", in: Bundle(for: Self.self))
         XCTAssertEqual(result.status, 0, result.output)
-        XCTAssertTrue(result.output.contains("testTheOpenCard]' passed"), result.output)
+        XCTAssertTrue(result.output.contains("testQuickFind]' passed"), result.output)
     }
 }

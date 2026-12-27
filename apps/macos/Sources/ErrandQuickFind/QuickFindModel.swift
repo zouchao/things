@@ -55,14 +55,17 @@ public struct TaskHit: Equatable, Sendable {
     public let inTitle: Bool
     /// 分组标题所在的项目（跳转用）。
     public let projectID: String?
+    /// 所在的项目或领域的名字：任务、分组标题下面灰色的一行（N38，Things 一样）。
+    public let container: String?
 
-    public init(id: String, kind: Kind, title: String, isOpen: Bool, inTitle: Bool, projectID: String? = nil) {
+    public init(id: String, kind: Kind, title: String, isOpen: Bool, inTitle: Bool, projectID: String? = nil, container: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
         self.isOpen = isOpen
         self.inTitle = inTitle
         self.projectID = projectID
+        self.container = container
     }
 }
 
@@ -80,17 +83,6 @@ func matches(_ title: String, _ needle: String) -> Bool {
 public struct QuickFindModel: Sendable {
     public enum SectionKind: Sendable {
         case lists, quickJump, headings, tags, todos, continueSearch
-
-        var titleKey: String {
-            switch self {
-            case .lists: "quickfind.section.lists"
-            case .quickJump: "quickfind.section.quick_jump"
-            case .headings: "quickfind.section.headings"
-            case .tags: "quickfind.section.tags"
-            case .todos: "quickfind.section.todos"
-            case .continueSearch: "quickfind.continue"
-            }
-        }
     }
 
     public struct Item: Equatable, Sendable {
@@ -98,11 +90,14 @@ public struct QuickFindModel: Sendable {
         public let title: String
         /// 键位提示（列表的 ⌘1…⌘7），来自与菜单相同的键位表。
         public let shortcut: String?
+        /// 标题下面灰色的一行：所在的项目或领域。
+        public var detail: String?
+        /// `.todo` 里的笔记：图标不是复选框。
+        public var isNote = false
     }
 
     public struct Section: Equatable, Sendable {
         public let kind: SectionKind
-        public let title: String
         public let items: [Item]
     }
 
@@ -196,7 +191,7 @@ public struct QuickFindModel: Sendable {
         let needle = fold(query.trimmingCharacters(in: .whitespaces))
         var result: [Section] = []
         func add(_ kind: SectionKind, _ items: [Item]) {
-            if !items.isEmpty { result.append(Section(kind: kind, title: localizer[kind.titleKey], items: items)) }
+            if !items.isEmpty { result.append(Section(kind: kind, items: items)) }
         }
 
         let lists = Self.systemLists.map { kind, commandID in
@@ -230,11 +225,11 @@ public struct QuickFindModel: Sendable {
                 .map { Item(destination: .project($0.id), title: $0.title, shortcut: nil) }
             add(.lists, listItems)
             add(.headings, hits.filter { $0.kind == .heading }.map {
-                Item(destination: .heading($0.id, project: $0.projectID ?? ""), title: $0.title, shortcut: nil)
+                Item(destination: .heading($0.id, project: $0.projectID ?? ""), title: $0.title, shortcut: nil, detail: $0.container)
             })
             add(.tags, hits.filter { $0.kind == .tag }.map { Item(destination: .tag($0.id), title: $0.title, shortcut: nil) })
             add(.todos, hits.filter { $0.kind == .todo || $0.kind == .note }.prefix(Self.maxTodos)
-                .map { Item(destination: .todo($0.id), title: $0.title, shortcut: nil) })
+                .map { Item(destination: .todo($0.id), title: $0.title, shortcut: nil, detail: $0.container, isNote: $0.kind == .note) })
             add(.continueSearch, [Item(destination: .continueSearch(query), title: localizer["quickfind.continue"], shortcut: nil)])
         }
         sections = result

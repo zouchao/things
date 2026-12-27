@@ -38,6 +38,8 @@ public final class AnchoredPanel: NSPanel {
     /// 面板离窗口边的最小距离。
     public static let margin: CGFloat = 8
     public static let cornerRadius: CGFloat = 9
+    /// 快速查找的圆角大得多（quickfind-mac-poster.jpg，N38）。
+    public static let standardCornerRadius: CGFloat = 18
     /// Jump Start、移动菜单的深色底（MoveMenuListView、SuggestionRowsView 同一个颜色）。
     public static let darkBackground = NSColor(srgbRed: 0.17, green: 0.18, blue: 0.20, alpha: 0.97)
 
@@ -51,7 +53,6 @@ public final class AnchoredPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         container.wantsLayer = true
-        container.layer?.cornerRadius = Self.cornerRadius
         container.layer?.masksToBounds = true
         material.material = .popover
         material.state = .active
@@ -96,6 +97,7 @@ public final class AnchoredPanel: NSPanel {
         appearance = parent.appearance
         container.appearance = style == .dark ? NSAppearance(named: .darkAqua) : nil
         material.isHidden = style == .dark
+        container.layer?.cornerRadius = style == .dark ? Self.cornerRadius : Self.standardCornerRadius
         container.layer?.backgroundColor = style == .dark ? Self.darkBackground.cgColor : nil
         material.frame = container.bounds
         container.addSubview(controller.view)

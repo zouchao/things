@@ -336,7 +336,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         // 备注比标题淡一档（次要文字色），一眼分得出标题和备注；空备注的「备注」提示再淡一档。
         // Markdown 边写边渲染（J2）：网址、邮箱、[文字](网址) 是强调色的链接，点了打开。
-        notesView.markdownStyle = Self.notesStyle
+        notesView.markdownStyle = .notes
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
@@ -541,9 +541,6 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     static let iconWidth: CGFloat = 20
     static let iconSpacing: CGFloat = 12
 
-    /// 备注：正文字号，淡一档的颜色。快速添加的备注也是（N19）。
-    public static var notesStyle: MarkdownStyle { MarkdownStyle(font: Theme.Font.body, color: Theme.fg2) }
-
     /// 卡片里文字的一栏有多宽（和约束一致）。
     private static func textWidth(cellWidth: CGFloat) -> CGFloat { cellWidth - ListMetrics.text - ListMetrics.trailing }
 
@@ -552,7 +549,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
         let line = TaskListModel.notesLineHeight
         // 按渲染后的文字排（标题更大、代码等宽），和编辑器里看到的一样高：单元格高度 == 行高。
-        let used = MarkdownNotesView.height(of: notes, width: textWidth(cellWidth: cellWidth), style: notesStyle)
+        let used = MarkdownNotesView.height(of: notes, width: textWidth(cellWidth: cellWidth), style: .notes)
         return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
     }
 
