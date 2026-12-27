@@ -693,6 +693,8 @@ fn order_list(s: &str) -> Result<OrderList, String> {
         _ => match s {
             "anytime" => OrderList::Anytime,
             "someday" => OrderList::Someday,
+            // 某一天的页（N34）。
+            _ if s.starts_with("day:") => OrderList::On(s["day:".len()..].into()),
             "inbox" => OrderList::Inbox,
             _ => match list_key(s) {
                 Some(ListKey::Area(id)) => OrderList::Area(id),

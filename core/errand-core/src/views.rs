@@ -1836,6 +1836,7 @@ pub(crate) fn ordered(
         OrderList::Heading(h) => ViewKey::List(ListKey::Heading(h.clone())),
         OrderList::AnytimeGroup(_) => ViewKey::System(View::Anytime),
         OrderList::SomedayGroup(_) => ViewKey::System(View::Someday),
+        OrderList::On(_) => ViewKey::System(View::Upcoming),
     };
     if let ViewKey::List(l) = &key {
         ensure_list_exists(conn, l)?;
@@ -1869,6 +1870,7 @@ fn in_list_order(rows: Vec<Loaded>, list: &OrderList, today: Day) -> Vec<(String
                     OrderList::AnytimeGroup(g) | OrderList::SomedayGroup(g) => {
                         group_of(&l.row) == *g
                     }
+                    OrderList::On(day) => l.upcoming_day().to_string() == *day,
                     _ => true,
                 })
                 .collect();

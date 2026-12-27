@@ -10,8 +10,8 @@ mod support;
 
 use errand_core::quick_entry::UrlOutcome;
 use errand_core::{
-    Command, Core, CreateTarget, ListPage, ListQuery, NewTodo, PageKey, RepeatMode, RepeatSpec,
-    SectionKind, SystemEvent, View, ViewKey, WhenInput, WindowState,
+    Command, Core, CreateTarget, ListPage, ListQuery, NewTodo, OrderList, PageKey, RepeatMode,
+    RepeatSpec, SectionKind, SystemEvent, View, ViewKey, WhenInput, WindowState,
 };
 use support::*;
 
@@ -310,6 +310,65 @@ fn creating_on_a_day_schedules_for_it() {
         }))
         .unwrap_err();
     assert_eq!(err.code().as_str(), "invalid_argument");
+}
+
+fn place(core: &Core, id: &str, day: &str, after: Option<&str>, before: Option<&str>) {
+    run(
+        core,
+        Command::Reorder {
+            ids: vec![id.into()],
+            list: OrderList::On(day.into()),
+            after: after.map(Into::into),
+            before: before.map(Into::into),
+        },
+    );
+}
+
+/// Things 的 Tomorrow 里能拖动排序（发布说明 3.15.8「Improved drag & drop behavior in the Tomorrow list」）。
+#[test]
+fn a_day_can_be_put_in_order_and_upcoming_follows() {
+    let (core, _) = core();
+    let d = "2026-12-19";
+    let make = |title: &str| new_in(&core, title, CreateTarget::On(d.into()));
+    let (a, b, c) = (make("a"), make("b"), make("c"));
+    let other = new_in(&core, "后天", CreateTarget::On("2026-12-20".into()));
+    place(&core, &c, d, None, Some(&a));
+    assert_eq!(tomorrow(&core), ["c", "a", "b"]);
+    place(&core, &c, d, Some(&b), None);
+    assert_eq!(tomorrow(&core), ["a", "b", "c"]);
+    undo(&core);
+    assert_eq!(tomorrow(&core), ["c", "a", "b"], "one undo step");
+    let upcoming = core.view(&ViewKey::System(View::Upcoming)).unwrap();
+    let day: Vec<_> = upcoming.sections[0].rows.iter().map(|r| &r.title).collect();
+    assert_eq!(day, ["c", "a", "b"]);
+    // 不在这一天的先改日期，不能直接排进来。
+    let err = core
+        .execute(Command::Reorder {
+            ids: vec![other],
+            list: OrderList::On(d.into()),
+            after: Some(a),
+            before: None,
+        })
+        .unwrap_err();
+    assert_eq!(err.code().as_str(), "invalid_argument");
+}
+
+#[test]
+fn creating_below_the_selected_row_puts_it_there() {
+    let (core, _) = core();
+    let d = "2026-12-19";
+    let a = new_in(&core, "a", CreateTarget::On(d.into()));
+    new_in(&core, "b", CreateTarget::On(d.into()));
+    run(
+        &core,
+        Command::Create(NewTodo {
+            title: "新".into(),
+            target: CreateTarget::On(d.into()),
+            after: Some(a),
+            ..NewTodo::default()
+        }),
+    );
+    assert_eq!(tomorrow(&core), ["a", "新", "b"]);
 }
 
 // MARK: 链接和窗口恢复

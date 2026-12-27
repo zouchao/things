@@ -497,7 +497,17 @@ fn day_pages_and_notes_through_the_binding() {
             .map(|r| r.id)
             .collect()
     };
-    assert_eq!(rows("tomorrow"), [t]);
+    let t2 = todo(&core, "先做", "day:2026-12-19");
+    run(
+        &core,
+        FfiCommand::Reorder {
+            ids: vec![t2.clone()],
+            list: "day:2026-12-19".into(),
+            after: None,
+            before: Some(t.clone()),
+        },
+    );
+    assert_eq!(rows("tomorrow"), [t2, t]);
     assert_eq!(rows("day:2027-01-01"), [y]);
     assert_eq!(rows("notes"), [n]);
     for bad in ["day:", "day:2027-02-29"] {

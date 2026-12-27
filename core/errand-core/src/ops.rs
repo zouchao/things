@@ -823,7 +823,8 @@ fn create(ctx: &mut Ctx<'_>, kind: &str, new: &NewTodo) -> Result<Option<String>
             (CreateTarget::Area(a), _) => Some(OrderList::Area(a.clone())),
             (_, Some(h)) => Some(OrderList::Heading(h.clone())),
             (CreateTarget::Project(p), None) => Some(OrderList::Project(p.clone())),
-            // 计划和某一天的页按日期排，没有手动顺序。
+            (CreateTarget::On(day), _) => Some(OrderList::On(day.clone())),
+            // 计划按日期排，没有手动顺序。
             _ => None,
         };
         // 选中的是分组标题本身（G2，Things 的 ⌘N）：`after` 是分组 ID，新任务放在这个分组的最前面。

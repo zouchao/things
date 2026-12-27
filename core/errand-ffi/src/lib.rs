@@ -1814,6 +1814,8 @@ fn order_list(s: &str) -> Result<OrderList, FfiError> {
         "inbox" => OrderList::Inbox,
         "anytime" => OrderList::Anytime,
         "someday" => OrderList::Someday,
+        // 某一天的页（N34）。
+        _ if s.starts_with("day:") => OrderList::On(s["day:".len()..].into()),
         // 随时、某天里的一个分组（F1）：`anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。
         _ if s.starts_with("anytime:") || s.starts_with("someday:") => {
             let (view, group) = s.split_once(':').expect("checked");
