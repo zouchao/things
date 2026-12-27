@@ -83,10 +83,10 @@ final class SidebarReorderWindowTests: XCTestCase {
         XCTAssertEqual(titles(a), ["工作", "周报", "家", "装修"])
     }
 
-    /// N22 没在屏幕上拖过。指针真的移到横线上、横线下沿、第一行的上半截，经表格自己的拖放入口（它按位置算是哪一行、
+    /// N22 没在屏幕上拖过。指针真的移到横线的上半、下半、第一行的上半截，经表格自己的拖放入口（它按位置算是哪一行、
     /// 上面还是中间），放手后都落在横线下面第一个。
     func testDroppingWithThePointerAtTheDividerPutsTheListFirst() throws {
-        for (name, y) in [("on the divider", { (line: NSRect) in line.midY }), ("just under it", { $0.maxY - 1 }),
+        for (name, y) in [("top of the divider", { (line: NSRect) in line.minY + 1 }), ("lower half of the divider", { $0.midY + 1 }),
                           ("top of the first row", { $0.maxY + 4 })] as [(String, (NSRect) -> CGFloat)] {
             let store = try CoreTaskStore.inMemory(today: d)
             for title in ["一", "二", "三"] { _ = try store.createProject(title) }
