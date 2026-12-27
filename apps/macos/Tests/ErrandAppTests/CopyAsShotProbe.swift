@@ -1,5 +1,6 @@
 // 截图探针（不是测试）：设置 ERRAND_COPYAS_SHOTS=<目录> 才跑。N30，浅色、深色各一张：
 // 1-edit：编辑 › 拷贝为；2-share：任务行 › 共享；3-area：侧边栏的领域 › 共享；4-tag：标签页标题后面的 ··· › 共享；
+// errand-tagcopylink（N37）：标签窗口里右键标签 › 共享，1-window；项目的 ··· › 共享，2-project。
 // 5-later：「隐藏以后的项」开着，链接只在这个项目里展开。
 // 在和 Errand.app 外观一样的宿主里拍（AppLookHost）。菜单是真弹出来的，跟踪期间用 screencapture -l 截窗口；窗口放在最后面（orderBack），不抢前台。
 
@@ -67,6 +68,27 @@ final class CopyAsShotProbe: XCTestCase {
             window.contentView?.layoutSubtreeIfNeeded()
             try capture(try XCTUnwrap(main.moreMenu(from: more)), open: "共享",
                         at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more, to: out("4-tag"))
+
+            for (title, key) in [("电话", "p"), ("办公室", "o"), ("等待", nil)] as [(String, String?)] {
+                let id = try store.createTag(title)
+                if let key { try store.setTagShortcut(id, key) }
+            }
+            let tags = main.makeTagsWindow()
+            let tagWindow = try XCTUnwrap(tags.window)
+            tagWindow.setFrame(NSRect(x: 980, y: 300, width: 420, height: 380), display: true)
+            tagWindow.orderBack(nil)
+            tagWindow.contentView?.layoutSubtreeIfNeeded()
+            let scroll = try XCTUnwrap(tagWindow.contentView?.subviews.compactMap { $0 as? NSScrollView }.first)
+            let tagTable = try XCTUnwrap(scroll.documentView as? NSTableView)
+            try capture(try XCTUnwrap(tagTable.menu), open: "共享", at: NSPoint(x: 60, y: tagTable.rect(ofRow: 0).maxY),
+                        in: tagTable, to: "\(dir)/errand-tagcopylink-1-window-\(name).png")
+            tags.detach()
+            tagWindow.close()
+
+            main.show(.project(project))
+            window.contentView?.layoutSubtreeIfNeeded()
+            try capture(try XCTUnwrap(main.moreMenu(from: more)), open: "共享",
+                        at: NSPoint(x: 0, y: more.bounds.maxY + 4), in: more, to: "\(dir)/errand-tagcopylink-2-project-\(name).png")
 
             main.show(.inbox)
             main.reveal(ids[3])

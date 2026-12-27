@@ -279,6 +279,8 @@ final class CoreTaskStoreAcceptanceTests: XCTestCase {
         try store.setStatus([a], .canceled)
         XCTAssertEqual(try ids(store, .today), [])
         XCTAssertEqual(try store.query(.logbook).sections.map(\.kind), [.closedOn(d)])
+        try store.advance(to: d.adding(days: 2))
+        XCTAssertEqual(try store.query(.logbook).sections.map(\.kind), [.month(LocalDay(year: d.year, month: d.month, day: 1))])
     }
 
     func testArchiveCompletedTwiceHasNoSideEffect() throws {

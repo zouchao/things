@@ -104,7 +104,7 @@ enum NavigationTargets {
     }
 }
 
-/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16）。
+/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16），共享 › 拷贝链接（N37）。
 @MainActor
 final class TagsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: CoreTaskStore
@@ -113,6 +113,7 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
     private var tags: [TagInfo] = []
     private var token: UInt64?
     var onError: ((Error) -> Void)?
+    var onCopyLink: ((String) -> Void)?
 
     init(store: CoreTaskStore, localizer: Localizer) {
         self.store = store
@@ -133,6 +134,14 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
             item.target = self
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: share.title)
+        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+            if let self, let tag = self.picked { self.onCopyLink?(tag.id) }
+        })
+        share.submenu = submenu
+        menu.addItem(share)
         table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -237,8 +246,10 @@ public struct SearchPageModel: Equatable, Sendable {
         public let title: Line
         /// 正文命中的那一行；在日志里的前面标「日志」。
         public let detail: Line?
-        /// 标题前的灰色日期块（J3，和列表里一样）：以后某天开始的任务写开始日，日志里的写完成日。
+        /// 标题前的灰色日期块（J3，和列表里一样）：以后某天开始的任务写开始日。
         public var dateChip: String?
+        /// 日志里的项标题前的蓝字：完成日（N34c，continuesearch-mac-logbook-hit.png）。
+        public var closedDate: String?
     }
 
     public let query: String
@@ -260,9 +271,10 @@ public struct SearchPageModel: Equatable, Sendable {
                               ranges: (detail?.ranges ?? []).map { NSRange(location: $0.location + shift, length: $0.length) })
             }
             var row = Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
-            if r.kind == "todo" || r.kind == "note", let task = task(r.id),
-               let day = TaskListModel.Row.dateChip(task, view: r.isLogged ? .logbook : .anytime, today: today) {
-                row.dateChip = RowFormat.dateChip(day, today: today)
+            if r.kind == "todo" || r.kind == "note", let task = task(r.id) {
+                let line = TaskListModel.Row(task, view: r.isLogged ? .logbook : .anytime, today: today)
+                row.dateChip = line.dateChip
+                row.closedDate = line.closedDate
             }
             return row
         }
@@ -405,11 +417,12 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         let title = NSTextField(labelWithAttributedString: SearchPageModel.attributed(r.title))
         title.font = Theme.Font.body
         var titleLine: NSView = title
-        if let chip = r.dateChip {
-            let label = DateChipLabel()
-            label.stringValue = chip
+        if let date = r.closedDate ?? r.dateChip {
+            let label = r.closedDate == nil ? DateChipLabel() : ClosedDateLabel()
+            label.stringValue = date
             let line = NSStackView(views: [label, title])
-            line.spacing = 4
+            if r.closedDate != nil { line.alignment = .firstBaseline }
+            line.spacing = r.closedDate == nil ? 4 : 8
             titleLine = line
         }
         let views: [NSView] = [titleLine] + (r.detail.map { d -> NSView in
@@ -423,7 +436,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
-        stack.setAccessibilityLabel(([r.dateChip, r.result.title, r.detail?.text].compactMap { $0 }).joined(separator: ", "))
+        stack.setAccessibilityLabel(([r.closedDate ?? r.dateChip, r.result.title, r.detail?.text].compactMap { $0 }).joined(separator: ", "))
         return stack
     }
 

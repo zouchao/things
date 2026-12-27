@@ -441,6 +441,26 @@ public final class DateChipLabel: NSTextField {
     }
 }
 
+/// 日志里标题前的完成日期（N34c，logbook-mac-months.png 的「today」「Jul 3」）：和打勾的方框一样的蓝，没有底色。
+public final class ClosedDateLabel: NSTextField {
+    public init() {
+        super.init(frame: .zero)
+        isEditable = false
+        isSelectable = false
+        isBordered = false
+        drawsBackground = false
+        font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        textColor = Theme.accent
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        setAccessibilityElement(false)
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) { fatalError("not used") }
+}
+
 /// 项目行标题后面的未完成数（K3，all-projects-mac.jpg、list-someday.jpg 的「21」）：浅灰描边的小方框、灰字。
 final class CountBoxLabel: NSView {
     static let font = NSFont.systemFont(ofSize: 11)

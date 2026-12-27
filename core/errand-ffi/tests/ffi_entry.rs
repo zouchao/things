@@ -14,6 +14,16 @@ fn code(err: FfiError) -> String {
     code
 }
 
+fn create(core: &ErrandCore, title: &str) -> String {
+    let command = FfiCommand::Create {
+        title: title.into(),
+        notes: String::new(),
+        target: "inbox".into(),
+        after: None,
+    };
+    core.execute(command, vec![]).unwrap().created_id.unwrap()
+}
+
 struct Recorder(Mutex<Vec<FfiChange>>);
 
 impl ChangeListener for Recorder {
@@ -220,7 +230,7 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
     let socket = dir.path().join("d.sock");
     let server = core
         .clone()
-        .start_ipc(socket.to_string_lossy().into_owned())
+        .start_ipc(socket.to_string_lossy().into_owned(), "截止日期：".into())
         .unwrap();
     let reply = errand_cli::client::send(&socket, "errand://add?title=%E5%86%99&when=tom").unwrap();
     let errand_cli::Reply::Ok {
@@ -239,7 +249,7 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
     // 已经有一个应用在服务这个 socket：第二个不能再接管（不另开写者）。
     let err = core
         .clone()
-        .start_ipc(socket.to_string_lossy().into_owned())
+        .start_ipc(socket.to_string_lossy().into_owned(), "截止日期：".into())
         .unwrap_err();
     assert_eq!(code(err), "already_running");
 
@@ -265,13 +275,33 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
     let socket = dir.path().join("d.sock").to_string_lossy().into_owned();
     let server = core
         .clone()
-        .start_ipc_observed(socket.clone(), shown.clone())
+        .start_ipc_observed(socket.clone(), shown.clone(), "截止日期：".into())
         .unwrap();
 
     let outcome = errand_ffi::send_ipc(socket.clone(), "errand://show?view=today".into()).unwrap();
     assert_eq!(outcome.kind, "show_view");
     assert_eq!(outcome.view.as_deref(), Some("today"));
     assert_eq!(shown.0.lock().unwrap().clone(), vec![outcome]);
+
+    // N37：`errand copy` 的文字，截止日期前面是应用给的字；界面收到的种类它不认得，不会跳出来。
+    let a = create(&core, "交报告");
+    core.execute(
+        FfiCommand::SetDeadline {
+            ids: vec![a.clone()],
+            deadline: "2026-12-25".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    let copy = format!("errand://copy?as=text&id={a}");
+    let reply = errand_cli::client::send(std::path::Path::new(&socket), &copy).unwrap();
+    let text = "交报告\n截止日期：2026-12-25".to_owned();
+    assert_eq!(reply, errand_cli::Reply::Text { text });
+    assert_eq!(
+        errand_ffi::send_ipc(socket.clone(), copy).unwrap().kind,
+        "text"
+    );
+    assert!(shown.0.lock().unwrap().drain(1..).all(|o| o.kind == "text"));
 
     // 应用拒绝的请求照常报错，不通知界面。
     let err = errand_ffi::send_ipc(socket.clone(), "errand://add?title=x".into()).unwrap_err();

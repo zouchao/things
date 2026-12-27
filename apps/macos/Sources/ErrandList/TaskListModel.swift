@@ -84,6 +84,10 @@ public struct TaskListModel: Sendable {
         public var projectProgress: ProjectProgress?
         /// 标题前的灰色日期块（I4、J3，Things）：一周内写星期（「周四」），否则「9月2日」。见 `dateChip(_:view:today:)`。
         public var dateChip: String?
+        /// 已归档的项标题前的蓝字：完成或取消的那一天（N34c，Things）。有它的行标题不划线，除非是取消的。
+        public var closedDate: String?
+        /// 日志、已归档项目里的行：标题是正文色。项目页里已归档的项（project-completed-mac-dark.png）是灰的。
+        public var inLogbook = false
 
         public init(id: String, title: String) {
             self.id = id
@@ -106,7 +110,7 @@ public struct TaskListModel: Sendable {
             greyFlagAhead = view == .deadlines
             switch view {
             // 随时、某天、笔记按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
-            case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects, .notes: containerTitle = nil
+            case .project, .area, .anytime, .someday, .repeating, .allProjects, .notes: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
@@ -118,18 +122,22 @@ public struct TaskListModel: Sendable {
                 isLater = row.status == .open && isSomeday
             }
             projectProgress = row.isProject ? row.projectProgress : nil
-            dateChip = Self.dateChip(row, view: view, today: today, section: section).map { RowFormat.dateChip($0, today: today) }
+            inLogbook = view == .logbook || view == .loggedProjects
+            // 完成了的项目一关闭就在「已归档项目」里，那时它自己可能还没归档。垃圾箱里没有日期。
+            if row.isLogged || view == .loggedProjects || section == .logged, view != .trash {
+                closedDate = row.closedDay.map { RowFormat.closedDate($0, today: today) }
+            } else {
+                dateChip = Self.dateChip(row, view: view, today: today).map { RowFormat.dateChip($0, today: today) }
+            }
         }
 
         /// 标题前灰色日期块上的那一天（J3，Things 的 sidebar-project-mac.png「Nov 13」）：
-        /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签、笔记里是以后某天的开始日。
+        /// 重复列表是下一次出现日；项目、领域、随时、标签、笔记里是以后某天的开始日。
         /// 计划已按天分组，收件箱、今天、某天没有；今天、今晚的项照旧是 ⭐ / 🌙。
-        /// 项目页最后的已归档任务（L3，project-completed-mac-dark.png 的「today」）也是关闭日。
-        public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay, section: TaskSection.Kind = .plain) -> LocalDay? {
-            if section == .logged, case .project = view { return row.closedDay }
+        /// 已归档的项没有，它们是蓝字的 `closedDate`。
+        static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay) -> LocalDay? {
             switch view {
             case .repeating: return row.nextAppear
-            case .logbook: return row.closedDay
             case .project, .area, .heading, .anytime, .tag, .notes:
                 guard case .on(let start, _) = row.when, start > today else { return nil }
                 return start
@@ -145,7 +153,8 @@ public struct TaskListModel: Sendable {
         }
 
         static func header(_ kind: TaskSection.Kind, today: LocalDay, view: ViewID? = nil) -> Row {
-            let title = view == .deadlines ? RowFormat.deadlinesTitle(of: kind, today: today) : RowFormat.title(of: kind, today: today)
+            let title = RowFormat.hasPlainTitles(view) ? RowFormat.plainTitle(of: kind, today: today)
+                : RowFormat.title(of: kind, today: today)
             var row = Row(id: "header:\(TaskSection(kind: kind, rows: []).id)", title: title)
             row.kind = .header
             row.section = kind
@@ -425,7 +434,7 @@ public struct TaskListModel: Sendable {
         if rows[index].kind == .more || rows[index].kind == .toggle { return Self.rowHeight }
         if rows[index].kind == .header {
             switch rows[index].section {
-            case .day, .month:
+            case .day, .month, .closedOn:
                 let afterTasks = index > 0 && rows[index - 1].kind != .header
                 return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
             case .container where view == .today, .eveningGroup: return Self.todayGroupHeaderHeight

@@ -274,9 +274,9 @@ pub enum SectionKind {
     Evening,
     /// 计划视图未来 7 天中的一天。
     Day(String),
-    /// 计划视图 7 天之后的一个月（值为该月 1 日）。
+    /// 一个月（值为该月 1 日）：计划视图 7 天之后，日志昨天以前。
     Month(String),
-    /// 日志按关闭日分组。
+    /// 日志里今天或昨天关闭的项（N34c）；更早的按月，在 `Month` 组里。
     ClosedOn(String),
     /// 项目里的一个分组标题。
     Heading { id: String, title: String },
@@ -349,8 +349,11 @@ pub struct Sidebar {
     pub counts: Vec<(View, usize)>,
     pub areas: Vec<AreaRow>,
     pub projects: Vec<ProjectRow>,
-    /// 今天里截止日期是今天或已过期的未完成任务数（H2：Things 今天旁边的红色数字）。
+    /// 今天里截止日期是今天或已过期的未完成任务和项目数（H2、N36：Things 今天旁边的红色数字）。
     pub today_due: usize,
+    /// 收件箱里截止日期是今天或已过期的未完成任务数（N36：Things 收件箱旁边的红色数字）。
+    /// 它们同时在今天里，也就是收件箱和今天的交集：「今天 + 收件箱」的角标减掉它，不数两遍。
+    pub inbox_due: usize,
     /// 以后的项目（某天、开始日在以后），同样按侧边栏顺序（L3）：侧边栏不显示它们，
     /// 移动菜单把它们折在每个领域的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
     pub later_projects: Vec<ProjectRow>,
@@ -448,6 +451,8 @@ pub enum PageKey {
     On(String),
     /// 「笔记」（N34）：全部活动的注。
     Notes,
+    /// 「已归档项目」（N34，Things 的 Logged Projects）：已关闭的项目，按关闭的月份分组。
+    LoggedProjects,
 }
 
 /// 快速查找里输入的日期（N34）：哪一天，打开哪个视图（`today`、`tomorrow`、`day:YYYY-MM-DD`）。

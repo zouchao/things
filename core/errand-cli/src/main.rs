@@ -3,6 +3,7 @@
 //! 退出码：0 成功，1 应用拒绝（参数非法、外部添加未打开等，错误码写在 stderr），
 //! 2 用法错误，3 应用没有运行。
 
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -71,6 +72,29 @@ fn main() -> ExitCode {
                 }
             }
             ExitCode::SUCCESS
+        }
+        // 和剪贴板里的一样，一个字节不多：末尾不加换行，只在终端里看时加，免得提示符接在后面。
+        Reply::Text { text } => {
+            let mut out = std::io::stdout();
+            let end = if out.is_terminal() && !text.is_empty() {
+                "\n"
+            } else {
+                ""
+            };
+            let written = if json {
+                Ok(())
+            } else {
+                out.write_all(format!("{text}{end}").as_bytes())
+                    .and_then(|()| out.flush())
+            };
+            match written {
+                // `| head` 提前关了管道不算错，别的（磁盘满了）要说。
+                Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+                    eprintln!("errand: cannot write the text: {e}");
+                    ExitCode::from(1)
+                }
+                _ => ExitCode::SUCCESS,
+            }
         }
         Reply::Error { code, message } => {
             eprintln!("errand: {code}: {message}");

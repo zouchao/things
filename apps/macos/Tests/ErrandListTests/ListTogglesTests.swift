@@ -76,7 +76,7 @@ final class ListTogglesTests: XCTestCase {
         XCTAssertEqual(outline(c), ["还没做", "~隐藏已归档的项", "确定分享时间"])
         let logged = try XCTUnwrap(c.modelForTesting.taskRows.last)
         XCTAssertEqual(logged.status, .completed)
-        XCTAssertNotNil(logged.dateChip, "logged rows show their closing day in front, like Things' blue \"today\"")
+        XCTAssertEqual(logged.closedDate, "今天", "logged rows show their closing day in front, like Things' blue \"today\"")
         try press(c, "隐藏已归档的项")
         XCTAssertEqual(outline(c), ["还没做", "~显示已归档的项"])
     }
@@ -96,7 +96,7 @@ final class ListTogglesTests: XCTestCase {
         let c = controller(store, .project(p))
         XCTAssertFalse(outline(c).contains { $0.hasPrefix("~") }, "\(outline(c))")
         XCTAssertEqual(Set(c.modelForTesting.taskRows.map(\.title)), ["检查 b 站", "确定分享时间"])
-        XCTAssertTrue(c.modelForTesting.taskRows.allSatisfy { $0.status == .completed })
+        XCTAssertTrue(c.modelForTesting.taskRows.allSatisfy { $0.status == .completed && $0.closedDate == "今天" })
     }
 
     func testLaterItemsAreBelowTheActiveOnesWithTheShiftCommandEToggleBetween() throws {

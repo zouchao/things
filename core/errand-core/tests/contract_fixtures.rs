@@ -15,7 +15,7 @@
 //! - `set_log_mode`、`set_today`：设置入日志模式、把时钟改到另一天。
 //! - `system_event`：DayClock 事件，可带 `expect_report`、`expect_change`、`expect_no_change`。
 //!   `expect_report` 可比较 `generated`（ID 列表）或 `generated_count`（个数）。
-//! - `sidebar`（H2）：侧边栏快照，部分比较；键是系统视图名（未完成数）或 `today_due`。
+//! - `sidebar`（H2）：侧边栏快照，部分比较；键是系统视图名（未完成数）、`today_due` 或 `inbox_due`。
 //! - `date_candidates`（I3）：When / 截止日输入框的候选，`text`、`mode`（`when` / `deadline`）、`day_first`。
 //!   `expect` 逐个比较 `when` / `day` / `time` / `label`（个数也要相同）；`expect_first` 只比较第一个列出的字段
 //!   （另可比较 `text`、`time_ignored`）。
@@ -103,7 +103,7 @@ fn replay(fixture: &Value) -> Result<(), String> {
             check_rows(&step["expect_rows"], &rows, &aliases).map_err(at)?;
         } else if let Some(key) = step.get("view") {
             let key = resolve(str_of(key), &aliases);
-            // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+            // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
             let result = match page_key(&key) {
                 Some(PageKey::Deadlines) => core.deadlines(),
                 Some(page) => core
@@ -156,6 +156,8 @@ fn replay(fixture: &Value) -> Result<(), String> {
             for (field, w) in want.as_object().unwrap() {
                 let got = if field == "today_due" {
                     sidebar.today_due
+                } else if field == "inbox_due" {
+                    sidebar.inbox_due
                 } else {
                     let view = view_of(field).map_err(at)?;
                     sidebar
@@ -650,6 +652,7 @@ fn page_key(s: &str) -> Option<PageKey> {
         "deadlines" => Some(PageKey::Deadlines),
         "tomorrow" => Some(PageKey::Tomorrow),
         "notes" => Some(PageKey::Notes),
+        "logged_projects" => Some(PageKey::LoggedProjects),
         _ => s.strip_prefix("day:").map(|d| PageKey::On(d.into())),
     }
 }

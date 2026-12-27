@@ -531,6 +531,19 @@ public final class AppCommandHandler {
         writeText(try write(ids), count: ids.count)
     }
 
+    /// 拷贝整个列表（N37，侧边栏和 ··· 里的共享 ›）：里面的每一项，按显示的顺序；项目是它自己。
+    func copyList(_ view: ViewID, asJSON: Bool) {
+        do {
+            guard let list = list() else { return }
+            list.commitDraft()
+            let ids = try list.items(in: view)
+            let text = asJSON ? try store.copyAsJSON(ids) : try store.copyAsText(ids, deadlineLabel: L10n["copy_as.deadline"])
+            writeText(text, count: ids.count)
+        } catch {
+            window?.report(error)
+        }
+    }
+
     private func writeText(_ text: String, count: Int) {
         guard count > 0 else { return }
         pasteboard.clearContents()
