@@ -1,5 +1,5 @@
 // 截图探针（不是测试）：设置 ERRAND_PRINT_SHOTS=<目录> 才跑。N35：
-// print-today、-upcoming、-project-1、-project-2、-search：经 NSPrintOperation 存成 PDF，再把那一页画成图（纸上没有深色）；
+// print-today、-upcoming、-project-1、-project-2、-search、-logbook：经 NSPrintOperation 存成 PDF，再把那一页画成图（纸上没有深色）；
 // print-window-light、-dark：打印窗口，在和 Errand.app 外观一样的宿主里拍（AppLookHost），窗口放在最后面，不抢前台。
 // 从不出现系统打印面板，从不送到打印机（savePDF）。
 
@@ -45,6 +45,7 @@ final class PrintShotProbe: XCTestCase {
                 }
                 main.showSearchResults("罗马")
                 try pdf(printed().content, "search", 1, dir)
+                try logbook(dir)
             }
             main.show(.project(rome))
             let window = try XCTUnwrap(try printed().window)
@@ -60,6 +61,36 @@ final class PrintShotProbe: XCTestCase {
             main.window?.close()
         }
         NSApp.appearance = nil
+    }
+
+    /// 日志：今天、昨天、各月；一项取消的，一项有备注和清单，一个项目。
+    private func logbook(_ dir: String) throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let home = try store.createArea("家庭")
+        func close(_ title: String, _ day: LocalDay, _ status: TaskStatus = .completed, in place: ViewID = .anytime, notes: String = "",
+                   list: [String] = []) throws {
+            try store.setToday(day)
+            let id = try store.create(title: title, notes: notes, in: place, after: nil)
+            if !list.isEmpty { try store.addChecklist(to: id, titles: list, after: nil) }
+            for item in try store.checklist(of: id) { try store.toggleChecklist(item.id) }
+            try store.setStatus([id], status)
+        }
+        try close("年终总结", LocalDay(year: 2025, month: 12, day: 31))
+        try close("交季度税", LocalDay(year: 2026, month: 10, day: 9), in: .area(home), notes: "网上交的，收据在邮箱里。")
+        try store.setStatus([try store.createProject("粉刷客厅", area: home)], .completed)
+        try close("学织毛衣", d.adding(days: -20), .canceled)
+        try close("寄明信片", d.adding(days: -19), list: ["写地址", "贴邮票"])
+        try close("修自行车", d.adding(days: -1), in: .area(home))
+        try close("买牛奶", d)
+        try store.archiveCompleted()
+        let main = MainWindowController(store: store, localizer: zh, dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
+        main.printRunner = { _, _, _ in XCTFail("the probe never prints") }
+        main.show(.logbook)
+        main.handler.perform("window.print")
+        try pdf(XCTUnwrap(main.printWindow).content, "logbook", 1, dir)
+        main.printWindow?.close()
+        main.window?.close()
     }
 
     /// 存成 PDF，把前几页画成图（两倍大小）。

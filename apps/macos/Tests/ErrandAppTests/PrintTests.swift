@@ -271,6 +271,121 @@ final class PrintTests: XCTestCase {
         XCTAssertEqual(try item(try document(.logbook), "做完的").glyph, .checkbox(.completed, dashed: false))
     }
 
+    // MARK: 日志（N34c 的分组和行）
+
+    /// 在 `day` 那天完成（或取消）一个新任务。
+    private func close(_ title: String, _ day: LocalDay, _ status: TaskStatus = .completed, in place: ViewID = .anytime,
+                       notes: String = "") throws {
+        try store.setToday(day)
+        try store.setStatus([try todo(title, place, notes: notes)], status)
+        try store.archiveCompleted()
+        try store.setToday(d)
+    }
+
+    func testTheLogbookIsPrintedByTodayYesterdayAndMonths() throws {
+        for (title, day) in [("年终总结", LocalDay(year: 2025, month: 12, day: 31)), ("交季度税", LocalDay(year: 2026, month: 10, day: 9)),
+                             ("寄明信片", LocalDay(year: 2026, month: 12, day: 2)), ("修自行车", d.adding(days: -1)), ("买牛奶", d)] {
+            try close(title, day)
+        }
+        let doc = try document(.logbook)
+        XCTAssertEqual(outline(doc), ["# 今天", "- 买牛奶", "# 昨天", "- 修自行车", "# 12月", "- 寄明信片", "# 10月", "- 交季度税",
+                                      "# 2025年12月", "- 年终总结"])
+        XCTAssertEqual(doc.items.map(\.row.closedDate), ["今天", "12月17日", "12月2日", "10月9日", "2025年12月31日"])
+        for case .header(let header) in doc.blocks {
+            guard case .plain = header.style else { return XCTFail("\(header)") }
+        }
+        let paper = try pdf(doc)
+        for word in ["昨天", "2025年12月31日"] { XCTAssertTrue(has(paper, word), word) }
+    }
+
+    /// 已归档项目按月分组，行和日志一样；完成了的项目自己的页上，已归档的项也写完成日。
+    func testLoggedProjectsAndAClosedProjectPrintTheirClosingDates() throws {
+        try store.setToday(LocalDay(year: 2026, month: 10, day: 9))
+        let p = try store.createProject("罗马度假")
+        try store.setStatus([try todo("订机票", .project(p))], .completed)
+        try store.setStatus([p], .completed)
+        try store.archiveCompleted()
+        try store.setToday(d)
+        let list = try document(.loggedProjects)
+        XCTAssertEqual(outline(list), ["# 10月", "- 罗马度假"])
+        XCTAssertEqual(list.items.map(\.row.closedDate), ["10月9日"])
+        XCTAssertEqual(try item(try document(.project(p)), "订机票").row.closedDate, "10月9日")
+    }
+
+    /// 纸上量：标题前是蓝字的日期，没有灰底；标题是正文色，只有取消的划线；领域名、备注和标题对齐，不在日期下面。
+    func testLoggedRowsLookOnPaperAsInTheLogbook() throws {
+        L10n.current = Localizer(languages: ["en"])
+        let day = LocalDay(year: 2026, month: 10, day: 9)
+        try close("Quarter      taxes", day, in: .area(try store.createArea("Office")), notes: "Paid online")
+        try close("Dropped      sweater", day, .canceled)
+        let page = try XCTUnwrap(try pdf(try document(.logbook)).page(at: 0))
+        let rep = try bitmap(page)
+        let taxes = try words("Quarter", "taxes", page), dropped = try words("Dropped", "sweater", page)
+
+        let date = try bounds("Oct 9", page)
+        XCTAssertGreaterThan(ink(rep, date) { $0.blueComponent - $0.redComponent > 0.35 }, 20, "blue date")
+        XCTAssertEqual(ink(rep, date.insetBy(dx: -3, dy: 0).divided(atDistance: 2, from: .minXEdge).slice) { $0.brightnessComponent < 0.98 }, 0,
+                       "no grey chip behind it")
+        XCTAssertGreaterThan(taxes.0.minX, date.maxX)
+        XCTAssertGreaterThan(ink(rep, taxes.0) { $0.brightnessComponent < 0.35 }, 20, "the title has the colour of normal text")
+        XCTAssertEqual(ink(rep, gap(taxes)) { $0.brightnessComponent < 0.9 }, 0, "completed: not struck through")
+        XCTAssertGreaterThan(ink(rep, gap(dropped)) { $0.brightnessComponent < 0.9 }, 5, "canceled: struck through")
+        for below in ["Office", "Paid online"] {
+            XCTAssertEqual(try bounds(below, page).minX, taxes.0.minX, accuracy: 1.5, below)
+        }
+    }
+
+    /// 完成了还没归档的照旧灰字、划线；项目页里已归档的是灰字、不划线（N34c）。
+    func testOnlyLoggedRowsLoseTheirLine() throws {
+        let p = try store.createProject("Trip")
+        let logged = try todo("Logged      one", .project(p)), waiting = try todo("Waiting      one", .project(p))
+        _ = try todo("Open", .project(p))
+        try store.setStatus([logged], .completed)
+        try store.archiveCompleted()
+        try store.setLogMode(.manual)
+        try store.setStatus([waiting], .completed)
+        main.show(.project(p))
+        main.list.toggle(try XCTUnwrap(main.list.modelForApp.rows.first { $0.toggle == .logged }))
+        main.handler.perform("window.print")
+        let page = try XCTUnwrap(try pdf(try XCTUnwrap(main.printWindow).content).page(at: 0))
+        let rep = try bitmap(page)
+        let struck = { (ink: Int) in ink > 5 }
+        XCTAssertTrue(struck(ink(rep, gap(try words("Waiting", "one", page))) { $0.brightnessComponent < 0.9 }))
+        let title = try words("Logged", "one", page)
+        XCTAssertFalse(struck(ink(rep, gap(title)) { $0.brightnessComponent < 0.9 }))
+        XCTAssertEqual(ink(rep, title.0) { $0.brightnessComponent < 0.35 }, 0, "grey, as on screen")
+    }
+
+    /// PDF 里几个字的位置（纸的坐标，原点在左下角）。
+    private func bounds(_ text: String, _ page: PDFPage, file: StaticString = #filePath, line: UInt = #line) throws -> NSRect {
+        let range = ((page.string ?? "") as NSString).range(of: text)
+        let selection = range.location == NSNotFound ? nil : page.selection(for: range)
+        return try XCTUnwrap(selection, "\(text) in \(page.string ?? "")", file: file, line: line).bounds(for: page)
+    }
+
+    /// 标题的头一个词，和它后面最近的 `last`。
+    private func words(_ first: String, _ last: String, _ page: PDFPage) throws -> (NSRect, NSRect) {
+        let all = (page.string ?? "") as NSString
+        let a = all.range(of: first)
+        let b = all.range(of: last, range: NSRange(location: min(NSMaxRange(a), all.length), length: max(all.length - NSMaxRange(a), 0)))
+        XCTAssertNotEqual(b.location, NSNotFound, "\(first) \(last) in \(all)")
+        return (try bounds(first, page), try XCTUnwrap(page.selection(for: b)).bounds(for: page))
+    }
+
+    /// 两个词之间的空白：有墨就是划了线。
+    private func gap(_ words: (NSRect, NSRect)) -> NSRect {
+        NSRect(x: words.0.maxX + 2, y: words.0.minY, width: words.1.minX - words.0.maxX - 4, height: words.0.height)
+    }
+
+    private func ink(_ rep: NSBitmapImageRep, _ rect: NSRect, where test: (NSColor) -> Bool) -> Int {
+        let scale = CGFloat(rep.pixelsHigh) / Self.a4.height
+        var count = 0
+        for y in Int((Self.a4.height - rect.maxY) * scale)..<Int((Self.a4.height - rect.minY) * scale) {
+            for x in Int(rect.minX * scale)..<Int(rect.maxX * scale) { if let c = rep.colorAt(x: x, y: y), test(c) { count += 1 } }
+        }
+        return count
+    }
+
     // MARK: 搜索结果（3.13.12：「printing from search results」）
 
     private func search(_ query: String) throws -> SearchResultsController {
@@ -297,7 +412,8 @@ final class PrintTests: XCTestCase {
         XCTAssertEqual(try item(doc, "订机票").checklist.map(\.title), ["选座"])
         XCTAssertEqual(try item(doc, "订机票").row.containerTitle, "罗马度假")
         XCTAssertEqual(try item(doc, "罗马地图").glyph, .checkbox(.completed, dashed: false))
-        XCTAssertEqual(try item(doc, "罗马地图").row.dateChip, "今天", "when it was completed, as in the Logbook")
+        XCTAssertEqual(try item(doc, "罗马地图").row.closedDate, "今天", "when it was completed, as in the Logbook")
+        XCTAssertNil(try item(doc, "罗马地图").row.dateChip, "one date, not two")
         XCTAssertFalse(try XCTUnwrap(main.printWindow).canPrintSelection)
         XCTAssertTrue(has(try pdf(doc), "选座"))
     }

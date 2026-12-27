@@ -298,9 +298,6 @@ public struct PrintLayout {
         return out
     }
 
-    /// 标题的缩进：复选框的宽度加间距。
-    private var indent: CGFloat { 18 * k }
-
     private func itemPieces(_ item: PrintDocument.Item, block: Int) -> [Piece] {
         let row = item.row, done = row.status != .open
         let side = 11 * k, icon = 11 * k
@@ -315,20 +312,29 @@ public struct PrintLayout {
         let chipWidth = chip.map { ceil($0.size().width) + 8 * k } ?? 0
         let symbol: ThingsSymbol? = row.isEvening ? .evening : row.showsTodayStar ? .today : nil
         let mark: RepeatMark? = item.glyph == .repeatingProject ? nil : row.repeatStyle.map { $0 == .copy ? .copy : .badge }
+        // 日志里的项（N34c）：标题前是蓝字的完成日；所属的项目、备注、清单和标题对齐，不和日期对齐。
+        let dateFont = font(9.5, .semibold)
+        let date = row.closedDate.map { PrintText(string($0, dateFont, Theme.accent), width: contentRect.width) }
+        let left = 18 * k, indent = left + (date.map { ceil($0.lines[0].used.width) + 7 * k } ?? 0)
         let gap = 4 * k
         let leading = (chip == nil ? 0 : chipWidth + gap) + (symbol == nil ? 0 : icon + gap) + (mark == nil ? 0 : icon + gap)
 
         let titleWidth = contentRect.width - indent - (right > 0 ? right + 10 * k : 0)
         let weight: NSFont.Weight = row.projectProgress == nil ? .regular : .semibold
-        let color = done ? Theme.textCompleted : row.title.isEmpty ? Theme.textPlaceholder : Theme.fg
-        var out = pieces(string(item.title, font(11, weight), color, firstIndent: leading, struck: done), x: indent, width: titleWidth,
+        let titleFont = font(11, weight)
+        var out = pieces(string(item.title, titleFont, row.titleColor, firstIndent: leading, struck: row.isTitleStruck), x: indent, width: titleWidth,
                          block: block, before: 6 * k)
         let middle = Self.firstLineMiddle(out)
         out[0].ornament = { [k] frame in
             let y = frame.minY + middle
             func square(_ x: CGFloat, _ size: CGFloat) -> NSRect { NSRect(x: x, y: y - size / 2, width: size, height: size) }
             Self.draw(item.glyph, in: square(frame.minX, side))
-            var x = frame.minX + 18 * k
+            if let date {
+                // 和标题同一条基线。
+                let line = date.lines[0], down = (titleFont.capHeight - dateFont.capHeight) / 2
+                date.draw(0...0, top: NSPoint(x: frame.minX + left, y: y + down - line.middle))
+            }
+            var x = frame.minX + indent
             if let chip {
                 let size = chip.size()
                 Theme.dateChip.setFill()
@@ -359,7 +365,7 @@ public struct PrintLayout {
         // 标题后：项目的未完成数、标签；放不下的另起一行。
         let open = row.projectProgress?.open ?? 0
         let pills = (open > 0 ? [Pill.count("\(open)")] : []) + row.tagTitles.map(Pill.tag)
-        addPills(pills, after: &out, titleWidth: titleWidth, block: block)
+        addPills(pills, after: &out, indent: indent, titleWidth: titleWidth, block: block)
         if let container = row.containerTitle {
             out += pieces(string(container, font(9.5), Theme.fg2), x: indent, width: contentRect.width - indent, block: block, before: k)
         }
@@ -438,7 +444,7 @@ public struct PrintLayout {
         return rows
     }
 
-    private func addPills(_ pills: [Pill], after out: inout [Piece], titleWidth: CGFloat, block: Int) {
+    private func addPills(_ pills: [Pill], after out: inout [Piece], indent: CGFloat, titleWidth: CGFloat, block: Int) {
         guard !pills.isEmpty, let last = out.last, let line = last.source?.lines[last.index] else { return }
         let rows = flow(pills, from: indent + line.used.maxX + 6 * k, indent: indent, firstMax: indent + titleWidth)
         if !rows[0].isEmpty {

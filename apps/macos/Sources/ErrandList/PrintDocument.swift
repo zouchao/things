@@ -154,7 +154,7 @@ public struct PrintDocument {
             guard let task = hit.task else {
                 return .item(Item(row: .init(id: "hit:\(i)", title: hit.title), glyph: .list(hit.kind == "area" ? .area : nil)))
             }
-            // 和标签页一样：写所属的项目，以后开始的写开始日；日志里的写完成日。
+            // 和标签页一样：写所属的项目，以后开始的写开始日；日志里的和日志一样，写完成日（N34c）。
             var row = TaskListModel.Row(task, view: hit.isLogged ? .logbook : .tag(""), today: today)
             row.tagTitles = task.tagIDs.compactMap { tagTitles[$0] }
             return .item(Item(task, row: row, today: today, checklist: checklist))
