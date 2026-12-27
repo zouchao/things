@@ -1618,6 +1618,22 @@ pub(crate) fn generate_due(conn: &Connection, today: Day) -> Result<Vec<String>,
     Ok(made)
 }
 
+/// 新副本连同项目副本里的子任务：它们都是这次新出现的行。
+pub(crate) fn with_children(
+    conn: &Connection,
+    copies: &[String],
+) -> Result<Vec<String>, CoreError> {
+    let mut all = copies.to_vec();
+    if !copies.is_empty() {
+        let mut stmt = conn.prepare_cached(
+            "SELECT id FROM items WHERE project_id IN (SELECT value FROM json_each(?1))",
+        )?;
+        let children = stmt.query_map([views::serde_json_array(copies)], |r| r.get(0))?;
+        all.extend(children.collect::<Result<Vec<_>, _>>()?);
+    }
+    Ok(all)
+}
+
 /// 预测行和提醒共用：生效的固定日程规则中，出现日在 `[from, to]` 内、未落实也未跳过的期次。
 /// 模板不在（回收、删除）的规则没有预测。
 fn pending(conn: &Connection, from: Day, to: Day) -> Result<Vec<(RuleRow, Day)>, CoreError> {

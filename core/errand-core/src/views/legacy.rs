@@ -81,13 +81,16 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let trashed_at: Option<i64> = r.get(15)?;
     let has_parent: bool = r.get(22)?;
     let parent = if has_parent {
-        Some(Parent {
+        Some(Rc::new(Parent {
             open: r.get(23)?,
             gone: r.get(24)?,
             bucket: r.get(25)?,
             start_date: day(r.get(26)?),
             template: r.get(32)?,
-        })
+            // 旧路径在 SQL 里取所属的名字和继承的标签，不用这两个。
+            title: String::new(),
+            area_id: None,
+        }))
     } else {
         None
     };
@@ -142,8 +145,22 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
         closed_at: r.get(20)?,
         trashed_at,
         log_mode: r.get(27)?,
-        parent_area: None,
     })
+}
+
+fn finished(mut l: Loaded, today: Day) -> Loaded {
+    l.finish(today);
+    l
+}
+
+/// 手动排序的列表：读法和视图一样，整库读进来再筛。
+pub(crate) fn ordered(
+    conn: &Connection,
+    list: &OrderList,
+    key: &ViewKey,
+    today: Day,
+) -> Result<Vec<(String, Option<f64>)>, CoreError> {
+    Ok(in_list_order(members(conn, key, today)?, list, today))
 }
 
 /// 全部未永久删除的行。视图在 Rust 里按 `membership` 过滤：规则只有一份。
@@ -151,7 +168,7 @@ pub(crate) fn load_all(conn: &Connection, today: Day) -> Result<Vec<Loaded>, Cor
     let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE i.deleted_at IS NULL"))?;
     let rows = stmt.query_map([], read)?;
     Ok(rows
-        .map(|r| r.map(|l| l.finish(today)))
+        .map(|r| r.map(|l| finished(l, today)))
         .collect::<Result<_, _>>()?)
 }
 
@@ -167,7 +184,7 @@ pub(crate) fn load_ids(
     ))?;
     let rows = stmt.query_map([json], read)?;
     Ok(rows
-        .map(|r| r.map(|l| l.finish(today)))
+        .map(|r| r.map(|l| finished(l, today)))
         .collect::<Result<_, _>>()?)
 }
 
@@ -190,13 +207,13 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     // 垃圾箱视图的行数（N16）：任何状态的任务和项目；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
-        .filter(|l| l.system_views(today).contains(&View::Trash))
+        .filter(|l| l.system_views(today).contains(View::Trash))
         .count();
     for l in all
         .iter()
         .filter(|l| !l.project && l.row.status == ItemStatus::Open)
     {
-        for v in l.system_views(today) {
+        for v in l.system_views(today).iter() {
             counts[view_rank(v)].1 += 1;
             if v == View::Today && l.deadline.is_some_and(|d| d <= today) {
                 today_due += 1;
@@ -262,7 +279,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
 /// 回收的、重复模板不在里面。行的 `project_open` / `project_completed` 和侧边栏同一个口径（不含已取消）。
 pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
     let all = load_all(conn, today)?;
-    let order = group_order(conn)?;
+    let order = group_order(conn, std::iter::empty())?;
     let mut projects: Vec<&Loaded> = all
         .iter()
         .filter(|l| l.project && !l.row.trashed && !l.template)

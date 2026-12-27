@@ -1325,14 +1325,7 @@ fn nudge(ctx: &mut Ctx<'_>, list: &OrderList, ids: &[String], dir: Nudge) -> Res
 /// DayClock 的补归档：`next_day` 模式、关闭日早于今天的未归档项。系统维护，不进撤销栈。
 pub(crate) fn archive_due(conn: &Connection, today: Day) -> Result<Vec<String>, CoreError> {
     let now = now_ms();
-    let mut ids: Vec<String> = conn
-        .prepare_cached(
-            "SELECT id FROM items
-             WHERE log_mode = 'next_day' AND logged_at IS NULL AND closed_day < ?1
-               AND deleted_at IS NULL",
-        )?
-        .query_map([today.to_string()], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
+    let mut ids = archivable(conn, today)?;
     for id in &ids {
         crate::store::update_row(
             conn,
@@ -1344,6 +1337,18 @@ pub(crate) fn archive_due(conn: &Connection, today: Day) -> Result<Vec<String>, 
     }
     ids.sort();
     Ok(ids)
+}
+
+/// 到 `today` 该补归档的项。`closed_at IS NOT NULL` 是关闭日非空的另一半（表约束），
+/// 写上才能用 `items_by_log` 跳过全部未关闭的行。
+pub(crate) fn archivable(conn: &Connection, today: Day) -> Result<Vec<String>, CoreError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM items
+         WHERE log_mode = 'next_day' AND logged_at IS NULL AND closed_at IS NOT NULL
+           AND closed_day < ?1 AND deleted_at IS NULL",
+    )?;
+    let ids = stmt.query_map([today.to_string()], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
 }
 
 /// 删除前的影响：选中项、随项目回收的子任务与分组标题（UX07）。只读。
