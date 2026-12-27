@@ -118,7 +118,7 @@ impl Reader<'_> {
             None => (id, None),
         };
         let loaded = views::load_one(self.conn, item, self.today)?;
-        if loaded.deleted() || (key.is_some() && !loaded.template()) {
+        if key.is_some() && !loaded.template() {
             return Err(not_found());
         }
         let row = &loaded.row;
