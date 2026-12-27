@@ -1,18 +1,47 @@
-// 测试用的临时偏好设置。套件名用临时目录里的路径：plist 写在那个目录里，不进 ~/Library/Preferences
-// （按名字建的套件在那里留一个 plist，cfprefsd 退出后才补写，测试里删不掉，每跑一遍多一批文件）。
+// 测试用的临时偏好设置：只在内存里，不建 UserDefaults 套件（N40）。
+// 套件由 cfprefsd 管，整个用户账户共用一个进程：按名字建的会在 ~/Library/Preferences 留文件；
+// 用路径命名的写完马上读偶尔读到旧值；建得太多会拖坏 cfprefsd，用户所有应用的设置都存不下来。
+//
+// ErrandAppTests 和 ErrandPlatformTests 里的同名文件是指向这里的符号链接。
 
 import Foundation
 import XCTest
 
 extension XCTestCase {
-    func scratchDefaults() -> UserDefaults { scratchSuite().defaults }
+    /// 每次调用都是一份新的空偏好。「重新启动后读回」用同一个对象再建一次读它的东西。
+    func scratchDefaults() -> UserDefaults { MemoryDefaults() }
+}
 
-    /// 要按名字读同一个套件时（`persistentDomain(forName:)`）用这个。
-    func scratchSuite() -> (defaults: UserDefaults, name: String) {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("errand-prefs-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let name = dir.appendingPathComponent("prefs").path
-        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        return (UserDefaults(suiteName: name)!, name)
-    }
+private final class MemoryDefaults: UserDefaults, @unchecked Sendable {
+    private var values: [String: Any] = [:]
+    private var domains: [String: [String: Any]] = [:]
+
+    init() { super.init(suiteName: nil)! }
+
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
+
+    override func set(_ value: Int, forKey key: String) { values[key] = value }
+    override func set(_ value: Float, forKey key: String) { values[key] = value }
+    override func set(_ value: Double, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func set(_ url: URL?, forKey key: String) { values[key] = url }
+
+    override func string(forKey key: String) -> String? { values[key] as? String }
+    override func array(forKey key: String) -> [Any]? { values[key] as? [Any] }
+    override func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
+    override func url(forKey key: String) -> URL? { values[key] as? URL }
+    override func integer(forKey key: String) -> Int { (values[key] as? NSNumber)?.intValue ?? 0 }
+    override func float(forKey key: String) -> Float { (values[key] as? NSNumber)?.floatValue ?? 0 }
+    override func double(forKey key: String) -> Double { (values[key] as? NSNumber)?.doubleValue ?? 0 }
+    override func bool(forKey key: String) -> Bool { (values[key] as? NSNumber)?.boolValue ?? false }
+    override func dictionaryRepresentation() -> [String: Any] { values }
+
+    /// 别的偏好域（旧应用的）也只在内存里。
+    override func persistentDomain(forName name: String) -> [String: Any]? { domains[name] }
+    override func setPersistentDomain(_ domain: [String: Any], forName name: String) { domains[name] = domain }
+    override func removePersistentDomain(forName name: String) { domains[name] = nil }
 }

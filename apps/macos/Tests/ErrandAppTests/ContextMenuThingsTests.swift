@@ -163,7 +163,8 @@ final class ContextMenuThingsTests: XCTestCase {
         let sub = try XCTUnwrap(try item(menu, "共享").submenu)
         XCTAssertEqual(sub.items.first?.title, "拷贝")
         XCTAssertTrue(sub.items.contains { $0.title == "更多…" }, "the system share picker for everything else")
-        let board = NSPasteboard(name: NSPasteboard.Name("errand-n18-share-test"))
+        let board = NSPasteboard(name: NSPasteboard.Name("errand.test.\(UUID())"))
+        defer { board.releaseGlobally() }
         main.handler.pasteboard = board
         let copy = try XCTUnwrap(sub.items.first)
         _ = copy.target?.perform(copy.action, with: copy)
