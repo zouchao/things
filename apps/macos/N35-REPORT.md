@@ -58,7 +58,7 @@
 - 命令目录新增 `window.print`，契约样例 `catalog.json` 重新生成了。要重新构建 xcframework（`scripts/swift-test.sh` 会做），不然 `testCatalogFromTheFFIMatchesTheBundledCatalog` 失败。
 - 需求表新增 T32「打印」，`docs/ui-design.md` 新增 §5.20 和快捷键表的一行。
 - `CommandMenu` 的 `MenuSpec` 多了 `last`：菜单最后单独一段。
-- N34b 给已归档项目分组后，标题会按屏幕上的样式印出来；请看一眼那一页。
+- N34b、N34c 改过的日志和已归档项目已经一起合进来了，见最后一节。
 - 没有改表，没有删功能。
 
 ## 测试
@@ -87,3 +87,30 @@
 - `errand-print-window-light`、`-dark`：打印窗口，在和 Errand.app 外观一样的宿主里拍（AppLookHost）。
 
 重新生成：`ERRAND_PRINT_SHOTS=<目录> swift test --filter PrintShotProbe`。
+
+# N35b：合进 main，日志按 N34c 打印
+
+main `3c5f058`（N34c 日志、N36 角标、N37 拷贝）合进 `w-n35`。唯一的冲突在 `docs/things-reference/README.md`，角标和打印两节都留着。
+
+## 失败的原因
+
+`testSearchResultsPrintWithTheirNotesChecklistsAndPlace` 还在等灰色日期块。N34c 以后，已归档的项没有日期块，完成日在 `Row.closedDate` 里。打印没有读这个字段，所以**合并后纸上会完全没有完成日期**，不只是测试过时。
+
+## 改了什么
+
+- **分组**：打印和屏幕用同一个 `TaskListModel`，今天、昨天、各月的标题不用改就对了。现在有测试看着。
+- **行**：标题前是蓝字的完成日，没有灰底；只有取消的划线；所属的项目、备注、清单和标题对齐。日志、已归档项目、项目页里已归档的项、搜索结果都一样。
+- **标题的颜色和划线只有一份规则**：从 `TaskCellView` 里提到 `Row.titleColor`、`Row.isTitleStruck`，屏幕和纸上都用它。屏幕的样子没有变。
+- 完成了还没归档的项照旧灰字、划线。
+
+## 测试和检查（合并后的代码）
+
+- 新增 4 个测试，改了 1 个。其中 2 个从存好的 PDF 上量：日期是不是蓝的、有没有灰底、有没有划线、下面几行和标题对不对齐。新的分组和行的测试先跑过，看着失败再实现；已归档项目那一个是实现以后补的。
+- **撤回检查** 12 处，每一处都有测试失败，放回来通过。
+- `cargo test --no-fail-fast`：683 个通过，0 失败，4 个忽略。clippy、fmt 干净。
+- `scripts/swift-test.sh` 两遍：每遍 1290 个通过，0 失败，69 个跳过。其中 57 个是截图探针，**12 个因为屏幕锁着而跳过**，名单和上面一样。
+- C# 54 个通过，`app-smoke.sh` 通过，没有多余的文案键。
+
+截图：新增 `errand-print-logbook.png`，重画了 `errand-print-search.png`。屏幕锁着，打印窗口的两张没能重拍，用的还是原来的；窗口这次没有改。
+
+系统打印面板还是没有手动试过。
