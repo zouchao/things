@@ -78,6 +78,21 @@ final class DayPageStoreTests: XCTestCase {
         XCTAssertEqual(try titles(store, .tomorrow), ["c", "a", "b", "浇花"])
     }
 
+    /// ⌘V：每一行新建一项，都在这一天，按粘贴的顺序接在选中的行（或最后）下面。
+    func testPastingMakesToDosOnThatDay() throws {
+        let store = try store()
+        let water = try store.create(title: "浇花", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(water, RepeatSetting(mode: .schedule, rule: "FREQ=DAILY"))
+        let a = try store.create(title: "a", notes: "", in: .tomorrow, after: nil)
+        _ = try store.create(title: "b", notes: "", in: .tomorrow, after: nil)
+        XCTAssertEqual(try store.paste("一\n二", in: .tomorrow, after: a).count, 2)
+        XCTAssertEqual(try titles(store, .tomorrow), ["a", "一", "二", "b", "浇花"])
+        _ = try store.paste("三", in: .tomorrow, after: store.query(.tomorrow).rows.last?.id)
+        XCTAssertEqual(try titles(store, .tomorrow), ["a", "一", "二", "b", "三", "浇花"])
+        XCTAssertEqual(try store.paste("四", in: .day(newYear), after: nil).count, 1)
+        XCTAssertEqual(try titles(store, .day(newYear)), ["四", "浇花"])
+    }
+
     func testReorderingADayAlsoReordersUpcomingAndADropFromElsewhereIsRedated() throws {
         let store = try store()
         let a = try store.create(title: "a", notes: "", in: .day(newYear), after: nil)

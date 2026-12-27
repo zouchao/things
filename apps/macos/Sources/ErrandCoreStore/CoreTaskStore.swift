@@ -103,7 +103,7 @@ public final class CoreTaskStore: TaskStore {
         try create(.createNote(title: title, notes: notes, target: try createTarget(view), after: Self.neighbour(after)))
     }
 
-    private func createTarget(_ view: ViewID) throws -> String {
+    func createTarget(_ view: ViewID) throws -> String {
         switch view {
         case .logbook, .trash, .tag, .notes: throw StoreError.invalid("cannot create in \(view)")
         default: view.day(today: today).map { "day:\($0)" } ?? view.description
@@ -111,7 +111,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     /// 重复的下一期（`模板ID@期次`）没有对应的任务，不能当邻居；它总在一天的最后，没有邻居就是放在它前面。
-    private static func neighbour(_ id: TaskID?) -> TaskID? {
+    static func neighbour(_ id: TaskID?) -> TaskID? {
         id.flatMap { forecastKey($0) == nil ? $0 : nil }
     }
 

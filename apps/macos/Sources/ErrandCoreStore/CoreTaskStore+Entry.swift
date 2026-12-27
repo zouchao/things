@@ -74,7 +74,7 @@ public extension CoreTaskStore {
     func paste(_ text: String, in view: ViewID, after: TaskID?) throws -> [TaskID] {
         guard view.allowsCreate else { throw StoreError.invalid("cannot paste into \(view)") }
         let outcome = try Self.wrap {
-            try core.execute(command: .createTodos(text: text, target: view.description, after: after), expected: [])
+            try core.execute(command: .createTodos(text: text, target: try createTarget(view), after: Self.neighbour(after)), expected: [])
         }
         return outcome.unchanged ? [] : outcome.change.ids
     }
