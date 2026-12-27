@@ -314,7 +314,10 @@ public enum RowContextMenu {
             info,
             Item(title: title("duplicate", s), command: "todo.duplicate"),
         ]
-        if s.projects == 0 { items.append(Item(title: L10n["menu.row.convert_to_project"], command: convertCommand)) }
+        if s.projects == 0 {
+            let title = s.count == 1 ? L10n["menu.row.convert_to_project"] : L10n.format("menu.row.convert_to_projects", s.count)
+            items.append(Item(title: title, command: convertCommand))
+        }
         items.append(Item(title: title("delete", s), command: "todo.delete"))
         if s.projects == 0, let container = s.container {
             let area = container == .area

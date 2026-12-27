@@ -183,11 +183,12 @@ final class ContextMenuThingsTests: XCTestCase {
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(b, main)))
         XCTAssertTrue(titles(menu).contains("复制 2 个任务"))
         XCTAssertTrue(titles(menu).contains("删除 2 个任务"))
-        XCTAssertTrue(titles(menu).contains("转换为项目"))
+        XCTAssertTrue(titles(menu).contains("将 2 个任务转换为项目"))
 
         L10n.current = Localizer(languages: ["en"])
         let en = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(b, main)))
         XCTAssertTrue(titles(en).contains("Duplicate 2 To-Dos"))
+        XCTAssertTrue(titles(en).contains("Convert 2 To-Dos to Projects"))
         XCTAssertTrue(titles(en).contains("Delete 2 To-Dos"))
         main.list.selectIDs([a])
         let one = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
