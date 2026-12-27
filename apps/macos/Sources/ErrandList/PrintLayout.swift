@@ -387,7 +387,7 @@ public struct PrintLayout {
         let style = MarkdownStyle(font: font(10), color: Theme.fg2)
         let width = contentRect.width - indent
         let styled = NSMutableAttributedString(attributedString: MarkdownStyler.attributed(text, style: style))
-        // 打印时 AppKit 把带 `.link` 的字画成平常的颜色：换成蓝字和下划线，纸上和预览才一样。
+        // `.link` 只在屏幕上自动变蓝，打印时是平常的颜色：直接写成蓝字和下划线，纸上和预览才一样。
         styled.enumerateAttribute(.link, in: NSRange(location: 0, length: styled.length)) { link, range, _ in
             guard link != nil else { return }
             styled.removeAttribute(.link, range: range)
