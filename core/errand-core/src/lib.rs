@@ -5,6 +5,7 @@ mod backup;
 mod clock;
 pub mod commands;
 mod containers;
+mod copy_as;
 mod date;
 mod day_clock;
 mod domain;
@@ -288,9 +289,10 @@ pub enum Command {
     /// 任务转换为项目（N12，Things 的 Convert to Project…）：同一个 ID 原地变成项目，标题、备注、标签、
     /// 日期、提醒、截止日都留着；项目里的任务变成那个项目所在领域里的项目，收件箱里的放到随时。
     /// 清单项按顺序变成项目里的任务，勾过的是已完成的任务。返回这个 ID。
-    /// 重复模板、副本、重复项目里的任务和已关闭、回收的任务返回 `invalid_argument`。
+    /// 可以一次几个（N33）：各自变成一个项目，一个撤销组，返回第一个的 ID。
+    /// 有一个是重复模板、副本、重复项目里的任务、已关闭或回收的任务时返回 `invalid_argument`，一个都不转。
     ConvertTodo {
-        id: String,
+        ids: Vec<String>,
     },
     /// 完成或取消，带上项目剩余子项的处理（requirements.md §2.3 末尾）：先用
     /// `Core::open_children` 查数量，有剩余时必须带 `remaining`。命令 ID 同 `Complete` / `Cancel`。
@@ -722,6 +724,18 @@ impl Core {
         views::item_info(self.store.conn(), id)
     }
 
+    /// 拷贝为 JSON（N30，Things 3.26 的 Edit › Copy As › JSON）：Things URL scheme `json` 命令的格式，
+    /// 一个数组，按给的顺序。`ids` 可以有计划里的预测行（`模板ID@期次`）。只读；不存在的返回 `not_found`。
+    pub fn copy_as_json(&self, ids: &[String]) -> Result<String, CoreError> {
+        copy_as::json(self.store.conn(), ids, self.today()?)
+    }
+
+    /// 拷贝为纯文本（N30，Copy As › Plain Text）：每项一段，中间空一行。`deadline_label` 是截止日前面的文字
+    /// （「截止日期：」），核心不含界面文字。
+    pub fn copy_as_text(&self, ids: &[String], deadline_label: &str) -> Result<String, CoreError> {
+        copy_as::text(self.store.conn(), ids, deadline_label, self.today()?)
+    }
+
     /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。
     #[doc(hidden)]
     pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
@@ -894,26 +908,29 @@ impl Core {
                     return Err(CoreError::ExternalAddDisabled);
                 }
                 let id = id.trim().to_owned();
-                self.execute(Command::ConvertTodo { id: id.clone() })?;
+                self.execute(Command::ConvertTodo {
+                    ids: vec![id.clone()],
+                })?;
                 Ok(UrlOutcome::Changed { id })
             }
             UrlRequest::Windows => Ok(UrlOutcome::Windows {
                 layout: self.window_layout()?,
             }),
+            // 内置列表、领域、标签（N30，Things 的 `show?id=`）给视图，其余是任务和项目。
             UrlRequest::ShowItem(id) => {
+                if let Some(view) = quick_entry::built_in_list(&id) {
+                    return Ok(UrlOutcome::ShowView { view });
+                }
+                if let Some(kind) = quick_entry::area_or_tag(self.store.conn(), &id)? {
+                    return Ok(UrlOutcome::ShowView {
+                        view: format!("{kind}:{id}"),
+                    });
+                }
                 self.item(&id)?;
                 Ok(UrlOutcome::ShowItem { id })
             }
-            UrlRequest::ShowView(view) => match View::parse(&view) {
-                Some(_) => Ok(UrlOutcome::ShowView { view }),
-                // 不是系统视图、界面能打开的列表（K3）。
-                None if matches!(
-                    view.as_str(),
-                    "all_projects" | "logged_projects" | "deadlines"
-                ) =>
-                {
-                    Ok(UrlOutcome::ShowView { view })
-                }
+            UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view) {
+                Some(view) => Ok(UrlOutcome::ShowView { view }),
                 None => Err(CoreError::Invalid {
                     reason: format!("unknown view `{view}`"),
                 }),

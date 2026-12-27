@@ -403,6 +403,12 @@ fn snapshot(lib: &Lib) -> Vec<String> {
             crate::views::ordered(core.store.conn(), list, today).map_err(|e| e.to_string())
         ));
     }
+    for p in &lib.projects {
+        out.push(format!(
+            "contents {p} {:?}",
+            crate::views::project_contents(core.store.conn(), p, today)
+        ));
+    }
     out.push(format!("sidebar {:?}", core.sidebar()));
     out.push(format!("projects {:?}", core.all_projects()));
     out.push(format!("deadlines {:?}", core.deadlines()));

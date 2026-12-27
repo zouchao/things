@@ -174,6 +174,8 @@ public struct MacKeymap: Sendable {
         "todo.remove_from_project": "the row's context menu (I2, Things: Remove From Project); no key of its own",
         "todo.convert": "the row's context menu and Items menu (N12, Things: Convert to Project…); Things has no key for it",
         "todo.get_info": "the row's context menu and Items menu (N26, Things: Get Info…); Things has no key for it",
+        "edit.copy_text": "Share › Copy and Edit › Copy As › Plain Text (N30, Things); Things has no key for it",
+        "edit.copy_json": "Share › Copy as JSON and Edit › Copy As › JSON (N30, Things); Things has no key for it",
         "edit.copy_link": "Share › Copy Link and Edit › Copy As › Link (N26, Things); Things has no key for it",
         "trash.empty": "the Empty Trash button in the Trash, after confirming; no key in §7",
         "tag.create": "the Tags window (⌃⌘T); no key in §7",

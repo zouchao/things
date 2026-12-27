@@ -50,7 +50,7 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
     public var isRepeatingList = false
-    /// 选中的这一项能转换为项目（N12）：一个未关闭、不重复、不在垃圾箱里的任务。窗口按选中的行算好。
+    /// 选中的都能转换为项目（N12、N33）：未关闭、不重复、不在垃圾箱里的任务。窗口按选中的行算好。
     public var selectionIsConvertible = false
 
     public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
@@ -93,7 +93,7 @@ public enum DisabledReason: String, Sendable {
     case insideRepeatingProject = "inside_repeating_project"
     /// 修改规则：选中的不是一个重复模板。
     case notATemplate = "not_a_template"
-    /// 转换为项目（N12）：项目、重复的、已关闭的或垃圾箱里的任务。
+    /// 转换为项目（N12）：选中的有项目、重复的、已关闭的或垃圾箱里的任务。
     case cannotConvert = "cannot_convert"
 
     public var resourceKey: String { "disabled.\(rawValue)" }
@@ -195,7 +195,7 @@ public struct KeyDispatcher: Sendable {
     }
 
     /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
-    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
+    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_text", "edit.copy_json", "edit.copy_link"]
 
     /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
     static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]

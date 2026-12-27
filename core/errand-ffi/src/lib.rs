@@ -568,9 +568,9 @@ pub enum FfiCommand {
     ConvertHeading {
         id: String,
     },
-    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。
+    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。几个一起转是一个撤销组（N33）。
     ConvertTodo {
-        id: String,
+        ids: Vec<String>,
     },
     /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
     Close {
@@ -1281,6 +1281,25 @@ impl ErrandCore {
     /// 显示简介（N26）：一项的几个时间，只读。
     pub fn item_info(&self, id: String) -> Result<FfiItemInfo, FfiError> {
         Ok(self.core.lock().expect("core lock").item_info(&id)?.into())
+    }
+
+    /// 拷贝为 JSON（N30）：Things URL scheme `json` 命令的格式，按给的顺序一个数组。
+    /// `ids` 可以有计划里的预测行（`模板ID@期次`）。
+    pub fn copy_as_json(&self, ids: Vec<String>) -> Result<String, FfiError> {
+        Ok(self.core.lock().expect("core lock").copy_as_json(&ids)?)
+    }
+
+    /// 拷贝为纯文本（N30）。`deadline_label` 是截止日前面的文字（界面的语言）。
+    pub fn copy_as_text(
+        &self,
+        ids: Vec<String>,
+        deadline_label: String,
+    ) -> Result<String, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .copy_as_text(&ids, &deadline_label)?)
     }
 
     pub fn sidebar(&self) -> Result<FfiSidebar, FfiError> {
@@ -2011,7 +2030,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         },
         FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
         FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
-        FfiCommand::ConvertTodo { id } => Command::ConvertTodo { id },
+        FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
         FfiCommand::Close {
             ids,
             status,

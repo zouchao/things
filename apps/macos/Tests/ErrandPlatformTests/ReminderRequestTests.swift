@@ -1,5 +1,6 @@
 // 通知请求的构建：触发时间（本地墙钟分量）、标识符、userInfo、回跳链接、权限状态。
 
+import ErrandStore
 import UserNotifications
 import XCTest
 @testable import ErrandPlatform
@@ -53,6 +54,13 @@ final class ReminderRequestTests: XCTestCase {
         let trigger = try XCTUnwrap(un.trigger as? UNCalendarNotificationTrigger)
         XCTAssertFalse(trigger.repeats)
         XCTAssertEqual(trigger.dateComponents, request.fireComponents)
+    }
+
+    /// N30：列表的链接用 Things 的名字（文章 2803573），领域、标签、项目用 ID。
+    func testListLinksUseTheNamesOfTheThingsURLScheme() {
+        let links: [(ViewID, String)] = [(.today, "today"), (.allProjects, "all-projects"), (.loggedProjects, "logged-projects"),
+                                         (.deadlines, "deadlines"), (.area("A1"), "A1"), (.tag("T1"), "T1"), (.project("P1"), "P1")]
+        for (view, id) in links { XCTAssertEqual(DeepLink.show(view).absoluteString, "errand://show?id=\(id)") }
     }
 
     func testTaskIDFromUserInfoRejectsMissingOrWrongType() {

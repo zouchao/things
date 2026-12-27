@@ -241,9 +241,12 @@ fn headings_close_and_empty_trash() {
         vec![],
     )
     .unwrap();
-    let same = run(&core, FfiCommand::ConvertTodo { id: todo.clone() }).unwrap();
-    assert_eq!(same, todo);
+    let second = self::todo(&core, "装修", "inbox");
+    let ids = vec![todo.clone(), second.clone()];
+    let same = run(&core, FfiCommand::ConvertTodo { ids }).unwrap();
+    assert_eq!(same, todo, "the first one");
     assert_eq!(core.item(todo.clone()).unwrap().kind, "project");
+    assert_eq!(core.item(second).unwrap().kind, "project");
     assert!(core.checklist(todo).unwrap().is_empty());
 
     // 关闭项目：先查数量，再带剩余处理关闭。

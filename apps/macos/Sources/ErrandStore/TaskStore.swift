@@ -82,6 +82,15 @@ public protocol ListOrganizing: AnyObject {
     func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]?
 }
 
+/// 「拷贝为」的文字（N30）：格式在核心里定，各平台一样。真实核心实现它。`ids` 可以是计划里的预测行。
+@MainActor
+public protocol ItemCopying: AnyObject {
+    /// 每项一段纯文本，段与段之间空一行；`deadlineLabel` 写在截止日期前面，例如「截止日期：」。
+    func copyAsText(_ ids: [TaskID], deadlineLabel: String) throws -> String
+    /// 一个 JSON 数组，每项一个对象，字段是 Things URL scheme 的那一套。
+    func copyAsJSON(_ ids: [TaskID]) throws -> String
+}
+
 /// 分组标题入库：名字回车时一次写进库（放在 `before` 前面，把 `ids` 移进去）。N4 的原地新建；CoreTaskStore 实现。
 @MainActor
 public protocol HeadingCreating: AnyObject {

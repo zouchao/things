@@ -36,8 +36,9 @@ public struct CommandMenuBuilder {
     /// 「更新重复规则」只在改日期的询问框里（N27）。
     public static let notInMenu: Set<String> = ["repeat.edit", "repeat.reschedule"]
 
-    /// 编辑 ▸ 拷贝为（N26，Things 3.26 的 Edit › Copy As）：这些命令收进子菜单，用子菜单里的短标题。
-    static let copyAs = ["edit.copy_link": "menu.edit.copy_as.link"]
+    /// 编辑 ▸ 拷贝为（N26、N30，Things 3.26 的 Edit › Copy As）：这些命令收进子菜单，用子菜单里的短标题。
+    static let copyAs = ["edit.copy_text": "menu.edit.copy_as.text", "edit.copy_json": "menu.edit.copy_as.json",
+                         "edit.copy_link": "menu.edit.copy_as.link"]
 
     public static let menuTitleKeys = menus.map(\.titleKey) + ["menu.app.about", "menu.app.hide", "menu.app.quit"]
         + ["menu.edit.copy_as"] + copyAs.values

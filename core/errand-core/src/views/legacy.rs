@@ -429,6 +429,21 @@ pub(crate) fn tag_page(
     Ok((rows, shown))
 }
 
+/// N30 的「拷贝项目」：整库读进来，挑这个项目里没回收的。
+pub(crate) fn project_contents(
+    conn: &Connection,
+    project: &str,
+    today: Day,
+) -> Result<Vec<ItemRow>, CoreError> {
+    let mut rows: Vec<Loaded> = load_all(conn, today)?
+        .into_iter()
+        .filter(|l| l.row.project_id.as_deref() == Some(project) && !l.row.trashed)
+        .collect();
+    sort_rows(&mut rows);
+    later_last(&mut rows, today);
+    Ok(rows.into_iter().map(|l| l.row).collect())
+}
+
 /// N17 的「有截止日期」，N11 之前的写法（main 上原样）。
 pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
     let mut rows: Vec<Loaded> = load_all(conn, today)?

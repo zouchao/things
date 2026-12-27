@@ -1,6 +1,6 @@
 {
   "name": "convert_todo",
-  "description": "N12：任务转换为项目（Things 的 Convert to Project…，文章 8491676：「instantly turning each checklist item into its own to-do」）。`todo.convert` 让同一个 ID 原地变成项目，返回这个 ID；标题、备注、标签、日期、提醒、截止日都还在。项目里的任务变成那个项目所在领域里的项目。清单项按清单顺序变成项目里的任务，勾过的是已完成的任务（按入日志模式）。一个撤销组：撤销后任务回到原来的项目和分组，清单项的 ID、顺序、勾选都和以前一样，子任务消失；重做再转一次。重复模板（Things 3.17 禁用）、已完成的任务拒绝，不写入。",
+  "description": "N12：任务转换为项目（Things 的 Convert to Project…，文章 8491676：「instantly turning each checklist item into its own to-do」）。`todo.convert` 让同一个 ID 原地变成项目，返回这个 ID；标题、备注、标签、日期、提醒、截止日都还在。项目里的任务变成那个项目所在领域里的项目。清单项按清单顺序变成项目里的任务，勾过的是已完成的任务（按入日志模式）。一个撤销组：撤销后任务回到原来的项目和分组，清单项的 ID、顺序、勾选都和以前一样，子任务消失；重做再转一次。重复模板（Things 3.17 禁用）、已完成的任务拒绝，不写入。`ids` 有几个时（N33）各自变成一个项目，仍是一个撤销组，返回第一个的 ID；有一个不能转就一个都不转。",
   "clock": { "day": "2026-12-18", "time": "09:00" },
   "steps": [
     { "do": { "command": "area.create", "title": "家" }, "save_created_as": "a" },
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "do": { "command": "todo.convert", "id": "$t" },
+      "do": { "command": "todo.convert", "ids": ["$t"] },
       "save_created_as": "same",
       "expect_change": { "views": ["anytime"], "lists": ["area:$a", "project:$p", "project:$t", "heading:$h"] }
     },
@@ -55,16 +55,43 @@
     { "do": { "command": "edit.redo" } },
     { "item": "$t", "expect_item": { "kind": "project", "area_id": "$a" } },
     {
-      "do": { "command": "todo.convert", "id": "$p" },
+      "do": { "command": "todo.convert", "ids": ["$p"] },
       "expect_error": { "code": "invalid_argument", "retryable": false },
       "expect_no_change": true
     },
     { "do": { "command": "todo.create", "title": "做完了", "target": "anytime" }, "save_created_as": "d" },
     { "do": { "command": "todo.complete", "ids": ["$d"] } },
     {
-      "do": { "command": "todo.convert", "id": "$d" },
+      "do": { "command": "todo.convert", "ids": ["$d"] },
       "expect_error": { "code": "invalid_argument", "retryable": false },
       "expect_no_change": true
-    }
+    },
+    { "do": { "command": "todo.create", "title": "装修", "target": "inbox" }, "save_created_as": "x" },
+    { "do": { "command": "checklist.add", "item": "$x", "titles": ["买瓷砖"] }, "save_created_as": "xc" },
+    { "do": { "command": "todo.create", "title": "订搬家车", "target": "heading:$h" }, "save_created_as": "y" },
+    {
+      "do": { "command": "todo.convert", "ids": ["$x", "$y", "$d"] },
+      "expect_error": { "code": "invalid_argument", "retryable": false },
+      "expect_no_change": true
+    },
+    { "item": "$x", "expect_item": { "kind": "todo", "start_bucket": "inbox", "checklist_total": 1 } },
+    {
+      "do": { "command": "todo.convert", "ids": ["$x", "$y"] },
+      "save_created_as": "first",
+      "expect_change": {
+        "views": ["inbox", "anytime"],
+        "lists": ["area:$a", "project:$p", "project:$x", "project:$y", "heading:$h"]
+      }
+    },
+    { "item": "$first", "expect_item": { "id": "$x" } },
+    { "item": "$x", "expect_item": { "kind": "project", "area_id": null, "start_bucket": "anytime", "checklist_total": 0 } },
+    { "item": "$y", "expect_item": { "kind": "project", "area_id": "$a", "project_id": null, "heading_id": null } },
+    { "view": "project:$x", "expect_sections": [{ "kind": "plain", "rows": [{ "title": "买瓷砖", "status": "open" }] }] },
+    { "do": { "command": "edit.undo" } },
+    { "item": "$x", "expect_item": { "kind": "todo", "start_bucket": "inbox", "checklist_total": 1 } },
+    { "item": "$y", "expect_item": { "kind": "todo", "project_id": "$p", "heading_id": "$h" } },
+    { "do": { "command": "edit.redo" } },
+    { "item": "$x", "expect_item": { "kind": "project" } },
+    { "item": "$y", "expect_item": { "kind": "project", "area_id": "$a" } }
   ]
 }
