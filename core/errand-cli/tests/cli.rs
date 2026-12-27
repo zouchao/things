@@ -65,6 +65,10 @@ fn replies_round_trip_through_json() {
             code: "invalid_argument".into(),
             message: "when `x` is not a date".into(),
         },
+        // N37：几行文字也是一行回复。
+        Reply::Text {
+            text: "a\n\n- [ ] b \"c\"\r\n".into(),
+        },
     ] {
         assert_eq!(Reply::from_line(&reply.to_line()).unwrap(), reply);
     }
@@ -96,13 +100,16 @@ fn bad_arguments_exit_with_usage_errors() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("title"));
 }
 
+/// 应用把截止日期前面的文字交给 socket（N37），这里代它给。
+const LABEL: &str = "截止日期：";
+
 fn serve(dir: &std::path::Path) -> (std::sync::Arc<std::sync::Mutex<Core>>, server::Server) {
     let core = Core::open_in_memory(ManualClock::new("2026-12-18")).unwrap();
     let core = std::sync::Arc::new(std::sync::Mutex::new(core));
     let handler = core.clone();
     let server = server::Server::start(&server::socket_path(dir), move |url| {
         let core = handler.lock().unwrap();
-        Reply::from_result(core.open_url(url))
+        Reply::from_result(core.answer_url(url, LABEL))
     })
     .unwrap();
     (core, server)
@@ -368,5 +375,126 @@ fn windows_prints_the_saved_window_layout() {
     let out = run(&["windows", "--json"]);
     let reply = Reply::from_line(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
     assert_eq!(reply, Reply::Windows { windows: layout });
+    server.stop();
+}
+
+/// N37：`errand copy <text|json|link> <列表名>`、`--id <ID>`，和界面里的「拷贝为」同一段文字，写到标准输出，不多一个字节。
+#[test]
+fn copy_prints_what_the_app_would_put_on_the_clipboard() {
+    let to_url = |a: &[&str]| args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    for (args, url) in [
+        (vec!["copy", "text", "--id", "t1"], "as=text&id=t1"),
+        (vec!["copy", "json", "--id=t1"], "as=json&id=t1"),
+        (vec!["copy", "link", "today"], "as=link&id=today"),
+        (vec!["copy", "json", "a b", "--json"], "as=json&id=a%20b"),
+    ] {
+        let url = Request::Url(format!("errand://copy?{url}"));
+        assert_eq!(to_url(&args).unwrap(), url, "{args:?}");
+    }
+    for (bad, needle) in [
+        (vec!["copy"], "text, json or link"),
+        (vec!["copy", "html", "today"], "text, json or link"),
+        (vec!["copy", "text"], "--id"),
+        (vec!["copy", "text", "today", "--id", "t1"], "--id"),
+        (vec!["copy", "text", "today", "inbox"], "--id"),
+        (vec!["copy", "text", "today", "--when", "fri"], "--when"),
+    ] {
+        let err = to_url(&bad).unwrap_err();
+        assert!(err.contains(needle), "{bad:?}: {err}");
+    }
+    assert!(args::USAGE.contains("errand copy <text|json|link>"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let (core, server) = serve(dir.path());
+    let ids: Vec<String> = ["交报告", "买面包"]
+        .iter()
+        .map(|title| {
+            let core = core.lock().unwrap();
+            let id = core
+                .execute(errand_core::Command::Create(errand_core::NewTodo {
+                    title: title.to_string(),
+                    notes: "第一行\n第二行".into(),
+                    target: errand_core::CreateTarget::Today,
+                    ..Default::default()
+                }))
+                .unwrap()
+                .created_id()
+                .unwrap();
+            core.execute(errand_core::Command::SetDeadline {
+                ids: vec![id.clone()],
+                deadline: "2026-12-25".into(),
+            })
+            .unwrap();
+            id
+        })
+        .collect();
+    let run = |a: &[&str]| {
+        let out = bin()
+            .args(a)
+            .env("ERRAND_DATA_DIR", dir.path())
+            .output()
+            .unwrap();
+        assert!(out.stderr.is_empty() || !out.status.success(), "{out:?}");
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let shown: Vec<String> = {
+        let core = core.lock().unwrap();
+        let today = errand_core::ViewKey::System(errand_core::View::Today);
+        core.view(&today)
+            .unwrap()
+            .rows()
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    let (text, json) = {
+        let core = core.lock().unwrap();
+        (
+            core.copy_as_text(&shown, LABEL).unwrap(),
+            core.copy_as_json(&shown).unwrap(),
+        )
+    };
+    assert_eq!(run(&["copy", "text", "today"]), (Some(0), text, "".into()));
+    assert_eq!(run(&["copy", "json", "today"]), (Some(0), json, "".into()));
+    let one = "交报告\n第一行\n第二行\n截止日期：2026-12-25".to_owned();
+    assert_eq!(
+        run(&["copy", "text", "--id", &ids[0]]),
+        (Some(0), one.clone(), "".into())
+    );
+    assert_eq!(
+        run(&["copy", "link", "--id", &ids[0]]).1,
+        format!("errand://show?id={}", ids[0])
+    );
+    assert_eq!(
+        run(&["copy", "text", "inbox"]),
+        (Some(0), "".into(), "".into()),
+        "an empty list is not an error"
+    );
+    let reply = run(&["copy", "text", "--id", &ids[0], "--json"]).1;
+    let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(
+        reply,
+        serde_json::json!({ "ok": true, "kind": "text", "text": one })
+    );
+    // 写不进去要说（这里是文件大小的上限，磁盘满了也一样）：不能当成拷贝好了。
+    let out = Command::new("sh")
+        .args([
+            "-c",
+            "trap '' XFSZ; ulimit -f 0; exec \"$0\" copy text today > \"$1\"",
+        ])
+        .arg(env!("CARGO_BIN_EXE_errand"))
+        .arg(dir.path().join("out"))
+        .env("ERRAND_DATA_DIR", dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("cannot write"), "{err}");
+    let (status, out, err) = run(&["copy", "text", "--id", "nope"]);
+    assert_eq!((status, out.as_str()), (Some(1), ""));
+    assert!(err.contains("not_found"), "{err}");
     server.stop();
 }

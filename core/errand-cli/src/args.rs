@@ -8,6 +8,7 @@
 //! errand project move <project> [--area <area>] [--after <project>] [--before <project>]
 //! errand todo convert <id>
 //! errand windows
+//! errand copy <text|json|link> <list> | errand copy <text|json|link> --id <uuid>
 //! ```
 
 use errand_core::quick_entry::encode;
@@ -20,7 +21,8 @@ pub const USAGE: &str = "usage: errand add <title> [--when <text>] [--deadline <
        errand area move <name|id> [--after <area>] [--before <area>]
        errand project move <name|id> [--area <area>, empty for none] [--after <project>] [--before <project>]
        errand todo convert <id>
-       errand windows [--json]";
+       errand windows [--json]
+       errand copy <text|json|link> <list, as in show> | errand copy <text|json|link> --id <uuid>";
 
 /// 解析参数（不含程序名）。`--json` 由调用方处理，这里忽略。
 pub fn parse(args: &[String]) -> Result<Request, String> {
@@ -30,7 +32,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
     let (flags, positional) = split(rest)?;
     let allowed: &[&str] = match verb.as_str() {
         "add" => &["when", "deadline", "list", "notes", "tags"],
-        "show" => &["id"],
+        "show" | "copy" => &["id"],
         "area" | "project" if positional.first().map(String::as_str) == Some("move") => {
             match verb.as_str() {
                 "area" => &["after", "before"],
@@ -49,6 +51,21 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         // N2：应用存下的窗口布局（只读；布局由应用自己保存）。
         "windows" if positional.is_empty() => Ok(Request::Url("errand://windows".into())),
         "windows" => Err(format!("windows takes no arguments\n{USAGE}")),
+        // 拷贝为（N37）：内置列表的名字和 ID 都是 `show?id=` 认的那些，由应用解析。
+        "copy" => {
+            let format = match positional.first().map(String::as_str) {
+                Some(f @ ("text" | "json" | "link")) => f,
+                _ => return Err(format!("copy takes text, json or link\n{USAGE}")),
+            };
+            let id = flags.first().map(|(_, id)| id);
+            match (id, &positional[1..]) {
+                (Some(id), []) | (None, [id]) => Ok(Request::Url(format!(
+                    "errand://copy?as={format}&id={}",
+                    encode(id)
+                ))),
+                _ => Err(format!("copy needs one list or --id\n{USAGE}")),
+            }
+        }
         "add" => {
             let title = match positional.as_slice() {
                 [t] => t,
