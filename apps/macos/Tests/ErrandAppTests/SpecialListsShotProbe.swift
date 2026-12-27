@@ -1,6 +1,7 @@
 // 截图探针（不是测试）：设置 ERRAND_SPECIAL_SHOTS=<目录> 才跑。N34，浅色、深色各一张：
 // tomorrow：「明天」页；datepage-1-quickfind、2-page：输入日期，打开那一天；notespage：「笔记」页；
-// loggedprojects：「已归档项目」按月分组；
+// loggedprojects：「已归档项目」按月分组；logbook-months：日志的今天、昨天、各月（N34c）；
+// logbook-project：项目页最后已归档的项；
 // specialicons-1-quickfind、2-goto：Quick Find 和 显示 › 前往 里的图标；3-titles：每个列表标题里的图标。
 // 在和 Errand.app 外观一样的宿主里拍（AppLookHost）；窗口放在最后面（orderBack），不抢前台。
 
@@ -38,11 +39,16 @@ final class SpecialListsShotProbe: XCTestCase {
             window.orderBack(nil)
 
             for (view, step) in [(ViewID.tomorrow, "tomorrow"), (.day(LocalDay(year: 2027, month: 1, day: 1)), "datepage-2-page"),
-                                 (.notes, "notespage"), (.loggedProjects, "loggedprojects")] {
+                                 (.notes, "notespage"), (.loggedProjects, "loggedprojects"), (.logbook, "logbook-months")] {
                 main.show(view)
                 pause(0.6)
                 try shoot(window.windowNumber, to: out(step))
             }
+
+            main.show(.project(try XCTUnwrap(try store.sidebar().projects.first { $0.title == "罗马度假" }?.id)))
+            if let toggle = main.list.modelForApp.rows.first(where: { $0.toggle == .logged }) { main.list.toggle(toggle) }
+            pause(0.6)
+            try shoot(window.windowNumber, to: out("logbook-project"))
 
             main.show(.today)
             for (text, step) in [("周五", "datepage-1-quickfind"), (nil, "specialicons-1-quickfind")] as [(String?, String)] {
@@ -78,9 +84,25 @@ final class SpecialListsShotProbe: XCTestCase {
             try store.setStatus([id], .completed)
             if title == "辅导代数" { _ = try store.createTag("小山", on: [id]) }
         }
+        // 日志里的任务：昨天、这个月、十月、去年的，有标签、备注、取消的。
+        try store.setToday(LocalDay(year: 2026, month: 4, day: 2))
+        let rome = try store.createProject("罗马度假", area: family)
+        for (title, notes, place, status, day) in [
+            ("续签护照", "", ViewID.project(rome), TaskStatus.completed, LocalDay(year: 2026, month: 10, day: 9)),
+            ("比较旅行保险", "三家的报价", .project(rome), .completed, LocalDay(year: 2026, month: 12, day: 3)),
+            ("报名意大利语课", "", .area(family), .canceled, LocalDay(year: 2026, month: 12, day: 5)),
+            ("交物业费", "", .area(family), .completed, d.adding(days: -1)), ("修自行车", "", .anytime, .completed, d.adding(days: -1)),
+        ] {
+            try store.setToday(day)
+            let id = try store.create(title: title, notes: notes, in: place, after: nil)
+            try store.setStatus([id], status)
+        }
         try store.setToday(d)
         try store.notify(.launch)
-        let rome = try store.createProject("罗马度假", area: family)
+        try store.setLogMode(.immediate)
+        let milk = try store.create(title: "买牛奶", notes: "", in: .anytime, after: nil)
+        _ = try store.createTag("超市", on: [milk])
+        try store.setStatus([milk], .completed)
         let launch = try store.createProject("发布 2.0", area: work)
         let tomorrow = ViewID.tomorrow, day = ViewID.day(LocalDay(year: 2027, month: 1, day: 1))
         func todo(_ title: String, _ place: ViewID, on view: ViewID) throws -> TaskID {

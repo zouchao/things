@@ -646,6 +646,7 @@ public final class CoreTaskStore: TaskStore {
         row.reminderTime = r.reminderTime
         row.nextAppear = r.nextAppear.flatMap(LocalDay.init)
         row.closedDay = r.closedDay.flatMap(LocalDay.init)
+        row.isLogged = r.logged
         if r.kind == "project" {
             row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
         }

@@ -16,6 +16,7 @@ use crate::domain::{
 use crate::ops::{close, conflict, heading_project, invalid, text, Ctx};
 use crate::store::index_tag;
 use crate::views;
+use crate::View;
 use crate::{Command, CoreError};
 
 /// 排序值的最小间隔：插值比这更密时重排整个清单或项目的分组标题（与 ops 的 MIN_GAP 一致）。
@@ -1419,8 +1420,13 @@ pub(crate) fn list_page(
     }
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
     // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
-    // 「有截止日期」（N17）、「已归档项目」（N34）只有有行的组。
-    let rows_only = matches!(query.key, PageKey::Deadlines | PageKey::LoggedProjects);
+    // 「有截止日期」（N17）、「已归档项目」（N34）、日志（N34c）只有有行的组。
+    let rows_only = matches!(
+        query.key,
+        PageKey::Deadlines
+            | PageKey::LoggedProjects
+            | PageKey::View(ViewKey::System(View::Logbook))
+    );
     sections.retain(|s| {
         !s.rows.is_empty()
             || !(rows_only

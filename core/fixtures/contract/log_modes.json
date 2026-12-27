@@ -1,6 +1,6 @@
 {
   "name": "log_modes",
-  "description": "B2 入日志样例（§2.3、UX13）：立即模式完成即入日志；次日模式留在今天划线，跨日后由 DayClock 补归档；手动模式跨日仍保留，⇧⌘Y 归档，重复执行没有改动也不通知。日志按关闭日分组、组内按关闭时间倒序。",
+  "description": "B2 入日志样例（§2.3、UX13）：立即模式完成即入日志；次日模式留在今天划线，跨日后由 DayClock 补归档；手动模式跨日仍保留，⇧⌘Y 归档，重复执行没有改动也不通知。日志按关闭日分组（今天、昨天，再往前按月，N34c）、组内按关闭时间倒序。",
   "clock": { "day": "2026-12-18", "time": "09:00" },
   "steps": [
     {
@@ -79,6 +79,16 @@
     {
       "view": "today",
       "expect_sections": [{ "kind": "plain", "rows": [] }]
+    },
+    { "set_today": "2026-12-20" },
+    {
+      "system_event": "tick",
+      "expect_report": { "day_changed": true, "archived": [] },
+      "expect_change": { "ids": [], "views": ["today", "upcoming", "logbook"], "lists": [] }
+    },
+    {
+      "view": "logbook",
+      "expect_sections": [{ "kind": "month", "date": "2026-12-01", "rows": [{ "id": "$c" }, { "id": "$b" }, { "id": "$a" }] }]
     }
   ]
 }

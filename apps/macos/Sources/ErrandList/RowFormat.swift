@@ -43,7 +43,16 @@ public enum RowFormat {
         return Deadline(text: days == 0 ? L10n["sidebar.deadline_today"] : daysLeft(until: day, today: today), isDue: days <= 0)
     }
 
-    /// 「有截止日期」「已归档项目」（N34）的分组标题（截图：「Today」「Tomorrow」「April」）：已过期、今天、明天，再往后一周内写星期
+    /// 标题都是普通粗体小字的列表（`plainTitle`）：「有截止日期」（N17，deadlines-list-mac-user.png）、
+    /// 「已归档项目」（N34，logged-projects-mac.png）、日志（N34c，logbook-mac-months.png）。计划里的日子、月份是大号的。
+    static func hasPlainTitles(_ view: ViewID?) -> Bool {
+        switch view {
+        case .deadlines, .loggedProjects, .logbook: true
+        default: false
+        }
+    }
+
+    /// 这些列表的分组标题（截图：「Today」「Tomorrow」「April」）：已过期、今天、明天，再往后一周内写星期
     /// （「Monday」），然后今年的月份写月名，别的年份写「2027年4月」，12 个月以后写年份。
     public static func plainTitle(of section: TaskSection.Kind, today: LocalDay) -> String {
         switch section {
@@ -81,7 +90,7 @@ public enum RowFormat {
         case .month(let first) where first.year == today.year: L10n.format("date.month", first.month)
         case .month(let first): L10n.format("date.year_month", first.year, first.month)
         case .closedOn(let day) where day == today: L10n["section.today"]
-        case .closedOn(let day): monthDay(day)
+        case .closedOn: L10n["section.yesterday"]
         case .heading(_, let title): title
         case .container(_, _, let title), .eveningGroup(_, _, let title): title
         case .paused: L10n["section.paused"]
@@ -99,7 +108,8 @@ public enum RowFormat {
     }
 
     /// 分组标题给读屏的说法：「12月20日，周日，没有任务」「明天，12月19日，2 项」「罗马度假，项目，3 项」。
-    public static func spokenHeader(of section: TaskSection.Kind, today: LocalDay, count: Int) -> String {
+    /// `title`：画出来的标题。
+    public static func spokenHeader(of section: TaskSection.Kind, title drawn: String, today: LocalDay, count: Int) -> String {
         let name: String = switch section {
         case .day(let day) where day == today.adding(days: 1):
             L10n.format("section.spoken_pair", L10n["section.tomorrow"], monthDay(day))
@@ -108,7 +118,7 @@ public enum RowFormat {
             L10n.format("section.spoken_pair", title, L10n["section.area"])
         case .container(.project, _, let title), .eveningGroup(.project, _, let title):
             L10n.format("section.spoken_pair", title, L10n["section.project"])
-        default: title(of: section, today: today)
+        default: drawn
         }
         let rows = count == 0 ? L10n["section.empty"] : L10n.format("section.count", count)
         return L10n.format("section.spoken_pair", name, rows)
@@ -119,6 +129,12 @@ public enum RowFormat {
         if day == today { return L10n["section.today"] }
         if day > today, day <= today.adding(days: 6) { return weekday(day) }
         return monthDay(day)
+    }
+
+    /// 日志、已归档项目里标题前的蓝字（N34c，Things 的「today」「Aug 13」「04/30/2024」）：今天、月日，别的年份写全。
+    public static func closedDate(_ day: LocalDay, today: LocalDay) -> String {
+        if day == today { return L10n["sidebar.deadline_today"] }
+        return day.year == today.year ? DateSuggestionText.longDate(day, key: "row.closed_date") : deadlineDate(day)
     }
 
     static func monthDay(_ day: LocalDay) -> String { L10n.format("date.month_day", day.month, day.day) }

@@ -446,7 +446,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
             let today = store?.today ?? LocalDay.today()
             cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
-                           spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
+                           spoken: RowFormat.spokenHeader(of: item.section, title: item.title, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section, progress: projectProgress(of: item.section))
             let section = item.section
             cell.onClick = Self.list(opening: section, in: currentView) != nil || Self.container(of: section) != nil ? { [weak self] in

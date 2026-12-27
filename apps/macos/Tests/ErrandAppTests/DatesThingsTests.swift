@@ -51,7 +51,7 @@ final class DatesThingsTests: XCTestCase {
 
     // MARK: 搜索结果页
 
-    func testSearchResultsShowTheStartOrCompletionDateChip() throws {
+    func testSearchResultsShowTheStartDateChipOrTheBlueCompletionDate() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         try store.setLogMode(.immediate)
         let later = try store.create(title: "打印讲义", notes: "", in: .anytime, after: nil)
@@ -63,7 +63,9 @@ final class DatesThingsTests: XCTestCase {
                                     today: d, task: { try? store.task($0) })
         let chips = Dictionary(uniqueKeysWithValues: model.rows.map { ($0.result.id, $0.dateChip ?? "") })
         XCTAssertEqual(chips[later], "1月13日")
-        XCTAssertEqual(chips[done], "今天", "logged: the completion day")
+        XCTAssertEqual(chips[done], "", "logged: no chip but the completion day")
+        XCTAssertEqual(model.rows.compactMap(\.closedDate), ["今天"])
+        XCTAssertEqual(model.rows.first { $0.closedDate != nil }?.result.id, done)
         XCTAssertEqual(chips[plain], "")
     }
 

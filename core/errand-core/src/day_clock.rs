@@ -90,8 +90,12 @@ pub(crate) fn handle(
     let notify = day_changed || !ids.is_empty();
     let change = if notify {
         if day_changed {
-            // 今天、计划的分组和过期旗标随日期变化，即使成员不变也要重查。
-            for v in [crate::View::Today, crate::View::Upcoming] {
+            // 今天、计划的分组和过期旗标，日志的今天、昨天组随日期变化，即使成员不变也要重查。
+            for v in [
+                crate::View::Today,
+                crate::View::Upcoming,
+                crate::View::Logbook,
+            ] {
                 if !views.contains(&v) {
                     views.push(v);
                 }

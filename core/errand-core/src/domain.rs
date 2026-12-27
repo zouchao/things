@@ -274,9 +274,9 @@ pub enum SectionKind {
     Evening,
     /// 计划视图未来 7 天中的一天。
     Day(String),
-    /// 计划视图 7 天之后的一个月（值为该月 1 日）。
+    /// 一个月（值为该月 1 日）：计划视图 7 天之后，日志昨天以前。
     Month(String),
-    /// 日志按关闭日分组。
+    /// 日志里今天或昨天关闭的项（N34c）；更早的按月，在 `Month` 组里。
     ClosedOn(String),
     /// 项目里的一个分组标题。
     Heading { id: String, title: String },

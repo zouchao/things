@@ -4,8 +4,9 @@
 mod support;
 
 use errand_core::{
-    ChangeSet, Command, Core, CreateTarget, ErrorCode, ItemStatus, ListKey, ListTarget, LogMode,
-    ManualClock, SectionKind, SnapshotKind, SystemEvent, View, ViewKey, When, WhenInput,
+    ChangeSet, Command, Core, CreateTarget, ErrorCode, ItemStatus, ListKey, ListQuery, ListTarget,
+    LogMode, ManualClock, PageKey, Section, SectionKind, SnapshotKind, SystemEvent, View, ViewKey,
+    When, WhenInput,
 };
 use support::*;
 
@@ -134,36 +135,184 @@ fn completing_records_the_mode_in_effect_at_that_moment() {
     assert!(!row(&core, &b).logged, "b closed under manual");
 }
 
-#[test]
-fn logbook_groups_by_closing_day_newest_first() {
-    let (core, clock) = core();
-    let a = anytime(&core, "a");
-    let b = anytime(&core, "b");
-    let c = anytime(&core, "c");
-    complete(&core, &[&a]);
-    clock.set("2026-12-19");
-    complete(&core, &[&b]);
+// MARK: 日志的分组（N34c，Things）：今天、昨天，再往前按关闭的月份
+
+/// (分组, 标题)：分组写成 "closed:<日子>" / "month:<该月 1 日>"。
+fn sections(list: Vec<Section>) -> Vec<(String, Vec<String>)> {
+    list.into_iter()
+        .map(|s| {
+            let name = match s.kind {
+                SectionKind::ClosedOn(d) => format!("closed:{d}"),
+                SectionKind::Month(d) => format!("month:{d}"),
+                other => panic!("unexpected section {other:?}"),
+            };
+            (name, s.rows.into_iter().map(|r| r.title).collect())
+        })
+        .collect()
+}
+
+fn logbook(core: &Core) -> Vec<(String, Vec<String>)> {
+    sections(core.view(&ViewKey::System(View::Logbook)).unwrap().sections)
+}
+
+fn group(name: &str, rows: &[&str]) -> (String, Vec<String>) {
+    (name.into(), rows.iter().map(|r| r.to_string()).collect())
+}
+
+/// 时钟停在 `day`，完成一个新任务；关闭时间（毫秒）各不相同。
+fn done_on(core: &Core, clock: &ManualClock, day: &str, title: &str) -> String {
+    clock.set(day);
+    let id = anytime(core, title);
+    complete(core, &[&id]);
     std::thread::sleep(std::time::Duration::from_millis(2));
-    cancel(&core, &[&c]);
-    clock.set("2026-12-22");
-    run(&core, Command::LogCompleted);
-    let shape: Vec<(SectionKind, Vec<String>)> = core
-        .view(&ViewKey::System(View::Logbook))
-        .unwrap()
-        .sections
-        .into_iter()
-        .map(|s| (s.kind, s.rows.into_iter().map(|r| r.title).collect()))
-        .collect();
+    id
+}
+
+#[test]
+fn the_logbook_has_today_yesterday_and_then_months() {
+    let (core, clock) = core();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    assert!(logbook(&core).is_empty());
+    for (day, title) in [
+        ("2025-12-31", "last New Year's Eve"),
+        ("2026-01-01", "New Year"),
+        ("2026-11-30", "end of November"),
+        ("2026-12-01", "first of December"),
+        ("2026-12-16", "two days ago"),
+        ("2026-12-17", "yesterday"),
+        (D, "today, first"),
+        (D, "today, last"),
+    ] {
+        done_on(&core, &clock, day, title);
+    }
+    let dropped = anytime(&core, "dropped");
+    cancel(&core, &[&dropped]);
     assert_eq!(
-        shape,
+        logbook(&core),
         vec![
-            (
-                SectionKind::ClosedOn("2026-12-19".into()),
-                vec!["c".to_string(), "b".into()]
+            group(
+                "closed:2026-12-18",
+                &["dropped", "today, last", "today, first"]
             ),
-            (SectionKind::ClosedOn(D.into()), vec!["a".to_string()]),
+            group("closed:2026-12-17", &["yesterday"]),
+            group("month:2026-12-01", &["two days ago", "first of December"]),
+            group("month:2026-11-01", &["end of November"]),
+            group("month:2026-01-01", &["New Year"]),
+            group("month:2025-12-01", &["last New Year's Eve"]),
+        ]
+    );
+}
+
+#[test]
+fn yesterday_stays_yesterday_across_a_month_and_a_year() {
+    let (core, clock) = core();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    done_on(&core, &clock, "2026-12-30", "Wednesday");
+    done_on(&core, &clock, "2026-12-31", "New Year's Eve");
+    clock.set("2027-01-01");
+    assert_eq!(
+        logbook(&core),
+        vec![
+            group("closed:2026-12-31", &["New Year's Eve"]),
+            group("month:2026-12-01", &["Wednesday"]),
         ],
-        "grouped by closing day, not the archive day; newest close first"
+        "no Today without anything done today"
+    );
+    clock.set("2027-01-02");
+    assert_eq!(
+        logbook(&core),
+        vec![group("month:2026-12-01", &["New Year's Eve", "Wednesday"])]
+    );
+}
+
+/// 23:59 完成，零点以后才归档：看关闭的那一天，不看归档的那一天。
+#[test]
+fn the_logbook_goes_by_the_closing_day_not_the_day_it_was_logged() {
+    let clock = ManualClock::at("2026-11-30", "23:59");
+    let core = Core::open_in_memory(clock.clone()).unwrap();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    let a = anytime(&core, "last minute");
+    complete(&core, &[&a]);
+    clock.set("2026-12-01");
+    core.notify_system_event(SystemEvent::Tick).unwrap();
+    assert_eq!(
+        logbook(&core),
+        vec![group("closed:2026-11-30", &["last minute"])]
+    );
+    clock.set("2026-12-02");
+    assert_eq!(
+        logbook(&core),
+        vec![group("month:2026-11-01", &["last minute"])]
+    );
+}
+
+/// 往西飞过一个时区：关闭日在「今天」之后。放在今天里，不会把同一个月分成两组。
+#[test]
+fn items_closed_on_a_day_that_has_not_come_yet_are_under_today() {
+    let (core, clock) = core();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    done_on(&core, &clock, "2026-12-10", "earlier");
+    done_on(&core, &clock, D, "in Los Angeles");
+    done_on(&core, &clock, "2026-12-19", "in Tokyo");
+    clock.set(D);
+    assert_eq!(
+        logbook(&core),
+        vec![
+            group("closed:2026-12-18", &["in Tokyo", "in Los Angeles"]),
+            group("month:2026-12-01", &["earlier"]),
+        ]
+    );
+}
+
+#[test]
+fn a_tag_filter_leaves_no_empty_section_in_the_logbook() {
+    let (core, clock) = core();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    let old = done_on(&core, &clock, "2026-10-03", "call the plumber");
+    done_on(&core, &clock, "2026-11-03", "November");
+    done_on(&core, &clock, "2026-12-17", "yesterday");
+    done_on(&core, &clock, D, "today");
+    let errand = run(
+        &core,
+        Command::CreateTagOn {
+            title: "Errand".into(),
+            ids: vec![old],
+        },
+    )
+    .created_id()
+    .unwrap();
+    let page = |tag: Option<&String>| {
+        core.list_page(&ListQuery {
+            key: PageKey::View(ViewKey::System(View::Logbook)),
+            tag: tag.cloned(),
+            hide_later: false,
+        })
+        .unwrap()
+    };
+    assert_eq!(page(None).tags, vec![errand.clone()]);
+    assert_eq!(sections(page(None).sections), logbook(&core));
+    assert_eq!(
+        sections(page(Some(&errand)).sections),
+        vec![group("month:2026-10-01", &["call the plumber"])]
+    );
+}
+
+/// 打开着的日志过零点：今天 → 昨天 → 月份。没有任何项变化，也要通知日志重查。
+#[test]
+fn midnight_tells_the_logbook_to_regroup() {
+    let (core, clock) = core();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    done_on(&core, &clock, D, "a");
+    let seen = record(&core);
+    clock.set("2026-12-19");
+    let report = core.notify_system_event(SystemEvent::Tick).unwrap();
+    assert!(report.archived.is_empty(), "logged long ago");
+    let changes = seen.lock().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        changes[0].views,
+        vec![View::Today, View::Upcoming, View::Logbook]
     );
 }
 
@@ -408,7 +557,7 @@ fn ux15_deadline_then_start_then_the_day_arrives() {
     assert!(change.ids.contains(&id));
     assert_eq!(
         change.views,
-        vec![View::Today, View::Upcoming, View::Anytime]
+        vec![View::Today, View::Upcoming, View::Anytime, View::Logbook]
     );
 }
 

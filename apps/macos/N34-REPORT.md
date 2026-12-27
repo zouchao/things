@@ -117,7 +117,7 @@
 
 **和任务书说的不一样**：Errand 的日志是**按天**分组，不是按月，没有现成的按月分组可以直接用。我把日志的排序和分组提成一个函数 `by_closing`，日志一天一组，已归档项目一个月一组，没有写第二份。
 
-**和 Things 还不一样的**：日期是灰色块，标题有删除线。这是 Errand 日志里现在的样子，这里保持一致，没有单独改。Things 的日志从发布说明看也有月份分组（「empty Today/month sections could appear in the Logbook」），Errand 的日志要不要改，请你决定。
+**和 Things 还不一样的**：日期是灰色块，标题有删除线。这是 Errand 日志里现在的样子，这里保持一致，没有单独改。Things 的日志从发布说明看也有月份分组（「empty Today/month sections could appear in the Logbook」），Errand 的日志要不要改，请你决定。（N34c 已经改了，见下一节。）
 
 ## 合并时要看的地方
 
@@ -137,3 +137,57 @@
 - C# 54 个通过，`app-smoke.sh` 通过，没有多余的文案键。
 
 截图：`docs/things-reference/errand-loggedprojects-{light,dark}.png`，还是用 `SpecialListsShotProbe` 生成。
+
+# N34c：日志照 Things 分组
+
+接在 `20fed31` 后面。
+
+## Things 怎么做
+
+官方文章和博客里没有日志的图，这次用的是发布说明和用户截图（来源写在 `docs/things-reference/README.md`）。
+
+- **分组**：「Today」「Yesterday」，然后一个月一组（「July」「June」），新的在前。中文版是「今天」「昨天」。标题是普通粗体小字加细线，没有内容的组不出现。
+- **日期**：和打勾的方框一样的蓝字，没有灰色底。今天写「today」，今年写「Jul 4」，别的年份写全（「04/30/2024」）。
+- **标题**：正文色，**不划线**。只有取消的划线（发布说明：「Canceled to-dos now show strikethrough, as on the Mac」）。
+- **项目、领域名**：在标题下面，和标题对齐，不是和日期对齐。
+- **没有图能看到**：更早年份的分组标题怎么写。沿用 N34b 的「2025年12月」/「December 2025」。
+
+参考图：`logbook-mac-months.png`（fortelabs.com，只留了不含私人内容的上半部分）、`logbook-mac-lognow.png`（原作者已经涂掉内容）。
+
+## Errand 现在的做法
+
+- 日志分「今天」「昨天」「12月」「10月」「2025年12月」。按完成的那一天算，不按归档的那一天。昨天是上个月或去年的最后一天时，仍然是「昨天」。
+- 行的样子照上面改了：蓝字日期、不划线、领域名和标题对齐、别的年份写全。
+- **同样的行也用在**：已归档项目、项目页里已归档的项、「继续搜索」的日志结果。项目页里的标题是灰的，Things 的图里也是。
+- 日志开着过零点会重新分组。以前跨日的通知里没有日志，现在有了。
+- 按标签筛选后不留空的组。**这是原来就有的问题**：以前筛选后会留下空的日期标题。
+- 关闭日在今天以后的项（往西飞过时区、日期回拨）放在「今天」里。
+
+**没有改的**：已完成但还没归档的项，在原来的列表里照旧划线。垃圾箱的样子也没变。
+
+## 和 Things 还不一样的
+
+两样 Things 有、Errand 没有，任务书没有要求，我没有加：
+
+- 有待归档的项时，日志顶上的蓝色「Log Now」按钮。Errand 用 ⇧⌘Y。
+- 日志很长时底部的「More items」。Errand 一次列出全部。
+
+## 合并时要看的地方
+
+- 没有改表，也没有改 FFI 的函数和字段。日志的分组除了 `closed_on`（现在只有今天、昨天），还会有 `month`。Windows 版以后画日志时要处理这两种。
+- 跨日的变更通知（`ChangeSet.views`）总是带上 `logbook`。并行的分支如果有测试写死了跨日通知的视图列表，要加上它。
+- `RowFormat.spokenHeader` 多了一个 `title` 参数，读屏念的和画出来的一样。以前英文界面里「December」会念成「Month 12」，「有截止日期」「已归档项目」也有这个问题，一起好了。
+- `Row.dateChip` 不再管关闭日，关闭日是新的 `Row.closedDate`。
+
+## 测试和检查
+
+先写测试、看着失败，再实现。
+
+- **核心** `logbook_trash_dayclock.rs`：原来「按天分组」的 1 个测试换成 6 个（今天、昨天、各月；昨天跨月跨年；零点前完成；关闭日在以后；标签筛选；零点通知）。契约样例 `log_modes.json` 加了跨到第三天的一步，三边都重放。
+- **Mac** 新的 `LogbookListTests` 11 个；`DateChipRowTests`、`AllProjectsTests`、`ListTogglesTests`、`DatesThingsTests`、`CoreTaskStoreAcceptanceTests` 里原来断言灰色块或按天分组的，改成新的样子。
+- **撤回检查** 22 处（核心 6，Mac 16），每一处都有测试失败，放回来通过。
+- `cargo test --no-fail-fast`：674 个通过，0 失败，4 个忽略。clippy、fmt 干净。
+- `scripts/swift-test.sh` 两遍：每遍 1306 个，1239 个通过，0 失败，67 个跳过。其中 55 个是截图探针，**12 个因为屏幕锁着而跳过，两遍都没有跑到**：`CardLayoutTests` 5 个、`ChecklistInteractionTests` 3 个，`NewTaskUserPathTests`、`QuickEntryLayoutTests`、`GetInfoTests`、`PopoverAnchorTests` 各 1 个。这次改了行里标题的约束，**请合并后在解锁的屏幕上补跑 `CardLayoutTests` 和 `NewTaskUserPathTests`**。
+- C# 54 个通过，`app-smoke.sh` 通过，没有多余的文案键。
+
+截图（浅色、深色，AppLookHost）：`errand-logbook-months-*`、`errand-logbook-project-*`（项目页里已归档的项）是新的；`errand-loggedprojects-*`、`errand-continuesearch-2-results-*` 重拍了。

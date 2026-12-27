@@ -1179,8 +1179,16 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             sections
         }
         ViewKey::System(View::Logbook) => {
-            // 按关闭日（不是归档日）分组（§2.3）。
-            by_closing(rows, |day| SectionKind::ClosedOn(day.to_string()))
+            // 按关闭日（不是归档日）分组（§2.3），和 Things 一样：今天、昨天各一组，再往前一个月一组。
+            // 关闭日在今天以后（往西飞、日期回拨）的归今天。
+            let yesterday = today.add_days(-1);
+            by_closing(rows, |day| {
+                if day >= yesterday {
+                    SectionKind::ClosedOn(day.min(today).to_string())
+                } else {
+                    SectionKind::Month(day.first_of_month().to_string())
+                }
+            })
         }
         ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v, today)?,
         ViewKey::System(View::Trash) => {
@@ -1813,7 +1821,8 @@ pub(crate) fn logged_projects(conn: &Connection, today: Day) -> Result<Vec<Secti
     }))
 }
 
-/// 已关闭的行按关闭日分组，新的在前；组内按关闭时间倒序。日志一天一组，「已归档项目」一个月一组。
+/// 已关闭的行按关闭日分组，新的在前；组内按关闭时间倒序。分在哪一组由 `kind_of` 定：
+/// 日志是今天、昨天、各月，「已归档项目」全部按月。
 fn by_closing(mut rows: Vec<Loaded>, kind_of: impl Fn(Day) -> SectionKind) -> Vec<Section> {
     rows.sort_by(|a, b| {
         b.closed_day
