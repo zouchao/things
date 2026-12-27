@@ -34,7 +34,7 @@ public struct SidebarModel {
         public let view: ViewID
         public let title: String
         /// 侧边栏只给收件箱和今天显示数字（ui-design.md §3 草图）；其余为 nil。
-        /// 灰色的这个不含红色那个里的（N36，Things 的 dates-today.jpg：今天 8 行，红 1、灰 7）。
+        /// 灰色的这个不含红色那个里的（N36，Things 的 list-today.jpg：今天 8 行，红 1、灰 7）。
         public let count: Int?
         public let depth: Int
         /// 项目进度（已完成 / 总数，不含已取消），用于进度环。

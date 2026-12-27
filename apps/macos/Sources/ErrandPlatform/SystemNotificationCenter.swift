@@ -30,7 +30,7 @@ public final class SystemNotificationCenter: NSObject, NotificationCenterClient,
     }
 
     /// 角标也要一起要（N36）：有通知权限却没要过角标时，系统不显示 Dock 图标上的数字。
-    /// 已经授权过时再要一次只补上缺的，不再弹窗。
+    /// 早先授权时没要角标的，由设置里选角标时再要一次；系统不给的话，设置里有说明（SettingsWindow.badgeBlocked）。
     public func requestPermission() async -> Bool {
         (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }

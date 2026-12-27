@@ -215,6 +215,8 @@ final class AppBadgeTests: XCTestCase {
         choose(2, s)
         await settle { !s.badgeBlocked.isHidden }
         XCTAssertFalse(s.badgeBlocked.isHidden)
+        s.window?.contentView?.superview?.layoutSubtreeIfNeeded()
+        XCTAssertLessThan(s.badgeBlocked.frame.height, 90, "only as tall as its text and button")
         t.center.badge = true
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: s.window)
         await settle { s.badgeBlocked.isHidden }

@@ -158,6 +158,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                                  action: #selector(openSystemSettings))], in: .leading)
         badgeBlocked.orientation = .vertical
         badgeBlocked.alignment = .leading
+        badgeBlocked.setHuggingPriority(.required, for: .vertical)
         badgeBlocked.isHidden = true
         let badgeRow = NSStackView(views: [NSTextField(labelWithString: localizer["settings.badge"]), badgeCount])
         showStatusItem.setButtonType(.switch)

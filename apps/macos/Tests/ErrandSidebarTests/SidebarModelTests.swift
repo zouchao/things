@@ -203,7 +203,7 @@ final class SidebarModelTests: XCTestCase {
         }
     }
 
-    /// Things 今天旁边：红色小块是今天到期或已过期的数，后面灰色的是其余的（N36，dates-today.jpg：8 行，红 1 灰 7）。
+    /// Things 今天旁边：红色小块是今天到期或已过期的数，后面灰色的是其余的（N36，list-today.jpg：8 行，红 1 灰 7）。
     func testTodayCarriesTheDueCountAndTheRest() throws {
         let (store, _, _, _, _) = try store()
         let due = try store.create(title: "交税", notes: "", in: .today, after: nil)
