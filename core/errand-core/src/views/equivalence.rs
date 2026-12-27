@@ -1089,13 +1089,24 @@ fn notes_everywhere_read_the_same_and_are_never_counted() {
         assert!(!rows(View::Today).contains(id) && !rows(View::Anytime).contains(id));
     }
 
+    // 明天开始的项目：到了那天，里面没有日期的注跟着它进随时。
+    let starting = project("明天开始");
+    let follows = add(CreateTarget::Project(starting.clone()), true);
+    run(Command::SetWhen {
+        ids: vec![starting.clone()],
+        when: WhenInput::On("2026-12-19".into()),
+    });
+    assert!(!rows(View::Anytime).contains(&follows));
+
     lib.items = items;
-    lib.items.extend([open.clone(), closed.clone()]);
-    lib.projects = vec![open, closed];
+    lib.items
+        .extend([open.clone(), closed.clone(), starting.clone(), follows]);
+    lib.projects = vec![open, closed, starting];
     lib.areas = vec![area];
     lib.headings = vec![shown, archived];
     compare(&lib).unwrap();
-    // 跨日：明天的注进今天，收起来的不动；入日志的项目把注也带走。
+    // 跨日：明天的注进今天，收起来的不动；入日志的项目把注也带走。先启动一次，核心才知道上一天是哪天。
+    day_clock(&lib, SystemEvent::Launch);
     lib.clock.set("2026-12-19");
     day_clock(&lib, SystemEvent::Tick);
     compare(&lib).unwrap();
