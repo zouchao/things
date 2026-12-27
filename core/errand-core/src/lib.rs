@@ -5,6 +5,7 @@ mod backup;
 mod clock;
 pub mod commands;
 mod containers;
+mod copy_as;
 mod date;
 mod day_clock;
 mod domain;
@@ -723,6 +724,18 @@ impl Core {
         views::item_info(self.store.conn(), id)
     }
 
+    /// 拷贝为 JSON（N30，Things 3.26 的 Edit › Copy As › JSON）：Things URL scheme `json` 命令的格式，
+    /// 一个数组，按给的顺序。`ids` 可以有计划里的预测行（`模板ID@期次`）。只读；不存在的返回 `not_found`。
+    pub fn copy_as_json(&self, ids: &[String]) -> Result<String, CoreError> {
+        copy_as::json(self.store.conn(), ids, self.today()?)
+    }
+
+    /// 拷贝为纯文本（N30，Copy As › Plain Text）：每项一段，中间空一行。`deadline_label` 是截止日前面的文字
+    /// （「截止日期：」），核心不含界面文字。
+    pub fn copy_as_text(&self, ids: &[String], deadline_label: &str) -> Result<String, CoreError> {
+        copy_as::text(self.store.conn(), ids, deadline_label, self.today()?)
+    }
+
     /// 测试钩子：把一行标成永久删除的墓碑（「清空垃圾箱」属于 C3）。
     #[doc(hidden)]
     pub fn debug_tombstone(&self, id: &str) -> Result<(), CoreError> {
@@ -903,20 +916,21 @@ impl Core {
             UrlRequest::Windows => Ok(UrlOutcome::Windows {
                 layout: self.window_layout()?,
             }),
+            // 内置列表、领域、标签（N30，Things 的 `show?id=`）给视图，其余是任务和项目。
             UrlRequest::ShowItem(id) => {
+                if let Some(view) = quick_entry::built_in_list(&id) {
+                    return Ok(UrlOutcome::ShowView { view });
+                }
+                if let Some(kind) = quick_entry::area_or_tag(self.store.conn(), &id)? {
+                    return Ok(UrlOutcome::ShowView {
+                        view: format!("{kind}:{id}"),
+                    });
+                }
                 self.item(&id)?;
                 Ok(UrlOutcome::ShowItem { id })
             }
-            UrlRequest::ShowView(view) => match View::parse(&view) {
-                Some(_) => Ok(UrlOutcome::ShowView { view }),
-                // 不是系统视图、界面能打开的列表（K3）。
-                None if matches!(
-                    view.as_str(),
-                    "all_projects" | "logged_projects" | "deadlines"
-                ) =>
-                {
-                    Ok(UrlOutcome::ShowView { view })
-                }
+            UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view) {
+                Some(view) => Ok(UrlOutcome::ShowView { view }),
                 None => Err(CoreError::Invalid {
                     reason: format!("unknown view `{view}`"),
                 }),

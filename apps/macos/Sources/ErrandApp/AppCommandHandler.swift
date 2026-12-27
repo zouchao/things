@@ -160,6 +160,7 @@ public final class AppCommandHandler {
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
         "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project", "todo.convert",
         "window.new", "nav.open_in_new_window", "todo.get_info", "edit.copy_link",
+        "edit.copy_text", "edit.copy_json",
     ]
 
     /// 执行一条命令。
@@ -283,7 +284,7 @@ public final class AppCommandHandler {
         case "trash.empty": try emptyTrash()
         case "window.toggle_sidebar": window?.toggleSidebar()
         case "nav.popover": window?.openNavigation()
-        case "view.toggle_later": try store.setHideLater(!(try store.hideLater())); list()?.reloadPage()
+        case "view.toggle_later": list()?.toggleLater()
         case "tags.edit":
             // 打开的那张卡片：在卡片里编辑标签（H3，Things）；多选或没有打开的卡片：批量的标签编辑。
             if list()?.editTagsInOpenCard() == true { break }
@@ -333,7 +334,9 @@ public final class AppCommandHandler {
         case "help.shortcuts": window?.showShortcutHelp()
         case "edit.paste": try paste()
         case "edit.copy": try copy()
-        case "edit.copy_link": copyLinks(itemTargets)
+        case "edit.copy_text": try copyAs { try store.copyAsText($0, deadlineLabel: L10n["copy_as.deadline"]) }
+        case "edit.copy_json": try copyAs(store.copyAsJSON)
+        case "edit.copy_link": copyLinks(itemTargets.map(DeepLink.show(taskID:)))
         case "todo.get_info":
             guard itemTargets.count == 1 else { return }
             window?.showInfo(for: itemTargets[0])
@@ -495,11 +498,23 @@ public final class AppCommandHandler {
     }
 
     /// 拷贝链接（N26，Things 的 Share › Copy Link）：`errand://show?id=…`，几项时每行一个。
-    func copyLinks(_ ids: [TaskID]) {
-        guard !ids.isEmpty else { return }
+    func copyLinks(_ links: [URL]) {
+        writeText(links.map(\.absoluteString).joined(separator: "\n"), count: links.count)
+    }
+
+    /// 拷贝为纯文本、JSON（N30，Things 3.26 的 Copy As）：选中项按列表顺序，没有选中项时是打开的项目。
+    /// 计划里的预测行照原样交给核心：每一期写它自己的日子。卡片里还没存的字先存。
+    private func copyAs(_ write: ([TaskID]) throws -> String) throws {
+        list()?.commitDraft()
+        let ids = selection.isEmpty ? itemTargets : selection
+        writeText(try write(ids), count: ids.count)
+    }
+
+    private func writeText(_ text: String, count: Int) {
+        guard count > 0 else { return }
         pasteboard.clearContents()
-        pasteboard.setString(ids.map { DeepLink.show(taskID: $0).absoluteString }.joined(separator: "\n"), forType: .string)
-        list()?.announce(ids.count > 1 ? L10n.format("announce.copied_many", ids.count) : L10n["announce.copied"])
+        pasteboard.setString(text, forType: .string)
+        list()?.announce(count > 1 ? L10n.format("announce.copied_many", count) : L10n["announce.copied"])
     }
 
     /// 写入剪贴板：一个纯文本项（全部标题）+ 每个任务一个 `app.errand.ids` 项（与拖拽同一种类型）。

@@ -129,7 +129,7 @@ final class ContextMenuThingsTests: XCTestCase {
         XCTAssertNil(try store.task(a).deadline)
     }
 
-    // MARK: 转换为项目、共享（显示简介见 GetInfoTests，拷贝链接见 ItemLinkTests）
+    // MARK: 转换为项目、共享（显示简介见 GetInfoTests，拷贝链接见 ItemLinkTests，拷贝为见 CopyAsTests）
 
     func testConvertRunsN12sCommand() throws {
         let store = try CoreTaskStore.inMemory(today: d)
@@ -156,8 +156,6 @@ final class ContextMenuThingsTests: XCTestCase {
     }
 
     func testShareSubmenuSharesTitleAndNotesAsPlainText() throws {
-        XCTAssertEqual(RowContextMenu.shareText([("买面包", "全麦\n两条"), ("交报告", "")]),
-                       "买面包\n全麦\n两条\n\n交报告")
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "买面包", notes: "全麦", in: .anytime, after: nil)
         let main = open(store, .anytime)
@@ -166,7 +164,7 @@ final class ContextMenuThingsTests: XCTestCase {
         XCTAssertEqual(sub.items.first?.title, "拷贝")
         XCTAssertTrue(sub.items.contains { $0.title == "更多…" }, "the system share picker for everything else")
         let board = NSPasteboard(name: NSPasteboard.Name("errand-n18-share-test"))
-        main.list.sharePasteboard = board
+        main.handler.pasteboard = board
         let copy = try XCTUnwrap(sub.items.first)
         _ = copy.target?.perform(copy.action, with: copy)
         XCTAssertEqual(board.string(forType: .string), "买面包\n全麦")

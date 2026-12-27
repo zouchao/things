@@ -646,26 +646,9 @@ pub(crate) fn item_info(conn: &Connection, id: &str) -> Result<ItemInfo, CoreErr
     .ok_or_else(|| CoreError::NotFound { id: id.to_owned() })
 }
 
-/// 不引入 serde：ID 是 UUID 或测试里的短字符串，按 JSON 字符串转义拼一个数组。
+/// ID 的 JSON 数组，给 SQL 的 `json_each`。
 pub(crate) fn serde_json_array(ids: &[String]) -> String {
-    let mut out = String::from("[");
-    for (n, id) in ids.iter().enumerate() {
-        if n > 0 {
-            out.push(',');
-        }
-        out.push('"');
-        for c in id.chars() {
-            match c {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-                c => out.push(c),
-            }
-        }
-        out.push('"');
-    }
-    out.push(']');
-    out
+    serde_json::to_string(ids).expect("strings always serialize")
 }
 
 /// 一组项及其子项（项目改期、关闭或回收会改变子项的列表）此刻所在的视图。
@@ -807,6 +790,24 @@ pub(crate) fn logged_in_project(
             .then_with(|| b.row.id.cmp(&a.row.id))
     });
     Ok(rows)
+}
+
+/// 项目里的全部任务，含已归档的和已归档分组里的，不含垃圾箱里的，按项目页的顺序（N30，拷贝项目）。
+pub(crate) fn project_contents(
+    conn: &Connection,
+    project: &str,
+    today: Day,
+) -> Result<Vec<ItemRow>, CoreError> {
+    let mut rows = select(
+        conn,
+        "i.project_id = ?1 AND i.trashed_at IS NULL AND i.deleted_at IS NULL",
+        project,
+        today,
+        |_| true,
+    )?;
+    sort_rows(&mut rows);
+    later_last(&mut rows, today);
+    Ok(rows.into_iter().map(|l| l.row).collect())
 }
 
 /// 项目是否已关闭（完成或取消）。

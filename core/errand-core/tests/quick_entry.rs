@@ -419,6 +419,53 @@ fn show_urls_are_read_only_and_always_allowed() {
     assert_eq!(err.code().as_str(), "not_found");
 }
 
+/// N30：`show?id=` 还接受领域、标签和内置列表（Things 文章 2803573 的名字；`trash` 是 Errand 自己的）。
+/// 没有「明天」列表：和快速查找的 Tomorrow 一样到计划。
+#[test]
+fn show_id_takes_areas_tags_and_built_in_lists() {
+    let (core, _) = core();
+    let area = area(&core, "工作");
+    let tag = run(
+        &core,
+        Command::CreateTag {
+            title: "急".into(),
+            parent: None,
+        },
+    )
+    .created_id()
+    .unwrap();
+    for (id, view) in [
+        (area.as_str(), format!("area:{area}")),
+        (tag.as_str(), format!("tag:{tag}")),
+        ("inbox", "inbox".into()),
+        ("today", "today".into()),
+        ("anytime", "anytime".into()),
+        ("upcoming", "upcoming".into()),
+        ("someday", "someday".into()),
+        ("logbook", "logbook".into()),
+        ("trash", "trash".into()),
+        ("tomorrow", "upcoming".into()),
+        ("deadlines", "deadlines".into()),
+        ("repeating", "repeating".into()),
+        ("all-projects", "all_projects".into()),
+        ("logged-projects", "logged_projects".into()),
+    ] {
+        assert_eq!(
+            core.open_url(&format!("errand://show?id={id}")).unwrap(),
+            UrlOutcome::ShowView { view },
+            "{id}"
+        );
+    }
+    run(&core, Command::DeleteTag { id: tag.clone() });
+    run(&core, Command::DeleteArea { id: area.clone() });
+    for id in [tag, area] {
+        let err = core
+            .open_url(&format!("errand://show?id={id}"))
+            .unwrap_err();
+        assert_eq!(err.code().as_str(), "not_found", "deleted");
+    }
+}
+
 /// N1：应用改名为 Errand。新链接是 `errand://`；备注里已有的 `daybook://` 链接照样能打开（只认输入，不再生成）。
 #[test]
 fn the_old_daybook_scheme_is_still_accepted_on_input() {

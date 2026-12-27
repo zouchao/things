@@ -1,6 +1,7 @@
 // 系统预约通知的请求构建（design.md §4.6）。核心的 ReminderPlanner 算出"哪个任务、什么时刻"，
 // 这里把它翻译成 UNNotificationRequest；真正交给系统的代码在 ReminderScheduler。
 
+import ErrandStore
 import Foundation
 import UserNotifications
 
@@ -45,6 +46,14 @@ public enum DeepLink {
     public static let schemes: Set<String> = ["errand", "daybook"]
 
     public static func isOurs(_ url: URL) -> Bool { url.scheme.map { schemes.contains($0.lowercased()) } ?? false }
+
+    /// 列表的链接（N30）：项目、领域、标签用 ID，内置列表用 Things 的名字（`today`、`all-projects`…，文章 2803573）。
+    public static func show(_ view: ViewID) -> URL {
+        switch view {
+        case .project(let id), .area(let id), .tag(let id), .heading(let id): show(taskID: id)
+        default: show(taskID: view.description.replacingOccurrences(of: "_", with: "-"))
+        }
+    }
 
     public static func show(taskID: String) -> URL {
         var components = URLComponents()

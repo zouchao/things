@@ -45,7 +45,7 @@ extension TaskListController {
             header = ListHeader()
             return (try store.query(view), [:])
         }
-        let hide = view.hasLaterItems && ((try? organizer.hideLater()) ?? false)
+        let hide = view.hasLaterItems && !showsLaterHere && ((try? organizer.hideLater()) ?? false)
         let page = try organizer.page(view, filter: ListFilter(tag: tagFilter, hideLater: hide))
         let all = (try? organizer.tags()) ?? []
         var next = ListHeader()
@@ -75,17 +75,32 @@ extension TaskListController {
     public func toggle(_ row: TaskListModel.Row) {
         guard let toggle = row.toggle else { return }
         switch toggle {
-        case .later:
-            guard let organizer else { return }
-            perform { try organizer.setHideLater(!header.isHidingLater) }
+        case .later: return toggleLater()
         case .logged, .activeProjects:
             flipGroup(toggle.rawValue)
         }
         refresh()
     }
 
-    /// 重查当前页：偏好（隐藏以后的项）改了之后由应用层调用。
+    /// 重查当前页：库里没有变更通知、但显示要还原时由应用层调用（改日期取消了）。
     public func reloadPage() {
+        refresh()
+    }
+
+    /// ⇧⌘E 和列表里那一行：看得见以后的项就隐藏，看不见就显示。链接只在这个列表里展开的（N30），收起时设置本来就是隐藏。
+    public func toggleLater() {
+        guard let organizer else { return }
+        perform {
+            let hidden = try organizer.hideLater() && !showsLaterHere
+            showsLaterHere = false
+            try organizer.setHideLater(!hidden)
+        }
+        refresh()
+    }
+
+    /// 只在这个列表里展开以后的项（N30）。
+    public func showLaterHere() {
+        showsLaterHere = true
         refresh()
     }
 
