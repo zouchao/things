@@ -1,6 +1,6 @@
 // N38：主窗口各处的位置和 Things 的官方截图一样。数字是在参考图上量的像素，按正文字号换算到 Errand 的 14pt（侧边栏 13pt）；
 // 每一处的图和算法写在 docs/things-reference/README.md「Sizes (N38)」。
-// 平常的宿主跑一遍，和 Errand.app 外观一样的宿主（AppLookHost）再跑一遍：两边标题栏、红绿灯的位置不同。
+// 平常的宿主跑一遍，和 Errand.app 外观一样的宿主再跑一遍（AppLookTests）：两边标题栏、红绿灯的位置不同。
 
 import AppKit
 import ErrandCommands
@@ -429,14 +429,5 @@ final class ThingsLayoutTests: XCTestCase {
         check(try inPanel(c.saveButton).height, 24, "button height")
         check(try inPanel(c.saveButton).minX - inPanel(c.cancelButton).maxX, 5, "between the buttons")
         check(587 - (try inPanel(c.saveButton).maxX), 6, "Save to the right edge", accuracy: 1.5)
-    }
-
-    // MARK: 和 Errand.app 一样的外观
-
-    func testTheSameInTheLookErrandAppGets() throws {
-        try XCTSkipIf(AppLookHost.isCurrent, "this is that run")
-        let result = try AppLookHost.run("ErrandAppTests.ThingsLayoutTests", in: Bundle(for: Self.self))
-        XCTAssertEqual(result.status, 0, result.output)
-        XCTAssertTrue(result.output.contains("testQuickFind]' passed"), result.output)
     }
 }

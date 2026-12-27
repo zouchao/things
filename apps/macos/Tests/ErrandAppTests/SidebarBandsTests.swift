@@ -1,6 +1,6 @@
 // N24：侧边栏上下各有一条白边。侧边栏从上到下是同一个底色，列表的上下边距里也是。
 // 白边只有 Errand.app 里有，`swift test` 里没有（原因见 AppLookHost），所以检查跑两遍：平常的宿主一遍，
-// 和 Errand.app 外观一样的宿主一遍。
+// 和 Errand.app 外观一样的宿主一遍（AppLookTests）。
 
 import AppKit
 import ErrandCommands
@@ -127,18 +127,5 @@ final class SidebarBandsTests: XCTestCase {
         NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
         XCTAssertEqual(clip.contentInsets.top, before)
         XCTAssertEqual(clip.bounds.minY, -before)
-    }
-
-    /// 上面几条，加上收件箱的位置（SidebarTopSpacingTests），在 Errand.app 得到的外观里再跑一遍。
-    func testTheSameInTheLookErrandAppGets() throws {
-        try XCTSkipIf(AppLookHost.isCurrent, "already in that host")
-        let result = try AppLookHost.run("ErrandAppTests.SidebarBandsTests,ErrandAppTests.SidebarTopSpacingTests",
-                                         in: Bundle(for: Self.self))
-        let failures = result.output.split(separator: "\n").filter { $0.contains("error:") }.joined(separator: "\n")
-        XCTAssertEqual(result.status, 0, failures.isEmpty ? result.output : failures)
-        for test in ["SidebarBandsTests testTheSidebarIsOneBackgroundFromTopToBottom",
-                     "SidebarTopSpacingTests testInboxSitsAsFarBelowTheTrafficLightsAsInThings"] {
-            XCTAssertTrue(result.output.contains("\(test)]' passed"), result.output)
-        }
     }
 }

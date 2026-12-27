@@ -3,7 +3,7 @@
 #
 #   scripts/swift-test.sh                         # 先 build-xcframework（核心没变时什么都不换），再 swift test
 #   scripts/swift-test.sh --filter CardLayoutTests
-#   SWIFT_TEST_TIMEOUT=900 scripts/swift-test.sh  # 上限，秒；默认 600（平时整轮不到一分钟）
+#   SWIFT_TEST_TIMEOUT=900 scripts/swift-test.sh  # 上限，秒；默认 600（平时整轮三四分钟，其中一分多钟是在 Errand.app 的外观里再跑一遍布局测试）
 #
 # 完整日志在 apps/macos/.build/swift-test.log。
 set -uo pipefail
