@@ -271,6 +271,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.canConvertToProject = context.canConvertToNote && !isRepeatingProject
         context.selectionIsAllNotes = !list.selection.isEmpty && list.selectedRows.count == list.selection.count
             && list.selectedRows.allSatisfy(\.isNote)
+        context.hasNothingToPrint = if let page = searchPage { page.model.rows.isEmpty } else {
+            list.hasNoRowsToPrint && !projectNotes.hasText
+        }
         return context
     }
 
@@ -402,6 +405,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         tagsWindow?.detach()
         tagsWindow?.close()
         tagsWindow = nil
+        printWindow?.close()
         onClose?(self)
     }
 
@@ -1011,7 +1015,62 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self?.open(hit)
         }
         page.onCancel = { [weak self] in self?.closePopover() }
+        page.onShortcut = { [weak self] press in
+            guard let self, dispatcher.keymap.binding(for: "window.print")?.chords.contains(KeyChord(press.key, press.modifiers)) == true
+            else { return false }
+            if dispatcher.disabledReason(for: "window.print", in: focusContext) == nil { handler.perform("window.print") } else { NSSound.beep() }
+            return true
+        }
         present(page, kind: .quickFind)
+    }
+
+    /// 打开着的搜索结果页。
+    private var searchPage: SearchResultsController? { panel.controller as? SearchResultsController }
+
+    // MARK: 打印（N35）
+
+    private(set) var printWindow: PrintWindowController?
+    /// 点了打印窗口的「打印…」以后做什么；测试换成存文件，不出现系统面板、不碰打印机。
+    var printRunner: PrintWindowController.Runner = PrintWindowController.runWithPanel
+
+    /// ⌘P：先存下正在打的字，再开打印窗口。
+    public func showPrint() {
+        list.commitDraft()
+        projectNotes.commit()
+        do {
+            var selection = Set<TaskID>()
+            let document: PrintDocument
+            if let page = searchPage {
+                document = searchDocument(page.model)
+            } else {
+                guard let current = try list.printDocument(title: currentTitle, listTags: currentListTags(in: (try? store.tags()) ?? []).map(\.title))
+                else { return }
+                document = current
+                selection = Set(list.selection)
+            }
+            // 结果页不再是 key 就会自己关掉：要印的内容已经取好了。
+            closePopover()
+            printWindow?.close()
+            let next = PrintWindowController(document: document, selection: selection, localizer: localizer,
+                                             run: { [weak self] in self?.printRunner($0, $1, $2) })
+            next.onClose = { [weak self] in self?.printWindow = nil }
+            printWindow = next
+            next.window?.center()
+            next.showWindow(nil)
+        } catch {
+            report(error)
+        }
+    }
+
+    private func searchDocument(_ model: SearchPageModel) -> PrintDocument {
+        let hits = model.rows.map { row in
+            let hit = row.result
+            return PrintDocument.Hit(title: hit.title, kind: hit.kind, isLogged: hit.isLogged,
+                                     task: ["todo", "note", "project"].contains(hit.kind) ? try? store.task(hit.id) : nil)
+        }
+        let titles = Dictionary(((try? store.tags()) ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        return .search(title: String(format: localizer["search.results_title"], model.query), hits: hits, today: store.today, tagTitles: titles,
+                       filter: model.selectedTag.flatMap { titles[$0] }, checklist: { [store] in (try? store.checklist(of: $0)) ?? [] })
     }
 
     private func open(_ hit: SearchResult) {

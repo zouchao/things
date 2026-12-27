@@ -85,6 +85,16 @@ protocol TaskCardDelegate: AnyObject {
     func rowCanShowHoverDate(_ id: TaskID) -> Bool
 }
 
+/// 标题的样子，屏幕和纸上（N35）一样。完成：`--text-completed` + 划线（§5.1）；空标题用占位色。
+/// 日志里（N34c，Things）完成的不划线，只有取消的划；日志、已归档项目的标题是正文色，项目页最后的已归档的项是灰的。
+extension TaskListModel.Row {
+    var isTitleStruck: Bool { closedDate == nil ? status != .open : status == .canceled }
+
+    var titleColor: NSColor {
+        status != .open && !inLogbook ? Theme.textCompleted : title.isEmpty ? Theme.textPlaceholder : Theme.fg
+    }
+}
+
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
 /// 展开时变成卡片。
 final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelegate {
@@ -597,17 +607,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
         isTemplateRow = row.repeatStyle == .template
         rowID = row.id
-        let done = row.status != .open
         let untitled = L10n[row.isNote ? "row.untitled_note" : "row.untitled"]
         let title = row.title.isEmpty ? untitled : row.title
-        // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色。日志里（N34c，Things）完成的不划线，只有取消的划；
-        // 日志、已归档项目的标题是正文色，项目页最后的已归档的项是灰的。
         let isLogged = row.closedDate != nil
-        let color = done && !row.inLogbook ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
         // 项目行的标题是粗体（Things 的某天、所有项目）。
         let font = row.projectProgress == nil ? Theme.Font.body : NSFont.systemFont(ofSize: Theme.Font.body.pointSize, weight: .semibold)
-        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: font]
-        if isLogged ? row.status == .canceled : done { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: row.titleColor, .font: font]
+        if row.isTitleStruck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
 
         let (symbolName, statusLabel): (String, String) = switch row.status {

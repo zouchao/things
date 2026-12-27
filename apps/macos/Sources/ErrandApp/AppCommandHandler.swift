@@ -71,6 +71,8 @@ public protocol AppWindowActions: AnyObject {
     func openInNewWindow(_ view: ViewID)
     /// 显示简介（N26）：一项的创建、修改、完成时间。
     func showInfo(for id: TaskID)
+    /// ⌘P（N35）：打印窗口，印当前的列表或打开着的搜索结果页。
+    func showPrint()
 }
 
 public extension AppWindowActions {
@@ -91,6 +93,7 @@ public extension AppWindowActions {
     func showSearchResults(_ query: String) {}
     func openInNewWindow(_ view: ViewID) {}
     func showInfo(for id: TaskID) {}
+    func showPrint() {}
 }
 
 @MainActor
@@ -165,7 +168,7 @@ public final class AppCommandHandler {
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
         "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project", "todo.convert",
         "todo.convert_to_note", "note.convert_to_todo",
-        "window.new", "nav.open_in_new_window", "todo.get_info", "edit.copy_link",
+        "window.new", "window.print", "nav.open_in_new_window", "todo.get_info", "edit.copy_link",
         "edit.copy_text", "edit.copy_json",
     ]
 
@@ -341,6 +344,7 @@ public final class AppCommandHandler {
         case "window.new":
             // ⌃⌘N：新窗口显示今天（Things：Open Today in a new window）。
             window?.openInNewWindow(.today)
+        case "window.print": window?.showPrint()
         case "nav.open_in_new_window":
             // ⌘↩ 在选中的项目行上（Things）：在新窗口打开这个项目；别的行什么都不做。
             if let project = list()?.selectedProject { window?.openInNewWindow(project) }

@@ -44,14 +44,18 @@ final class ChecklistCheckbox: NSButton {
             Self.drawRing(in: circleRect, color: Theme.accent)
             return
         }
-        // 勾占圆的位置，比圆略窄，颜色和勾掉的文字一样。
-        let r = circleRect
+        Self.drawTick(in: circleRect, flipped: isFlipped)
+    }
+
+    /// 勾占圆的位置，比圆略窄，颜色和勾掉的文字一样。按圆的直径缩放（打印的小一号）。
+    static func drawTick(in r: NSRect, flipped: Bool) {
+        let k = r.width / diameter
         let check = NSBezierPath()
-        let y = { (fromBottom: CGFloat) in self.isFlipped ? r.maxY - fromBottom : r.minY + fromBottom }
-        check.move(to: NSPoint(x: r.minX + 1.5, y: y(7)))
-        check.line(to: NSPoint(x: r.minX + 5.5, y: y(2.5)))
-        check.line(to: NSPoint(x: r.maxX - 1, y: y(12)))
-        check.lineWidth = 1.6
+        let y = { (fromBottom: CGFloat) in flipped ? r.maxY - fromBottom * k : r.minY + fromBottom * k }
+        check.move(to: NSPoint(x: r.minX + 1.5 * k, y: y(7)))
+        check.line(to: NSPoint(x: r.minX + 5.5 * k, y: y(2.5)))
+        check.line(to: NSPoint(x: r.maxX - 1 * k, y: y(12)))
+        check.lineWidth = 1.6 * k
         check.lineCapStyle = .round
         check.lineJoinStyle = .round
         Theme.textCompleted.setStroke()
@@ -59,7 +63,7 @@ final class ChecklistCheckbox: NSButton {
     }
 
     /// 圆环（描边在圆内，外沿就是 rect）。
-    static func drawRing(in rect: NSRect, color: NSColor) {
+    static func drawRing(in rect: NSRect, color: NSColor, lineWidth: CGFloat = ChecklistCheckbox.lineWidth) {
         let ring = NSBezierPath(ovalIn: rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2))
         ring.lineWidth = lineWidth
         color.setStroke()

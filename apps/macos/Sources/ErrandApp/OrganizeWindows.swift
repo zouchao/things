@@ -306,6 +306,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     private let empty = NSTextField(labelWithString: "")
     /// Esc：关掉结果页。
     var onCancel: (() -> Void)?
+    /// 结果页是 key 时主窗口收不到快捷键：先交给窗口（⌘P，N35），返回 true 表示处理了。
+    var onShortcut: ((KeyPress) -> Bool)?
 
     init(model: SearchPageModel, localizer: Localizer, reload: ((String, String?) -> SearchPageModel)? = nil,
          onOpen: @escaping (SearchResult) -> Void) {
@@ -389,7 +391,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         empty.isHidden = !model.rows.isEmpty
         tagBar.update(tags: model.tags, selected: model.selectedTag)
         tagBar.isHidden = model.tags.isEmpty
-        let stack = NSStackView(views: [title, field, tagBar, empty, scroll])
+        let stack = ShortcutStackView(views: [title, field, tagBar, empty, scroll])
+        stack.onShortcut = { [weak self] in self?.onShortcut?($0) ?? false }
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -445,6 +448,16 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     func openForTesting(row: Int) { onOpen(model.rows[row].result) }
     var fieldForTesting: NSSearchField { field }
     var selectedRowForTesting: Int { table.selectedRow }
+}
+
+/// 面板里的内容，快捷键先问它。
+private final class ShortcutStackView: NSStackView {
+    var onShortcut: ((KeyPress) -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, let press = KeyPress(event), onShortcut?(press) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 // MARK: - 列表头部
@@ -899,6 +912,9 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     }
 
     /// 把编辑器里的文字存进项目（没变就不存，不多一步撤销）。
+    /// 当前项目写了备注（别的列表是 false）。
+    var hasText: Bool { projectID != nil && !editor.string.isEmpty }
+
     func commit() {
         timer?.cancel()
         timer = nil

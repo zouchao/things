@@ -132,6 +132,22 @@ final class KeyDispatcherTests: XCTestCase {
         XCTAssertEqual(dispatcher.dispatch(char("n", [.command, .shift]), in: project), .perform("heading.create", layer: .list))
     }
 
+    /// ⌘P（N35）：不管焦点在列表、卡片还是弹窗里，都打印当前列表；没有东西可打印时置灰。
+    func testPrintWorksFromAnyFocusAndIsDisabledWhenThereIsNothingToPrint() {
+        var editing = listWithOne
+        editing.isTextEditing = true
+        var searching = editing
+        searching.popover = .quickFind
+        for context in [listWithOne, editing, searching, FocusContext(view: .logbook), FocusContext(view: .filtered)] {
+            XCTAssertEqual(dispatcher.dispatch(char("p", .command), in: context), .perform("window.print", layer: .window), "\(context)")
+        }
+        var empty = FocusContext(view: .inbox)
+        empty.hasNothingToPrint = true
+        XCTAssertEqual(dispatcher.dispatch(char("p", .command), in: empty), .disabled("window.print", reason: .nothingToPrint))
+        XCTAssertEqual(Localizer(languages: ["zh-Hans"])[DisabledReason.nothingToPrint.resourceKey], "没有可以打印的内容")
+        XCTAssertEqual(Localizer(languages: ["en"])[DisabledReason.nothingToPrint.resourceKey], "There is nothing to print")
+    }
+
     func testLaterMilestoneCommandsAreNotDispatched() {
         XCTAssertEqual(dispatcher.dispatch(char("n", [.command, .control]), in: listWithOne), .perform("window.new", layer: .window),
                        "M2: ⌃⌘N opens a new window")

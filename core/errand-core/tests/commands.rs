@@ -556,6 +556,17 @@ fn get_info_takes_one_item_and_copy_as_takes_several() {
     }
 }
 
+/// N35：文件 › 打印…（Things 的 File › Print）：打印当前列表，不需要选中项；焦点在哪里都能用，所以是窗口层。
+#[test]
+fn print_is_a_window_command_that_needs_no_selection() {
+    let spec = commands::find("window.print").expect("window.print");
+    assert_eq!(spec.group.as_str(), "window");
+    assert_eq!(spec.scope, Scope::Window);
+    assert!(!spec.requires_selection && !spec.batch);
+    assert_eq!(spec.requirement, "T32");
+    assert!(spec.is_enabled());
+}
+
 fn catalog_json() -> Value {
     let commands: Vec<Value> = commands::catalog()
         .iter()

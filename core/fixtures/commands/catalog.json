@@ -1368,6 +1368,17 @@
       "batch": false,
       "enabled": true,
       "group": "window",
+      "id": "window.print",
+      "milestone": "m2",
+      "requirement": "T32",
+      "requires_selection": false,
+      "resource_key": "command.window.print",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "window",
       "id": "window.toggle_sidebar",
       "milestone": "m2",
       "requirement": "T26c",

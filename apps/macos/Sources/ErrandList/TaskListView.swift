@@ -537,7 +537,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     /// 侧边栏里的项目（随时的分组）加上这一页里的项目行（某天里休眠的项目）：同一个口径（不含已取消）。
-    private static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
+    static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
         let hasProjectGroups = result.sections.contains {
             switch $0.kind {
             case .container(.project, _, _), .eveningGroup(.project, _, _): true
