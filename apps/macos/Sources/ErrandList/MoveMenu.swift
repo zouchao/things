@@ -334,9 +334,4 @@ public enum RowContextMenu {
         let noun = s.projects == 0 ? "todos" : todos == 0 ? "projects" : "items"
         return L10n.format("menu.row.\(verb)_\(noun)", s.count)
     }
-
-    /// 共享的纯文本：每项标题，下面是备注；项与项之间空一行。
-    public static func shareText(_ rows: [(title: String, notes: String)]) -> String {
-        rows.map { $0.notes.isEmpty ? $0.title : "\($0.title)\n\($0.notes)" }.joined(separator: "\n\n")
-    }
 }

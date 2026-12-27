@@ -91,6 +91,7 @@ final class ItemLinkTests: XCTestCase {
         try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
         try store.setHideLater(true)
         assertOpens(t, in: .area(fam), "a template in an area")
+        XCTAssertTrue(try store.hideLater(), "the setting is for every list; the link shows only this one")
     }
 
     func testTheLinkFindsLoggedAndTrashedItems() throws {
@@ -112,6 +113,7 @@ final class ItemLinkTests: XCTestCase {
         let tag = try store.createTag("家", on: [tagged])
         try store.setHideLater(true)
         assertOpens(later, in: .project(p), "Hide Later Items is on")
+        XCTAssertTrue(try store.hideLater())
         XCTAssertNotEqual(tag, "")
         main.list.setTagFilter(tag)
         XCTAssertEqual(main.list.modelForApp.taskRows.map(\.id), [tagged])
@@ -119,6 +121,64 @@ final class ItemLinkTests: XCTestCase {
         XCTAssertEqual(main.list.header.selectedTag, tag, "the filter stays when it hides nothing")
         assertOpens(now, in: .project(p), "the list was filtered by a tag")
         XCTAssertNil(main.list.header.selectedTag)
+    }
+
+    /// N30：只在打开的这个列表里展开（Things：「an area’s “later items” section would … automatically expand」），
+    /// 设置不动：别的列表照旧藏着，离开再回来又藏起来。
+    func testALinkExpandsLaterItemsOnlyInItsList() throws {
+        let p = try store.createProject("罗马度假"), q = try store.createProject("装修")
+        let a = try todo("以后", .project(p)), b = try todo("也是以后", .project(p)), c = try todo("以后", .project(q))
+        try store.setWhen([a, b, c], .someday)
+        try store.setHideLater(true)
+        func shown() -> [TaskID] { main.list.modelForApp.taskRows.map(\.id) }
+        assertOpens(a, in: .project(p), "expanded")
+        XCTAssertEqual(Set(shown()), [a, b])
+        XCTAssertFalse(main.list.header.isHidingLater, "the row in the list says Hide Later Items")
+        try store.edit(b, title: "改名", notes: nil)
+        XCTAssertEqual(Set(shown()), [a, b], "a reload keeps it expanded")
+        main.show(.project(q))
+        XCTAssertEqual(shown(), [], "the other project is as the setting says")
+        main.show(.project(p))
+        XCTAssertEqual(shown(), [], "hidden again after leaving")
+
+        assertOpens(a, in: .project(p), "again")
+        main.handler.perform("view.toggle_later")
+        XCTAssertEqual(shown(), [], "⇧⌘E hides them: the list was showing them")
+        XCTAssertTrue(try store.hideLater())
+        main.handler.perform("view.toggle_later")
+        XCTAssertEqual(Set(shown()), [a, b])
+        XCTAssertFalse(try store.hideLater())
+        try store.setHideLater(true)
+        main.show(.inbox)
+        assertOpens(a, in: .project(p), "again")
+        let row = try XCTUnwrap(main.list.modelForApp.rows.first { $0.kind == .toggle })
+        main.list.toggle(row)
+        XCTAssertEqual(shown(), [], "the row in the list does the same")
+        XCTAssertTrue(try store.hideLater())
+    }
+
+    /// N30：`show?id=` 也接受领域、标签和内置列表（文章 2803573 的名字）。
+    func testLinksOpenAreasTagsAndBuiltInLists() throws {
+        let fam = try store.createArea("家庭")
+        let tag = try store.createTag("急")
+        let targets: [(String, ViewID)] = [
+            (fam, .area(fam)), (tag, .tag(tag)), ("inbox", .inbox), ("today", .today), ("anytime", .anytime),
+            ("upcoming", .upcoming), ("someday", .someday), ("logbook", .logbook), ("trash", .trash),
+            ("tomorrow", .upcoming), ("deadlines", .deadlines), ("repeating", .repeating),
+            ("all-projects", .allProjects), ("logged-projects", .loggedProjects),
+        ]
+        for (id, view) in targets {
+            main.show(view == .inbox ? .today : .inbox)
+            open("errand://show?id=\(id)")
+            XCTAssertEqual(main.currentView, view, id)
+        }
+        XCTAssertEqual(reported, [])
+        try store.deleteTag(tag)
+        main.show(.inbox)
+        for id in [tag, "nope"] { open("errand://show?id=\(id)") }
+        XCTAssertEqual(main.currentView, .inbox, "nothing to show")
+        XCTAssertEqual(reported.count, 2, "both say the item is not there")
+        XCTAssertTrue(reported.allSatisfy { $0.contains("not_found") }, "\(reported)")
     }
 
     func testTheLinkFindsToDosInsideLoggedAndTrashedProjects() throws {
@@ -154,11 +214,10 @@ final class ItemLinkTests: XCTestCase {
 
     private var pasted: String? { board.string(forType: .string) }
 
-    func testShareHasCopyLinkRightAfterCopy() throws {
+    func testShareHasCopyLink() throws {
         let a = try todo("买面包")
         main.show(.anytime)
         let share = try item(try contextMenu(a), "共享").submenu
-        XCTAssertEqual(share?.items.prefix(2).map(\.title), ["拷贝", "拷贝链接"])
         let copy = try item(share, "拷贝链接")
         XCTAssertTrue(copy.isEnabled)
         click(copy)
@@ -224,6 +283,49 @@ final class ItemLinkTests: XCTestCase {
         click(try item(try item(menu, "共享").submenu, "拷贝链接"))
         XCTAssertEqual(pasted, "errand://show?id=\(p)")
         XCTAssertEqual(main.currentView, .today, "copying does not open it")
+    }
+
+    /// N30：领域和内置列表也有（每一个内置列表的名字都要能打开）。
+    func testAreasAndBuiltInListsInTheSidebarHaveShareCopyLink() throws {
+        let fam = try store.createArea("家庭")
+        let gone = try todo("删掉的")
+        try store.delete([gone])
+        let lists: [(ViewID, String)] = [(.inbox, "inbox"), (.today, "today"), (.upcoming, "upcoming"), (.anytime, "anytime"),
+                                         (.someday, "someday"), (.logbook, "logbook"), (.trash, "trash"), (.area(fam), fam)]
+        for (view, id) in lists {
+            main.show(view == .today ? .inbox : .today)
+            let here = main.currentView
+            let row = try XCTUnwrap(main.sidebar.rowsForTesting.firstIndex { $0.shape == .item(view) }, id)
+            let menu = try XCTUnwrap(main.sidebar.contextMenu(forRow: row), id)
+            XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
+                           view == .area(fam) ? ["标签…", "重命名", "删除领域…", "-", "共享"] : ["共享"])
+            click(try item(try item(menu, "共享").submenu, "拷贝链接"))
+            XCTAssertEqual(pasted, "errand://show?id=\(id)")
+            XCTAssertEqual(main.currentView, here, "copying does not open it")
+            open(try XCTUnwrap(pasted))
+            XCTAssertEqual(main.currentView, view)
+        }
+        XCTAssertEqual(reported, [])
+    }
+
+    /// 标签不在侧边栏里：标签页标题后面有 ···（Things：「the Share command … from a tag list’s ••• menu」），领域的 ··· 也有共享。
+    func testTheMoreMenusOfTagAndAreaPagesHaveShareCopyLink() throws {
+        let fam = try store.createArea("家庭")
+        let tag = try store.createTag("急")
+        for (view, id, titles) in [(ViewID.tag(tag), tag, ["共享"]), (.area(fam), fam, ["标签…", "重命名", "删除领域…", "-", "共享"])] {
+            main.show(view)
+            XCTAssertFalse(main.titleView.more.isHidden)
+            let menu = try XCTUnwrap(main.moreMenu(from: main.titleView.more))
+            XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title }, titles)
+            click(try item(try item(menu, "共享").submenu, "拷贝链接"))
+            XCTAssertEqual(pasted, "errand://show?id=\(id)")
+            main.show(.inbox)
+            open(try XCTUnwrap(pasted))
+            XCTAssertEqual(main.currentView, view)
+        }
+        main.show(.inbox)
+        XCTAssertTrue(main.titleView.more.isHidden)
+        XCTAssertNil(main.moreMenu(from: main.titleView.more))
     }
 
     /// Things 3.18.1：「Prevented the Copy Link command from erroneously showing in the Share menu when sharing a project’s heading」。

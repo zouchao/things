@@ -194,8 +194,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onRequestMove = { [weak self] ids in self?.showMove(ids) }
         list.onMoveHeading = { [weak self] id, button in self?.showMoveHeading(id, from: button) }
         titleView.onMore = { [weak self] button in
-            guard let self else { return }
-            if case .area = self.currentView { self.showAreaMenu(from: button) } else { self.showProjectMenu(from: button) }
+            self?.moreMenu(from: button)?.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
         }
         titleView.onTogglePie = { [weak self] in self?.toggleProject() }
         titleView.onRename = { [weak self] title in self?.renameCurrentList(title) }
@@ -235,9 +234,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onEditAreaTags = { [weak self] area in self?.editTags(for: [area]) }
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
-        sidebar.onProjectCommand = { [weak self] command, project in
-            if command == "edit.copy_link" { self?.handler.copyLinks([project]) } else { self?.showInfo(for: project) }
-        }
+        sidebar.onShowInfo = { [weak self] project in self?.showInfo(for: project) }
+        sidebar.onCopyLink = { [weak self] view in self?.handler.copyLinks([DeepLink.show(view)]) }
         sidebar.onCreate = { [weak self] draft, title in self?.createList(draft, title: title) }
         sidebar.onRename = { [weak self] view, title in self?.renameList(view, to: title) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
@@ -518,14 +516,33 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         presentMoveMenu(menu, kind: .move, anchor: button.map { PopoverAnchor(view: $0, rect: $0.bounds) })
     }
 
-    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
-    /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
-    func showProjectMenu(from button: NSView) {
-        guard let menu = projectMenu(from: button) else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
+    /// 标题后面的 ···：项目、领域、标签各有一份（测试直接读它：popUp 是模态的菜单跟踪，会卡住测试）；别的列表没有。
+    func moreMenu(from button: NSView) -> NSMenu? {
+        switch currentView {
+        case .project: projectMenu(from: button)
+        case .area: areaMenu(from: button)
+        case .tag: shareMenu()
+        default: nil
+        }
     }
 
-    /// 项目菜单的内容（测试直接读它：popUp 是模态的菜单跟踪，会卡住测试）。
+    /// 共享 › 拷贝链接（N30）。标签只有这一项：Errand 的侧边栏不列标签，标签页的标题是唯一点得到它的地方
+    /// （Things 的标签列表也在 ··· 里共享）。
+    private func shareMenu(in menu: NSMenu = NSMenu()) -> NSMenu {
+        let view = currentView
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: share.title)
+        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+            self?.handler.copyLinks([DeepLink.show(view)])
+        })
+        share.submenu = submenu
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(share)
+        return menu
+    }
+
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
+    /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
     func projectMenu(from button: NSView) -> NSMenu? {
         guard case .project(let id) = currentView else { return nil }
         let menu = NSMenu()
@@ -546,13 +563,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return menu
     }
 
-    /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…。领域是长期的，没有完成和取消。
-    func showAreaMenu(from button: NSView) {
-        guard let menu = areaMenu(from: button) else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 4), in: button)
-    }
-
-    /// 领域菜单的内容（测试直接读它）。
+    /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…、共享（N30）。领域是长期的，没有完成和取消。
     func areaMenu(from button: NSView?) -> NSMenu? {
         guard case .area(let id) = currentView else { return nil }
         let menu = NSMenu()
@@ -560,7 +571,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.headerFields.beginTagEditing() })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
-        return menu
+        return shareMenu(in: menu)
     }
 
     /// 「重命名」（N4）：在侧边栏那一行里原地改；侧边栏收起时（Slim Mode）打开领域，改大标题。
@@ -1211,13 +1222,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             }
         }
         show(home)
-        // 被标签筛选或「隐藏以后的项」挡着时先显示出来（Things 也展开 Later Items 再定位）。
+        // 被标签筛选或「隐藏以后的项」挡着时先显示出来（Things 也展开 Later Items 再定位）；
+        // 只展开这个列表，「隐藏以后的项」的设置不动（N30）。
         var isHidden: Bool { !list.modelForApp.rows.contains { $0.id == id } }
         if isHidden { list.setTagFilter(nil) }
-        if isHidden, home.hasLaterItems, (try? store.hideLater()) == true {
-            do { try store.setHideLater(false) } catch { report(error) }
-            list.reloadPage()
-        }
+        if isHidden, list.header.isHidingLater { list.showLaterHere() }
         list.selectIDs([id])
     }
 

@@ -195,7 +195,7 @@ public struct KeyDispatcher: Sendable {
     }
 
     /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
-    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
+    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_text", "edit.copy_json", "edit.copy_link"]
 
     /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
     static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]

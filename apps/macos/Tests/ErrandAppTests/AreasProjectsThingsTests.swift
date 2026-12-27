@@ -55,10 +55,10 @@ final class AreasProjectsThingsTests: XCTestCase {
         let a = try store.createArea("工作")
         let main = window(store)
         main.show(.area(a))
-        let more = menuTitles(main.areaMenu(from: main.titleView.more))
-        XCTAssertEqual(more, ["标签…", "重命名", "删除领域…"])
+        let more = menuTitles(main.moreMenu(from: main.titleView.more))
+        XCTAssertEqual(more, ["标签…", "重命名", "删除领域…", "共享"])
         let row = try XCTUnwrap(main.sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(a)) })
-        XCTAssertEqual(menuTitles(main.sidebar.contextMenu(forRow: row)), ["标签…", "重命名", "删除领域…"])
+        XCTAssertEqual(menuTitles(main.sidebar.contextMenu(forRow: row)), ["标签…", "重命名", "删除领域…", "共享"])
     }
 
     func testTheAreaTitleIsEditableInPlace() throws {
