@@ -1608,7 +1608,7 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
     }
 }
 
-/// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
+/// 侧边栏：系统视图里未完成任务的数量（今天也数项目，N36）、领域、可见项目和进度。
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
     legacy!(sidebar(conn, today));
     // 全部行，但只要推导成员的列（N11）。项目进度在这些行上数：口径同 `project_progress`。
@@ -1628,7 +1628,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         }
     }
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
-    let mut today_due = 0;
+    let (mut today_due, mut inbox_due) = (0, 0);
     // 垃圾箱视图的行数（N16）：任何状态的任务和项目，也有注；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
@@ -1636,12 +1636,19 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         .count();
     for l in all
         .iter()
-        .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
+        .filter(|l| !l.note && l.row.status == ItemStatus::Open)
     {
+        let due = l.deadline.is_some_and(|d| d <= today);
         for v in l.system_views(today).iter() {
+            // 项目只在今天算一项（N36，和 Things 的角标一样）；别的视图只数任务。
+            if l.project && v != View::Today {
+                continue;
+            }
             counts[view_rank(v)].1 += 1;
-            if v == View::Today && l.deadline.is_some_and(|d| d <= today) {
-                today_due += 1;
+            match v {
+                View::Today if due => today_due += 1,
+                View::Inbox if due => inbox_due += 1,
+                _ => {}
             }
         }
     }
@@ -1683,6 +1690,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         areas,
         projects: now.into_iter().map(|p| p.3).collect(),
         today_due,
+        inbox_due,
         later_projects: later.into_iter().map(|p| p.3).collect(),
         trash_items,
     })

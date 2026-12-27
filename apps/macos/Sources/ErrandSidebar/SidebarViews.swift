@@ -712,7 +712,10 @@ final class SidebarCellView: NSTableCellView {
     let duePill = DuePillLabel()
     /// 项目的截止日（L3，sidebar-deadlines-mac.png）：右对齐的小字，到期红色、否则灰色。
     let deadline = NSTextField(labelWithString: "")
-    private let badge = NSTextField(labelWithString: "")
+    /// 灰色数字，在红色小块右边；没有时小块占它的位置（N36）。
+    let badge = NSTextField(labelWithString: "")
+    private var pillBeforeBadge: NSLayoutConstraint!
+    private var pillAtEnd: NSLayoutConstraint!
     private let disclosure = NSButton()
     private var hovering = false { didSet { updateDisclosure() } }
     private var isArea = false
@@ -742,6 +745,8 @@ final class SidebarCellView: NSTableCellView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        pillBeforeBadge = duePill.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -6)
+        pillAtEnd = duePill.trailingAnchor.constraint(equalTo: badge.trailingAnchor)
         // Things：图标一列在 20pt 处，名字紧跟；领域下的项目不再额外缩进（图标列对齐）。
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
@@ -755,7 +760,6 @@ final class SidebarCellView: NSTableCellView {
             label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 7),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             duePill.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
-            duePill.trailingAnchor.constraint(equalTo: badge.leadingAnchor, constant: -6),
             duePill.centerYAnchor.constraint(equalTo: centerYAnchor),
             badge.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: 6),
             badge.trailingAnchor.constraint(equalTo: disclosure.leadingAnchor, constant: -2),
@@ -832,6 +836,9 @@ final class SidebarCellView: NSTableCellView {
         duePill.stringValue = String(due)
         badge.isHidden = (item.count ?? 0) == 0
         badge.stringValue = item.count.map(String.init) ?? ""
+        pillAtEnd.isActive = false
+        pillBeforeBadge.isActive = !badge.isHidden
+        pillAtEnd.isActive = badge.isHidden
         deadline.isHidden = item.deadline == nil
         deadline.stringValue = item.deadline?.text ?? ""
         deadline.textColor = item.deadline?.isDue == true ? Theme.deadlineIcon : Theme.fg2
@@ -844,8 +851,8 @@ final class SidebarCellView: NSTableCellView {
         layer?.borderColor = Theme.accent.cgColor
 
         var spoken = item.title
-        if let count = item.count, count > 0 { spoken += L10n.format("sidebar.count", count) }
         if due > 0 { spoken += L10n.format("sidebar.due", due) }
+        if let count = item.count, count > 0 { spoken += L10n.format(due > 0 ? "sidebar.count_more" : "sidebar.count", count) }
         if let progress = item.progress { spoken += L10n.format("sidebar.progress", Int((progress * 100).rounded())) }
         if let d = item.deadline { spoken += L10n.format("sidebar.deadline_spoken", d.text) }
         if isArea { spoken += L10n[item.isCollapsed ? "sidebar.collapsed" : "sidebar.expanded"] }
@@ -854,7 +861,7 @@ final class SidebarCellView: NSTableCellView {
     }
 }
 
-/// 今天旁边的红色小块：白字数字，圆角胶囊（Things）。
+/// 收件箱、今天旁边的红色小块：白字数字，圆角胶囊（Things）。
 final class DuePillLabel: NSTextField {
     init() {
         super.init(frame: .zero)

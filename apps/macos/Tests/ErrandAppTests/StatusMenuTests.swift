@@ -49,7 +49,7 @@ final class StatusMenuTests: XCTestCase {
         let c = menu(try CoreTaskStore.inMemory(today: d), language: "en")
         XCTAssertEqual(try item(c, "status.quick_add").title, "Quick Entry")
         XCTAssertEqual(try item(c, "status.open").title, "Open Errand")
-        XCTAssertEqual(try item(c, "status.today").title, "Today: 0 to-dos left")
+        XCTAssertEqual(try item(c, "status.today").title, "Today: 0 items left")
         XCTAssertEqual(try item(c, "status.quit").title, "Quit Errand")
     }
 

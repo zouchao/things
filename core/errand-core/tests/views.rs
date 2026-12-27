@@ -471,6 +471,45 @@ fn sidebar_counts_today_items_due_today_or_overdue() {
     );
 }
 
+/// N36：今天的两个数字也数今天里的项目（Things：「The badge on the app icon only takes into account
+/// to-dos and projects」）；项目里没有排到今天的任务不算。
+#[test]
+fn sidebar_counts_the_projects_in_today() {
+    let (core, clock) = core();
+    let p = project(&core, "搬家");
+    new_in(&core, "打包", CreateTarget::Project(p.clone()));
+    on(&core, &[&p], "2026-12-18");
+    let today = |core: &errand_core::Core| {
+        let s = core.sidebar().unwrap();
+        let n = s.counts.iter().find(|(v, _)| *v == Today).unwrap().1;
+        (n, s.today_due)
+    };
+    assert_eq!(today(&core), (1, 0), "the project row, not its child");
+    deadline(&core, &[&p], "2026-12-19");
+    assert_eq!(today(&core), (1, 0));
+    clock.set("2026-12-19");
+    assert_eq!(today(&core), (1, 1), "the project itself is due");
+    complete(&core, &[&p]);
+    assert_eq!(today(&core), (0, 0), "closed projects no longer count");
+}
+
+/// N36：收件箱里到期或已过期的未完成任务数（Things 收件箱的红色数字）。这些任务同时在今天里，
+/// 所以它也是收件箱和今天的交集：「今天 + 收件箱」的角标减掉它，同一项不数两遍。
+#[test]
+fn sidebar_counts_inbox_items_due_today_or_overdue() {
+    let (core, clock) = core();
+    let due = build(&core, W::Unfiled, Dl::Today);
+    let _overdue = build(&core, W::Unfiled, Dl::Past);
+    let _later = build(&core, W::Unfiled, Dl::Future);
+    let _plain = build(&core, W::Unfiled, Dl::None);
+    let _elsewhere = build(&core, W::Anytime, Dl::Today);
+    assert_eq!(core.sidebar().unwrap().inbox_due, 2);
+    complete(&core, &[&due]);
+    assert_eq!(core.sidebar().unwrap().inbox_due, 1);
+    clock.set("2026-12-25");
+    assert_eq!(core.sidebar().unwrap().inbox_due, 2);
+}
+
 /// H2：项目作为一行出现（某天里休眠的项目）时带上进度，和侧边栏的进度环同一个口径：
 /// 不含已取消、回收的任务；任务行的这两个数是 0。
 #[test]

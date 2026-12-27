@@ -474,26 +474,29 @@ public struct AreaSummary: Hashable, Sendable {
     }
 }
 
-/// 侧边栏需要的全部数据：各视图未完成计数、领域与项目树（休眠项目不在其中）。
+/// 侧边栏需要的全部数据：各视图未完成计数（今天也数项目，N36）、领域与项目树（休眠项目不在其中）。
 public struct SidebarSnapshot: Hashable, Sendable {
     public var counts: [ViewID: Int]
     /// 按侧边栏顺序：先是不属于领域的项目，再按领域顺序。
     public var projects: [ProjectSummary]
     public var areas: [AreaSummary]
-    /// 今天里截止日期是今天或已过期的未完成任务数：今天旁边的红色数字（H2，Things）。
+    /// 今天里截止日期是今天或已过期的未完成任务和项目数：今天旁边的红色数字（H2，Things）。
     public var todayDue: Int
+    /// 收件箱里截止日期是今天或已过期的未完成任务数：收件箱旁边的红色数字（N36）。它们同时在今天里。
+    public var inboxDue: Int
     /// 以后的项目（某天、开始日在以后），侧边栏顺序（L3）：侧边栏不显示，移动菜单折在
     /// 每个领域末尾的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
     public var laterProjects: [ProjectSummary]
     /// 垃圾箱视图的行数，不论完成与否（N16）：为 0 时侧边栏不显示垃圾箱。
     public var trashCount: Int
 
-    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0,
+    public init(counts: [ViewID: Int], projects: [ProjectSummary], areas: [AreaSummary], todayDue: Int = 0, inboxDue: Int = 0,
                 laterProjects: [ProjectSummary] = [], trashCount: Int = 0) {
         self.counts = counts
         self.projects = projects
         self.areas = areas
         self.todayDue = todayDue
+        self.inboxDue = inboxDue
         self.laterProjects = laterProjects
         self.trashCount = trashCount
     }

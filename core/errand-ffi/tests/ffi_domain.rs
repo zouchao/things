@@ -647,6 +647,7 @@ fn sidebar_reports_todays_due_count() {
     .unwrap();
     let sidebar = core.sidebar().unwrap();
     assert_eq!(sidebar.today_due, 1);
+    assert_eq!(sidebar.inbox_due, 0);
     let today = sidebar.counts.iter().find(|c| c.view == "today").unwrap();
     assert_eq!(today.count, 2);
 }

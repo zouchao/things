@@ -58,6 +58,15 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// 「在今天列表中分组」（K4，Things → 设置 → 常规）：存在核心里。
     let groupToday = NSButton()
     public var onStatusItemVisible: ((Bool) -> Void)?
+    /// 应用图标上的数字（N36，Things → 设置 → 通用 → Badge Count）；选了以后由应用更新图标。
+    private let badgePreference: AppBadgePreference
+    let badgeCount = NSPopUpButton()
+    public var onBadgeMode: (() -> Void)?
+    /// 系统不让显示时的说明和「打开系统设置」。
+    let badgeBlocked = NSStackView()
+    /// 系统允许了（刚补上权限，或用户从系统设置回来）。
+    public var onBadgeAllowed: (() -> Void)?
+    private var keyObserver: NSObjectProtocol?
 
     /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
     func select(tab key: String) {
@@ -67,10 +76,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil,
                 reminders: ReminderService? = nil, loginItem: LoginItemControlling? = nil,
-                statusItemPreference: StatusItemPreference = StatusItemPreference()) {
+                statusItemPreference: StatusItemPreference = StatusItemPreference(),
+                badgePreference: AppBadgePreference = AppBadgePreference()) {
         self.reminders = reminders
         self.loginItem = loginItem
         self.statusItemPreference = statusItemPreference
+        self.badgePreference = badgePreference
         self.store = store
         self.paths = paths
         self.localizer = localizer
@@ -93,6 +104,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         window.contentViewController = tabs
         self.tabs = tabs
         window.setContentSize(NSSize(width: 560, height: 440))
+        checkBadge(request: false)
+        // 用户可能刚在系统设置里改了：回到这个窗口时重读。
+        keyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkBadge(request: false) }
+        }
     }
 
     @available(*, unavailable)
@@ -129,6 +146,21 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         groupToday.state = (try? store.groupToday()) == true ? .on : .off
         groupToday.target = self
         groupToday.action = #selector(groupTodayChanged)
+        for mode in AppBadgeMode.allCases { badgeCount.addItem(withTitle: localizer["settings.badge.\(mode.rawValue)"]) }
+        badgeCount.selectItem(at: AppBadgeMode.allCases.firstIndex(of: badgePreference.mode)!)
+        badgeCount.setAccessibilityLabel(localizer["settings.badge"])
+        badgeCount.target = self
+        badgeCount.action = #selector(badgeCountChanged)
+        let blocked = NSTextField(wrappingLabelWithString: localizer["settings.badge.blocked"])
+        blocked.textColor = .secondaryLabelColor
+        blocked.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true
+        badgeBlocked.setViews([blocked, NSButton(title: localizer["settings.reminders.open_system"], target: self,
+                                                 action: #selector(openSystemSettings))], in: .leading)
+        badgeBlocked.orientation = .vertical
+        badgeBlocked.alignment = .leading
+        badgeBlocked.setHuggingPriority(.required, for: .vertical)
+        badgeBlocked.isHidden = true
+        let badgeRow = NSStackView(views: [NSTextField(labelWithString: localizer["settings.badge"]), badgeCount])
         showStatusItem.setButtonType(.switch)
         showStatusItem.title = localizer["settings.status_item"]
         showStatusItem.state = statusItemPreference.isVisible ? .on : .off
@@ -137,7 +169,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let statusNote = NSTextField(wrappingLabelWithString: localizer["settings.status_item.note"])
         statusNote.textColor = .secondaryLabelColor
         for v in [note, statusNote] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
-        let stack = NSStackView(views: [row, note, groupToday, showStatusItem, statusNote])
+        let stack = NSStackView(views: [row, note, groupToday, badgeRow, badgeBlocked, showStatusItem, statusNote])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
@@ -147,6 +179,26 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     @objc func groupTodayChanged() {
         do { try store.setGroupToday(groupToday.state == .on) } catch { onError?(error) }
+    }
+
+    @objc private func badgeCountChanged() {
+        badgePreference.mode = AppBadgeMode.allCases[badgeCount.indexOfSelectedItem]
+        onBadgeMode?()
+        checkBadge(request: true)
+    }
+
+    /// 系统会不会显示图标上的数字；不会时说明。选了「无」就不问系统。
+    private func checkBadge(request: Bool) {
+        guard badgePreference.mode != .off, let reminders else {
+            badgeBlocked.isHidden = true
+            return
+        }
+        Task { [weak self] in
+            let allowed = await reminders.badgeAllowed(request: request)
+            guard let self, badgePreference.mode != .off else { return }
+            badgeBlocked.isHidden = allowed
+            if allowed { onBadgeAllowed?() }
+        }
     }
 
     @objc func showStatusItemChanged() {
