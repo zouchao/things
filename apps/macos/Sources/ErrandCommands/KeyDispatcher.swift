@@ -52,6 +52,10 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var isRepeatingList = false
     /// 选中的都能转换为项目（N12、N33）：未关闭、不重复、不在垃圾箱里的任务。窗口按选中的行算好。
     public var selectionIsConvertible = false
+    /// 选中的全是笔记（N31）：完成、截止日期、提醒、重复都没有。
+    public var selectionIsAllNotes = false
+    /// 选中的笔记能转换为任务：全是笔记，不在垃圾箱里。
+    public var notesAreConvertible: Bool { selectionIsAllNotes && view != .trash }
 
     public init(view: ListKind, selectionCount: Int = 0, listFocused: Bool = true,
                 isTextEditing: Bool = false, isComposing: Bool = false, popover: PopoverKind? = nil,
@@ -188,6 +192,7 @@ public struct KeyDispatcher: Sendable {
             if context.selectionCount == 0, context.view != .project || !Self.onOpenProject.contains(spec.id) { return .noSelection }
             if !spec.batch, context.selectionCount > 1 { return .notBatch }
         }
+        if context.selectionIsAllNotes, Self.notForNotes.contains(spec.id) { return .isNote }
         switch spec.id {
         case "repeat.set":
             if context.isQuickEntryOpen { return .notInThisView }
@@ -196,6 +201,10 @@ public struct KeyDispatcher: Sendable {
             if !context.selectionIsAllTemplates { return .notATemplate }
         case "todo.convert":
             if !context.selectionIsConvertible { return .cannotConvert }
+        case "todo.convert_to_note":
+            if !context.selectionIsConvertible { return .cannotConvertToNote }
+        case "note.convert_to_todo":
+            if !context.notesAreConvertible { return .notANote }
         default: break
         }
         return nil
@@ -204,8 +213,15 @@ public struct KeyDispatcher: Sendable {
     /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
     static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
 
+    /// 笔记没有的（N31）：完成状态、截止日期、提醒、重复。混着任务时照常可用，只作用于任务。
+    static let notForNotes: Set<String> = [
+        "todo.complete", "todo.cancel", "todo.reopen",
+        "deadline.set", "deadline.next_day", "deadline.prev_day", "deadline.next_week", "deadline.prev_week", "deadline.clear",
+        "reminder.set", "reminder.clear", "repeat.set", "repeat.edit",
+    ]
+
     /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
-    static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "edit.paste", "todo.move_copied_here"]
+    static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "note.create", "edit.paste", "todo.move_copied_here"]
 
     /// 只在某些列表里可用的命令。
     static let onlyIn: [String: Set<ListKind>] = [
@@ -218,6 +234,7 @@ public struct KeyDispatcher: Sendable {
     static let notIn: [String: Set<ListKind>] = [
         "todo.create": [.logbook, .trash],
         "todo.create_below": [.logbook, .trash],
+        "note.create": [.logbook, .trash],
         "todo.duplicate": [.trash],
     ]
 

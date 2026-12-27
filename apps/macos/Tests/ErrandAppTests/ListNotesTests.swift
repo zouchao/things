@@ -232,7 +232,7 @@ final class ListNotesTests: XCTestCase {
 
         main.list.selectIDs([n, m])
         XCTAssertEqual(main.list.contextMenuItems().map(\.title).filter { $0.contains("笔记") || $0.contains("转换") },
-                       ["复制 2 条笔记", "转换为任务", "删除 2 条笔记"])
+                       ["复制 2 条笔记", "将 2 条笔记转换为任务", "删除 2 条笔记"])
         main.list.selectIDs([t, n])
         XCTAssertEqual(main.list.contextMenuItems().map(\.title).filter { $0.contains("2 ") || $0.contains("转换") },
                        ["复制 2 项", "删除 2 项"], "a mixed selection is neither")
@@ -315,7 +315,7 @@ final class ListNotesTests: XCTestCase {
         XCTAssertEqual(try store.query(.project(p)).rows.map(\.id), [a, t, z], "same place")
         XCTAssertTrue(try store.task(t).isNote)
         XCTAssertNil(try store.task(t).deadline)
-        XCTAssertEqual(try store.task(t).notes, "原件\n\n- [ ] 甲方\n- [ ] 乙方")
+        XCTAssertEqual(try store.task(t).notes, "原件\n- [ ] 甲方\n- [ ] 乙方")
         XCTAssertEqual(main.list.selection, [t], "still selected")
         XCTAssertEqual(main.list.lastAnnouncement, "已转换为笔记「合同」")
         XCTAssertEqual(store.taskCount(p), 2, "not counted in the sidebar")
@@ -340,9 +340,9 @@ final class ListNotesTests: XCTestCase {
         main.list.selectIDs(Set(ids))
         main.handler.perform("todo.convert_to_note")
         XCTAssertEqual(try ids.map { try store.task($0).isNote }, [true, true])
-        XCTAssertEqual(main.list.lastAnnouncement, "已把 2 个任务转换为笔记")
+        XCTAssertEqual(main.list.lastAnnouncement, "已将 2 个任务转换为笔记")
         main.handler.perform("note.convert_to_todo")
-        XCTAssertEqual(main.list.lastAnnouncement, "已把 2 条笔记转换为任务")
+        XCTAssertEqual(main.list.lastAnnouncement, "已将 2 条笔记转换为任务")
         main.handler.perform("edit.undo")
         XCTAssertEqual(try ids.map { try store.task($0).isNote }, [true, true])
         main.handler.perform("edit.undo")
@@ -358,10 +358,10 @@ final class ListNotesTests: XCTestCase {
         main.list.expandCard(t)
         main.list.card(t, didChangeNotes: "刚打的字")
         main.handler.perform("todo.convert_to_note")
-        XCTAssertEqual(try store.task(t).notes, "刚打的字\n\n- [ ] 甲方")
+        XCTAssertEqual(try store.task(t).notes, "刚打的字\n- [ ] 甲方")
         XCTAssertNil(main.list.modelForApp.expandedID)
         XCTAssertEqual(main.list.selection, [t])
-        XCTAssertEqual(main.list.modelForApp.rows.first { $0.id == t }?.notes, "刚打的字\n\n- [ ] 甲方")
+        XCTAssertEqual(main.list.modelForApp.rows.first { $0.id == t }?.notes, "刚打的字\n- [ ] 甲方")
     }
 
     func testCompletingAMixedSelectionLeavesTheNotes() throws {

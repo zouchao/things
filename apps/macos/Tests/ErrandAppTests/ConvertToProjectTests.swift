@@ -61,7 +61,7 @@ final class ConvertToProjectTests: XCTestCase {
         let menu = try XCTUnwrap(main.list.contextMenu(forRow: row))
         XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
                        ["计划…", "移动…", "标签…", "截止日期…", "完成", "快捷操作", "-", "重复…", "显示简介…", "复制任务",
-                        "转换为项目", "删除任务", "-", "共享"])
+                        "转换为项目", "转换为笔记", "删除任务", "-", "共享"])
         XCTAssertTrue(try menuItem(main, row: a).isEnabled)
         XCTAssertTrue(main.handler.handles("todo.convert"))
 

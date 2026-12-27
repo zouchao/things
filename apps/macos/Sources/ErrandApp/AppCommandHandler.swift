@@ -159,6 +159,7 @@ public final class AppCommandHandler {
         "nav.sidebar_prev", "nav.sidebar_next", "window.toggle_toolbar", "app.settings", "help.shortcuts",
         "edit.paste", "quick_add.show", "reminder.set", "reminder.clear", "repeat.materialise",
         "edit.copy", "todo.move_copied_here", "quick_add.autofill", "todo.remove_from_project", "todo.convert",
+        "todo.convert_to_note", "note.convert_to_todo",
         "window.new", "nav.open_in_new_window", "todo.get_info", "edit.copy_link",
     ]
 
@@ -270,6 +271,17 @@ public final class AppCommandHandler {
             try store.convertToProjects([id])
             window?.show(.project(id))
             list()?.announce(L10n.format("announce.converted", title))
+        case "todo.convert_to_note", "note.convert_to_todo":
+            // N31（Things 的 Convert to Note）：同一行原地变，几个一起是一个撤销组。
+            let ids = selection
+            guard let first = ids.first else { return }
+            let toNote = id == "todo.convert_to_note"
+            let text = ids.count == 1
+                ? L10n.format(toNote ? "announce.converted_to_note" : "announce.converted_to_todo", try store.task(first).title)
+                : L10n.format(toNote ? "announce.converted_to_notes" : "announce.converted_to_todos", ids.count)
+            try list()?.convertInPlace(ids, announcing: text) {
+                if toNote { try store.convertToNote(ids) } else { try store.convertToTodo(ids) }
+            }
         case "todo.remove_from_project":
             // 行的右键菜单「从项目中移除」（I2，Things）：移动菜单的「无项目」，计划日期不变。
             let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }

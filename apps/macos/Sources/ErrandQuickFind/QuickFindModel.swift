@@ -213,7 +213,7 @@ public struct QuickFindModel: Sendable {
                 Item(destination: .heading($0.id, project: $0.projectID ?? ""), title: $0.title, shortcut: nil)
             })
             add(.tags, hits.filter { $0.kind == .tag }.map { Item(destination: .tag($0.id), title: $0.title, shortcut: nil) })
-            add(.todos, hits.filter { $0.kind == .todo }.prefix(Self.maxTodos)
+            add(.todos, hits.filter { $0.kind == .todo || $0.kind == .note }.prefix(Self.maxTodos)
                 .map { Item(destination: .todo($0.id), title: $0.title, shortcut: nil) })
             add(.continueSearch, [Item(destination: .continueSearch(query), title: localizer["quickfind.continue"], shortcut: nil)])
         }

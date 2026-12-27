@@ -73,10 +73,11 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
     /// `hasDate`：选中项已有计划日期（截止日模式：已有截止日期），多一行「清除」。
     /// `suggest`：输入的文字 → 建议行（核心的 parse_date_candidates）；没给时只有 D2 的预览。
     /// `embedded`：放进卡片日期输入框的下拉列表，没有自己的输入框，深色。
+    /// `offersReminder`：有没有「添加提醒」那一行（笔记没有提醒，N31）。
     /// `reminder`、`reminderDay`：已有的提醒和计划日（K2）；`addingReminder`：打开时就在输入时间那一步（⇧⌘A）。
     init(localizer: Localizer, mode: Mode, today: LocalDay, hasDate: Bool = false,
          preview: @escaping (String) -> DatePreview? = { _ in nil },
-         suggest: ((String) -> [DateCandidate])? = nil, embedded: Bool = false,
+         suggest: ((String) -> [DateCandidate])? = nil, embedded: Bool = false, offersReminder: Bool = true,
          reminder: String? = nil, reminderDay: String? = nil, addingReminder: Bool = false,
          done: @escaping (Choice?) -> Void) {
         self.localizer = localizer
@@ -90,7 +91,7 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         self.reminderDay = reminderDay
         self.opensOnReminder = addingReminder && mode == .when
         self.done = done
-        model = JumpStartModel(mode: mode == .when ? .when : .deadline, today: today, hasDate: hasDate)
+        model = JumpStartModel(mode: mode == .when ? .when : .deadline, today: today, hasDate: hasDate, offersReminder: offersReminder)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -181,6 +182,8 @@ final class DatePickerController: NSViewController, NSTextFieldDelegate, InlineD
         choices.addArrangedSubview(calendar)
         if mode == .when {
             choices.addArrangedSubview(row(.someday, "jump_start.someday", "archivebox.fill", Theme.someday, id: "jumpstart.someday"))
+        }
+        if model.items.contains(.addReminder) {
             let b = row(.addReminder, "jump_start.add_reminder", reminder == nil ? "plus" : "bell", Theme.fg2, id: "jumpstart.reminder",
                         grey: reminder == nil)
             if let reminder { b.title = String(format: localizer["jump_start.reminder"], reminder) }

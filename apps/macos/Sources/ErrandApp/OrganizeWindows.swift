@@ -260,7 +260,7 @@ public struct SearchPageModel: Equatable, Sendable {
                               ranges: (detail?.ranges ?? []).map { NSRange(location: $0.location + shift, length: $0.length) })
             }
             var row = Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
-            if r.kind == "todo", let task = task(r.id),
+            if r.kind == "todo" || r.kind == "note", let task = task(r.id),
                let day = TaskListModel.Row.dateChip(task, view: r.isLogged ? .logbook : .anytime, today: today) {
                 row.dateChip = RowFormat.dateChip(day, today: today)
             }

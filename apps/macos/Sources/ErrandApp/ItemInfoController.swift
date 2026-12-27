@@ -50,7 +50,7 @@ final class ItemInfoController: NSViewController {
         title.maximumNumberOfLines = 3
         title.cell?.truncatesLastVisibleLine = true
         title.preferredMaxLayoutWidth = Self.width - 2 * Self.inset
-        let kind = NSTextField(labelWithString: localizer[info.isProject ? "info.project" : "info.todo"])
+        let kind = NSTextField(labelWithString: localizer[info.isProject ? "info.project" : info.isNote ? "info.note" : "info.todo"])
         kind.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         kind.textColor = .secondaryLabelColor
 
