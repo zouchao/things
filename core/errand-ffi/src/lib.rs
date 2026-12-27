@@ -329,6 +329,8 @@ pub struct FfiSidebar {
     pub later_projects: Vec<FfiProject>,
     /// 垃圾箱视图的行数，不论完成与否（N16，只追加）：为 0 时侧边栏不显示垃圾箱。
     pub trash_items: u64,
+    /// 收件箱里截止日期是今天或已过期的未完成任务数（N36，只追加）；它们同时在今天里。
+    pub inbox_due: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -1333,6 +1335,7 @@ impl ErrandCore {
             today_due: sidebar.today_due as u64,
             later_projects: sidebar.later_projects.into_iter().map(Into::into).collect(),
             trash_items: sidebar.trash_items as u64,
+            inbox_due: sidebar.inbox_due as u64,
         })
     }
 

@@ -349,8 +349,11 @@ pub struct Sidebar {
     pub counts: Vec<(View, usize)>,
     pub areas: Vec<AreaRow>,
     pub projects: Vec<ProjectRow>,
-    /// 今天里截止日期是今天或已过期的未完成任务数（H2：Things 今天旁边的红色数字）。
+    /// 今天里截止日期是今天或已过期的未完成任务和项目数（H2、N36：Things 今天旁边的红色数字）。
     pub today_due: usize,
+    /// 收件箱里截止日期是今天或已过期的未完成任务数（N36：Things 收件箱旁边的红色数字）。
+    /// 它们同时在今天里，也就是收件箱和今天的交集：「今天 + 收件箱」的角标减掉它，不数两遍。
+    pub inbox_due: usize,
     /// 以后的项目（某天、开始日在以后），同样按侧边栏顺序（L3）：侧边栏不显示它们，
     /// 移动菜单把它们折在每个领域的「显示另外 N 个以后的项目」后面（move-mac-basics-sheet.jpg）。
     pub later_projects: Vec<ProjectRow>,

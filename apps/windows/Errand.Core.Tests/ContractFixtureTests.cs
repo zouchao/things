@@ -104,6 +104,7 @@ public class ContractFixtureTests
                     {
                         var got = field.Name == "today_due"
                             ? sidebar.TodayDue
+                            : field.Name == "inbox_due" ? sidebar.InboxDue
                             : sidebar.Counts.FirstOrDefault(c => c.View == field.Name)?.Count ?? 0;
                         Assert.True(field.Value.GetUInt64() == got, $"{at}: sidebar {field.Name} {got}");
                     }

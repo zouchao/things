@@ -120,7 +120,7 @@ private final class Replayer {
             } else if let want = step["sidebar"] as? [String: Any] {
                 let sidebar = try core.sidebar()
                 for (field, value) in want {
-                    let got = field == "today_due" ? sidebar.todayDue : sidebar.counts.first { $0.view == field }?.count ?? 0
+                    let got = field == "today_due" ? sidebar.todayDue : field == "inbox_due" ? sidebar.inboxDue : sidebar.counts.first { $0.view == field }?.count ?? 0
                     XCTAssertEqual(got, (value as? NSNumber)?.uint64Value, "\(at): sidebar \(field)")
                 }
             } else if let list = step["open_children"] as? [String: Any] {
