@@ -291,7 +291,13 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::ConvertHeading { id } => convert_heading(ctx, id).map(Some),
-        Command::ConvertTodo { id } => convert_todo(ctx, id).map(Some),
+        Command::ConvertTodo { ids } => {
+            // 按选中的顺序（N33）：侧边栏里新项目也是这个顺序。有一个不能转就整个事务退回。
+            for id in ids {
+                convert_todo(ctx, id)?;
+            }
+            Ok(ids.first().cloned())
+        }
         Command::MoveHeading { id, project } => move_heading(ctx, id, project),
         Command::Close {
             ids,
@@ -1065,7 +1071,7 @@ fn convert_heading(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
 
 /// 任务原地变成项目（N12）：先改任务这一行，再新建子任务、删清单项。撤销倒序执行：清单项先回来，
 /// 子任务删掉，最后这一行变回任务（有子任务的项目不能改回任务，触发器守着）。
-fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
+fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CoreError> {
     let item = ctx.item(id)?;
     if item.project() {
         return Err(invalid(format!("`{id}` is already a project")));
@@ -1146,7 +1152,7 @@ fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<String, CoreError> {
     if let Some(a) = area {
         ctx.lists.push(ListKey::Area(a));
     }
-    Ok(id.to_owned())
+    Ok(())
 }
 
 // MARK: 关闭项目、垃圾箱

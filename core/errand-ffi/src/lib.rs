@@ -568,9 +568,9 @@ pub enum FfiCommand {
     ConvertHeading {
         id: String,
     },
-    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。
+    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。几个一起转是一个撤销组（N33）。
     ConvertTodo {
-        id: String,
+        ids: Vec<String>,
     },
     /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
     Close {
@@ -2011,7 +2011,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         },
         FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
         FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
-        FfiCommand::ConvertTodo { id } => Command::ConvertTodo { id },
+        FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
         FfiCommand::Close {
             ids,
             status,
