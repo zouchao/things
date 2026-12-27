@@ -446,6 +446,24 @@ final class ListNotesTests: XCTestCase {
         main.openForTesting(logged)
         XCTAssertEqual(main.currentView, .project(p))
     }
+
+    /// 笔记的链接和拷贝的文字（N26、N30）：链接在它的项目里选中它，项目进了日志也一样；拷贝的文字没有勾选框。
+    func testALinkToANoteSelectsItAndItsTextIsCopied() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("搬家")
+        let n = try store.createNote(title: "门禁密码", notes: "1234#", in: .project(p), after: nil)
+        let main = open(store, .today)
+        main.reveal(n)
+        XCTAssertEqual(main.currentView, .project(p))
+        XCTAssertEqual(main.list.selection, [n])
+        XCTAssertEqual(main.list.shareText, "门禁密码\n1234#")
+        try store.setStatus([p], .completed)
+        try store.archiveCompleted()
+        main.show(.today)
+        main.reveal(n)
+        XCTAssertEqual(main.currentView, .project(p), "a note never has a row in the Logbook")
+        XCTAssertEqual(main.list.selection, [n])
+    }
 }
 
 private extension CoreTaskStore {
