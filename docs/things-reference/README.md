@@ -190,7 +190,7 @@ On hover a small grey calendar (the When symbol) appears left of a collapsed row
 ## Sidebar top spacing, and the line above the user's lists (N22; `list-inbox.jpg`, `sidebar-project-mac.png`, `someday-dashed-mac-dark.png`, `today-grouped-mac.png`; Mac release notes, fetched 2026-12-24)
 - Scale from the traffic lights (centres 20pt apart on older macOS, 23pt on the new one) and checked against the row height. Traffic-light centre → Inbox row centre: `list-inbox.jpg` (light, new macOS) 47pt, `sidebar-project-mac.png` (light, older) 48pt, `someday-dashed-mac-dark.png` (dark, older, smaller text) 42pt. Errand had 37pt.
 - Things draws no line in the sidebar. Older pictures only leave a wider gap between the fixed lists and the first area (`sidebar-project-mac.png`: Someday → Logbook 37pt, Logbook → Family 48pt); `list-inbox.jpg` has the same gap everywhere. The line is the user's request. Things does draw one at that place in its navigation popup: "Added a missing separator between the Logbook and orphaned projects when Quick Find is invoked via ⇧⌘O".
-- Errand (N22): 47pt, the same with the bottom toolbar shown or hidden, light and dark. A 1pt `NSColor.separatorColor` line replaces the gap between the last fixed list and the first loose project or area, inset 10pt like the selected row, 12pt (one group gap) above and below. No projects and no areas: no line, no gap. `errand-sidebar-separator-1-none-*.png`, `errand-sidebar-separator-2-lists-*.png`, `errand-sidebar-separator-3-trash-*.png` (`ERRAND_SIDEBARSEPARATOR_SHOTS=<dir> swift test --filter SidebarSeparatorShotProbe`).
+- Errand (N22): 47pt, the same with the bottom toolbar shown or hidden, light and dark. A 1pt `NSColor.separatorColor` line replaces the gap between the last fixed list and the first loose project or area, inset 10pt like the selected row, one group gap (12pt then, 15pt since N38) above and below. No projects and no areas: no line, no gap. `errand-sidebar-separator-1-none-*.png`, `errand-sidebar-separator-2-lists-*.png`, `errand-sidebar-separator-3-trash-*.png` (`ERRAND_SIDEBARSEPARATOR_SHOTS=<dir> swift test --filter SidebarSeparatorShotProbe`).
 - **One background (N24; user's screenshot `n24-user-sidebar-bands.png`)**: in `list-inbox.jpg`, `all-projects-mac.jpg`, `sidebar-project-mac.png` and `someday-dashed-mac-dark.png` the whole sidebar column, title bar and New List footer included, is one background; the only line is a thin one above the footer. In `today-grouped-mac.png` the last visible row is cut at the lower edge with no empty strip. No Things picture, video or release note found shows the sidebar scrolled under the traffic lights. Errand (N24): the root view paints the only background, the list is transparent. Rows are cut at the lower edge of the title bar and at the footer; at the ends the list stops with its inset. Errand.app had the Inbox 35pt below the traffic lights after N22 (47pt only under `swift test`, which gets the newer system look); now 47pt in both. `errand-sidebar-bands-{1-top,2-middle,3-end}-{light,dark}.png` (`ERRAND_SIDEBARBANDS_SHOTS=<dir> swift test --filter SidebarBandsShotProbe`, taken in the look Errand.app gets).
 
 ## Convert to Project (N12; article 8491676 "Why Some To-Dos Get Stuck", article 2803577 "Using Headings in Projects", Mac release notes, fetched 2026-12-23; `converttoproject-mac-checklist.jpg`, `converttoproject-mac-project.jpg`, `converttoproject-mac-list.jpg`)
@@ -265,3 +265,54 @@ A white card: an empty checkbox and the "New To-Do" placeholder, "Notes" under i
 - **Deadline ×** (`date-hover-clear-mac.jpg`): on a card, the pointer over a date draws an outline round it and an × after it; over the × it turns grey; without the pointer there is no ×. No source shows this in a project's header. Errand: the × on the header's deadline row, only under the pointer, without the outline and the grey.
 - **Reminder**: projects can have one (2803579, 2803573 `when`); the card writes "Tue, Nov 11 🔔 19:00" (`list-inbox.jpg`). No source shows a project's header with one. Errand: "★ Today 🔔 09:00".
 - **Colours** (4K poster of the tagging video, light): header lines ≈ #E7E8EA, line under a heading ≈ #E4E3E9 (grey), heading text ≈ #0054B8 = the project's pie, heading ··· ≈ #3C74C4. The header's lines start and end a little inside the heading's lines. Errand: lines `line` (#E7E8EC, already the same), heading text and ··· `project-content`, the pie's blue. `errand-projectheader2-*-{light,dark}.png` (`ERRAND_N29_SHOTS=<dir> swift test --filter ProjectHeaderEditingShotProbe`).
+
+## Sizes (N38)
+Errand was measured in the look Errand.app gets (`AppLookHost`: macOS 13 SDK tag), not only under `swift test`. `ThingsLayoutTests` checks every number below in both looks; `AppLookTests` lists all the layout tests that run in the second one.
+
+**How.** Things' pictures have different scales, so each is scaled by its text: list text = 14pt, sidebar and popover text = 13pt (Things' normal text size; Errand's too). `quickfind-lists-311.png` needs no scaling: 1 px = 1pt with 14pt text, so it is the ruler for rows, title and headers. The others give the same ratios (one-line row ≈ 2.0 × the text size, with a subtitle ≈ 2.7 ×). Scales used, px per pt of 14pt text: `list-inbox.jpg`, `list-today.jpg`, `list-anytime.jpg`, `checklist-done-mac.png` 1.45 (1.3675 by the traffic lights, 23pt apart); `headings-project-mac.jpg` ≈1.5; `list-upcoming.jpg` ≈1.29; `today-grouped-mac.png` ≈2.25; `when-picker-mac.jpg` 1.475 (13pt popover text); `quickfind-mac-poster.jpg` ≈2.36, `mac-quickfind-continuesearch-poster.jpg` ≈2.085 (both 13pt); `quick-entry-mac-user.png` ≈1.385 (blurry, scaled by its icons, 32pt apart). Distances are between middles of text or boxes unless said. Expect ±1pt, Quick Entry ±1.5pt.
+
+**List**
+| What | Things | From |
+|---|---|---|
+| Row, one line / with the project's name | 28 / 38 | `quickfind-lists-311.png`; same ratios in `list-anytime.jpg`, `list-today.jpg` |
+| Checkbox in a two-line row | in the middle of the row: 7 under the title, 8 above the name | `quickfind-lists-311.png`, `list-today.jpg` |
+| Title | 23pt semibold | `quickfind-lists-311.png` |
+| Traffic lights → title | 59 | `list-anytime.jpg`, `list-today.jpg` |
+| Title → filter → first row | 39 (43.5 in 3.11) → 57 | `list-anytime.jpg`, `quickfind-lists-311.png` |
+| Title → first day's line, no filter | 41 | `list-upcoming.jpg` |
+| Section header | 14pt bold; row above 57, line 15.5 below, next row 38 | `quickfind-lists-311.png`, `list-anytime.jpg`, `headings-project-mac.jpg` |
+| This Evening | row above 73 (two-line rows, by the checkbox), next row 43 | `list-today.jpg`, `slim-mode-mac.jpg` |
+| Today grouped by project | header as big as the row text, bold; header to header 95 with one row | `today-grouped-mac.png` |
+| Upcoming's day | number 25pt bold, weekday 14pt bold; the line is at the top of the number and starts at the weekday; row above 60, next row 57 | `list-upcoming.jpg`, `repeat-upcoming-since-323.png` |
+| Show 18 more | 13pt medium, 31 under the row | `list-anytime.jpg` |
+| Left / right margin | checkbox 56 from the pane's left, lines end 45 before its right; title icon, notes, filter and lines start at the checkbox | `list-today.jpg`, `headings-project-mac.jpg`, `when-picker-mac.jpg` |
+| Project notes | title → 35 → first line, last line → 45 → filter | `headings-project-mac.jpg`, `when-picker-mac.jpg` |
+
+**Open card**
+| What | Things | From |
+|---|---|---|
+| Two dates | 167 high: top → 29 → title → 28 → notes → 57 → When → 27 → Deadline → 26 → bottom | `list-inbox.jpg` |
+| Text | title, notes, checklist and dates are all the body size; the title does not move when the card opens | `list-inbox.jpg`, `checklist-done-mac.png` |
+| Width | 16 left of the checkbox, 29 from the pane's right; radius ≈12 | `list-inbox.jpg` |
+| Room around it | row above → card 44, card → row below 59 | `list-inbox.jpg`, `checklist-done-mac.png` |
+| Checklist | 27 an item; a line above the first one too, from the circle's left; circle 12; last item → icons 44; five items: card 275 | `checklist-done-mac.png` |
+| Icons at the bottom right | 32 apart | `checklist-done-mac.png`, `quick-entry-mac-user.png` |
+
+**Sidebar and bars**
+| What | Things | From |
+|---|---|---|
+| Row / extra between groups | 23 / 15 | `list-inbox.jpg`, `list-today.jpg` |
+| Traffic lights → Inbox | 47 (N22) | `list-inbox.jpg` |
+| Bottom bars | both 40, one line across the top; toolbar buttons 13.7% of the pane's width apart | `list-today.jpg` |
+
+**Popovers**
+| What | Things | From |
+|---|---|---|
+| When | 218 wide; choices 24 high, 13pt medium, highlight 5 from the edges; a day 29 × 21.5, weekdays 10pt bold; icons centred at 17, text at 30 | `when-picker-mac.jpg` |
+| When, the field | empty: the word "When", centred, no box. Typing: rounded box with magnifier and ✕, suggestions 24 high | `natural-language-mac-sheet.jpg` |
+| Quick Find | 278 wide, 38 below the window's top, as tall as its rows, radius ≈18; pill field 24 high, 7 from the edges; row 23, to-do with its project 38; an icon on every row; a line, no titles, between groups (11) | `quickfind-mac-poster.jpg`, `mac-quickfind-continuesearch-poster.jpg` |
+| Quick Entry | 587 × 170: top → 32 → title → 27 → notes → 52 → icons → 25 → footer 35; buttons 78 × 24, 5 apart, 6 from the right | `quick-entry-mac-user.png` |
+
+**Left different on purpose**: the line in the sidebar and its 47pt top (N22, the user's); click areas 28 × 28 for the checkbox and 24 × 24 for the circle (bigger than what is drawn); the move arrow in the card, the always visible × on its dates, Clear in When, the "+ Add" rows in a project's header (N15, N29).
+
+Pictures: `errand-remeasure-{today,anytime,upcoming,card,checklist,when,quickfind,quickentry}-{before,after}-{light,dark}.png` (`ERRAND_REMEASURE_SHOTS=<dir> swift test --filter RemeasureShotProbe`, taken in the app's look at 2x; popovers are drawn without their shadow and blur).

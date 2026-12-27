@@ -280,7 +280,7 @@ final class ThingsLayoutTests: XCTestCase {
         // 收件箱、空一格、今天。
         let today = 2
         check(y(today) - y(0), 38, "Inbox to Today")
-        check(y(today + 1) - y(today), 23, "row to row")
+        check(y(today + 1) - y(today), 23, "row to row", accuracy: 0.5)
         check(y(0) - lights, 47, "lights to Inbox (N22)")
     }
 
