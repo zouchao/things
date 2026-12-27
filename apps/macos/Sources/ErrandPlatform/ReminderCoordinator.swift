@@ -51,6 +51,8 @@ public protocol NotificationCenterClient: AnyObject {
     func permission() async -> NotificationPermission
     /// 弹出系统权限请求。用户不回答时可能一直不返回。
     func requestPermission() async -> Bool
+    /// 系统会不会显示应用图标上的数字（N36）。还没决定过通知权限时会。
+    func badgeAllowed() async -> Bool
     func pendingNotifications() async -> [ScheduledNotification]
     func add(_ notification: ScheduledNotification) async throws
     func remove(_ identifiers: [String])

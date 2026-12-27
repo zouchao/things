@@ -42,6 +42,7 @@ public final class LibraryNotificationCenter: NotificationCenterClient {
 
     public func permission() async -> NotificationPermission { await base.permission() }
     public func requestPermission() async -> Bool { await base.requestPermission() }
+    public func badgeAllowed() async -> Bool { await base.badgeAllowed() }
 
     public func pendingNotifications() async -> [ScheduledNotification] {
         await base.pendingNotifications().compactMap { n in

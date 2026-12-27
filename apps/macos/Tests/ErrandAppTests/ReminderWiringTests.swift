@@ -20,11 +20,16 @@ final class FakeCenter: NotificationCenterClient {
     var pending: [ScheduledNotification] = []
     var limit = 64
     var requested = 0
+    /// 系统让不让显示图标上的数字（N36）；授权请求里要了才给。
+    var badge = true
+    var grantsBadge = true
 
+    func badgeAllowed() async -> Bool { status == .notDetermined || badge }
     func permission() async -> NotificationPermission { status }
     func requestPermission() async -> Bool {
         requested += 1
         status = .authorized
+        badge = grantsBadge
         return true
     }
     func pendingNotifications() async -> [ScheduledNotification] { pending }

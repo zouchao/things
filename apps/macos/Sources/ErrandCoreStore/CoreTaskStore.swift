@@ -85,6 +85,7 @@ public final class CoreTaskStore: TaskStore {
             projects: s.projects.map(Self.project),
             areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
             todayDue: Int(s.todayDue),
+            inboxDue: Int(s.inboxDue),
             laterProjects: s.laterProjects.map(Self.project),
             trashCount: Int(s.trashItems))
     }

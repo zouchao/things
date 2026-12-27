@@ -312,7 +312,33 @@ final class SidebarControllerTests: XCTestCase {
         let cell = try todayCell()
         XCTAssertFalse(cell.duePill.isHidden)
         XCTAssertEqual(cell.duePill.stringValue, "1")
-        XCTAssertEqual(cell.accessibilityLabel(), "今天，1 项，1 项今天到期")
+        XCTAssertTrue(cell.badge.isHidden, "nothing left for the grey number")
+        XCTAssertEqual(cell.accessibilityLabel(), "今天，1 项到期或已过期")
+        _ = try store.create(title: "b", notes: "", in: .today, after: nil)
+        XCTAssertEqual(try todayCell().badge.stringValue, "1")
+        XCTAssertEqual(try todayCell().accessibilityLabel(), "今天，1 项到期或已过期，另有 1 项")
+        try store.setDeadline([a], nil)
+        XCTAssertEqual(try todayCell().accessibilityLabel(), "今天，2 项")
+    }
+
+    /// N36：红色小块的右边和灰色数字对齐（sidebar-deadlines-mac.png）；没有灰色数字时它自己靠右，不留空位。
+    func testTheRedPillTakesTheGreyNumbersPlaceWhenThereIsNone() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
+        let sidebar = SidebarController(store: store, defaults: defaults())
+        sidebar.view.frame = NSRect(x: 0, y: 0, width: 240, height: 500)
+        func cell(_ view: ViewID) throws -> SidebarCellView {
+            let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(view) })
+            let cell = try XCTUnwrap(sidebar.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCellView)
+            cell.layoutSubtreeIfNeeded()
+            return cell
+        }
+        let grey = try cell(.inbox).badge.frame.maxX
+        try store.setDeadline([a], d)
+        XCTAssertFalse(try cell(.inbox).duePill.isHidden, "the Inbox has a red number too")
+        XCTAssertEqual(try cell(.inbox).duePill.frame.maxX, grey, accuracy: 3)
+        _ = try store.create(title: "b", notes: "", in: .inbox, after: nil)
+        XCTAssertLessThan(try cell(.inbox).duePill.frame.maxX, try cell(.inbox).badge.frame.minX, "red first, then grey")
     }
 
     func testBottomBarOffersNewProjectNewAreaAndSettings() throws {

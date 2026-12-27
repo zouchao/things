@@ -71,6 +71,9 @@ final class TestApp {
     var activations = 0
     var terminations = 0
     var quickAddShown = 0
+    /// Dock 图标上的数字（N36）。
+    var badge: String?
+    var badgeWrites = 0
 
     /// `restoresWindows`（N2）：在这个临时库里存取窗口布局；尺寸照旧不进偏好（`--no-window-state`）。
     init(directory: URL, defaults: UserDefaults, installsMenu: Bool = false, restoresWindows: Bool = false) {
@@ -85,6 +88,7 @@ final class TestApp {
         app = ErrandApplication(paths: AppPaths(directory: directory), localizer: Localizer(languages: ["zh-Hans"]),
                                  arguments: ["Errand", "--no-window-state"] + (restoresWindows ? ["--restore-windows"] : []),
                                  services: services)
+        app.services.setBadge = { [unowned self] in badge = $0; badgeWrites += 1 }
         app.services.activate = { [unowned self] in activations += 1 }
         app.services.terminate = { [unowned self] in terminations += 1 }
     }

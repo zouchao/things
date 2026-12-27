@@ -83,6 +83,8 @@ final class FakeNotificationCenter: NotificationCenterClient {
         hanging.removeAll()
     }
 
+    func badgeAllowed() async -> Bool { true }
+
     func pendingNotifications() async -> [ScheduledNotification] { pending }
 
     func add(_ n: ScheduledNotification) async throws {

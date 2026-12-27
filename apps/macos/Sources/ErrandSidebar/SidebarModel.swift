@@ -34,6 +34,7 @@ public struct SidebarModel {
         public let view: ViewID
         public let title: String
         /// 侧边栏只给收件箱和今天显示数字（ui-design.md §3 草图）；其余为 nil。
+        /// 灰色的这个不含红色那个里的（N36，Things 的 dates-today.jpg：今天 8 行，红 1、灰 7）。
         public let count: Int?
         public let depth: Int
         /// 项目进度（已完成 / 总数，不含已取消），用于进度环。
@@ -41,7 +42,7 @@ public struct SidebarModel {
         public let isCollapsed: Bool
         /// 彩色列表图标（I1）；项目行画进度饼图，不用它。
         public let icon: ListIcon
-        /// 今天：截止日期是今天或已过期的数，红色小块（H2，Things）；其余为 nil。
+        /// 收件箱和今天：截止日期是今天或已过期的数，红色小块（H2、N36，Things）；其余为 nil。
         public var dueCount: Int? = nil
         /// 项目的截止日（L3，sidebar-deadlines-mac.png），右边的「今天」「还剩 4 天」「5/16」；没有截止日为 nil。
         public var deadline: RowFormat.Deadline? = nil
@@ -249,10 +250,14 @@ public struct SidebarModel {
     /// 前三组是固定的，后面是用户自己的：两部分之间不是空行，是一条横线（N22）；一项自己的都没有就没有线。
     private mutating func rebuild() {
         func system(_ view: ViewID) -> Item {
-            let count = view == .inbox || view == .today ? snapshot.counts[view] ?? 0 : nil
-            var item = Item(view: view, title: Self.systemTitles[view]!, count: count, depth: 0, progress: nil,
-                            isCollapsed: false, icon: ListIcon(view)!)
-            if view == .today { item.dueCount = snapshot.todayDue }
+            let due: Int? = switch view {
+            case .inbox: snapshot.inboxDue
+            case .today: snapshot.todayDue
+            default: nil
+            }
+            var item = Item(view: view, title: Self.systemTitles[view]!, count: due.map { (snapshot.counts[view] ?? 0) - $0 },
+                            depth: 0, progress: nil, isCollapsed: false, icon: ListIcon(view)!)
+            item.dueCount = due
             return item
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
