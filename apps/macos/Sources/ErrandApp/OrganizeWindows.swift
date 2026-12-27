@@ -104,7 +104,7 @@ enum NavigationTargets {
     }
 }
 
-/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16）。
+/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16），共享 › 拷贝链接（N37）。
 @MainActor
 final class TagsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: CoreTaskStore
@@ -113,6 +113,7 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
     private var tags: [TagInfo] = []
     private var token: UInt64?
     var onError: ((Error) -> Void)?
+    var onCopyLink: ((String) -> Void)?
 
     init(store: CoreTaskStore, localizer: Localizer) {
         self.store = store
@@ -133,6 +134,14 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
             item.target = self
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: share.title)
+        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+            if let self, let tag = self.picked { self.onCopyLink?(tag.id) }
+        })
+        share.submenu = submenu
+        menu.addItem(share)
         table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table

@@ -31,8 +31,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public var onDeleteArea: ((String) -> Void)?
     /// 项目行右键菜单的「显示简介…」（N26），作用于被点的项目，不管选中的是哪一行。
     public var onShowInfo: ((String) -> Void)?
-    /// 共享 › 拷贝链接：项目（N26）、领域和内置列表（N30）的行，作用于被点的那一行。
-    public var onCopyLink: ((ViewID) -> Void)?
+    /// 每一行右键菜单里的共享 ›（N26、N30、N37）：作用于被点的那个列表，由窗口给，和标题后面 ··· 里的是同一份。
+    public var makeShareMenu: ((ViewID) -> NSMenu)?
     /// 新建项目、领域（N4）：名字回车后交给窗口写进库（这时才建，一次撤销）。空名字、Esc 不调。
     public var onCreate: ((SidebarModel.Draft, String) -> Void)?
     /// 原地改名（N4，双击项目、领域行，领域右键「重命名」）：名字变了才调。
@@ -453,7 +453,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     // MARK: 右键菜单
 
     /// 领域行的右键菜单（K4、L2）：标签…、重命名、删除领域…（和领域标题的 ··· 一样）。
-    /// 项目行：显示简介…（N26）。每一行都有共享 › 拷贝链接（N26、N30，Things：「control-click on the list in the sidebar
+    /// 项目行：显示简介…（N26）。每一行都有共享 ›（N26、N30、N37，Things：「control-click on the list in the sidebar
     /// and choose Share → Copy Link」）。
     func contextMenu(forRow row: Int) -> NSMenu? {
         guard model.rows.indices.contains(row), let view = model.rows[row].item?.view, !Self.isDraft(view) else { return nil }
@@ -475,19 +475,13 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         let share = NSMenuItem(title: L10n["menu.row.share"], action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: share.title)
-        add("command.edit.copy_link", #selector(copyLink(_:)), view, to: submenu)
-        share.submenu = submenu
+        share.submenu = makeShareMenu?(view)
         menu.addItem(share)
         return menu
     }
 
     @objc private func showInfo(_ sender: NSMenuItem) {
         if let project = sender.representedObject as? String { onShowInfo?(project) }
-    }
-
-    @objc private func copyLink(_ sender: NSMenuItem) {
-        if let view = sender.representedObject as? ViewID { onCopyLink?(view) }
     }
 
     /// 这一行在表格里的位置：右键菜单打开的对话框挂在它下面（N26）。
