@@ -1294,6 +1294,7 @@ fn group_order<'a>(
     conn: &Connection,
     rows: impl Iterator<Item = &'a ItemRow>,
 ) -> Result<HashMap<ListKey, (GroupRank, String)>, CoreError> {
+    legacy!(group_order(conn));
     let mut out = HashMap::new();
     let mut stmt = conn.prepare_cached(
         "SELECT id, title FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
@@ -1332,6 +1333,7 @@ fn grouped(
     view: View,
     today: Day,
 ) -> Result<Vec<Section>, CoreError> {
+    legacy!(grouped(conn, rows, view, today));
     let order = group_order(conn, rows.iter().map(|l| &l.row))?;
     // 某天里活动项目（自己不在某天、开始日已到）的组（L3）：排在最后，前面一个 `ActiveProjects` 标记。
     let active: BTreeSet<String> = rows

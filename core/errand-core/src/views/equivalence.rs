@@ -876,6 +876,27 @@ fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
     compare(&lib).unwrap();
 }
 
+/// 排序值相同的行按 ID 排（命令写不出相同的值，合并别处来的数据会有）：直接改库造出来。
+#[test]
+fn rows_with_the_same_sort_order_read_the_same_on_both_paths() {
+    let mut lib = Lib::new();
+    for op in [Op::Area, Op::Area, Op::Project(0), Op::Project(1)] {
+        lib.apply(&op);
+    }
+    for n in 0..60u8 {
+        lib.apply(&Op::Todo(n, n));
+    }
+    lib.core
+        .store
+        .conn()
+        .execute(
+            "UPDATE items SET sort_order = CAST(sort_order AS INTEGER) % 3",
+            [],
+        )
+        .unwrap();
+    compare(&lib).unwrap();
+}
+
 /// 标签页只读带这个标签的行（N32）：筛选条的标签集合直接从 SQL 出，不再读全部活动的行。
 #[test]
 fn a_tag_page_reads_only_the_tagged_rows() {
