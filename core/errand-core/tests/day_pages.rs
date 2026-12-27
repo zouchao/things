@@ -354,6 +354,12 @@ fn a_day_can_be_put_in_order_and_upcoming_follows() {
     );
     undo(&core);
     assert_eq!(tomorrow(&core), ["c", "a", "b"]);
+    // 从计划里的另一天拖来的也一样。
+    let later = new_in(&core, "下周", CreateTarget::On("2026-12-25".into()));
+    place(&core, &later, d, None, Some(&c));
+    assert_eq!(tomorrow(&core), ["下周", "c", "a", "b"]);
+    assert_eq!(on_day(&core, "2026-12-25"), Vec::<String>::new());
+    undo(&core);
     // 按截止日在这一天的行只排序，不改日期。
     let due = anytime(&core, "截止");
     deadline(&core, &[&due], d);
