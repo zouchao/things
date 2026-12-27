@@ -51,6 +51,8 @@ public enum DeepLink {
     public static func show(_ view: ViewID) -> URL {
         switch view {
         case .project(let id), .area(let id), .tag(let id), .heading(let id): show(taskID: id)
+        // 某一天的页（N34）就是那个日期。
+        case .day(let day): show(taskID: day.description)
         default: show(taskID: view.description.replacingOccurrences(of: "_", with: "-"))
         }
     }

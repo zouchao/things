@@ -127,6 +127,11 @@ public extension CoreTaskStore {
         }
     }
 
+    /// 快速查找里输入的日期打开哪一页（N34）：今天、明天是它们自己的列表；过去的日子和不是日期的字为 nil。
+    func dayPage(_ text: String) throws -> ViewID? {
+        try Self.wrap { try core.dayPage(text: text, dayFirst: Self.dayFirst) }.flatMap { ViewID(key: $0.view) }
+    }
+
     /// 区域设置里的短日期是不是日在月前（「d/M/y」）。
     static var dayFirst: Bool {
         let pattern = DateFormatter.dateFormat(fromTemplate: "dM", options: 0, locale: .current) ?? "M/d"

@@ -43,6 +43,13 @@ public enum ThingsSymbol: String, CaseIterable, Sendable {
     public var path: CGPath { Self.shapes[self]?.path ?? CGMutablePath() }
     public var fillRule: CGPathFillRule { Self.shapes[self]?.rule ?? .winding }
 
+    /// 计划符号的外框（N34，某一天的图标）：去掉中间九个日子，留下框和上面的两个圆环。
+    var calendarFrame: CGPath {
+        let out = CGMutablePath()
+        for part in path.componentsSeparated(using: fillRule) where part.boundingBox.width > 10 { out.addPath(part) }
+        return out
+    }
+
     /// 彩色符号用自己的颜色；单色符号是模板图（NSImageView / NSButton 的 contentTintColor 着色）。
     public func image(size: CGFloat) -> NSImage {
         color.map { image(size: size, tint: $0, template: false) } ?? template(size: size)

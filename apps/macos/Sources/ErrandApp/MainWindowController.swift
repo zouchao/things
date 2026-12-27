@@ -106,6 +106,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                     }
                 }
             },
+            typedDay: { [store, localizer] text in
+                switch try? store.dayPage(text) {
+                case .today: .today
+                case .tomorrow: .tomorrow
+                case .day(let day): .page(day.description, title: RowFormat.listTitle(.day(day), today: store.today, in: localizer))
+                default: nil
+                }
+            },
             jump: { [weak self] destination in self?.jump(destination) },
             jumpInNewWindow: { [weak self] destination in self?.onNewWindow?(.today)?.jump(destination) })
 
@@ -209,6 +217,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             guard let self else { return }
             if case .project(let id) = view, (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
         }
+        list.onDayCame = { [weak self] in self?.show(.today) }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
@@ -298,7 +307,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project, .heading: .project
         case .area: .area
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects: .filtered
+        case .tomorrow, .day: .day
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: .filtered
         }
     }
 
@@ -904,7 +914,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         present(nav, kind: .navigation, anchor: PopoverAnchor(view: title, rect: title.bounds))
     }
 
-    /// 导航弹窗用 MoveDestination 做行的身份；计划和日志不是移动目标，另行编码。
+    /// 导航弹窗用 MoveDestination 做行的身份；计划、日志等不是移动目标，另行编码。
     static func navDestination(_ view: ViewID) -> MoveDestination {
         switch view {
         case .inbox: .inbox
@@ -914,13 +924,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .trash: .trash
         case .project(let id): .project(id)
         case .area(let id): .area(id)
-        case .upcoming: .project("\u{0}upcoming")
-        case .logbook: .project("\u{0}logbook")
-        case .heading(let id), .tag(let id): .project("\u{0}\(id)")
-        case .repeating: .project("\u{0}repeating")
-        case .deadlines: .project("\u{0}deadlines")
-        case .allProjects: .project("\u{0}all_projects")
-        case .loggedProjects: .project("\u{0}logged_projects")
+        default: .project("\u{0}\(view)")
         }
     }
 
@@ -1075,12 +1079,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     private var currentTitle: String {
-        if ViewID.system.contains(currentView) { return localizer["view.\(currentView.description)"] }
-        if currentView == .repeating { return localizer["jump.repeating"] }
-        if currentView == .deadlines { return localizer["jump.deadlines"] }
-        if currentView == .allProjects { return localizer["jump.all_projects"] }
-        if currentView == .loggedProjects { return localizer["jump.logged_projects"] }
-        return (try? store.query(currentView).title) ?? ""
+        switch currentView {
+        case .project, .area, .heading, .tag: (try? store.query(currentView).title) ?? ""
+        default: RowFormat.listTitle(currentView, today: store.today, in: localizer)
+        }
     }
 
     public func warnDateConflict(_ conflict: DateConflict, title: String) {
@@ -1126,12 +1128,14 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .quickJump(let jump):
             switch jump {
             case .settings: showSettings()
-            case .tomorrow: show(.upcoming)
+            case .tomorrow: show(.tomorrow)
+            case .notes: show(.notes)
             case .allProjects: show(.allProjects)
             case .loggedProjects: show(.loggedProjects)
             case .deadlines: show(.deadlines)
             case .repeating: show(.repeating)
             }
+        case .day(let day): if let day = LocalDay(day) { show(.day(day)) }
         case .tag(let id): show(.tag(id))
         case .continueSearch(let query): handler.continueSearch(query)
         }

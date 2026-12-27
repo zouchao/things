@@ -44,6 +44,8 @@ public enum Theme {
     public static let listSomeday = token("list-someday", light: 0xCCBF7E, dark: 0xD6CA8E)
     public static let listLogbook = token("list-logbook", light: 0x4CBF60, dark: 0x5FCA72)
     public static let listTrash = token("list-trash", light: 0x8E939C, dark: 0x9EA3AC)
+    /// 「笔记」（N34，Errand 自己的列表）：Things 没有这个颜色，取一个别的列表没用过的橙色。
+    public static let listNotes = token("list-notes", light: 0xF0923B, dark: 0xF5A75C)
     /// 领域的立方体：Things 的单色符号（#414750），侧边栏和分组标题上看起来是中灰，深色下提亮。
     public static let listArea = token("list-area", light: 0x868B94, dark: 0xA7ACB5)
     /// 内容区（列表标题、分组标题、所有项目、移动菜单）里的领域和项目（K3，all-projects-mac.jpg）：

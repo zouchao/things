@@ -27,7 +27,7 @@ final class QuickFindModelTests: XCTestCase {
         XCTAssertEqual(lists.first?.title, "收件箱")
         XCTAssertEqual(model.sections[1].items.map(\.destination), [
             .quickJump(.tomorrow), .quickJump(.deadlines), .quickJump(.repeating),
-            .quickJump(.allProjects), .quickJump(.loggedProjects), .quickJump(.settings),
+            .quickJump(.allProjects), .quickJump(.loggedProjects), .quickJump(.notes), .quickJump(.settings),
         ])
         XCTAssertEqual(model.selected?.destination, .list(.inbox))
         XCTAssertNil(model.pendingSearch, "empty query never asks the core")
@@ -38,7 +38,7 @@ final class QuickFindModelTests: XCTestCase {
     func testQuickJumpsMatchEnglishAndChineseNamesInEitherUILanguage() {
         let cases: [(String, QuickFindDestination)] = [
             ("Tomo", .quickJump(.tomorrow)), ("Dead", .quickJump(.deadlines)), ("Repe", .quickJump(.repeating)),
-            ("Proj", .quickJump(.allProjects)), ("明天", .quickJump(.tomorrow)), ("截止", .quickJump(.deadlines)),
+            ("Proj", .quickJump(.allProjects)), ("notes", .quickJump(.notes)), ("笔记", .quickJump(.notes)), ("明天", .quickJump(.tomorrow)), ("截止", .quickJump(.deadlines)),
         ]
         for (query, expected) in cases {
             var model = QuickFindModel(localizer: zh)
@@ -68,6 +68,38 @@ final class QuickFindModelTests: XCTestCase {
         XCTAssertEqual(jump?.title, "有截止日期", "the row keeps its own name; the alias only finds it")
         XCTAssertEqual(model.selected?.destination, .quickJump(.deadlines), "Return opens it straight away")
         XCTAssertEqual(model.items.last?.destination, .continueSearch("ddl"), "Continue Search still comes last")
+    }
+
+    // MARK: - 日期（N34，Errand 自己的）
+
+    private func lists(_ model: QuickFindModel) -> [QuickFindModel.Item] {
+        model.sections.first { $0.kind == .lists }?.items ?? []
+    }
+
+    func testATypedDateComesFirstAndReturnGoesThere() {
+        var model = QuickFindModel(localizer: zh)
+        let request = model.setQuery("1/1", composing: false, day: .page("2027-01-01", title: "1月1日 周五"))
+        XCTAssertEqual(lists(model).map(\.destination), [.day("2027-01-01")])
+        XCTAssertEqual(lists(model).first?.title, "前往 1月1日 周五")
+        XCTAssertEqual(model.confirm(), .day("2027-01-01"))
+        model.receive([TaskHit(id: "p", kind: .project, title: "1/1 发布", isOpen: true, inTitle: true)], for: request!)
+        XCTAssertEqual(lists(model).map(\.destination), [.day("2027-01-01"), .project("p")], "it stays when results arrive")
+        _ = model.setQuery("1/1 x", composing: false, day: nil)
+        XCTAssertFalse(model.items.contains { $0.destination == .day("2027-01-01") })
+
+        var english = QuickFindModel(localizer: en)
+        _ = english.setQuery("1/1", composing: false, day: .page("2027-01-01", title: "Friday, Jan 1"))
+        XCTAssertEqual(lists(english).first?.title, "Go to Friday, Jan 1")
+    }
+
+    /// 今天、明天的日期就是那两个列表的行，名字也匹配时只有一行。
+    func testTheDatesOfTodayAndTomorrowAreThoseLists() {
+        for (text, day, destination) in [("12/30", TypedDay.today, QuickFindDestination.list(.today)), ("today", .today, .list(.today)),
+                                         ("12/31", .tomorrow, .quickJump(.tomorrow)), ("tomorrow", .tomorrow, .quickJump(.tomorrow))] {
+            var model = QuickFindModel(localizer: en)
+            _ = model.setQuery(text, composing: false, day: day)
+            XCTAssertEqual(lists(model).map(\.destination), [destination], text)
+        }
     }
 
     func testAliasesDoNotLeakIntoOtherJumps() {

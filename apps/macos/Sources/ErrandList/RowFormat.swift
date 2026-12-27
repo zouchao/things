@@ -1,6 +1,7 @@
 // 行与分组标题上的文字。规则（今天到期、已过期、明天、按月）在这里集中，便于测试；
 // 文案按资源键查 B4 的 Localizer（L10n）。
 
+import ErrandCommands
 import ErrandStore
 import Foundation
 
@@ -54,6 +55,18 @@ public enum RowFormat {
         case .month(let first): L10n.format("section.month_year", L10n["repeat.month_name.\(first.month)"], first.year)
         case .year(let first): L10n.format("date.year", first.year)
         default: title(of: section, today: today)
+        }
+    }
+
+    /// 列表自己的名字：窗口的大标题、读屏都用它。某一天的页（N34）是那一天，「Friday, Jan 1」「1月1日 周五」；
+    /// 一年以后的写上年份。项目、领域、标签的名字在库里，这里只是种类（「项目」）。
+    public static func listTitle(_ view: ViewID, today: LocalDay, in localizer: Localizer = L10n.current) -> String {
+        switch view {
+        case .day(let day):
+            DateSuggestionText.longDate(day, key: day < today.adding(months: 12) ? "day_page.title" : "day_page.title_with_year",
+                                        weekday: "repeat.weekday.\(["SU", "MO", "TU", "WE", "TH", "FR", "SA"][day.weekday - 1])", in: localizer)
+        case .tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes: localizer["jump.\(view)"]
+        default: localizer["view.\(view.description.split(separator: ":")[0])"]
         }
     }
 

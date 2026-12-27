@@ -200,15 +200,20 @@ enum RepeatMarkImage {
     /// 圆底 + 箭头，两种颜色都按画的时候的外观取（不缓存）。
     static func badge(size: CGFloat) -> NSImage {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-            ThingsSymbol.resolve(Theme.repeatBadge).setFill()
-            NSBezierPath(ovalIn: rect).fill()
-            ThingsSymbol.repeat.draw(in: rect.insetBy(dx: size * 0.14, dy: size * 0.14), color: ThingsSymbol.resolve(Theme.onRepeatBadge))
+            drawBadge(in: rect)
             return true
         }
         image.cacheMode = .never
         // 画的是 Things 的 repeat 符号：ThingsSymbol.symbol(of:) 认得它。
         image.accessibilityDescription = ThingsSymbol.descriptionPrefix + ThingsSymbol.repeat.rawValue
         return image
+    }
+
+    /// 徽章本身（「重复」列表的图标也是它，N34）。
+    static func drawBadge(in rect: NSRect) {
+        ThingsSymbol.resolve(Theme.repeatBadge).setFill()
+        NSBezierPath(ovalIn: rect).fill()
+        ThingsSymbol.repeat.draw(in: rect.insetBy(dx: rect.width * 0.14, dy: rect.height * 0.14), color: ThingsSymbol.resolve(Theme.onRepeatBadge))
     }
 }
 

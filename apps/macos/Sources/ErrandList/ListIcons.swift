@@ -1,6 +1,7 @@
 // I1：Things 的彩色列表图标（sidebar-icons-colored.jpg、sidebar-project-mac.png）。侧边栏、列表标题、移动弹窗、
 // 快速查找、菜单栏菜单都从这里取，同一个视图同一个图标。J1 起用 Things 官方符号（ThingsSymbol）画；
 // 垃圾箱 Things 没有符号，项目在侧边栏和标题上是实时的进度饼（ProgressPie），这两个仍是自己画的。
+// N34：平时不在侧边栏里的列表（明天、重复、已归档项目…）也都有图标，照 Things 的 Quick Find；某一天和笔记是 Errand 自己的。
 //
 // K3：领域和项目的颜色看位置（`Place`）：侧边栏里灰色，内容区（列表标题、分组标题、所有项目、移动菜单）
 // 领域是绿色立方体、项目是蓝色进度饼。「所有项目」的两个叠着的蓝圈 Things 没有公开符号，按截图自己画。
@@ -19,6 +20,16 @@ public enum ListIcon: String, CaseIterable, Sendable {
     case allProjects = "all_projects"
     /// 「有截止日期」（N17，deadlines-list-mac-user.png）：标题前红色的截止旗标。
     case deadlines
+    /// 「明天」（N34）：Things 画的就是计划的粉色日历。
+    case tomorrow
+    /// 某一天的页（N34，Errand 自己的）：同一个日历，里面只有一格。
+    case day
+    /// 「重复」（N34）：浅蓝圆底上的深蓝循环箭头，和重复模板标题前的徽章同一个（N13，Things 的标题和 Quick Find）。
+    case repeating
+    /// 「已归档项目」（N34）：和「所有项目」同一叠，最前面的圆是实心的勾（Things）。
+    case loggedProjects = "logged_projects"
+    /// 「笔记」（N34，Errand 自己的）：一张折了角、有几行字的纸。
+    case notes
 
     /// 图标画在哪里：侧边栏里领域、项目是灰色，内容区里是绿色、蓝色（K3）。
     public enum Place: Sendable { case sidebar, content }
@@ -36,7 +47,12 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .project: self = .project
         case .allProjects: self = .allProjects
         case .deadlines: self = .deadlines
-        case .heading, .tag, .repeating, .loggedProjects: return nil
+        case .tomorrow: self = .tomorrow
+        case .day: self = .day
+        case .repeating: self = .repeating
+        case .loggedProjects: self = .loggedProjects
+        case .notes: self = .notes
+        case .heading, .tag: return nil
         }
     }
 
@@ -60,7 +76,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
     public func color(in place: Place) -> NSColor {
         switch (self, place) {
         case (.area, .content): Theme.areaContent
-        case (.project, .content), (.allProjects, _): Theme.projectContent
+        case (.project, .content): Theme.projectContent
         default: color
         }
     }
@@ -70,30 +86,32 @@ public enum ListIcon: String, CaseIterable, Sendable {
         switch self {
         case .inbox: Theme.listInbox
         case .today: Theme.listToday
-        case .upcoming: Theme.listUpcoming
+        case .upcoming, .tomorrow, .day: Theme.listUpcoming
         case .anytime: Theme.listAnytime
         case .someday: Theme.listSomeday
         case .logbook: Theme.listLogbook
         case .trash: Theme.listTrash
         case .area: Theme.listArea
         case .project: Theme.pie
-        case .allProjects: Theme.projectContent
+        case .allProjects, .loggedProjects: Theme.projectContent
+        case .repeating: Theme.onRepeatBadge
+        case .notes: Theme.listNotes
         case .deadlines: Theme.deadlineIcon
         }
     }
 
-    /// 画这个图标的 Things 符号；垃圾箱和项目（空的进度圈）没有，自己画。
+    /// 画这个图标的 Things 符号；没有公开符号的自己画。
     public var symbol: ThingsSymbol? {
         switch self {
         case .inbox: .inbox
         case .today: .today
-        case .upcoming: .upcoming
+        case .upcoming, .tomorrow: .upcoming
         case .anytime: .anytime
         case .someday: .someday
         case .logbook: .logbook
         case .area: .area
         case .deadlines: .deadline
-        case .trash, .project, .allProjects: nil
+        case .trash, .project, .allProjects, .loggedProjects, .day, .repeating, .notes: nil
         }
     }
 
@@ -132,14 +150,18 @@ public enum ListIcon: String, CaseIterable, Sendable {
             symbol.draw(in: rect, color: color)
             return
         }
+        if self == .repeating { return RepeatMarkImage.drawBadge(in: rect) }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // 自己画的两个：16×16 的网格，按 rect 缩放
+        // 自己画的：16×16 的网格，按 rect 缩放
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: rect.width / 16, y: rect.height / 16)
         switch self {
         case .trash: drawBin(color)
-        case .allProjects: drawStack(color)
+        case .allProjects: drawStack(color, closed: false)
+        case .loggedProjects: drawStack(color, closed: true)
+        case .day: drawDay(color)
+        case .notes: drawNote(color)
         default: drawPie(color)
         }
         context.restoreGState()
@@ -176,11 +198,15 @@ public enum ListIcon: String, CaseIterable, Sendable {
     }
 
     /// 所有项目（all-projects-mac.jpg）：左下一个完整的圆圈，右上两道露出来的弧，像一叠项目。
-    private func drawStack(_ color: NSColor) {
+    /// 已归档项目：前面的圆是实心的勾，和完成的项目一样（Things 的 Logged Projects）。
+    private func drawStack(_ color: NSColor, closed: Bool) {
+        if closed { ProgressPie.drawClosed(color: color, in: NSRect(x: 0.2, y: 0.2, width: 12, height: 12)) }
         color.setStroke()
-        let front = NSBezierPath(ovalIn: NSRect(x: 1.2, y: 1.2, width: 10, height: 10))
-        front.lineWidth = 1.5
-        front.stroke()
+        if !closed {
+            let front = NSBezierPath(ovalIn: NSRect(x: 1.2, y: 1.2, width: 10, height: 10))
+            front.lineWidth = 1.5
+            front.stroke()
+        }
         for (n, offset) in [CGFloat(2.2), 4.4].enumerated() {
             let center = NSPoint(x: 6.2 + offset, y: 6.2 + offset)
             let arc = NSBezierPath()
@@ -190,6 +216,38 @@ public enum ListIcon: String, CaseIterable, Sendable {
             arc.lineCapStyle = .round
             arc.stroke()
         }
+    }
+
+    /// 某一天：Things 的日历外框（计划符号去掉九格），中间一个实心的格子。
+    private func drawDay(_ color: NSColor) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // 符号的坐标是 32×32、y 向下。
+        context.translateBy(x: 0, y: 16)
+        context.scaleBy(x: 0.5, y: -0.5)
+        context.addPath(ThingsSymbol.upcoming.calendarFrame)
+        context.setFillColor(color.cgColor)
+        context.fillPath(using: ThingsSymbol.upcoming.fillRule)
+        context.addPath(CGPath(roundedRect: CGRect(x: 11.5, y: 13, width: 9, height: 9), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        context.fillPath()
+    }
+
+    /// 笔记：实心的纸，右上折角，三行字是镂空的（和 Things 的日志一样，底色透出来）。
+    private func drawNote(_ color: NSColor) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let page = CGMutablePath()
+        page.move(to: CGPoint(x: 4.4, y: 0.9))
+        page.addArc(tangent1End: CGPoint(x: 13.4, y: 0.9), tangent2End: CGPoint(x: 13.4, y: 11), radius: 1.8)
+        page.addLine(to: CGPoint(x: 13.4, y: 11.2))
+        page.addLine(to: CGPoint(x: 9.5, y: 15.1))
+        page.addArc(tangent1End: CGPoint(x: 2.6, y: 15.1), tangent2End: CGPoint(x: 2.6, y: 1), radius: 1.8)
+        page.addArc(tangent1End: CGPoint(x: 2.6, y: 0.9), tangent2End: CGPoint(x: 8, y: 0.9), radius: 1.8)
+        page.closeSubpath()
+        for (y, width) in [(9.0, 4.4), (6.4, 6.0), (3.8, 6.0)] {
+            page.addPath(CGPath(roundedRect: CGRect(x: 5, y: y - 0.55, width: width, height: 1.1), cornerWidth: 0.55, cornerHeight: 0.55, transform: nil))
+        }
+        context.addPath(page)
+        context.setFillColor(color.cgColor)
+        context.fillPath(using: .evenOdd)
     }
 
     /// 项目：灰色细圆圈（进度在 ProgressPie 里画；这里是没有进度时的样子）。

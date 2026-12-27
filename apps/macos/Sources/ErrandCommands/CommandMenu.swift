@@ -24,10 +24,10 @@ public struct CommandMenuBuilder {
     ]
 
     /// 显示 › 前往（N29，Things 的 View → Go To，文章 2803584）：侧边栏的列表，再是平时不显示、只能搜到的那几个。
-    /// 每一段之间一条分隔线。Things 还有「明天」；Errand 没有这个列表。
+    /// 每一段之间一条分隔线。「笔记」是 Errand 自己的（N34），放在最后。
     static let goTo: [[String]] = [
         ["nav.inbox", "nav.today", "nav.upcoming", "nav.anytime", "nav.someday", "nav.logbook", "nav.trash"],
-        ["nav.deadlines", "nav.repeating", "nav.all_projects", "nav.logged_projects"],
+        ["nav.tomorrow", "nav.deadlines", "nav.repeating", "nav.all_projects", "nav.logged_projects", "nav.notes"],
     ]
 
     /// 应用菜单里的命令（设置），以及不属于任何命令的标准项。
@@ -55,9 +55,12 @@ public struct CommandMenuBuilder {
         self.localizer = localizer
     }
 
-    /// - Parameter router: 菜单项的 target；为 nil 时只生成结构（测试）。
+    /// - Parameters:
+    ///   - router: 菜单项的 target；为 nil 时只生成结构（测试）。
+    ///   - listIcon: 「前往」里每个列表前面的图标（N34）；图标在列表模块里，由应用交进来。
     @MainActor
-    public func buildMainMenu(appName: String, router: CommandRouter? = nil) -> NSMenu {
+    public func buildMainMenu(appName: String, router: CommandRouter? = nil,
+                              listIcon: (String) -> NSImage? = { _ in nil }) -> NSMenu {
         let main = ErrandMainMenu(title: "Main")
         main.router = router
 
@@ -86,7 +89,7 @@ public struct CommandMenuBuilder {
                 for id in ids.map(\.id) {
                     let item = item(for: id, router: router)
                     if Self.copyAs[id] != nil { copyAsMenu(in: menu).addItem(item) } else { menu.addItem(item) }
-                    if id == "nav.popover" { menu.addItem(top(goToMenu(router: router))) }
+                    if id == "nav.popover" { menu.addItem(top(goToMenu(router: router, icon: listIcon))) }
                 }
             }
             // 编辑 ▸ 在文本中查找、Markdown（J2）：发给第一响应者，焦点不在备注里时置灰。
@@ -117,11 +120,15 @@ public struct CommandMenuBuilder {
     }
 
     @MainActor
-    private func goToMenu(router: CommandRouter?) -> NSMenu {
+    private func goToMenu(router: CommandRouter?, icon: (String) -> NSImage?) -> NSMenu {
         let menu = NSMenu(title: localizer["menu.go_to"])
         for section in Self.goTo {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
-            section.forEach { menu.addItem(item(for: $0, router: router)) }
+            for id in section {
+                let item = item(for: id, router: router)
+                item.image = icon(id)
+                menu.addItem(item)
+            }
         }
         return menu
     }

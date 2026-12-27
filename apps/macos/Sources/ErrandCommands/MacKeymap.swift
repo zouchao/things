@@ -145,6 +145,8 @@ public struct MacKeymap: Sendable {
         "todo.restore": "trash row menu and dragging out of the trash; no key in §7",
         "todo.reorder": "drag and drop with neighbour IDs; ⌘↑/⌘↓ are todo.move_up/down",
         "when.set": "a date picked in Jump Start or a drop on an Upcoming day/month; no key of its own",
+        "nav.tomorrow": "View › Go To and Quick Find (N34, Things: a hidden list, no key)",
+        "nav.notes": "View › Go To and Quick Find (N34, Errand's own list)",
         "nav.deadlines": "View › Go To and Quick Find (N29, Things: a hidden list, no key)",
         "nav.repeating": "View › Go To and Quick Find (N29, Things: a hidden list, no key)",
         "nav.all_projects": "View › Go To and Quick Find (N29, Things: a hidden list, no key)",

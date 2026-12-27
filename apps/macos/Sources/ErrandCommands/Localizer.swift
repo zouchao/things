@@ -67,6 +67,7 @@ public struct Localizer: Sendable {
 /// 快速跳转（ui-design.md §5.13，与 Things 的 View → Go To 一致）的资源键。
 public enum QuickJumpKeys {
     public static let all = [
-        "jump.tomorrow", "jump.deadlines", "jump.repeating", "jump.all_projects", "jump.logged_projects", "jump.settings",
+        "jump.tomorrow", "jump.deadlines", "jump.repeating", "jump.all_projects", "jump.logged_projects", "jump.notes",
+        "jump.settings",
     ]
 }

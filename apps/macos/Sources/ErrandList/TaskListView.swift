@@ -142,6 +142,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onRedate: (([TaskID], RedateTarget) -> Bool)?
     /// 同上，拖放时用：要问的等放下结束再问，先返回 false。
     public var onRedateDropped: (([TaskID], RedateTarget) -> Bool)?
+    /// 开着的是某一天的页，而那一天到了（N34，过了零点）：窗口换到今天。
+    public var onDayCame: (() -> Void)?
     /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
     /// 没有设置时直接改状态（B3 的列表演示和测试）。
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
@@ -289,6 +291,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     func refresh(opening: Bool = false) {
         guard let store, let currentView else { return }
         reloadDeferred = false
+        if !opening, case .day(let day) = currentView, day <= store.today, let onDayCame { return onDayCame() }
         do {
             let (result, tagTitles) = try loadPage(currentView, store: store)
             var fresh = Dictionary(result.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -331,8 +334,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     private func storeDidChange(_ change: StoreChange) {
         // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
-        // 「有截止日期」（N17）也是：截止日可能刚设在一个不在这页上的任务上。
-        let filtered = tagFilter != nil || currentView == .deadlines || { if case .tag = currentView { true } else { false } }()
+        // 「有截止日期」（N17）、某一天的页和「笔记」（N34）也是：改动的可能是一个还不在这页上的项。
+        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes: true; default: false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
         // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。
@@ -1235,6 +1238,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 组里的行也不能拖出来变成现在的项（改日期用 When）。别的分组照旧。
     func acceptsReorder(_ ids: [TaskID], into section: TaskSection.Kind) -> Bool {
         guard !TaskListModel.isLaterSection(section) else { return false }
+        // 重复的下一期没有对应的任务，在一天里没有顺序可排（N34）；改日子在计划里拖，或用 When。
+        guard store.map({ currentView?.day(today: $0.today) }) ?? nil == nil
+            || !ids.contains(where: { tasks[$0]?.repeatBadge?.isForecast == true }) else { return false }
         return !model.rows.contains { $0.kind == .task && ids.contains($0.id) && TaskListModel.isLaterSection($0.section) }
     }
 
@@ -1745,7 +1751,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     private func title(of view: ViewID) -> String {
-        (try? store?.query(view).title).flatMap { $0.isEmpty ? nil : $0 } ?? L10n["view.\(view.description.split(separator: ":").first ?? "")"]
+        (try? store?.query(view).title).flatMap { $0.isEmpty ? nil : $0 } ?? RowFormat.listTitle(view, today: store?.today ?? .today())
     }
 
     /// 应用层（窗口控制器、测试）读模型。

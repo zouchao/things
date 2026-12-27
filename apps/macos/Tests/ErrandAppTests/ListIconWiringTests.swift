@@ -70,11 +70,16 @@ final class ListIconWiringTests: XCTestCase {
             (.today, "今天", .today), (.upcoming, "计划", .upcoming), (.anytime, "随时", .anytime),
             (.inbox, "收件箱", .inbox), (.logbook, "日志", .logbook), (.area(area), "家庭", .area),
             (.project(project), "罗马度假", .project),
+            (.tomorrow, "明天", .tomorrow), (.day(d.adding(days: 3)), "12月21日 周一", .day), (.notes, "笔记", .notes),
+            (.repeating, "重复任务", .repeating), (.deadlines, "有截止日期", .deadlines),
+            (.allProjects, "所有项目", .allProjects), (.loggedProjects, "已归档项目", .loggedProjects),
         ]
         for (view, title, icon) in expectations {
             main.show(view)
             XCTAssertEqual(main.titleView.label.stringValue, title, "\(view)")
             XCTAssertEqual(main.titleView.icon.icon, icon, "\(view)")
+            if case .project = view {} else { XCTAssertFalse(main.titleView.icon.isHidden, "\(view)") }
+            XCTAssertTrue(main.titleView.repeatIcon.isHidden, "\(view): only for a repeating project")
             XCTAssertEqual(main.titleView.icon.side, ListIcon.titleSize)
             XCTAssertEqual(main.titleView.label.font, Theme.Font.title)
         }
@@ -104,8 +109,9 @@ final class ListIconWiringTests: XCTestCase {
         for row in 0..<table.numberOfRows {
             if let icon = icons(in: table.view(atColumn: 0, row: row, makeIfNecessary: true)!).first?.icon { shown.append(icon) }
         }
-        XCTAssertEqual(shown, [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash],
-                       "the seven lists have their icons; quick jumps and headers have none")
+        XCTAssertEqual(shown, [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash,
+                               .tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes],
+                       "every list has its icon (N34: the quick jumps too, as in Things)")
         panel.viewWillDisappear()
     }
 

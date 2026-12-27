@@ -252,7 +252,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         self.router = router
         if services.installsMenu {
             NSApp.mainMenu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: localizer)
-                .buildMainMenu(appName: Self.name, router: router)
+                .buildMainMenu(appName: Self.name, router: router, listIcon: AppCommandHandler.icon(for:))
             keyMonitor = router.installKeyMonitor()
         }
 

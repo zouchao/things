@@ -4,6 +4,7 @@
 // - 相对的（10w、2个月后）：左「10 周后」，右「2027年2月26日 周五」；今天、明天、今晚的右边也是日期；
 // - 带时间：左边跟着时间；截止日丢掉的时间在右边说明。
 
+import ErrandCommands
 import ErrandStore
 import Foundation
 
@@ -44,12 +45,13 @@ public struct DateSuggestionText: Equatable, Sendable {
     }
 
     /// 资源里的模板：{weekday}（周二 / Tue）、{mon}（Mar）、{month}、{day}、{year}。
-    static func longDate(_ day: LocalDay, key: String) -> String {
+    /// `weekday`：星期几用哪个资源，不传是短的那一套。
+    static func longDate(_ day: LocalDay, key: String, weekday: String? = nil, in localizer: Localizer = L10n.current) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: L10n.current.chain.first ?? "en")
+        f.locale = Locale(identifier: localizer.chain.first ?? "en")
         let mon = f.shortMonthSymbols.indices.contains(day.month - 1) ? f.shortMonthSymbols[day.month - 1] : "\(day.month)"
-        return L10n[key]
-            .replacingOccurrences(of: "{weekday}", with: L10n["date.weekday.\(day.weekday)"])
+        return localizer[key]
+            .replacingOccurrences(of: "{weekday}", with: localizer[weekday ?? "date.weekday.\(day.weekday)"])
             .replacingOccurrences(of: "{mon}", with: mon)
             .replacingOccurrences(of: "{month}", with: "\(day.month)")
             .replacingOccurrences(of: "{day}", with: "\(day.day)")

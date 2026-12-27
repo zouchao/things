@@ -164,7 +164,7 @@ final class ItemLinkTests: XCTestCase {
         let targets: [(String, ViewID)] = [
             (fam, .area(fam)), (tag, .tag(tag)), ("inbox", .inbox), ("today", .today), ("anytime", .anytime),
             ("upcoming", .upcoming), ("someday", .someday), ("logbook", .logbook), ("trash", .trash),
-            ("tomorrow", .upcoming), ("deadlines", .deadlines), ("repeating", .repeating),
+            ("tomorrow", .tomorrow), ("notes", .notes), ("deadlines", .deadlines), ("repeating", .repeating),
             ("all-projects", .allProjects), ("logged-projects", .loggedProjects),
         ]
         for (id, view) in targets {
@@ -179,6 +179,24 @@ final class ItemLinkTests: XCTestCase {
         XCTAssertEqual(main.currentView, .inbox, "nothing to show")
         XCTAssertEqual(reported.count, 2, "both say the item is not there")
         XCTAssertTrue(reported.allSatisfy { $0.contains("not_found") }, "\(reported)")
+    }
+
+    /// N34：日期也是链接：今天、明天开它们自己的列表，过去的日子没有页。
+    func testADateOpensThePageOfThatDay() {
+        let targets: [(String, ViewID)] = [("2026-12-18", .today), ("2026-12-19", .tomorrow),
+                                           ("2027-01-01", .day(LocalDay(year: 2027, month: 1, day: 1)))]
+        for (id, view) in targets {
+            main.show(.inbox)
+            open("errand://show?id=\(id)")
+            XCTAssertEqual(main.currentView, view, id)
+            open(DeepLink.show(view).absoluteString)
+            XCTAssertEqual(main.currentView, view, "its own link")
+        }
+        XCTAssertEqual(reported, [])
+        main.show(.inbox)
+        open("errand://show?id=2026-12-17")
+        XCTAssertEqual(main.currentView, .inbox)
+        XCTAssertEqual(reported.count, 1)
     }
 
     func testTheLinkFindsToDosInsideLoggedAndTrashedProjects() throws {

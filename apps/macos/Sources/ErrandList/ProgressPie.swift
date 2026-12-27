@@ -34,7 +34,7 @@ public final class ProgressPie: NSView {
     }
 
     /// 已完成的项目：实心圆 + 白色对勾。
-    public static func drawClosed(color: NSColor, in square: NSRect) {
+    nonisolated public static func drawClosed(color: NSColor, in square: NSRect) {
         let rect = square.insetBy(dx: 0.5, dy: 0.5)
         (color.usingColorSpace(.sRGB) ?? color).setFill()
         NSBezierPath(ovalIn: rect).fill()

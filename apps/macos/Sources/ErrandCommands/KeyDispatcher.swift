@@ -21,6 +21,8 @@ public struct KeyPress: Equatable, Sendable {
 /// 当前显示的列表。决定"日志、垃圾箱中置灰""只在项目视图出现"等可用条件（ui-design.md §5.12）。
 public enum ListKind: String, Sendable, CaseIterable {
     case inbox, today, upcoming, anytime, someday, logbook, trash, project, area
+    /// 只列一天的页：明天、某一天（N34）。
+    case day
     /// 快速查找打开的只读过滤视图（ui-design.md §5.13）。
     case filtered
 }
@@ -240,7 +242,7 @@ public struct KeyDispatcher: Sendable {
         "todo.duplicate": [.trash],
     ]
 
-    /// 不能把任务移进来的列表（⌥⌘V）：计划要一个具体日期，移进来时没有可给的。
+    /// 不能把任务移进来的列表（⌥⌘V）：计划要一个具体日期，移进来时没有可给的（明天、某一天的页有，N34）。
     static let cannotTakeItems: Set<ListKind> = [.logbook, .trash, .upcoming, .filtered]
 
     /// 文本框里归文本编辑本身的 ⌘ 组合：撤销重做（UX12）、剪切拷贝粘贴、全选、按词/行移动光标。

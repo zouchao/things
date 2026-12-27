@@ -108,6 +108,12 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case allProjects
     /// 「已归档项目」（Quick Find 的 Logged Projects，K3）：只有已关闭的项目。只读。
     case loggedProjects
+    /// 「明天」（N34，Things 的 Tomorrow）：计划里明天那一组，单独一页；能新建、能排序。过了零点就是新的一天。
+    case tomorrow
+    /// 某一天的页（N34，Errand 自己的）：和「明天」一样，只是固定在这一天。今天和明天用它们自己的列表。
+    case day(LocalDay)
+    /// 「笔记」（N34，Errand 自己的）：全部没收起来的笔记，按领域、项目分组。只读。
+    case notes
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -129,6 +135,9 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .deadlines: "deadlines"
         case .allProjects: "all_projects"
         case .loggedProjects: "logged_projects"
+        case .tomorrow: "tomorrow"
+        case .day(let day): "day:\(day)"
+        case .notes: "notes"
         }
     }
 
@@ -138,7 +147,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
             self = system
             return
         }
-        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects].first(where: { $0.description == key }) {
+        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .notes].first(where: { $0.description == key }) {
             self = list
             return
         }
@@ -149,6 +158,9 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case "area": self = .area(parts[1])
         case "heading": self = .heading(parts[1])
         case "tag": self = .tag(parts[1])
+        case "day":
+            guard let day = LocalDay(parts[1]) else { return nil }
+            self = .day(day)
         default: return nil
         }
     }
@@ -156,15 +168,24 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: false
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
         default: true
+        }
+    }
+
+    /// 只列一天的页（明天、某一天）是哪一天：新建、拖进来的项都放在这一天。
+    public func day(today: LocalDay) -> LocalDay? {
+        switch self {
+        case .tomorrow: today.adding(days: 1)
+        case .day(let day): day
+        default: nil
         }
     }
 
@@ -394,7 +415,8 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: return nil
+        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes:
+            return nil
         }
     }
 }
