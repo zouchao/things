@@ -62,7 +62,8 @@ impl Store {
     }
 
     fn init(conn: Connection, path: Option<PathBuf>) -> Result<Self, CoreError> {
-        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        // 页缓存 8 MB：默认的 2 MB 装不下 1 万条的 items 表（3.5 MB），每次读随时都要重新从文件读（N32）。
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -8000;")?;
         migrations::migrate(&conn, path.as_deref())?;
         // IMMEDIATE：两个连接同时打开时，搜索投影只重建一次。
         let tx =

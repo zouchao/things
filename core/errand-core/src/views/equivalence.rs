@@ -939,6 +939,47 @@ fn a_tag_page_reads_only_the_tagged_rows() {
     assert_eq!(super::rows_read(), 20);
 }
 
+/// 筛选条的 SQL 从标签找项，不是每个标签看一遍全部活动的项（N32）：标签从 2 个加到 100 个，
+/// 其中只打在入了日志的任务上的（要看完才知道没有）也只多看自己的关系。数 SQLite 执行的步数。
+#[test]
+fn the_tag_bar_does_not_scan_every_item_for_every_tag() {
+    let core = Core::open_in_memory(ManualClock::new(D)).unwrap();
+    let ids = core
+        .import(crate::seed::generate(&crate::seed::SeedSpec {
+            seed: 7,
+            todos: 1000,
+            projects: 10,
+        }))
+        .unwrap();
+    core.set_log_mode(LogMode::Immediate).unwrap();
+    let logged = ids[10..110].to_vec();
+    core.execute(Command::Complete {
+        ids: logged.clone(),
+    })
+    .unwrap();
+    for (n, id) in logged.iter().enumerate() {
+        let tag = core
+            .execute(Command::CreateTag {
+                title: format!("标签 {n}"),
+                parent: None,
+            })
+            .unwrap()
+            .created_id()
+            .unwrap();
+        core.execute(Command::SetTags {
+            ids: vec![id.clone()],
+            add: vec![tag],
+            remove: vec![],
+        })
+        .unwrap();
+    }
+    let mut stmt = core.store.conn().prepare(super::ACTIVE_TAGS).unwrap();
+    let shown = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+    assert_eq!(shown.count(), 0);
+    let steps = stmt.get_status(rusqlite::StatementStatus::VmStep);
+    assert!(steps < 100 * 200, "{steps} steps for 100 tags on 100 items");
+}
+
 /// DayClock 只读跨日边界上会变的行（N32）：同一天再启动一行都不读；跨日只读日期落在两天之间的、
 /// 归档的、新生成的，各在事件前后读一次。
 #[test]

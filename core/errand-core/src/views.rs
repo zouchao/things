@@ -1025,7 +1025,7 @@ fn active(l: &Loaded, today: Day) -> bool {
 }
 
 /// 全应用的标签视图（快速查找的标签结果）：活动的项里自己、所在项目或所在领域（直接的，或项目所在的）
-/// 带 `tags` 里的一个的（从标签的索引找候选，是否真的带由调用方按行上的标签再筛）；
+/// 带 `tags` 里的一个的（从标签的索引找候选，`+` 见 `ACTIVE_TAGS`；是否真的带由调用方按行上的标签再筛）；
 /// 和全部活动的项出现过的标签（页面顶上的筛选条，`active_tags`）。
 pub(crate) fn tag_page(
     conn: &Connection,
@@ -1046,7 +1046,7 @@ pub(crate) fn tag_page(
            UNION ALL SELECT id FROM items WHERE area_id IN area
            UNION ALL SELECT id FROM items
                       WHERE project_id IN (SELECT id FROM items WHERE area_id IN area))
-         AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL",
+         AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL",
         &serde_json_array(tags),
         today,
         |l| active(l, today),
@@ -1054,35 +1054,38 @@ pub(crate) fn tag_page(
     Ok((rows, active_tags(conn)?))
 }
 
+/// `active_tags` 的 SQL。`CROSS JOIN` 固定连接的顺序（从标签的关系到项），一元 `+` 不让 `logged_at` 的索引参选：
+/// 库里没有统计信息，优化器会反过来对每个标签扫一遍全部活动的项，200 个标签要几百 ms。
+const ACTIVE_TAGS: &str = "
+SELECT t.id FROM tags t WHERE t.deleted_at IS NULL AND (
+  EXISTS(SELECT 1 FROM item_tags it CROSS JOIN items i ON i.id = it.item_id
+           LEFT JOIN items p ON p.id = i.project_id
+          WHERE it.tag_id = t.id AND it.deleted_at IS NULL
+            AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+            AND CASE WHEN i.project_id IS NULL
+                     THEN i.area_id IS NOT NULL OR i.is_template = 0
+                     ELSE p.deleted_at IS NULL AND p.trashed_at IS NULL END)
+  OR EXISTS(SELECT 1 FROM item_tags it CROSS JOIN items p ON p.id = it.item_id
+              CROSS JOIN items i ON i.project_id = p.id
+             WHERE it.tag_id = t.id AND it.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND p.trashed_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL)
+  OR EXISTS(SELECT 1 FROM area_tags at CROSS JOIN items i ON i.area_id = at.area_id
+             WHERE at.tag_id = t.id AND at.deleted_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL)
+  OR EXISTS(SELECT 1 FROM area_tags at CROSS JOIN items p ON p.area_id = at.area_id
+              CROSS JOIN items i ON i.project_id = p.id
+             WHERE at.tag_id = t.id AND at.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND p.trashed_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL))";
+
 /// 活动的项（`active`）出现过的标签：自己的、所在项目的、所在领域（直接的，或项目所在的）的。
 /// 一句 SQL，每个标签找到一个活动的项就停，不读行（N32）。
 ///
 /// `active` 写成 SQL 不看日期：没删、没回收、没入日志的项，有项目的只要项目还在（没回收、没删）就在项目列表里，
 /// 有领域的在领域列表里（模板也在），都没有的只要不是模板，决策表总给它一个视图。
 fn active_tags(conn: &Connection) -> Result<BTreeSet<String>, CoreError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT t.id FROM tags t WHERE t.deleted_at IS NULL AND (
-           EXISTS(SELECT 1 FROM item_tags it JOIN items i ON i.id = it.item_id
-                    LEFT JOIN items p ON p.id = i.project_id
-                   WHERE it.tag_id = t.id AND it.deleted_at IS NULL
-                     AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL
-                     AND CASE WHEN i.project_id IS NULL
-                              THEN i.area_id IS NOT NULL OR i.is_template = 0
-                              ELSE p.deleted_at IS NULL AND p.trashed_at IS NULL END)
-           OR EXISTS(SELECT 1 FROM item_tags it JOIN items p ON p.id = it.item_id
-                       JOIN items i ON i.project_id = p.id
-                      WHERE it.tag_id = t.id AND it.deleted_at IS NULL
-                        AND p.deleted_at IS NULL AND p.trashed_at IS NULL
-                        AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL)
-           OR EXISTS(SELECT 1 FROM area_tags at JOIN items i ON i.area_id = at.area_id
-                      WHERE at.tag_id = t.id AND at.deleted_at IS NULL
-                        AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL)
-           OR EXISTS(SELECT 1 FROM area_tags at JOIN items p ON p.area_id = at.area_id
-                       JOIN items i ON i.project_id = p.id
-                      WHERE at.tag_id = t.id AND at.deleted_at IS NULL
-                        AND p.deleted_at IS NULL AND p.trashed_at IS NULL
-                        AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL))",
-    )?;
+    let mut stmt = conn.prepare_cached(ACTIVE_TAGS)?;
     let ids = stmt.query_map([], |r| r.get(0))?;
     Ok(ids.collect::<Result<_, _>>()?)
 }
@@ -1829,7 +1832,7 @@ pub(crate) fn before_day_change(
              UNION SELECT id FROM items
               WHERE status = 'open' AND trashed_at IS NULL AND start_bucket = 'dated'
                 AND start_date > ?1 AND start_date <= ?2
-             UNION SELECT c.id FROM items p JOIN items c ON c.project_id = p.id
+             UNION SELECT c.id FROM items p CROSS JOIN items c ON c.project_id = p.id
               WHERE p.status = 'open' AND p.trashed_at IS NULL AND p.start_bucket = 'dated'
                 AND p.start_date > ?1 AND p.start_date <= ?2 AND c.status = 'open'",
         )?
