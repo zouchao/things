@@ -32,6 +32,7 @@ macro_rules! legacy {
 #[cfg(test)]
 thread_local! {
     static FULL_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// 测试里数这个线程读了多少完整行（带标签、清单计数的那种）。
@@ -43,6 +44,17 @@ fn reset_full_rows() {
 #[cfg(test)]
 fn full_rows() -> usize {
     FULL_ROWS.with(|c| c.get())
+}
+
+/// 测试里数这个线程从库里解码了多少行（完整的和瘦的，含候选里后来被筛掉的）。
+#[cfg(test)]
+fn reset_rows_read() {
+    ROWS_READ.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+fn rows_read() -> usize {
+    ROWS_READ.with(|c| c.get())
 }
 
 /// 计划视图逐日分组的天数（T06）：之后按月。
@@ -293,6 +305,8 @@ SELECT i.id, i.kind, i.title, '', i.status, i.start_bucket, i.start_date, i.even
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
+    #[cfg(test)]
+    ROWS_READ.with(|c| c.set(c.get() + 1));
     let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
     let bucket: String = r.get(5)?;
     let start: Option<String> = r.get(6)?;
@@ -675,6 +689,7 @@ pub(crate) fn membership_map(
     ids: &[String],
     today: Day,
 ) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    legacy!(membership_map(conn, ids, today));
     let mut all: Vec<String> = ids.to_vec();
     let mut stmt = conn.prepare_cached(
         "SELECT id FROM items WHERE project_id IN (SELECT value FROM json_each(?1))",

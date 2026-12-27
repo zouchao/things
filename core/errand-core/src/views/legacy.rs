@@ -359,6 +359,30 @@ pub(crate) fn all_memberships(
     Ok(map)
 }
 
+/// 命令前后的成员（`views::membership_map`）：整库读进来，挑出这些项和它们的子项；项目另加自己的列表。
+pub(crate) fn membership_map(
+    conn: &Connection,
+    ids: &[String],
+    today: Day,
+) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    let mut stmt = conn.prepare_cached(SELECT)?;
+    let rows = stmt.query_map([], read)?;
+    let mut map = HashMap::new();
+    for l in rows {
+        let l = l?;
+        let child = l.row.project_id.as_ref().is_some_and(|p| ids.contains(p));
+        if !child && !ids.contains(&l.row.id) {
+            continue;
+        }
+        let mut keys = l.membership(today);
+        if l.project {
+            keys.push(ViewKey::List(ListKey::Project(l.row.id.clone())));
+        }
+        map.insert(l.row.id, keys);
+    }
+    Ok(map)
+}
+
 /// N11 之前的标签页：全部行按成员筛（`organize::list_page` 原来就地这样写），筛选条取这些行的标签。
 pub(crate) fn tag_page(
     conn: &Connection,

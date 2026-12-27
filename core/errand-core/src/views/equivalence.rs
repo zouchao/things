@@ -302,7 +302,7 @@ impl Lib {
                 self.day += 1;
                 let d = crate::date::Day::parse(D).unwrap().add_days(self.day);
                 self.clock.set(&d.to_string());
-                self.core.notify_system_event(SystemEvent::Tick).unwrap();
+                day_clock(self, SystemEvent::Tick);
                 return;
             }
             _ => {}
@@ -363,14 +363,16 @@ fn snapshot(lib: &Lib) -> Vec<String> {
         }
     }
     for tag in &lib.tags {
-        out.push(format!(
-            "tag {tag} {:?}",
-            core.list_page(&ListQuery {
-                key: PageKey::Tag(tag.clone()),
-                tag: None,
-                hide_later: false,
-            })
-        ));
+        for selected in [None, lib.tags.first(), lib.tags.last()] {
+            out.push(format!(
+                "tag {tag} {selected:?} {:?}",
+                core.list_page(&ListQuery {
+                    key: PageKey::Tag(tag.clone()),
+                    tag: selected.cloned(),
+                    hide_later: false,
+                })
+            ));
+        }
     }
     let mut lists = vec![
         OrderList::Today,
@@ -420,15 +422,19 @@ fn snapshot(lib: &Lib) -> Vec<String> {
         out.push(format!("item {id} {:?}", core.item(id)));
     }
     out.push(format!("tag_states {:?}", core.tag_states(&lib.items)));
-    // DayClock 的成员快照：今天和前后几天（跨日、回拨）。
+    // 命令前后的成员：全部项一次，今天和前后几天；明天的再每个项单独一次（项目带上子项）。
     for offset in [-1, 0, 1, 8] {
         let day = today.add_days(offset);
-        let mut m: Vec<_> = crate::views::all_memberships(core.store.conn(), day)
-            .unwrap()
-            .into_iter()
-            .collect();
-        m.sort_by(|a, b| a.0.cmp(&b.0));
-        out.push(format!("memberships {day} {m:?}"));
+        let one = if offset == 1 { &lib.items[..] } else { &[] };
+        let one = one.iter().map(std::slice::from_ref);
+        for ids in one.chain([lib.items.as_slice()]) {
+            let mut m: Vec<_> = crate::views::membership_map(core.store.conn(), ids, day)
+                .unwrap()
+                .into_iter()
+                .collect();
+            m.sort_by(|a, b| a.0.cmp(&b.0));
+            out.push(format!("memberships {day} {} {m:?}", ids.len()));
+        }
     }
     out
 }
@@ -446,6 +452,42 @@ fn compare(lib: &Lib) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+/// 发一个 DayClock 事件，拿它的通知和旧算法对照：事件前后各取一次全库的成员快照（事件前按上次处理的
+/// 日期，第一次运行按今天），差异加上归档的、新生成的项，就是通知该列的项、视图和列表（N32 之前的写法）。
+fn day_clock(lib: &Lib, event: SystemEvent) {
+    let conn = lib.core.store.conn();
+    let today = crate::views::parse_day(&lib.today()).unwrap();
+    let previous = crate::store::setting(conn, "day_clock.last_day")
+        .unwrap()
+        .map(|d| crate::views::parse_day(&d).unwrap());
+    let before = legacy::all_memberships(conn, previous.unwrap_or(today)).unwrap();
+    let (report, change) = crate::day_clock::handle(&lib.core, event).unwrap();
+    let after = legacy::all_memberships(conn, today).unwrap();
+    let (mut ids, mut views, lists) = crate::views::changed_between(&before, &after);
+    for id in report.archived.iter().chain(&report.generated) {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    let day_changed = previous != Some(today);
+    assert_eq!(report.day_changed, day_changed);
+    if day_changed {
+        for v in [View::Today, View::Upcoming] {
+            if !views.contains(&v) {
+                views.push(v);
+            }
+        }
+        views.sort_by_key(|v| crate::views::view_rank(*v));
+    }
+    let Some(change) = change else {
+        assert!(!day_changed && ids.is_empty(), "missing change: {ids:?}");
+        return;
+    };
+    assert_eq!(change.ids, ids, "{previous:?} → {today:?}");
+    assert_eq!(change.views, views, "{previous:?} → {today:?}");
+    assert_eq!(change.lists, lists, "{previous:?} → {today:?}");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 96, ..ProptestConfig::default() })]
 
@@ -461,8 +503,15 @@ proptest! {
             let d = crate::date::Day::parse(&lib.today()).unwrap().add_days(n);
             lib.clock.set(&d.to_string());
             compare(&lib)?;
-            lib.core.notify_system_event(SystemEvent::Launch).unwrap();
+            day_clock(&lib, SystemEvent::Launch);
             compare(&lib)?;
+            // 同一天再启动一次，再把时钟拨回去、拨回来：成员变了的还是同一批。
+            day_clock(&lib, SystemEvent::Launch);
+        }
+        for n in [-9, 9] {
+            let d = crate::date::Day::parse(&lib.today()).unwrap().add_days(n);
+            lib.clock.set(&d.to_string());
+            day_clock(&lib, SystemEvent::Wake);
         }
     }
 }
@@ -638,10 +687,307 @@ fn small_views_read_only_their_own_rows() {
     }
     super::reset_full_rows();
     core.sidebar().unwrap();
-    crate::views::all_memberships(core.store.conn(), crate::views::parse_day(D).unwrap()).unwrap();
-    assert_eq!(
-        super::full_rows(),
-        0,
-        "sidebar and memberships read slim rows"
+    assert_eq!(super::full_rows(), 0, "the sidebar reads slim rows");
+}
+
+/// 一个小库，每个标签只打在一处：标签页的筛选条该有哪些标签（K4、N11 的口径：活动的项自己的、所在项目的、
+/// 所在领域的），逐个写明，再和旧路径对照。
+#[test]
+fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
+    let mut lib = Lib::new();
+    lib.core.set_log_mode(LogMode::Immediate).unwrap();
+    let core = &lib.core;
+    let run = |c: Command| core.execute(c).unwrap().created_id();
+    let mut expected: Vec<String> = Vec::new();
+    let mut tags = Vec::new();
+    // 给 `ids`（任务、项目或领域）打一个新标签，`shown` 是它该不该在筛选条上。
+    let mut tag = |name: &str, id: &str, shown: bool| {
+        let t = run(Command::CreateTag {
+            title: name.into(),
+            parent: None,
+        })
+        .unwrap();
+        run(Command::SetTags {
+            ids: vec![id.to_owned()],
+            add: vec![t.clone()],
+            remove: vec![],
+        });
+        if shown {
+            expected.push(name.to_owned());
+        }
+        tags.push((name.to_owned(), t));
+    };
+    let area = |title: &str| {
+        run(Command::CreateArea {
+            title: title.into(),
+        })
+        .unwrap()
+    };
+    let project = |title: &str, area: Option<&str>| {
+        run(Command::CreateProject {
+            title: title.into(),
+            notes: String::new(),
+            area: area.map(str::to_owned),
+        })
+        .unwrap()
+    };
+    let todo = |target: CreateTarget| {
+        run(Command::Create(NewTodo {
+            title: "任务".into(),
+            target,
+            ..NewTodo::default()
+        }))
+        .unwrap()
+    };
+    let complete = |id: &str| {
+        run(Command::Complete {
+            ids: vec![id.to_owned()],
+        });
+    };
+    let delete = |id: &str| {
+        run(Command::Delete {
+            ids: vec![id.to_owned()],
+        });
+    };
+    let repeat = |id: &str| {
+        // 固定日程、以后才出现：原项变成模板，没有副本。
+        run(Command::SetRepeat {
+            id: id.to_owned(),
+            spec: RepeatSpec {
+                mode: RepeatMode::Schedule,
+                rrule: "FREQ=DAILY;INTERVAL=3".into(),
+                anchor: Some("2027-03-01".into()),
+                lead_days: None,
+                reminder_time: None,
+            },
+        });
+    };
+
+    tag("收件箱里的", &todo(CreateTarget::Inbox), true);
+    tag("某天的", &todo(CreateTarget::Someday), true);
+    let logged = todo(CreateTarget::Anytime);
+    tag("入了日志的", &logged, false);
+    complete(&logged);
+    let trashed = todo(CreateTarget::Anytime);
+    tag("回收的", &trashed, false);
+    delete(&trashed);
+    let gone = todo(CreateTarget::Anytime);
+    tag("永久删除的", &gone, false);
+    core.debug_tombstone(&gone).unwrap();
+
+    // 项目：自己的标签；分组下的任务；回收的项目和它的子项。
+    let p = project("项目", None);
+    tag("项目自己的", &p, true);
+    let heading = run(Command::CreateHeading {
+        project: p.clone(),
+        title: "分组".into(),
+    })
+    .unwrap();
+    tag("分组下的", &todo(CreateTarget::Heading(heading)), true);
+    let p = project("回收的项目", None);
+    tag("回收的项目的", &p, false);
+    tag(
+        "回收的项目的子项",
+        &todo(CreateTarget::Project(p.clone())),
+        false,
     );
+    delete(&p);
+    // 入了日志的项目：自己不算，里面重开的任务带来项目的标签；没有重开的就没有。
+    for reopened in [true, false] {
+        let p = project("入日志的项目", None);
+        tag(&format!("入日志的项目 {reopened}"), &p, reopened);
+        let t = todo(CreateTarget::Project(p.clone()));
+        run(Command::Close {
+            ids: vec![p.clone()],
+            status: crate::ItemStatus::Completed,
+            remaining: Some(crate::Remaining::CompleteAll),
+        });
+        if reopened {
+            run(Command::Reopen { ids: vec![t] });
+        }
+        lib.projects.push(p);
+    }
+
+    // 领域：空的、直接的任务、只有入了日志的任务、只经过项目、项目回收了。
+    tag("空领域", &area("空"), false);
+    let a = area("有任务");
+    tag("有任务的领域", &a, true);
+    todo(CreateTarget::Area(a));
+    let a = area("只有日志");
+    tag("只有日志的领域", &a, false);
+    complete(&todo(CreateTarget::Area(a)));
+    let a = area("入日志的项目里重开的");
+    tag("经过项目的领域", &a, true);
+    let p = project("入日志", Some(&a));
+    let t = todo(CreateTarget::Project(p.clone()));
+    run(Command::Close {
+        ids: vec![p],
+        status: crate::ItemStatus::Completed,
+        remaining: Some(crate::Remaining::CompleteAll),
+    });
+    run(Command::Reopen { ids: vec![t] });
+    let a = area("项目回收了");
+    tag("项目回收了的领域", &a, false);
+    let p = project("回收", Some(&a));
+    todo(CreateTarget::Project(p.clone()));
+    delete(&p);
+
+    // 重复模板：不属于任何容器的不在任何列表里；领域里的留在领域。
+    let t = todo(CreateTarget::Anytime);
+    repeat(&t);
+    let template = core.repeat_templates().unwrap()[0].id.clone();
+    tag("模板", &template, false);
+    let a = area("模板的领域");
+    let t = todo(CreateTarget::Area(a.clone()));
+    repeat(&t);
+    let template = core
+        .repeat_templates()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.area_id.as_deref() == Some(a.as_str()))
+        .unwrap()
+        .id;
+    tag("领域里的模板", &template, true);
+    tag("只有模板的领域", &a, true);
+
+    // 去掉的关系和删掉的标签都不算。
+    let t = todo(CreateTarget::Inbox);
+    tag("去掉的", &t, false);
+    let removed = tags.last().unwrap().1.clone();
+    run(Command::SetTags {
+        ids: vec![t],
+        add: vec![],
+        remove: vec![removed],
+    });
+
+    let page = core
+        .list_page(&ListQuery {
+            key: PageKey::Tag(tags[0].1.clone()),
+            tag: None,
+            hide_later: false,
+        })
+        .unwrap();
+    let name = |id: &String| tags.iter().find(|t| t.1 == *id).unwrap().0.clone();
+    let mut shown: Vec<String> = page.tags.iter().map(name).collect();
+    shown.sort();
+    expected.sort();
+    assert_eq!(shown, expected);
+    lib.tags = tags.into_iter().map(|t| t.1).collect();
+    compare(&lib).unwrap();
+}
+
+/// 标签页只读带这个标签的行（N32）：筛选条的标签集合直接从 SQL 出，不再读全部活动的行。
+#[test]
+fn a_tag_page_reads_only_the_tagged_rows() {
+    let core = Core::open_in_memory(ManualClock::new(D)).unwrap();
+    let ids = core
+        .import(crate::seed::generate(&crate::seed::SeedSpec {
+            seed: 7,
+            todos: 1000,
+            projects: 10,
+        }))
+        .unwrap();
+    let mut tags = Vec::new();
+    for (title, items) in [("甲", &ids[10..30]), ("乙", &ids[500..700])] {
+        let tag = core
+            .execute(Command::CreateTag {
+                title: title.into(),
+                parent: None,
+            })
+            .unwrap()
+            .created_id()
+            .unwrap();
+        core.execute(Command::SetTags {
+            ids: items.to_vec(),
+            add: vec![tag.clone()],
+            remove: vec![],
+        })
+        .unwrap();
+        tags.push(tag);
+    }
+    super::reset_rows_read();
+    let page = core
+        .list_page(&ListQuery {
+            key: PageKey::Tag(tags[0].clone()),
+            tag: None,
+            hide_later: false,
+        })
+        .unwrap();
+    assert_eq!(page.sections[0].rows.len(), 20);
+    assert_eq!(page.tags, tags, "the bar still lists the other tag");
+    assert_eq!(super::rows_read(), 20);
+}
+
+/// DayClock 只读跨日边界上会变的行（N32）：同一天再启动一行都不读；跨日只读日期落在两天之间的、
+/// 归档的、新生成的，各在事件前后读一次。
+#[test]
+fn day_clock_reads_only_the_rows_that_can_change() {
+    let clock = ManualClock::new(D);
+    let core = Core::open_in_memory(clock.clone()).unwrap();
+    let ids = core
+        .import(crate::seed::generate(&crate::seed::SeedSpec {
+            seed: 7,
+            todos: 1000,
+            projects: 10,
+        }))
+        .unwrap();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    super::reset_rows_read();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    assert_eq!(super::rows_read(), 0, "same-day launch");
+
+    let run = |c: Command| core.execute(c).unwrap();
+    let free = |n: usize| {
+        ids[10..]
+            .iter()
+            .filter(|t| core.item(t).unwrap().status == crate::ItemStatus::Open)
+            .nth(n)
+            .unwrap()
+            .clone()
+    };
+    let tomorrow = WhenInput::On("2026-12-19".into());
+    run(Command::SetWhen {
+        ids: vec![free(0)],
+        when: tomorrow.clone(),
+    });
+    run(Command::SetDeadline {
+        ids: vec![free(1)],
+        deadline: "2026-12-19".into(),
+    });
+    // 开始日到了的项目：它自己和里面的一个任务。
+    let project = run(Command::CreateProject {
+        title: "明天的项目".into(),
+        notes: String::new(),
+        area: None,
+    })
+    .created_id()
+    .unwrap();
+    run(Command::Create(NewTodo {
+        title: "子项".into(),
+        target: CreateTarget::Project(project.clone()),
+        ..NewTodo::default()
+    }));
+    run(Command::SetWhen {
+        ids: vec![project],
+        when: tomorrow,
+    });
+    core.set_log_mode(LogMode::NextDay).unwrap();
+    run(Command::Complete { ids: vec![free(2)] });
+    let seeded_crossing = core
+        .store
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM items i LEFT JOIN items p ON p.id = i.project_id
+             WHERE i.status = 'open' AND '2026-12-19' IN (i.start_date, i.deadline, p.start_date)",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap() as usize;
+    assert!(seeded_crossing >= 4);
+
+    clock.set("2026-12-19");
+    super::reset_rows_read();
+    let report = core.notify_system_event(SystemEvent::Tick).unwrap();
+    assert_eq!(report.archived.len(), 1);
+    assert_eq!(super::rows_read(), 2 * (seeded_crossing + 1));
 }

@@ -11,14 +11,26 @@ use std::time::{Duration, Instant};
 
 use errand_core::seed::{generate, SeedSpec};
 use errand_core::{
-    Command, Core, FixedClock, ListKey, ListQuery, ListTarget, PageKey, SystemEvent, View, ViewKey,
-    WhenInput,
+    Clock, Command, Core, FixedClock, ListKey, ListQuery, ListTarget, ManualClock, PageKey,
+    SystemEvent, View, ViewKey, WhenInput,
 };
 
 const ROUNDS: usize = 30;
 
+/// 热测的轮数；`ERRAND_BENCH_ROUNDS` 可以调大，给采样器（`sample`）留时间。
+fn rounds() -> usize {
+    std::env::var("ERRAND_BENCH_ROUNDS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(ROUNDS)
+}
+
 fn open(path: &std::path::Path) -> Core {
     Core::open(path, FixedClock::at("2026-12-18", "09:00")).unwrap()
+}
+
+fn open_at(path: &std::path::Path, clock: &ManualClock) -> Core {
+    Core::open(path, clock.clone()).unwrap()
 }
 
 fn ms(d: Duration) -> f64 {
@@ -191,6 +203,8 @@ fn baseline_10k_views() {
         std::fs::copy(&path, keep).unwrap();
     }
 
+    let clock = ManualClock::new("2026-12-18");
+    let shared = clock.clone();
     type Query = Box<dyn Fn(&Core) -> usize>;
     let view = |key: ViewKey| -> Query {
         Box::new(move |c: &Core| {
@@ -243,7 +257,7 @@ fn baseline_10k_views() {
             "sidebar",
             Box::new(|c: &Core| c.sidebar().unwrap().projects.len()),
         ),
-        // DayClock 的启动检查：同一天也做两次全部成员快照（`all_memberships`），返回归档数。
+        // DayClock 的启动检查，同一天（N32 之前也做两次全部成员快照），返回归档数。
         (
             "dayclock",
             Box::new(|c: &Core| {
@@ -253,22 +267,47 @@ fn baseline_10k_views() {
                     .len()
             }),
         ),
+        // 真的跨日：每次在 12-18 和 12-19 之间换一次「今天」，返回通知里的项数（种子把日期摊在前后几十天）。
+        (
+            "nextday",
+            Box::new(move |c: &Core| {
+                let clock = &shared;
+                let day = if clock.today() == "2026-12-18" {
+                    "2026-12-19"
+                } else {
+                    "2026-12-18"
+                };
+                clock.set(day);
+                let changed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                let seen = changed.clone();
+                c.subscribe(Box::new(move |change| {
+                    seen.store(change.ids.len(), std::sync::atomic::Ordering::Relaxed)
+                }));
+                c.notify_system_event(SystemEvent::Tick).unwrap();
+                changed.load(std::sync::atomic::Ordering::Relaxed)
+            }),
+        ),
     ];
 
+    // 只跑一项：`ERRAND_BENCH_ONLY=anytime`。
+    let only = std::env::var("ERRAND_BENCH_ONLY").ok();
     for (name, q) in &queries {
+        if only.as_deref().is_some_and(|o| o != *name) {
+            continue;
+        }
         // 冷：每轮新开一个连接，第一次查询（页缓存空、语句未预编译；OS 文件缓存仍热）。
         let mut cold: Vec<Duration> = (0..5)
             .map(|_| {
-                let core = open(&path);
+                let core = open_at(&path, &clock);
                 let start = Instant::now();
                 q(&core);
                 start.elapsed()
             })
             .collect();
         cold.sort();
-        let core = open(&path);
+        let core = open_at(&path, &clock);
         let rows = q(&core);
-        let mut warm: Vec<Duration> = (0..ROUNDS)
+        let mut warm: Vec<Duration> = (0..rounds())
             .map(|_| {
                 let start = Instant::now();
                 q(&core);
