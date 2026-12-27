@@ -503,7 +503,7 @@ fn day_clock(lib: &Lib, event: SystemEvent) {
     let day_changed = previous != Some(today);
     assert_eq!(report.day_changed, day_changed);
     if day_changed {
-        for v in [View::Today, View::Upcoming] {
+        for v in [View::Today, View::Upcoming, View::Logbook] {
             if !views.contains(&v) {
                 views.push(v);
             }
