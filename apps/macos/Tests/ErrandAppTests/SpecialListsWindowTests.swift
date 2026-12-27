@@ -9,6 +9,7 @@ import ErrandStore
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class SpecialListsWindowTests: XCTestCase {
@@ -93,6 +94,47 @@ final class SpecialListsWindowTests: XCTestCase {
         XCTAssertNotNil((settings?.arrangedSubviews.first as? NSImageView)?.image, "a grey gear, so the names line up")
     }
 
+    /// 在列表里直接打字（Type Travel）：打的字也在查找框里，接着打「1」「/1」就是 1/1。
+    func testTheTypedTextIsInTheField() throws {
+        let main = window()
+        main.window?.orderBack(nil)
+        main.openQuickFind(typing: "周五")
+        let panel = try XCTUnwrap(main.panelForTesting?.controller as? QuickFindPanelController)
+        XCTAssertEqual(panel.fieldForTesting.stringValue, "周五")
+        XCTAssertEqual(panel.fieldForTesting.currentEditor()?.selectedRange, NSRange(location: 2, length: 0), "keep typing")
+        main.window?.orderOut(nil)
+    }
+
+    /// Errand.app 里面板一成为 key，系统就先把焦点给了输入框：打的字照样要在，光标在末尾（不是全选，不然接着打就盖掉了）。
+    func testTheTypedTextSurvivesTheSystemFocusingTheFieldFirst() throws {
+        let main = window()
+        main.quickFind.open(typing: "周五")
+        let panel = QuickFindPanelController(controller: main.quickFind, localizer: main.localizer)
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 360), styleMask: .titled, backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = panel.view
+        host.makeFirstResponder(panel.fieldForTesting)
+        panel.focusInitialResponder()
+        XCTAssertEqual(panel.fieldForTesting.stringValue, "周五")
+        XCTAssertEqual(panel.fieldForTesting.currentEditor()?.selectedRange, NSRange(location: 2, length: 0))
+        panel.viewWillDisappear()
+        host.close()
+    }
+
+    /// 侧边栏里没有的列表打开时哪一行都不选中，点「今天」才回得去。
+    func testTheSidebarSelectsNothingForAListItDoesNotHave() {
+        let main = window(.today)
+        let table = main.sidebar.tableForTesting
+        let today = table.selectedRow
+        XCTAssertGreaterThanOrEqual(today, 0)
+        for view in [ViewID.tomorrow, .day(newYear), .notes, .deadlines] {
+            main.show(view)
+            XCTAssertEqual(table.selectedRow, -1, "\(view)")
+            table.selectRowIndexes([today], byExtendingSelection: false)
+            XCTAssertEqual(main.currentView, .today, "a click on Today leaves \(view)")
+        }
+    }
+
     // MARK: 编辑
 
     func testCommandNOnADayPageGivesTheNewToDoThatDate() throws {
@@ -145,7 +187,9 @@ final class SpecialListsWindowTests: XCTestCase {
     func testNotesIsReadOnlyLikeTheOtherHiddenLists() {
         let main = window(.notes)
         XCTAssertEqual(main.listKind, .filtered)
-        XCTAssertNotNil(main.dispatcher.disabledReason(for: "todo.move_copied_here", in: main.focusContext))
+        for id in ["todo.create", "todo.create_below", "note.create", "edit.paste", "todo.move_copied_here"] {
+            XCTAssertNotNil(main.dispatcher.disabledReason(for: id, in: main.focusContext), "\(id) would do nothing here")
+        }
     }
 
     // MARK: 零点

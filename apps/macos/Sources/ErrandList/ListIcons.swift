@@ -150,7 +150,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
             symbol.draw(in: rect, color: color)
             return
         }
-        if self == .repeating { return RepeatMarkImage.drawBadge(in: rect) }
+        if self == .repeating { return RepeatMarkImage.drawBadge(in: rect.insetBy(dx: rect.width / 16, dy: rect.height / 16)) }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         // 自己画的：16×16 的网格，按 rect 缩放
         context.saveGState()
@@ -207,7 +207,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
             front.lineWidth = 1.5
             front.stroke()
         }
-        for (n, offset) in [CGFloat(2.2), 4.4].enumerated() {
+        for (n, offset) in [CGFloat(1.8), 3.6].enumerated() {
             let center = NSPoint(x: 6.2 + offset, y: 6.2 + offset)
             let arc = NSBezierPath()
             // 只画后面那一圈露在前一个圆外面的右上部分。

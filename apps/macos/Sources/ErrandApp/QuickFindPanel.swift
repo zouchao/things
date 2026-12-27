@@ -37,6 +37,7 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     public override func loadView() {
         field.onCommandReturn = { [weak self] in self?.commandReturn() ?? false }
         field.placeholderString = localizer["quickfind.placeholder"]
+        field.stringValue = controller.model.query
         field.delegate = self
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 15)
@@ -63,10 +64,10 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     }
 
     public func focusInitialResponder() {
-        guard view.window?.firstResponder !== field.currentEditor() || field.currentEditor() == nil else { return }
-        field.stringValue = controller.model.query
-        view.window?.makeFirstResponder(field)
-        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+        // Errand.app 里面板一成为 key，系统就把焦点给了输入框、全选了打的字（N34）：不再聚焦一次，只把光标放到末尾。
+        if field.currentEditor() == nil { view.window?.makeFirstResponder(field) }
+        guard let editor = field.currentEditor() as? NSTextView, !editor.hasMarkedText() else { return }
+        editor.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
     }
 
     public override func viewDidAppear() {

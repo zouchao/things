@@ -59,6 +59,18 @@ final class ListIconsTests: XCTestCase {
         }
     }
 
+    /// 自己画的图标不出框：最外面一圈没有被裁掉的实心像素。
+    func testDrawnIconsStayInsideTheirBox() throws {
+        for icon in ListIcon.allCases where icon.symbol == nil {
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try png(icon, .aqua)))
+            for i in 0..<32 {
+                for (x, y) in [(i, 0), (i, 31), (0, i), (31, i)] {
+                    XCTAssertLessThan(rep.colorAt(x: x, y: y)?.alphaComponent ?? 0, 0.6, "\(icon) is cut at \(x),\(y)")
+                }
+            }
+        }
+    }
+
     private func png(_ icon: ListIcon, _ appearance: NSAppearance.Name) throws -> Data {
         try render { NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
             icon.image(size: 32, place: .content).draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))

@@ -267,7 +267,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.repeatUnavailable = repeatUnavailable(for: list.selection)
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
-        context.isRepeatingList = currentView == .repeating
         context.canConvertToNote = selectionIsOpenPlainToDos
         context.canConvertToProject = context.canConvertToNote && !isRepeatingProject
         context.selectionIsAllNotes = !list.selection.isEmpty && list.selectedRows.count == list.selection.count

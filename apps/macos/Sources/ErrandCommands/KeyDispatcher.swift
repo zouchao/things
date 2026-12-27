@@ -50,8 +50,6 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var isQuickEntryOpen = false
     /// 选中的全是重复模板（或计划里它的期次，N13）：「修改规则」只对一个可用。
     public var selectionIsAllTemplates = false
-    /// 当前是「重复」列表（只列模板，不能在里面新建）。
-    public var isRepeatingList = false
     /// 选中的都能转换为项目（N12、N33）：未关闭、不重复、不在垃圾箱里、不在重复项目里的任务。窗口按选中的行算好。
     public var canConvertToProject = false
     /// 选中的都能转换为笔记（N31）：同上，在重复项目里也行。
@@ -190,7 +188,6 @@ public struct KeyDispatcher: Sendable {
             if Self.cannotTakeItems.contains(context.view) { return .cannotTakeItems }
         }
         if let views = Self.onlyIn[spec.id], !views.contains(context.view) { return .notInThisView }
-        if context.isRepeatingList, Self.notInRepeatingList.contains(spec.id) { return .notInThisView }
         if let views = Self.notIn[spec.id], views.contains(context.view) { return .notInThisView }
         if spec.requiresSelection {
             if context.selectionCount == 0, context.view != .project || !Self.onOpenProject.contains(spec.id) { return .noSelection }
@@ -224,9 +221,6 @@ public struct KeyDispatcher: Sendable {
         "reminder.set", "reminder.clear", "repeat.set", "repeat.edit",
     ]
 
-    /// 「重复」列表只列模板（I4）：不能在里面新建任务、项目、分组。
-    static let notInRepeatingList: Set<String> = ["todo.create", "todo.create_below", "note.create", "edit.paste", "todo.move_copied_here"]
-
     /// 只在某些列表里可用的命令。
     static let onlyIn: [String: Set<ListKind>] = [
         "heading.create": [.project],
@@ -234,11 +228,12 @@ public struct KeyDispatcher: Sendable {
         "view.toggle_later": [.project, .area],
     ]
 
-    /// 在某些列表里置灰的命令（ui-design.md §5.12：日志、垃圾箱中不能新建）。
+    /// 在某些列表里置灰的命令（ui-design.md §5.12：日志、垃圾箱中不能新建；重复、有截止日期、笔记等只读的列表也是）。
     static let notIn: [String: Set<ListKind>] = [
-        "todo.create": [.logbook, .trash],
-        "todo.create_below": [.logbook, .trash],
-        "note.create": [.logbook, .trash],
+        "todo.create": [.logbook, .trash, .filtered],
+        "todo.create_below": [.logbook, .trash, .filtered],
+        "note.create": [.logbook, .trash, .filtered],
+        "edit.paste": [.filtered],
         "todo.duplicate": [.trash],
     ]
 

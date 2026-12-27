@@ -263,7 +263,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     }
 
     private func applySelection() {
-        guard isViewLoaded, let row = row(of: selectedView) else { return }
+        guard isViewLoaded else { return }
+        // 打开的列表不在侧边栏里（明天、有截止日期…）：哪一行都不选中，点原来那一行才回得去（N34）。
+        guard let row = row(of: selectedView) else { return table.deselectAll(nil) }
         if table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
     }
 
