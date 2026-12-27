@@ -153,3 +153,24 @@ final class CardNotesWidthTests: XCTestCase {
                        "the text inside it is as wide as the box, not 0")
     }
 }
+
+/// 笔记行（N31）和任务行共用一种单元格，滚动时来回复用：图标、复选框、卡片里的按钮每次都要按这一行重新摆。
+@MainActor
+final class NoteCellReuseTests: XCTestCase {
+    func testACellGoesFromNoteToToDoAndBack() {
+        L10n.current = Localizer(languages: ["zh-Hans"])
+        let cell = TaskCellView(identifier: NSUserInterfaceItemIdentifier("TaskRow"))
+        cell.frame = NSRect(x: 0, y: 0, width: 600, height: 184)
+        var note = TaskListModel.Row(id: "n", title: "")
+        note.isNote = true
+        let todo = TaskListModel.Row(id: "t", title: "")
+        for (row, isNote) in [(note, true), (todo, false), (note, true)] {
+            cell.configure(row, task: nil, expanded: true, draft: nil, today: LocalDay(year: 2026, month: 12, day: 18))
+            XCTAssertEqual(cell.noteIcon.isHidden, !isNote)
+            XCTAssertEqual(cell.checkbox.isHidden, isNote)
+            XCTAssertEqual(cell.addDeadlineButton.isHidden, isNote)
+            XCTAssertEqual(cell.titleField.placeholderString, isNote ? "新笔记" : "新任务")
+            XCTAssertEqual(cell.accessibilityLabel(), isNote ? "新笔记，笔记" : "新任务，未完成")
+        }
+    }
+}

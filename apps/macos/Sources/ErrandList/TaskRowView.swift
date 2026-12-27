@@ -128,6 +128,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 项目行（H2、K3，list-someday.jpg、all-projects-mac.jpg）：复选框的位置画进度饼（蓝色，休眠的项目灰色），
     /// 粗体标题后面是描边小框里的未完成数。
     let projectPie = ProgressPie()
+    /// 笔记行（N31）：复选框的位置上一张带横线的纸，不接点击。
+    let noteIcon = NSImageView()
     /// 重复项目（模板）：饼的位置换成蓝色循环箭头（L4，用户定的），标题前不再另画一个。
     let projectRepeatIcon = NSImageView()
     let countBox = CountBoxLabel()
@@ -258,6 +260,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         repeatIcon.imageScaling = .scaleProportionallyUpOrDown
         icon(projectRepeatIcon, .repeat, Theme.repeatArrow, size: 16)
         projectRepeatIcon.isHidden = true
+        // 一张有折角、带横线的纸：Things 菜单里「Convert to Note」的图标。
+        icon(noteIcon, "doc.text", L10n["row.note"], Theme.fg2, size: 15)
+        noteIcon.isHidden = true
         icon(notesIcon, "doc", L10n["row.has_notes"], Theme.fg2, size: 11)
         icon(checklistIcon, "list.bullet", L10n["row.has_checklist"], Theme.fg2, size: 11)
         for (stack, views) in [(leadingIcons, [dateChip, starIcon, eveningIcon, repeatIcon]), (trailingIcons, [countBox, notesIcon, checklistIcon, tagPills])] {
@@ -414,7 +419,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         projectPie.translatesAutoresizingMaskIntoConstraints = false
         addSubview(projectPie)
         addSubview(projectRepeatIcon)
+        addSubview(noteIcon)
         NSLayoutConstraint.activate([
+            noteIcon.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
+            noteIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             projectRepeatIcon.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
             projectRepeatIcon.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             projectPie.centerXAnchor.constraint(equalTo: checkbox.centerXAnchor),
@@ -576,6 +584,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         return order
     }
 
+    /// 这一行是笔记（N31）：卡片里没有清单和截止日期。
+    private var isNoteRow = false
     /// 这一行是重复模板：清单不能勾（Things：只能在副本里勾）。
     private(set) var isTemplateRow = false
     /// 标题前画的是哪种重复标记（N13）；没有时为 nil。
@@ -585,7 +595,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         isTemplateRow = row.repeatStyle == .template
         rowID = row.id
         let done = row.status != .open
-        let title = row.title.isEmpty ? L10n["row.untitled"] : row.title
+        let untitled = L10n[row.isNote ? "row.untitled_note" : "row.untitled"]
+        let title = row.title.isEmpty ? untitled : row.title
         // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色
         let color = done ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
         // 项目行的标题是粗体（Things 的某天、所有项目）。
@@ -594,13 +605,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if done { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
 
-        let (symbolName, stateLabel): (String, String) = switch row.status {
+        let (symbolName, statusLabel): (String, String) = switch row.status {
         case .open: ("square", L10n["status.open"])
         case .completed: ("checkmark.square.fill", L10n["status.completed"])
         case .canceled: ("xmark.square", L10n["status.canceled"])
         }
         // 某天里的未完成项：虚线框（list-someday.jpg）。
-        checkbox.image = row.isSomeday && row.status == .open ? CheckboxImage.dashed : symbol(symbolName, stateLabel)
+        checkbox.image = row.isSomeday && row.status == .open ? CheckboxImage.dashed : symbol(symbolName, statusLabel)
         checkbox.contentTintColor = row.status == .completed ? Theme.accent : Theme.controlBorder
         checkbox.setAccessibilityValue(row.status == .completed ? 1 : 0)
         checkbox.setAccessibilityLabel(L10n.format("row.complete_checkbox", title))
@@ -611,7 +622,11 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 重复项目的模板画循环箭头（L4），不能从圆环勾掉（模板本身不关闭）。
         let repeatingProject = progress != nil && row.repeatStyle == .template
         if progress != nil { checkbox.image = nil }
-        checkbox.isHidden = repeatingProject
+        // 笔记（N31）没有完成状态：复选框的位置画一张纸，读屏念「笔记」。
+        isNoteRow = row.isNote
+        noteIcon.isHidden = !row.isNote
+        let stateLabel = row.isNote ? L10n["row.note"] : statusLabel
+        checkbox.isHidden = repeatingProject || row.isNote
         projectPie.isHidden = progress == nil || repeatingProject
         projectRepeatIcon.isHidden = !repeatingProject
         projectPie.fraction = progress?.fraction ?? 0
@@ -706,6 +721,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         if expanded {
             let text = draft?.title ?? row.title
             if titleField.stringValue != text { titleField.stringValue = text }
+            titleField.placeholderString = untitled
             let notes = draft?.notes ?? row.notes
             notesView.setMarkdown(notes)
             configureDates(task, today: today)
@@ -761,7 +777,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         whenRow.isHidden = !whenShown || mode == .when
         deadlineRow.isHidden = !deadlineShown || mode == .deadline
         addWhenButton.isHidden = whenShown || mode == .when
-        addDeadlineButton.isHidden = deadlineShown || mode == .deadline
+        addDeadlineButton.isHidden = deadlineShown || mode == .deadline || isNoteRow
         if let stack = dateInput.superview as? NSStackView, stack.arrangedSubviews.contains(dateInput) {
             stack.removeArrangedSubview(dateInput)
         }
@@ -851,7 +867,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     // MARK: 清单
 
-    /// 卡片里的清单；nil 表示数据源不支持清单（不显示）。没有清单项、也没有正在新建的项时不显示（Things 一样），
+    /// 卡片里的清单；nil 表示没有清单（数据源不支持，或这一行是笔记）：清单和它的图标都不显示。没有清单项、也没有正在新建的项时不显示（Things 一样），
     /// 右下角放清单图标。
     /// `pending`：控制器记着的、正在新建的那一项插在哪一项后面（.some(nil) 是最前面，nil 是没有在新建）。
     func configureChecklist(_ items: [ChecklistItem]?, pending: String?? = nil) {

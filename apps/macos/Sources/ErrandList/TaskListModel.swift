@@ -31,6 +31,8 @@ public struct TaskEdit: Equatable, Sendable {
     /// 还没入库的新任务（⌘N / Space）：提交时新建，`after` 是它下面要接的行。
     public let isNew: Bool
     public let after: TaskID?
+    /// 新建的是笔记（N31）。
+    public var isNote = false
 
     public init(id: TaskID, title: String?, notes: String?, isNew: Bool = false, after: TaskID? = nil) {
         self.id = id
@@ -68,6 +70,8 @@ public struct TaskListModel: Sendable {
         public var occurrence: LocalDay?
         /// 清单进度「2/5」（T15），行上只显示清单图标，进度给读屏；没有清单时为 nil。
         public var checklistText: String?
+        /// 列表里的笔记（N31）：复选框的位置画一张纸，不能完成。
+        public var isNote = false
         /// 开始于某天：复选框画虚线（Things 一样）。
         public var isSomeday = false
         /// 以后的项（⇧⌘E 隐藏的那些）：未完成，开始日在以后或某天（L3）。
@@ -92,6 +96,7 @@ public struct TaskListModel: Sendable {
             self.section = section
             notes = row.notes
             status = row.status
+            isNote = row.isNote
             showsTodayStar = row.isInToday && view != .today && row.status == .open
             isEvening = view != .today && row.isEveningToday
             // 「有截止日期」（N17）：右边是倒数（「今天」「还剩 1 天」），别的列表照旧。
@@ -488,13 +493,15 @@ public struct TaskListModel: Sendable {
 
     /// ⌘N / Space：在 `after` 下面（没有选中时在第一个分组末尾）放一行空白新任务并展开。
     /// `heading` 是选中的分组标题（G2）：放在这个分组的最前面，入库时 `after` 是分组 ID（核心据此放进分组顶部）。
+    /// `note`：放的是一条新笔记（N31）。
     /// 返回之前展开的行需要提交的修改。
     @discardableResult
-    public mutating func insertPending(after: TaskID?, heading: String? = nil) -> TaskEdit? {
+    public mutating func insertPending(after: TaskID?, heading: String? = nil, note: Bool = false) -> TaskEdit? {
         let edit = collapse()
         pendingSeq += 1
         let id = "new:\(pendingSeq)"
         var row = Row(id: id, title: "")
+        row.isNote = note
         let index: Int
         var after = after
         // 领域页的计划、某天组（N8）：新任务没有日期，放在现在的项的最后（不然存下来后会跳出这一组）。
@@ -544,7 +551,9 @@ public struct TaskListModel: Sendable {
                 rows.remove(at: dup)
                 removed = dup
             } else {
+                let isNote = rows[i].isNote
                 rows[i] = Row(id: real, title: rows[i].title).with(section: rows[i].section, notes: rows[i].notes)
+                rows[i].isNote = isNote
             }
         }
         if expandedID == id { expandedID = real }
@@ -575,7 +584,9 @@ public struct TaskListModel: Sendable {
             rows[i].notes = d.notes
         }
         if let pending, pending.id == d.id {
-            return TaskEdit(id: d.id, title: d.title, notes: d.notes, isNew: true, after: pending.after)
+            var edit = TaskEdit(id: d.id, title: d.title, notes: d.notes, isNew: true, after: pending.after)
+            edit.isNote = rows.first { $0.id == d.id }?.isNote ?? false
+            return edit
         }
         return TaskEdit(id: d.id, title: title, notes: notes)
     }

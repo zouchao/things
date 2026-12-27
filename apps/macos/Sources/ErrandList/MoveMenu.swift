@@ -235,7 +235,7 @@ extension MoveTarget {
 }
 
 /// 行的右键菜单（⌃-点按，I2；N18 照 Things 补齐，context-menu-mac-user.png）：每一项是一条已有的命令。
-/// 右边的快捷键由列表按菜单栏同一张键位表填上。Things 有、我们没有的「转换为笔记」不列出来。
+/// 右边的快捷键由列表按菜单栏同一张键位表填上。笔记（N31）的菜单里没有截止日期、完成、重复、转换为项目，有「转换为任务」。
 public enum RowContextMenu {
     public struct Item: Equatable, Sendable {
         /// 不是命令的项：共享（子菜单由列表按系统的共享服务生成）。
@@ -258,6 +258,8 @@ public enum RowContextMenu {
         public var count = 1
         /// 其中有几个是项目行（项目不能再转换为项目，也不从项目中移除）。
         public var projects = 0
+        /// 其中有几条是笔记（N31）。
+        public var notes = 0
         /// 选中的任务有属于项目（优先）或领域的：才有「从项目 / 领域中移除」。
         public var container: Container? = nil
         /// 有任务不在它所属的项目或领域里显示着：才有「在项目 / 领域中显示」（截图里在项目自己里面，没有这一项）。
@@ -287,6 +289,10 @@ public enum RowContextMenu {
     /// 转换为项目（N12 的命令 `todo.convert`）：命令目录里有了才亮，这里只放在 Things 的位置上。
     public static let convertCommand = "todo.convert"
 
+    /// 和 Things 一样在「转换为项目」下面（N31，moving-mac-removing.mp4）。
+    public static let convertToNoteCommand = "todo.convert_to_note"
+    public static let convertToTodoCommand = "note.convert_to_todo"
+
     public static func items(for s: Selection) -> [Item] {
         let info = Item(title: L10n["command.todo.get_info"], command: "todo.get_info")
         let share = Item(title: L10n["menu.row.share"], command: nil, special: .share)
@@ -297,8 +303,9 @@ public enum RowContextMenu {
             ? [Item(title: L10n["menu.row.complete.reopen"], command: "todo.reopen")]
             : [Item(title: L10n["menu.row.complete.done"], command: "todo.complete")]
         complete.append(Item(title: L10n["menu.row.complete.cancel"], command: "todo.cancel"))
+        let onlyNotes = s.notes == s.count
         var shortcuts: [Item] = []
-        for group in shortcutGroups {
+        for group in shortcutGroups where !(onlyNotes && group.contains("deadline.clear")) {
             if !shortcuts.isEmpty { shortcuts.append(.separator) }
             shortcuts += group.map { Item(title: L10n["command.\($0)"], command: $0) }
         }
@@ -306,17 +313,19 @@ public enum RowContextMenu {
             Item(title: L10n["menu.row.when"], command: "when.jump_start"),
             Item(title: L10n["menu.row.move"], command: "todo.move"),
             Item(title: L10n["menu.row.tags"], command: "tags.edit"),
-            Item(title: L10n["menu.row.deadline"], command: "deadline.set"),
-            Item(title: L10n["menu.row.complete"], command: nil, submenu: complete),
-            Item(title: L10n["menu.row.shortcuts"], command: nil, submenu: shortcuts),
-            .separator,
-            Item(title: L10n["menu.row.repeat"], command: "repeat.set"),
-            info,
-            Item(title: title("duplicate", s), command: "todo.duplicate"),
         ]
-        if s.projects == 0 {
-            let title = s.count == 1 ? L10n["menu.row.convert_to_project"] : L10n.format("menu.row.convert_to_projects", s.count)
-            items.append(Item(title: title, command: convertCommand))
+        if !onlyNotes {
+            items += [Item(title: L10n["menu.row.deadline"], command: "deadline.set"),
+                      Item(title: L10n["menu.row.complete"], command: nil, submenu: complete)]
+        }
+        items += [Item(title: L10n["menu.row.shortcuts"], command: nil, submenu: shortcuts), .separator]
+        if !onlyNotes { items.append(Item(title: L10n["menu.row.repeat"], command: "repeat.set")) }
+        items += [info, Item(title: title("duplicate", s), command: "todo.duplicate")]
+        if onlyNotes {
+            items.append(Item(title: convertTitle("menu.row.convert_to_todo", s), command: convertToTodoCommand))
+        } else if s.projects == 0, s.notes == 0 {
+            items += [Item(title: convertTitle("menu.row.convert_to_project", s), command: convertCommand),
+                      Item(title: convertTitle("menu.row.convert_to_note", s), command: convertToNoteCommand)]
         }
         items.append(Item(title: title("delete", s), command: "todo.delete"))
         if s.projects == 0, let container = s.container {
@@ -332,9 +341,13 @@ public enum RowContextMenu {
 
     /// 「复制任务」「删除项目」「删除 2 个任务」「删除 3 项」：Things 的标题跟着选中项。
     static func title(_ verb: String, _ s: Selection) -> String {
-        let todos = s.count - s.projects
-        if s.count == 1 { return L10n["menu.row.\(verb)\(s.projects == 1 ? "_project" : "")"] }
-        let noun = s.projects == 0 ? "todos" : todos == 0 ? "projects" : "items"
+        if s.count == 1 { return L10n["menu.row.\(verb)\(s.projects == 1 ? "_project" : s.notes == 1 ? "_note" : "")"] }
+        let noun = s.projects == s.count ? "projects" : s.notes == s.count ? "notes" : s.projects + s.notes == 0 ? "todos" : "items"
         return L10n.format("menu.row.\(verb)_\(noun)", s.count)
+    }
+
+    /// 「转换为笔记」「将 2 个任务转换为笔记」：几个一起时 `key` 加 `s`（N33 的写法）。
+    private static func convertTitle(_ key: String, _ s: Selection) -> String {
+        s.count == 1 ? L10n[key] : L10n.format("\(key)s", s.count)
     }
 }

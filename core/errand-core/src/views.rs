@@ -67,6 +67,10 @@ struct Parent {
 pub(crate) struct Loaded {
     pub(crate) row: ItemRow,
     project: bool,
+    /// 注（N31）：从不算作任务。
+    note: bool,
+    /// 注所在的分组已归档。任务归档分组时都关闭了，注没有完成状态，要单独看这一条。
+    heading_archived: bool,
     deleted: bool,
     template: bool,
     start_date: Option<Day>,
@@ -90,6 +94,15 @@ impl Loaded {
 
     pub(crate) fn project(&self) -> bool {
         self.project
+    }
+
+    pub(crate) fn note(&self) -> bool {
+        self.note
+    }
+
+    /// 随分组归档、随项目关闭收起来的注：不在活动列表里，只在那个分组、项目里看得到。
+    fn put_away(&self) -> bool {
+        self.note && (self.heading_archived || self.parent.as_ref().is_some_and(|p| !p.open))
     }
 
     pub(crate) fn template(&self) -> bool {
@@ -141,7 +154,7 @@ impl Loaded {
             return vec![View::Logbook];
         }
         // 已关闭的项目不再贡献活动子项。
-        if self.parent.as_ref().is_some_and(|p| !p.open) {
+        if self.heading_archived || self.parent.as_ref().is_some_and(|p| !p.open) {
             return Vec::new();
         }
         let d = self.day(today);
@@ -276,7 +289,9 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        COALESCE(p.is_template, 0),
        CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
          WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END,
-       p.area_id
+       p.area_id,
+       i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
+         WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -289,7 +304,9 @@ SELECT i.id, i.kind, i.title, '', i.status, i.start_bucket, i.start_date, i.even
        i.sort_order, NULL, i.closed_at, 0,
        p.id IS NOT NULL, p.status = 'open',
        (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
-       NULL, NULL, NULL, NULL, NULL, COALESCE(p.is_template, 0), NULL, p.area_id
+       NULL, NULL, NULL, NULL, NULL, COALESCE(p.is_template, 0), NULL, p.area_id,
+       i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
+         WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
 
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
@@ -327,6 +344,8 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let repeat = crate::repeat::info(&id, r.get(33)?, r.get(29)?, r.get(30)?, r.get(31)?);
     Ok(Loaded {
         project: kind == "project",
+        note: kind == "note",
+        heading_archived: r.get(35)?,
         row: ItemRow {
             id,
             kind,
@@ -572,14 +591,14 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板。
+/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板和注。
 fn project_progress(
     conn: &Connection,
     projects: &[String],
 ) -> Result<HashMap<String, (usize, usize)>, CoreError> {
     let mut out = HashMap::new();
     let sql = "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
-         WHERE project_id IS NOT NULL AND {keys}
+         WHERE project_id IS NOT NULL AND kind != 'note' AND {keys}
            AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
          GROUP BY project_id";
     if projects.is_empty() {
@@ -913,6 +932,7 @@ fn candidates(key: &ViewKey, today: Day) -> (String, String) {
 fn active(l: &Loaded, today: Day) -> bool {
     let m = l.membership(today);
     !m.is_empty()
+        && !l.put_away()
         && !m.contains(&ViewKey::System(View::Trash))
         && !m.contains(&ViewKey::System(View::Logbook))
 }
@@ -1416,7 +1436,10 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     // 全部行，但只要推导成员的列（N11）。项目进度在这些行上数：口径同 `project_progress`。
     let all = slim(conn, "i.deleted_at IS NULL", "")?;
     let mut progress: HashMap<&str, (usize, usize)> = HashMap::new();
-    for c in all.iter().filter(|c| !c.row.trashed && !c.template) {
+    for c in all
+        .iter()
+        .filter(|c| !c.row.trashed && !c.template && !c.note)
+    {
         if let Some(p) = c.row.project_id.as_deref() {
             let entry = progress.entry(p).or_default();
             match c.row.status {
@@ -1428,14 +1451,14 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     }
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
-    // 垃圾箱视图的行数（N16）：任何状态的任务和项目；随项目进去的子项不单独成行。
+    // 垃圾箱视图的行数（N16）：任何状态的任务和项目，也有注；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
         .filter(|l| l.system_views(today).contains(&View::Trash))
         .count();
     for l in all
         .iter()
-        .filter(|l| !l.project && l.row.status == ItemStatus::Open)
+        .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
     {
         for v in l.system_views(today) {
             counts[view_rank(v)].1 += 1;

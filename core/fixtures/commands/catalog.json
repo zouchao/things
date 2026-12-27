@@ -26,6 +26,17 @@
       "batch": false,
       "enabled": true,
       "group": "create",
+      "id": "note.create",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": false,
+      "resource_key": "command.note.create",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "create",
       "id": "checklist.add",
       "milestone": "m2",
       "requirement": "T15",
@@ -174,6 +185,28 @@
       "requirement": "T07",
       "requires_selection": true,
       "resource_key": "command.todo.convert",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "todo.convert_to_note",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": true,
+      "resource_key": "command.todo.convert_to_note",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "note.convert_to_todo",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": true,
+      "resource_key": "command.note.convert_to_todo",
       "scope": "list"
     },
     {

@@ -355,6 +355,13 @@ pub enum FfiCommand {
         target: String,
         after: Option<String>,
     },
+    /// 新建笔记：参数同 `Create`。笔记没有勾选框、截止日期、提醒和清单。
+    CreateNote {
+        title: String,
+        notes: String,
+        target: String,
+        after: Option<String>,
+    },
     CreateProject {
         title: String,
         notes: String,
@@ -570,6 +577,14 @@ pub enum FfiCommand {
     },
     /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。几个一起转是一个撤销组（N33）。
     ConvertTodo {
+        ids: Vec<String>,
+    },
+    /// 任务变笔记：ID、位置、日期、标签不变，清单写进备注，截止日期和提醒清掉。
+    ConvertToNote {
+        ids: Vec<String>,
+    },
+    /// 笔记变回任务。
+    ConvertToTodo {
         ids: Vec<String>,
     },
     /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
@@ -1885,6 +1900,17 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             target: create_target(&target)?,
             after,
         }),
+        FfiCommand::CreateNote {
+            title,
+            notes,
+            target,
+            after,
+        } => Command::CreateNote(NewTodo {
+            title,
+            notes,
+            target: create_target(&target)?,
+            after,
+        }),
         FfiCommand::CreateProject { title, notes, area } => {
             Command::CreateProject { title, notes, area }
         }
@@ -2031,6 +2057,8 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
         FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
         FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
+        FfiCommand::ConvertToNote { ids } => Command::ConvertToNote { ids },
+        FfiCommand::ConvertToTodo { ids } => Command::ConvertToTodo { ids },
         FfiCommand::Close {
             ids,
             status,

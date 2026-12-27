@@ -299,7 +299,7 @@ extension TaskListController {
     }
 
     func configureChecklist(in cell: TaskCellView) {
-        guard organizer != nil else {
+        guard organizer != nil, !openCardIsNote else {
             cell.configureChecklist(nil)
             return
         }
@@ -331,7 +331,13 @@ extension TaskListController {
 
     /// ⇧⌘C 和清单图标：在打开的任务的清单最后新建一项（先放一个空行，输入后保存）。
     public func addChecklistToOpenCard() {
+        guard !openCardIsNote else { return }
         expandedCell?.focusNewChecklistItem()
+    }
+
+    /// 打开的卡片是笔记（N31）：没有清单。
+    private var openCardIsNote: Bool {
+        modelForTesting.expandedID.flatMap { id in modelForTesting.rows.first { $0.id == id } }?.isNote ?? false
     }
 
     /// 展开的那一行现在的单元格。
@@ -350,11 +356,11 @@ extension TaskListController {
         return created
     }
 
-    /// 粘贴（ui-design §5.19）：清单里多行每行一项；备注里只有带列表符号的多行才转成清单项。
+    /// 粘贴（ui-design §5.19）：清单里多行每行一项；备注里只有带列表符号的多行才转成清单项；笔记没有清单，照常粘贴。
     /// 返回 false 表示照常粘贴文本。一次粘贴一个撤销组。
     @discardableResult
     public func paste(_ text: String, into target: PasteTarget) -> Bool {
-        guard let organizer, let lines = organizer.checklistLines(fromPaste: text, into: target) else { return false }
+        guard !openCardIsNote, let organizer, let lines = organizer.checklistLines(fromPaste: text, into: target) else { return false }
         addChecklist(lines)
         return true
     }

@@ -38,7 +38,7 @@ public enum QuickFindDestination: Hashable, Sendable {
 
 /// 核心搜索结果的平台层形状，与 `SearchHit` 一一对应。
 public struct TaskHit: Equatable, Sendable {
-    public enum Kind: String, Sendable { case area, project, heading, tag, todo }
+    public enum Kind: String, Sendable { case area, project, heading, tag, todo, note }
 
     public let id: String
     public let kind: Kind
@@ -213,7 +213,7 @@ public struct QuickFindModel: Sendable {
                 Item(destination: .heading($0.id, project: $0.projectID ?? ""), title: $0.title, shortcut: nil)
             })
             add(.tags, hits.filter { $0.kind == .tag }.map { Item(destination: .tag($0.id), title: $0.title, shortcut: nil) })
-            add(.todos, hits.filter { $0.kind == .todo }.prefix(Self.maxTodos)
+            add(.todos, hits.filter { $0.kind == .todo || $0.kind == .note }.prefix(Self.maxTodos)
                 .map { Item(destination: .todo($0.id), title: $0.title, shortcut: nil) })
             add(.continueSearch, [Item(destination: .continueSearch(query), title: localizer["quickfind.continue"], shortcut: nil)])
         }

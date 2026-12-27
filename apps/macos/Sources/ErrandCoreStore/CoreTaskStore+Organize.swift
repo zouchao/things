@@ -5,7 +5,7 @@ import ErrandCore
 import ErrandStore
 import Foundation
 
-extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing, HeadingCreating {
+extension CoreTaskStore: ListOrganizing, RevisionReporting, TagEditing, HeadingCreating, NoteCreating {
     public func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
         Self.checklistLines(fromPaste: text, into: target)
     }
@@ -118,6 +118,12 @@ public extension CoreTaskStore {
     func convertToProjects(_ ids: [TaskID]) throws {
         try execute(.convertTodo(ids: ids))
     }
+
+    /// 任务转换为笔记（N31）：同一个 ID，清单写进备注，截止日期和提醒清掉，一个撤销组。
+    func convertToNote(_ ids: [TaskID]) throws { try execute(.convertToNote(ids: ids)) }
+
+    /// 笔记转换为任务。
+    func convertToTodo(_ ids: [TaskID]) throws { try execute(.convertToTodo(ids: ids)) }
 
     // MARK: 关闭项目（requirements §2.3 末尾）
 

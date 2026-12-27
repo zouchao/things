@@ -1,9 +1,9 @@
 // N18：行的右键菜单补齐成 Things 的样子（用户截图 context-menu-mac-user.png，README「Move」一节）：
 // 计划… ⌘S · 移动… ⇧⌘M · 标签… ⇧⌘T · 截止日期… ⇧⌘D · 完成 › · 快捷操作 › · — · 重复… ⇧⌘R · 显示简介… ·
-// 复制任务 ⌘D · 转换为项目 · 删除任务 ⌫ · — · 从项目中移除 ·（在项目中显示）· — · 共享 ›
+// 复制任务 ⌘D · 转换为项目 · 转换为笔记（N31）· 删除任务 ⌫ · — · 从项目中移除 ·（在项目中显示）· — · 共享 ›
 // - 右边的快捷键和菜单栏同一张键位表，不会对不上；
 // - 标题跟着选中项：任务 / 项目 / N 个任务；
-// - 项目行没有「转换为项目」「从项目中移除」；分组标题行是它 ··· 菜单里的那些；垃圾箱里是「放回原处」。
+// - 项目行没有「转换为项目」「转换为笔记」「从项目中移除」；分组标题行是它 ··· 菜单里的那些；垃圾箱里是「放回原处」。
 
 import AppKit
 import ErrandCommands
@@ -62,13 +62,13 @@ final class ContextMenuThingsTests: XCTestCase {
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
         // 截图里是在项目自己里面：没有「在项目中显示」。
         XCTAssertEqual(titles(menu), ["计划…", "移动…", "标签…", "截止日期…", "完成", "快捷操作", "-",
-                                      "重复…", "显示简介…", "复制任务", "转换为项目", "删除任务", "-",
+                                      "重复…", "显示简介…", "复制任务", "转换为项目", "转换为笔记", "删除任务", "-",
                                       "从项目中移除", "-", "共享"])
         let keys = menu.items.filter { !$0.isSeparatorItem }.map { item -> String in
             guard !item.keyEquivalent.isEmpty else { return "" }
             return KeyChordDisplay.string(item.keyEquivalent, item.keyEquivalentModifierMask)
         }
-        XCTAssertEqual(keys, ["⌘S", "⇧⌘M", "⇧⌘T", "⇧⌘D", "", "", "⇧⌘R", "", "⌘D", "", "⌫", "", ""])
+        XCTAssertEqual(keys, ["⌘S", "⇧⌘M", "⇧⌘T", "⇧⌘D", "", "", "⇧⌘R", "", "⌘D", "", "", "⌫", "", ""])
         XCTAssertNotNil(try item(menu, "完成").submenu)
         XCTAssertNotNil(try item(menu, "快捷操作").submenu)
         XCTAssertNotNil(try item(menu, "共享").submenu)
