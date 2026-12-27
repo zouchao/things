@@ -449,6 +449,38 @@ fn archiving_a_heading_puts_its_notes_away_with_it() {
     assert_eq!(row(&core, &n).status, ItemStatus::Open);
 }
 
+/// 归档和恢复分组只改分组那一行；里面的注换了视图，执行、撤销的通知都要带上（今天的列表和角标据此重查）。
+#[test]
+fn archiving_a_heading_tells_the_views_its_notes_were_in() {
+    let (core, _) = core();
+    let p = project(&core, "搬家");
+    let h = heading(&core, &p, "证件");
+    let n = note(&core, "门禁", CreateTarget::Heading(h.clone()));
+    run(
+        &core,
+        Command::SetWhen {
+            ids: ids(&[&n]),
+            when: WhenInput::Today,
+        },
+    );
+    assert_eq!(views_of(&core, &n), [View::Today, View::Anytime]);
+    let seen = record(&core);
+    let archive = Command::ArchiveHeading {
+        id: h.clone(),
+        remaining: None,
+    };
+    run(&core, archive);
+    run(&core, Command::RestoreHeading { id: h });
+    core.execute(Command::Undo).unwrap();
+    core.execute(Command::Undo).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 4);
+    for (change, step) in seen.iter().zip(["archive", "restore", "undo", "undo"]) {
+        assert!(change.views.contains(&View::Today), "{step}: {change:?}");
+        assert!(change.ids.contains(&n), "{step}: {change:?}");
+    }
+}
+
 // MARK: 搜索
 
 #[test]

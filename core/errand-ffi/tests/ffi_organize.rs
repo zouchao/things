@@ -676,3 +676,41 @@ fn area_upcoming_and_someday_through_the_binding() {
     );
     assert_eq!(shape(true), vec![("plain".into(), vec![now])]);
 }
+
+#[test]
+fn notes_through_the_binding() {
+    let core = core();
+    let first = todo(&core, "带伞", "anytime");
+    let note = run(
+        &core,
+        FfiCommand::CreateNote {
+            title: "航站楼在 T2".into(),
+            notes: "提前两小时".into(),
+            target: "anytime".into(),
+            after: Some(first.clone()),
+        },
+    )
+    .unwrap();
+    let row = core.item(note.clone()).unwrap();
+    assert_eq!(
+        (row.kind.as_str(), row.notes.as_str()),
+        ("note", "提前两小时")
+    );
+
+    let ids = vec![first.clone()];
+    run(&core, FfiCommand::ConvertToNote { ids: ids.clone() });
+    assert_eq!(core.item(first.clone()).unwrap().kind, "note");
+    // 笔记没有截止日期。
+    assert_eq!(
+        code(core.execute(
+            FfiCommand::SetDeadline {
+                ids: ids.clone(),
+                deadline: "2026-12-20".into()
+            },
+            vec![]
+        )),
+        "invalid_argument"
+    );
+    run(&core, FfiCommand::ConvertToTodo { ids });
+    assert_eq!(core.item(first).unwrap().kind, "todo");
+}
