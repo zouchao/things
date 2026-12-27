@@ -1,8 +1,10 @@
 // N12：任务转换为项目（Things：⌃-click → Convert to Project…，文章 8491676；Items → Convert to Project，文章 2803577）。
 // - 行的右键菜单在「复制任务」和「删除任务」之间（Things 的顺序：Duplicate To-Do, Convert to Project…, …, Delete To-Do），
 //   菜单栏的「项目」菜单里也有一项；没有快捷键（快捷键文章 2785159 没有这一项）；
-// - 只对一个未关闭、不重复的任务可用：多选、项目行、重复模板和副本（Things 3.17 禁用）、重复项目里的任务、
+// - 只对未关闭、不重复的任务可用：项目行、重复模板和副本（Things 3.17 禁用）、重复项目里的任务、
 //   已完成、垃圾箱里的置灰；
+// - 选中几个时（N33）各自变成一个项目，一次 ⌘Z 全部撤销；里面有一个不能转就整条命令置灰（Things 3.15.20：
+//   混选重复和不重复的项时命令置灰）；转换后留在原来的列表，还看得见的新项目选中；
 // - 转换后打开这个项目，侧边栏选中它，清单项是里面的任务；VoiceOver 播报「已转换为项目」；⌘Z 回到原来的列表。
 
 import AppKit
@@ -81,7 +83,7 @@ final class ConvertToProjectTests: XCTestCase {
         XCTAssertNil(MacKeymap.standard.binding(for: "todo.convert"))
     }
 
-    func testOnlyOneOpenNonRepeatingToDoCanBeConverted() throws {
+    func testOnlyOpenNonRepeatingToDosCanBeConverted() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
         let b = try store.create(title: "b", notes: "", in: .anytime, after: a)
@@ -98,8 +100,7 @@ final class ConvertToProjectTests: XCTestCase {
         main.list.selectIDs([a])
         XCTAssertTrue(enabled(main), "one open to-do")
         main.list.selectIDs([a, b])
-        XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .notBatch,
-                       "one at a time")
+        XCTAssertTrue(enabled(main), "several open to-dos (N33)")
         main.list.selectIDs([])
         XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .noSelection)
         main.show(.area(work))
@@ -118,6 +119,10 @@ final class ConvertToProjectTests: XCTestCase {
         XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .cannotConvert,
                        "a completed to-do")
         XCTAssertFalse(try menuItem(main, row: done).isEnabled, "the row menu greys it out too")
+        main.list.selectIDs([a, done])
+        XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .cannotConvert,
+                       "a completed one among them")
+        XCTAssertFalse(try menuItem(main, row: a).isEnabled)
 
         main.show(.project(monthly))
         main.list.selectIDs([inside])
@@ -131,8 +136,15 @@ final class ConvertToProjectTests: XCTestCase {
         XCTAssertEqual(main.list.selection, [copy])
         XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .cannotConvert,
                        "a repeating copy")
+        let plain = try store.create(title: "不重复", notes: "", in: .today, after: nil)
+        main.list.selectIDs([plain])
+        XCTAssertTrue(enabled(main))
+        main.list.selectIDs([plain, copy])
+        XCTAssertEqual(main.list.selection.count, 2)
+        XCTAssertEqual(main.dispatcher.disabledReason(for: "todo.convert", in: main.focusContext), .cannotConvert,
+                       "repeating and non-repeating mixed (Things 3.15.20)")
 
-        XCTAssertEqual(L10n["disabled.cannot_convert"], "只能把一个未完成、不重复的任务转换为项目")
+        XCTAssertEqual(L10n["disabled.cannot_convert"], "只能把未完成、不重复的任务转换为项目")
     }
 
     func testConvertingOpensTheNewProjectWithTheChecklistAsToDosAndUndoGoesBack() throws {
@@ -187,4 +199,76 @@ final class ConvertToProjectTests: XCTestCase {
         XCTAssertEqual(try store.task(t).when, .anytime, "an Inbox to-do becomes an Anytime project")
         XCTAssertEqual(try store.query(.project(t)).rows.map(\.title), ["买瓷砖"])
     }
+
+    // MARK: 几个一起（N33）
+
+    func testSeveralInAnAreaStayInTheListSelectedAndOneUndoBringsThemBack() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let home = try store.createArea("家")
+        let a = try store.create(title: "买菜", notes: "", in: .area(home), after: nil)
+        let b = try store.create(title: "换护照", notes: "", in: .area(home), after: a)
+        let c = try store.create(title: "装修", notes: "", in: .area(home), after: b)
+        let first = try XCTUnwrap(try store.addChecklist(to: b, titles: ["预约", "取护照"], after: nil))
+        try store.toggleChecklist(first)
+        let main = open(store, .area(home))
+        let before = main.list.modelForApp.rows
+        main.list.selectIDs([b, c])
+        let item = try menuItem(main, row: b)
+        XCTAssertEqual(item.title, "将 2 个任务转换为项目")
+        _ = item.target?.perform(item.action, with: item)
+
+        XCTAssertEqual(main.currentView, .area(home), "no single project to open: the list stays")
+        XCTAssertEqual(try [b, c].map { try store.task($0).isProject }, [true, true])
+        XCTAssertEqual(Set(main.list.selection), [b, c], "the new projects are selected")
+        XCTAssertNil(main.list.movedOutTitle, "all of them are still in sight")
+        XCTAssertEqual(main.list.lastAnnouncement, "已将 2 个任务转换为项目")
+        XCTAssertEqual(try store.query(.project(b)).rows.map(\.status), [.completed, .open])
+
+        main.handler.perform("edit.undo")
+        XCTAssertEqual(try [b, c].map { try store.task($0).isProject }, [false, false], "one ⌘Z")
+        XCTAssertEqual(main.list.modelForApp.rows, before, "the same rows in the same places")
+        XCTAssertEqual(try store.checklist(of: b).map(\.isDone), [true, false])
+        XCTAssertEqual(main.currentView, .area(home))
+        main.handler.perform("edit.redo")
+        XCTAssertEqual(try [b, c].map { try store.task($0).isProject }, [true, true])
+        XCTAssertNil(main.lastReportedErrorForTesting)
+    }
+
+    func testSeveralFromTheInboxLeaveANoteWhereTheyWereUntilTheNextStep() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "a", notes: "", in: .inbox, after: nil)
+        let b = try store.create(title: "b", notes: "", in: .inbox, after: a)
+        let c = try store.create(title: "c", notes: "", in: .inbox, after: b)
+        let main = open(store, .inbox)
+        main.list.selectIDs([b, c])
+        main.handler.perform("todo.convert")
+
+        XCTAssertEqual(main.currentView, .inbox)
+        XCTAssertEqual(main.list.modelForApp.rows.map(\.title), ["a", "已将 2 个任务转换为项目"],
+                       "projects are never in the Inbox: a line says where they went, like a move")
+        XCTAssertEqual(main.list.selection, [])
+        XCTAssertEqual(main.list.tableForFocus.numberOfRowsForTest, main.list.modelForApp.rows.count)
+        XCTAssertTrue(try [b, c].allSatisfy { id in try store.sidebar().projects.contains { $0.id == id } }, "in the sidebar")
+
+        main.handler.perform("edit.undo")
+        XCTAssertEqual(main.list.modelForApp.rows.map(\.id), [a, b, c], "back in place, and the line is gone")
+        XCTAssertEqual(main.list.tableForFocus.numberOfRowsForTest, 3)
+    }
+
+    /// 全选很多行时菜单要马上弹出来：每一项都问一次能不能用，不能每次都逐行查库。
+    func testTheRowMenuOfALargeSelectionIsQuick() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("大项目")
+        _ = try store.paste((0..<1000).map { "任务 \($0)" }.joined(separator: "\n"), in: .project(p), after: nil)
+        let main = open(store, .project(p))
+        main.list.perform(commandID: "select.all")
+        XCTAssertEqual(main.list.selection.count, 1000)
+        let start = Date()
+        XCTAssertTrue(try menuItem(main, row: main.list.selection[0]).isEnabled)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+}
+
+private extension NSView {
+    @MainActor var numberOfRowsForTest: Int { (self as? NSTableView)?.numberOfRows ?? -1 }
 }

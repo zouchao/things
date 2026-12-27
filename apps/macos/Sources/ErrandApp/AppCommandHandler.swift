@@ -196,8 +196,10 @@ public final class AppCommandHandler {
             } else {
                 list()?.perform(commandID: id)
             }
-        case "edit.undo": try store.undo()
-        case "edit.redo": try store.redo()
+        case "edit.undo", "edit.redo":
+            // 「已移出」「已转换」说的是上一步：撤销以后就不对了。
+            list()?.dismissMovedOut()
+            if id == "edit.undo" { try store.undo() } else { try store.redo() }
         case "todo.log_completed": try store.archiveCompleted()
         case "todo.reopen": try store.setStatus(selection, .open)
         case "todo.restore": try restore(selection)
@@ -257,9 +259,15 @@ public final class AppCommandHandler {
             list()?.addChecklistToOpenCard()
         case "todo.convert":
             // 行菜单和「项目」菜单的「转换为项目…」（N12，Things）：清单项变成里面的任务，然后打开这个项目。
-            guard let id = selection.first, selection.count == 1, CoreTaskStore.forecastKey(id) == nil else { return }
+            // 几个一起（N33）：没有哪一个该打开，留在原来的列表。
+            let ids = selection
+            if ids.count > 1 {
+                try list()?.convert(ids) { try store.convertToProjects(ids) }
+                break
+            }
+            guard let id = ids.first, CoreTaskStore.forecastKey(id) == nil else { return }
             let title = try store.task(id).title
-            try store.convertToProject(id)
+            try store.convertToProjects([id])
             window?.show(.project(id))
             list()?.announce(L10n.format("announce.converted", title))
         case "todo.remove_from_project":
