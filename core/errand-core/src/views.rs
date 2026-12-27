@@ -596,7 +596,7 @@ fn add_container_titles(conn: &Connection, rows: &mut [Loaded]) -> Result<(), Co
 }
 
 /// 清单计数：项 → (全部, 已勾选)。在 Rust 里累加：整表时 SQL 的 GROUP BY 要按 `item_id` 的索引逐行回表，
-/// 1 万条的库上 3 ms 多，顺着表读一遍不到 1 ms（N32）。
+/// 采样里占「随时」的两成（N32 报告）；顺着表读不用回表。
 fn checklist_counts(
     conn: &Connection,
     ids: &[&str],
