@@ -72,11 +72,13 @@ pub(crate) fn handle(
     if !day_changed && event == SystemEvent::Tick {
         return Ok((report, None));
     }
-    // 成员快照：上次处理的日期下 vs 今天（归档之后）。第一次运行没有旧日期，用今天比较归档前后。
-    let before = views::all_memberships(&tx, previous.unwrap_or(today))?;
+    // 成员：上次处理的日期下 vs 今天（归档、补生成之后），只看会变的项。第一次运行没有旧日期，用今天比较归档前后。
+    let before = views::before_day_change(&tx, previous.unwrap_or(today), today)?;
     report.archived = crate::ops::archive_due(&tx, today)?;
     report.generated = generate_due_occurrences(&tx, today)?;
-    let after = views::all_memberships(&tx, today)?;
+    let mut ids: Vec<String> = before.keys().cloned().collect();
+    ids.extend(crate::repeat::with_children(&tx, &report.generated)?);
+    let after = views::memberships(&tx, &ids, today)?;
     set_setting(&tx, LAST_DAY, &today.to_string())?;
 
     let (mut ids, mut views, lists) = views::changed_between(&before, &after);

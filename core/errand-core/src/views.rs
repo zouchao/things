@@ -3,7 +3,8 @@
 //! 每个任务的列表成员由 `membership` 一个纯函数决定；视图查询、侧边栏计数和变更通知里的
 //! 受影响视图都用它，三处不会各算各的。
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -32,6 +33,7 @@ macro_rules! legacy {
 #[cfg(test)]
 thread_local! {
     static FULL_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// 测试里数这个线程读了多少完整行（带标签、清单计数的那种）。
@@ -45,14 +47,25 @@ fn full_rows() -> usize {
     FULL_ROWS.with(|c| c.get())
 }
 
+/// 测试里数这个线程从库里解码了多少行（完整的和瘦的，含候选里后来被筛掉的）。
+#[cfg(test)]
+fn reset_rows_read() {
+    ROWS_READ.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+fn rows_read() -> usize {
+    ROWS_READ.with(|c| c.get())
+}
+
 /// 计划视图逐日分组的天数（T06）：之后按月。
 pub(crate) const UPCOMING_DAYS: i64 = 7;
 /// 预测重复期次的窗口：到当前月份之后这么多个月的月末（repeat.rs `window_end`）。
 /// 计划视图本身只显示有任务的日子和月份（G2，Things 一样），没有空分组。
 pub(crate) const FORECAST_MONTHS_AHEAD: usize = 2;
 
-/// 推导成员所需的父项目事实。
-#[derive(Debug, Clone)]
+/// 父项目：推导成员所需的事实，和子行上要显示、继承的（名字、所在领域）。同一项目的子行共用一份。
+#[derive(Debug)]
 struct Parent {
     open: bool,
     gone: bool,
@@ -60,6 +73,39 @@ struct Parent {
     start_date: Option<Day>,
     /// 父项目是重复模板：子项属于模板子树，不进活动列表。
     template: bool,
+    title: String,
+    /// 父项目所在的领域：继承的标签（K4）用。
+    area_id: Option<String>,
+}
+
+/// 一行所在的系统视图的集合，按侧边栏顺序遍历。每读一行都要算，所以不用 `Vec`（N32）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Views(u8);
+
+impl Views {
+    fn of(v: View) -> Self {
+        Views(1 << v as u8)
+    }
+
+    fn push(&mut self, v: View) {
+        self.0 |= Self::of(v).0;
+    }
+
+    fn remove(&mut self, v: View) {
+        self.0 &= !Self::of(v).0;
+    }
+
+    fn contains(self, v: View) -> bool {
+        self.0 & Self::of(v).0 != 0
+    }
+
+    fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    fn iter(self) -> impl Iterator<Item = View> {
+        View::ALL.into_iter().filter(move |v| self.contains(*v))
+    }
 }
 
 /// 一行加上推导所需的全部事实。
@@ -77,14 +123,12 @@ pub(crate) struct Loaded {
     evening: bool,
     deadline: Option<Day>,
     closed_day: Option<Day>,
-    parent: Option<Parent>,
+    parent: Option<Rc<Parent>>,
     pub(crate) sort_order: f64,
     pub(crate) today_order: Option<f64>,
     closed_at: Option<i64>,
     trashed_at: Option<i64>,
     log_mode: Option<String>,
-    /// 父项目所在的领域：继承的标签（K4）用。
-    parent_area: Option<String>,
 }
 
 impl Loaded {
@@ -135,36 +179,32 @@ impl Loaded {
     }
 
     /// 系统视图成员。优先级：墓碑 → 垃圾箱 → 已归档 → 决策表。
-    fn system_views(&self, today: Day) -> Vec<View> {
+    fn system_views(&self, today: Day) -> Views {
         let r = &self.row;
         if self.deleted || self.template {
-            return Vec::new();
+            return Views::default();
         }
         if self.parent.as_ref().is_some_and(|p| p.template) {
-            return Vec::new();
+            return Views::default();
         }
         if r.trashed {
-            return vec![View::Trash];
+            return Views::of(View::Trash);
         }
         // 项目在垃圾箱或已永久删除：子项随项目出现在垃圾箱，不单独成行。
         if self.parent.as_ref().is_some_and(|p| p.gone) {
-            return Vec::new();
+            return Views::default();
         }
         if r.logged {
-            return vec![View::Logbook];
+            return Views::of(View::Logbook);
         }
         // 已关闭的项目不再贡献活动子项。
         if self.heading_archived || self.parent.as_ref().is_some_and(|p| !p.open) {
-            return Vec::new();
+            return Views::default();
         }
         let d = self.day(today);
         let due = self.deadline.is_some_and(|x| x <= d);
-        let mut views = Vec::new();
-        let mut push = |v: View| {
-            if !views.contains(&v) {
-                views.push(v)
-            }
-        };
+        let mut views = Views::default();
+        let mut push = |v: View| views.push(v);
         match &r.when {
             When::Inbox => {
                 push(View::Inbox);
@@ -204,20 +244,22 @@ impl Loaded {
             .as_ref()
             .is_some_and(|p| Self::dormant(&p.bucket, p.start_date, d));
         if parent_dormant && matches!(r.when, When::Anytime | When::Inbox) {
-            views.retain(|v| !matches!(v, View::Anytime | View::Upcoming));
+            views.remove(View::Anytime);
+            views.remove(View::Upcoming);
         }
-        views.sort_by_key(|v| view_rank(*v));
         views
     }
 
     /// 所在的领域、项目、分组标题列表：已归档和回收的项不在容器的活动列表里。
+    /// 模板留在所属容器里（显示为模板行，可在那里编辑），不进系统视图。
+    fn listed(&self) -> bool {
+        let r = &self.row;
+        !(self.deleted || r.trashed || r.logged || self.parent.as_ref().is_some_and(|p| p.gone))
+    }
+
     fn lists(&self) -> Vec<ListKey> {
         let r = &self.row;
-        // 模板留在所属容器里（显示为模板行，可在那里编辑），不进系统视图。
-        if self.deleted || r.trashed || r.logged {
-            return Vec::new();
-        }
-        if self.parent.as_ref().is_some_and(|p| p.gone) {
+        if !self.listed() {
             return Vec::new();
         }
         let mut lists = Vec::new();
@@ -236,18 +278,34 @@ impl Loaded {
     pub(crate) fn membership(&self, today: Day) -> Vec<ViewKey> {
         let mut keys: Vec<ViewKey> = self
             .system_views(today)
-            .into_iter()
+            .iter()
             .map(ViewKey::System)
             .collect();
         keys.extend(self.lists().into_iter().map(ViewKey::List));
         keys
     }
 
-    fn finish(mut self, today: Day) -> Self {
+    /// `membership` 里有没有 `key`，不建列表：读一个视图时每个候选行问一次。
+    fn is_in(&self, key: &ViewKey, today: Day) -> bool {
+        let r = &self.row;
+        match key {
+            ViewKey::System(v) => self.system_views(today).contains(*v),
+            ViewKey::List(ListKey::Area(a)) => self.listed() && r.area_id.as_ref() == Some(a),
+            ViewKey::List(ListKey::Project(p)) => self.listed() && r.project_id.as_ref() == Some(p),
+            ViewKey::List(ListKey::Heading(h)) => self.listed() && r.heading_id.as_ref() == Some(h),
+        }
+    }
+
+    /// 所在的领域：直接的，或父项目所在的。
+    fn area(&self) -> Option<&str> {
+        let parent = || self.parent.as_ref().and_then(|p| p.area_id.as_deref());
+        self.row.area_id.as_deref().or_else(parent)
+    }
+
+    fn finish(&mut self, today: Day) {
         let d = self.day(today);
-        self.row.in_today = self.system_views(today).contains(&View::Today);
+        self.row.in_today = self.system_views(today).contains(View::Today);
         self.row.overdue = self.deadline.is_some_and(|x| x < d);
-        self
     }
 
     fn is_evening_today(&self, today: Day) -> bool {
@@ -274,51 +332,52 @@ pub(crate) fn parse_day(s: &str) -> Result<Day, CoreError> {
     })
 }
 
-/// 一行的列。标签、清单计数、项目进度、继承的标签不在这里（以前是每行 4 个相关子查询）：
-/// 先按视图缩小候选、按成员规则筛完，再由 `enrich` 每种一次批量查询合到行上（N11）。
+/// 一行的列。标签、清单计数、项目进度、继承的标签不在这里：先按视图缩小候选、按成员规则筛完，
+/// 再由 `enrich` 每种一次批量查询合到行上（N11）。父项目也不连：几千行只属于几十个项目，
+/// `read_rows` 每个项目读一次（N32）。
 const SELECT: &str = "
 SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i.evening,
        i.reminder_time, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
        i.logged_at IS NOT NULL, i.trashed_at, i.deleted_at IS NOT NULL, i.is_template,
-       i.sort_order, i.today_order, i.closed_at, i.version,
-       p.id IS NOT NULL, p.status = 'open',
-       (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
-       i.log_mode, COALESCE(p.title, a.title),
+       i.sort_order, i.today_order, i.closed_at, i.version, i.log_mode,
        i.repeat_rule_id, i.occurrence_date,
-       (SELECT r.template_item_id FROM repeat_rules AS r WHERE r.id = i.repeat_rule_id),
-       COALESCE(p.is_template, 0),
+       CASE WHEN i.repeat_rule_id IS NOT NULL THEN
+         (SELECT r.template_item_id FROM repeat_rules AS r WHERE r.id = i.repeat_rule_id) END,
        CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
          WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END,
-       p.area_id,
        i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
          WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
-FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
-LEFT JOIN areas AS a ON a.id = i.area_id";
+FROM items AS i";
 
-/// 只为推导成员（侧边栏、DayClock 的快照）：同样的列位置，备注、提醒、所属名字、重复这些换成空值，
-/// 不连领域表。读出来的行只用来算成员和侧边栏，不交给界面。
+/// 只为推导成员和顺序（侧边栏、命令前后的成员、手动排序）：同样的列位置，备注、提醒、重复这些换成空值。
+/// 读出来的行不交给界面。
 const SLIM: &str = "
 SELECT i.id, i.kind, i.title, '', i.status, i.start_bucket, i.start_date, i.evening,
        NULL, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
        i.logged_at IS NOT NULL, i.trashed_at, i.deleted_at IS NOT NULL, i.is_template,
-       i.sort_order, NULL, i.closed_at, 0,
-       p.id IS NOT NULL, p.status = 'open',
-       (p.trashed_at IS NOT NULL OR p.deleted_at IS NOT NULL), p.start_bucket, p.start_date,
-       NULL, NULL, NULL, NULL, NULL, COALESCE(p.is_template, 0), NULL, p.area_id,
+       i.sort_order, i.today_order, i.closed_at, 0, NULL, NULL, NULL, NULL, NULL,
        i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
          WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
-FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id";
+FROM items AS i";
 
+/// 一列文本，借用 SQLite 的缓冲区：只比较、不留下的值不必建 String。
+fn text<'r>(r: &'r rusqlite::Row<'_>, column: usize) -> rusqlite::Result<&'r str> {
+    Ok(r.get_ref(column)?.as_str()?)
+}
+
+/// 一行；父项目由 `read_rows` 补，所属的名字、标签和计数由 `enrich` 补。
 fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
-    let day = |s: Option<String>| s.as_deref().and_then(Day::parse);
-    let bucket: String = r.get(5)?;
+    #[cfg(test)]
+    ROWS_READ.with(|c| c.set(c.get() + 1));
+    let day = |s: &Option<String>| s.as_deref().and_then(Day::parse);
     let start: Option<String> = r.get(6)?;
+    let start_date = day(&start);
     let evening: bool = r.get(7)?;
-    let when = match bucket.as_str() {
+    let when = match text(r, 5)? {
         "inbox" => When::Inbox,
         "someday" => When::Someday,
         "dated" => When::On {
-            date: start.clone().unwrap_or_default(),
+            date: start.unwrap_or_default(),
             evening,
         },
         _ => When::Anytime,
@@ -326,40 +385,39 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let deadline: Option<String> = r.get(9)?;
     let closed_day: Option<String> = r.get(13)?;
     let trashed_at: Option<i64> = r.get(15)?;
-    let has_parent: bool = r.get(22)?;
-    let parent = if has_parent {
-        Some(Parent {
-            open: r.get(23)?,
-            gone: r.get(24)?,
-            bucket: r.get(25)?,
-            start_date: day(r.get(26)?),
-            template: r.get(32)?,
-        })
-    } else {
-        None
-    };
     let kind: String = r.get(1)?;
     let id: String = r.get(0)?;
-    let template: bool = r.get(17)?;
-    let repeat = crate::repeat::info(&id, r.get(33)?, r.get(29)?, r.get(30)?, r.get(31)?);
+    let repeat = crate::repeat::info(&id, r.get(26)?, r.get(23)?, r.get(24)?, r.get(25)?);
     Ok(Loaded {
         project: kind == "project",
         note: kind == "note",
-        heading_archived: r.get(35)?,
+        heading_archived: r.get(27)?,
+        deleted: r.get(16)?,
+        template: r.get(17)?,
+        start_date,
+        evening,
+        deadline: day(&deadline),
+        closed_day: day(&closed_day),
+        parent: None,
+        sort_order: r.get(18)?,
+        today_order: r.get(19)?,
+        closed_at: r.get(20)?,
+        trashed_at,
+        log_mode: r.get(22)?,
         row: ItemRow {
             id,
             kind,
             title: r.get(2)?,
             notes: r.get(3)?,
-            status: ItemStatus::parse(&r.get::<_, String>(4)?),
+            status: ItemStatus::parse(text(r, 4)?),
             when,
-            deadline: deadline.clone(),
+            deadline,
             reminder_time: r.get(8)?,
             area_id: r.get(10)?,
             project_id: r.get(11)?,
             heading_id: r.get(12)?,
-            container_title: r.get(28)?,
-            closed_day: closed_day.clone(),
+            container_title: None,
+            closed_day,
             logged: r.get(14)?,
             trashed: trashed_at.is_some(),
             in_today: false,
@@ -373,24 +431,62 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
             project_open: 0,
             project_completed: 0,
         },
-        deleted: r.get(16)?,
-        template,
-        start_date: day(start),
-        evening,
-        deadline: day(deadline),
-        closed_day: day(closed_day),
-        parent,
-        sort_order: r.get(18)?,
-        today_order: r.get(19)?,
-        closed_at: r.get(20)?,
-        trashed_at,
-        log_mode: r.get(27)?,
-        parent_area: r.get(34)?,
     })
 }
 
-/// 满足 `filter` 的行（`?1` 是 `arg`）；只留 `keep` 的，再补上标签和计数。
-/// `filter` 只负责先缩小候选，成员仍由 `keep`（`membership`）判定。
+/// 满足 `filter` 的行（`?1` 是 `arg`）里 `keep` 的，`columns` 是 `SELECT` 或 `SLIM`；带父项目，没有标签和计数。
+/// `filter` 只负责先缩小候选，成员由 `keep`（成员规则）判定。一趟读完：几千行不来回搬。
+fn read_rows(
+    conn: &Connection,
+    columns: &str,
+    filter: &str,
+    arg: &str,
+    keep: impl Fn(&Loaded) -> bool,
+) -> Result<Vec<Loaded>, CoreError> {
+    let mut stmt = conn.prepare_cached(&format!("{columns} WHERE {filter}"))?;
+    let mut rows = if stmt.parameter_count() == 0 {
+        stmt.query([])?
+    } else {
+        stmt.query([arg])?
+    };
+    let mut parent_stmt = conn.prepare_cached(PARENT)?;
+    let mut parents: HashMap<String, Option<Rc<Parent>>> = HashMap::new();
+    let mut out = Vec::new();
+    while let Some(r) = rows.next()? {
+        let mut l = read(r)?;
+        if let Some(id) = &l.row.project_id {
+            if !parents.contains_key(id) {
+                let parent = parent_stmt.query_row([id], read_parent).optional()?;
+                parents.insert(id.clone(), parent.map(Rc::new));
+            }
+            l.parent = parents[id].clone();
+        }
+        if keep(&l) {
+            out.push(l);
+        }
+    }
+    Ok(out)
+}
+
+const PARENT: &str = "
+SELECT status = 'open', trashed_at IS NOT NULL OR deleted_at IS NOT NULL, start_bucket, start_date,
+       is_template, title, area_id
+FROM items WHERE id = ?1";
+
+fn read_parent(r: &rusqlite::Row<'_>) -> rusqlite::Result<Parent> {
+    let start: Option<String> = r.get(3)?;
+    Ok(Parent {
+        open: r.get(0)?,
+        gone: r.get(1)?,
+        bucket: r.get(2)?,
+        start_date: start.as_deref().and_then(Day::parse),
+        template: r.get(4)?,
+        title: r.get(5)?,
+        area_id: r.get(6)?,
+    })
+}
+
+/// 界面要的完整行（`read_rows`），补上所属的名字、标签和计数。
 fn select(
     conn: &Connection,
     filter: &str,
@@ -398,125 +494,90 @@ fn select(
     today: Day,
     keep: impl Fn(&Loaded) -> bool,
 ) -> Result<Vec<Loaded>, CoreError> {
-    let mut stmt = conn.prepare_cached(&format!("{SELECT} WHERE {filter}"))?;
-    let rows = if stmt.parameter_count() == 0 {
-        stmt.query_map([], read)?
-    } else {
-        stmt.query_map([arg], read)?
-    };
-    let mut out = Vec::new();
-    for r in rows {
-        let l = r?.finish(today);
-        if keep(&l) {
-            out.push(l);
-        }
+    let mut rows = read_rows(conn, SELECT, filter, arg, keep)?;
+    for l in &mut rows {
+        l.finish(today);
     }
-    enrich(conn, &mut out)?;
-    Ok(out)
+    enrich(conn, &mut rows)?;
+    Ok(rows)
 }
 
 /// 推导成员用的瘦行（`SLIM`）：没有标签和计数，`?1` 是 `arg`。
 fn slim(conn: &Connection, filter: &str, arg: &str) -> Result<Vec<Loaded>, CoreError> {
-    let mut stmt = conn.prepare_cached(&format!("{SLIM} WHERE {filter}"))?;
-    let rows = if stmt.parameter_count() == 0 {
-        stmt.query_map([], read)?
-    } else {
-        stmt.query_map([arg], read)?
-    };
-    Ok(rows.collect::<Result<_, _>>()?)
+    read_rows(conn, SLIM, filter, arg, |_| true)
 }
 
-/// 标签窗口的顺序：标签 → 位置。行上的标签、继承的标签都按它排。
-fn tag_rank(conn: &Connection) -> Result<HashMap<String, usize>, CoreError> {
+/// 活着的标签，按标签窗口的顺序。行上的标签、继承的标签都按它排。
+fn tags_in_order(conn: &Connection) -> Result<Vec<String>, CoreError> {
     let mut stmt = conn.prepare_cached(
         "SELECT t.id FROM tags t LEFT JOIN tags tp ON tp.id = t.parent_id
          WHERE t.deleted_at IS NULL
          ORDER BY COALESCE(tp.sort_order, t.sort_order), t.parent_id IS NOT NULL, t.sort_order, t.id",
     )?;
-    let ids = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    let mut rank = HashMap::new();
-    for (n, id) in ids.enumerate() {
-        rank.insert(id?, n);
-    }
-    Ok(rank)
+    let ids = stmt.query_map([], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
 }
 
 /// 批量补数据时，键超过这么多就整表扫一遍、在 Rust 里按键挑，不再用 `IN (json_each(…))`：
-/// 1 万条的库上整表 GROUP BY 不到 1 ms，几千个键的 JSON 列表反而要好几 ms（N11 报告）。
+/// 1 万条的库上整表一遍不到 1 ms，几千个键的 JSON 列表反而要好几 ms（N11 报告）。
 /// 测试里取 8：等价测试的小库也走到整表那条路。
 const BIG: usize = if cfg!(test) { 8 } else { 500 };
 
-/// 把 `sql` 里的 `{keys}` 换成「键在 `?1` 这个 JSON 数组里」，键多时换成恒真（整表）。
-/// 返回语句和参数；调用方按键过滤结果。
-fn keyed(sql: &str, column: &str, keys: &[String]) -> (String, String) {
+/// `column` 限定在 `keys` 里的条件（`?1`）和参数；键多时恒真（整表），调用方按键过滤结果。
+fn keyed(column: &str, keys: &[&str]) -> (String, String) {
     if keys.len() > BIG {
-        (sql.replace("{keys}", "?1 IS NOT NULL"), String::new())
+        ("?1 IS NOT NULL".into(), String::new())
     } else {
         (
-            sql.replace(
-                "{keys}",
-                &format!("{column} IN (SELECT value FROM json_each(?1))"),
-            ),
+            format!("{column} IN (SELECT value FROM json_each(?1))"),
             serde_json_array(keys),
         )
     }
 }
 
-/// `(键, 值)` 两列的查询结果按键收成列表。整表扫时会多出别的键：调用方只按自己的键取，多的不碍事。
-fn pairs(
+/// `table` 里这些键的标签，换成标签窗口里的位置（`rank`），从小到大；已删除的标签和关系不算。
+/// 整表扫时会多出别的键：调用方只按自己的键取，多的不碍事。
+fn tags_of(
     conn: &Connection,
-    sql: &str,
+    table: &str,
     column: &str,
-    keys: &[String],
-) -> Result<HashMap<String, Vec<String>>, CoreError> {
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    if keys.is_empty() {
+    keys: &[&str],
+    rank: &HashMap<&str, usize>,
+) -> Result<HashMap<String, Vec<usize>>, CoreError> {
+    let mut out: HashMap<String, Vec<usize>> = HashMap::new();
+    if keys.is_empty() || rank.is_empty() {
         return Ok(out);
     }
-    let (sql, arg) = keyed(sql, column, keys);
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map([arg], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    })?;
-    for r in rows {
-        let (k, v) = r?;
-        out.entry(k).or_default().push(v);
+    let (within, arg) = keyed(column, keys);
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {column}, tag_id FROM {table} WHERE deleted_at IS NULL AND {within}"
+    ))?;
+    let mut rows = stmt.query([arg])?;
+    while let Some(r) = rows.next()? {
+        if let Some(n) = rank.get(text(r, 1)?) {
+            out.entry(r.get(0)?).or_default().push(*n);
+        }
     }
+    out.values_mut().for_each(|tags| tags.sort_unstable());
     Ok(out)
 }
 
-/// 补上行的标签、继承的标签、清单计数和项目进度：每种一次按 ID 批量的查询（GROUP BY），在 Rust 里合。
-/// 和旧的每行相关子查询同一个口径：已删除的标签、关系、清单项不算；项目进度不含回收的、模板。
+/// 补上所属的名字、行的标签、继承的标签、清单计数和项目进度：每种一次按 ID 批量的查询，在 Rust 里合。
+/// 已删除的标签、关系、清单项不算；项目进度不含回收的、模板。
 fn enrich(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     #[cfg(test)]
     FULL_ROWS.with(|c| c.set(c.get() + rows.len()));
     if rows.is_empty() {
         return Ok(());
     }
+    add_container_titles(conn, rows)?;
     add_tags(conn, rows)?;
-    let ids: Vec<String> = rows.iter().map(|l| l.row.id.clone()).collect();
-    let mut checklist: HashMap<String, (usize, usize)> = HashMap::new();
-    let (sql, arg) = keyed(
-        "SELECT item_id, COUNT(*), SUM(done) FROM checklist_items
-         WHERE deleted_at IS NULL AND {keys} GROUP BY item_id",
-        "item_id",
-        &ids,
-    );
-    let mut stmt = conn.prepare_cached(&sql)?;
-    for r in stmt.query_map([arg], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, i64>(2)?,
-        ))
-    })? {
-        let (id, total, done) = r?;
-        checklist.insert(id, (total as usize, done as usize));
-    }
-    let projects: Vec<String> = rows
+    let ids: Vec<&str> = rows.iter().map(|l| l.row.id.as_str()).collect();
+    let checklist = checklist_counts(conn, &ids)?;
+    let projects: Vec<&str> = rows
         .iter()
         .filter(|l| l.project)
-        .map(|l| l.row.id.clone())
+        .map(|l| l.row.id.as_str())
         .collect();
     let progress = project_progress(conn, &projects)?;
     for l in rows.iter_mut() {
@@ -534,59 +595,88 @@ fn enrich(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// 行尾的所属名字：父项目的，或直接所在的领域的。
+fn add_container_titles(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
+    let mut areas: HashMap<String, String> = HashMap::new();
+    if rows.iter().any(|l| l.row.area_id.is_some()) {
+        areas = conn
+            .prepare_cached("SELECT id, title FROM areas")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+    }
+    for l in rows.iter_mut() {
+        l.row.container_title = match (&l.parent, &l.row.area_id) {
+            (Some(p), _) => Some(p.title.clone()),
+            (None, Some(a)) => areas.get(a).cloned(),
+            (None, None) => None,
+        };
+    }
+    Ok(())
+}
+
+/// 清单计数：项 → (全部, 已勾选)。在 Rust 里累加：整表时 SQL 的 GROUP BY 要按 `item_id` 的索引逐行回表，
+/// 采样里占「随时」的两成（N32 报告）；顺着表读不用回表。
+fn checklist_counts(
+    conn: &Connection,
+    ids: &[&str],
+) -> Result<HashMap<String, (usize, usize)>, CoreError> {
+    let (within, arg) = keyed("item_id", ids);
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT item_id, done FROM checklist_items WHERE deleted_at IS NULL AND {within}"
+    ))?;
+    let mut out: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut rows = stmt.query([arg])?;
+    while let Some(r) = rows.next()? {
+        let id = text(r, 0)?;
+        let done: bool = r.get(1)?;
+        let count = match out.get_mut(id) {
+            Some(count) => count,
+            None => out.entry(id.to_owned()).or_default(),
+        };
+        count.0 += 1;
+        count.1 += done as usize;
+    }
+    Ok(out)
+}
+
 /// 行上自己的标签和继承的标签（K4：所在领域——直接的，或项目所在的——的标签 + 所在项目的标签，
 /// 去掉自己已有的），都按标签窗口的顺序。
 fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
-    let rank = tag_rank(conn)?;
-    let by_rank = |tags: &mut Vec<String>| {
-        tags.sort_by_key(|t| rank.get(t).copied().unwrap_or(usize::MAX));
-    };
+    let tags = tags_in_order(conn)?;
+    let rank: HashMap<&str, usize> = tags
+        .iter()
+        .enumerate()
+        .map(|(n, t)| (t.as_str(), n))
+        .collect();
     // 自己的标签；所在项目的标签也一起取（继承用），项目不一定在这批行里。
-    let mut tagged: Vec<String> = rows.iter().map(|l| l.row.id.clone()).collect();
-    tagged.extend(rows.iter().filter_map(|l| l.row.project_id.clone()));
-    tagged.sort();
-    tagged.dedup();
-    let mut own = pairs(
-        conn,
-        "SELECT it.item_id, it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
-         WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL AND {keys}",
-        "it.item_id",
-        &tagged,
-    )?;
-    own.values_mut().for_each(by_rank);
-    let area_of = |l: &Loaded| l.row.area_id.clone().or_else(|| l.parent_area.clone());
-    let mut areas: Vec<String> = rows.iter().filter_map(area_of).collect();
-    areas.sort();
-    areas.dedup();
-    let area_tags = pairs(
-        conn,
-        "SELECT at.area_id, at.tag_id FROM area_tags at JOIN tags t ON t.id = at.tag_id
-         WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL AND {keys}",
-        "at.area_id",
-        &areas,
-    )?;
+    let tagged: Vec<&str> = rows
+        .iter()
+        .flat_map(|l| std::iter::once(&l.row.id).chain(&l.row.project_id))
+        .map(String::as_str)
+        .collect();
+    let own = tags_of(conn, "item_tags", "item_id", &tagged, &rank)?;
+    let areas: BTreeSet<&str> = rows.iter().filter_map(Loaded::area).collect();
+    let areas: Vec<&str> = areas.into_iter().collect();
+    let of_areas = tags_of(conn, "area_tags", "area_id", &areas, &rank)?;
+    if own.is_empty() && of_areas.is_empty() {
+        return Ok(());
+    }
+    let ids = |ranks: &[usize]| ranks.iter().map(|n| tags[*n].clone()).collect();
     for l in rows.iter_mut() {
-        let area = area_of(l);
-        let r = &mut l.row;
-        r.tag_ids = own.get(&r.id).cloned().unwrap_or_default();
-        let mut inherited: Vec<String> = area
-            .and_then(|a| area_tags.get(&a))
+        let mine = own.get(&l.row.id).map_or(&[][..], Vec::as_slice);
+        let mut inherited: Vec<usize> = l
+            .area()
+            .and_then(|a| of_areas.get(a))
             .into_iter()
+            .chain(l.row.project_id.as_ref().and_then(|p| own.get(p)))
             .flatten()
-            .chain(
-                r.project_id
-                    .as_ref()
-                    .and_then(|p| own.get(p))
-                    .into_iter()
-                    .flatten(),
-            )
-            .filter(|t| !r.tag_ids.contains(t))
-            .cloned()
+            .filter(|t| !mine.contains(t))
+            .copied()
             .collect();
-        inherited.sort();
+        inherited.sort_unstable();
         inherited.dedup();
-        by_rank(&mut inherited);
-        r.inherited_tag_ids = inherited;
+        l.row.tag_ids = ids(mine);
+        l.row.inherited_tag_ids = ids(&inherited);
     }
     Ok(())
 }
@@ -594,18 +684,19 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
 /// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板和注。
 fn project_progress(
     conn: &Connection,
-    projects: &[String],
+    projects: &[&str],
 ) -> Result<HashMap<String, (usize, usize)>, CoreError> {
     let mut out = HashMap::new();
-    let sql = "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
-         WHERE project_id IS NOT NULL AND kind != 'note' AND {keys}
-           AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
-         GROUP BY project_id";
     if projects.is_empty() {
         return Ok(out);
     }
-    let (sql, arg) = keyed(sql, "project_id", projects);
-    let mut stmt = conn.prepare_cached(&sql)?;
+    let (within, arg) = keyed("project_id", projects);
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
+         WHERE project_id IS NOT NULL AND kind != 'note' AND {within}
+           AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
+         GROUP BY project_id"
+    ))?;
     for r in stmt.query_map([arg], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -666,8 +757,9 @@ pub(crate) fn item_info(conn: &Connection, id: &str) -> Result<ItemInfo, CoreErr
 }
 
 /// ID 的 JSON 数组，给 SQL 的 `json_each`。
-pub(crate) fn serde_json_array(ids: &[String]) -> String {
-    serde_json::to_string(ids).expect("strings always serialize")
+pub(crate) fn serde_json_array<S: AsRef<str>>(ids: &[S]) -> String {
+    let ids: Vec<&str> = ids.iter().map(AsRef::as_ref).collect();
+    serde_json::to_string(&ids).expect("strings always serialize")
 }
 
 /// 一组项及其子项（项目改期、关闭或回收会改变子项的列表）此刻所在的视图。
@@ -677,6 +769,7 @@ pub(crate) fn membership_map(
     ids: &[String],
     today: Day,
 ) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    legacy!(membership_map(conn, ids, today));
     let mut all: Vec<String> = ids.to_vec();
     let mut stmt = conn.prepare_cached(
         "SELECT id FROM items WHERE project_id IN (SELECT value FROM json_each(?1))",
@@ -742,6 +835,21 @@ fn sort_rows(rows: &mut [Loaded]) {
             .total_cmp(&b.sort_order)
             .then_with(|| a.row.id.cmp(&b.row.id))
     });
+}
+
+/// 按 `sort_order` 逐行交出来，每行只搬一次：随时的几千行直接排序会把整行来回搬很多遍（N32）。
+fn in_order(rows: Vec<Loaded>) -> impl Iterator<Item = Loaded> {
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_unstable_by(|a, b| {
+        let (a, b) = (&rows[*a], &rows[*b]);
+        a.sort_order
+            .total_cmp(&b.sort_order)
+            .then_with(|| a.row.id.cmp(&b.row.id))
+    });
+    let mut rows: Vec<Option<Loaded>> = rows.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .map(move |n| rows[n].take().expect("each row once"))
 }
 
 /// 项目、领域里以后的项（某天、开始日在以后）排在现在的项后面（L3，文章 4001304：「inactive to-dos take a
@@ -817,6 +925,7 @@ pub(crate) fn project_contents(
     project: &str,
     today: Day,
 ) -> Result<Vec<ItemRow>, CoreError> {
+    legacy!(project_contents(conn, project, today));
     let mut rows = select(
         conn,
         "i.project_id = ?1 AND i.trashed_at IS NULL AND i.deleted_at IS NULL",
@@ -850,15 +959,14 @@ pub(crate) fn sort_today(rows: &mut [Loaded]) {
     });
 }
 
-pub(crate) fn members(
-    conn: &Connection,
-    key: &ViewKey,
-    today: Day,
-) -> Result<Vec<Loaded>, CoreError> {
+/// 一个视图要显示的行。随时按领域、项目分组，项目由自己的分组标题代表（`grouped`），
+/// 项目行不读：它们的进度要数全部子项。
+fn members(conn: &Connection, key: &ViewKey, today: Day) -> Result<Vec<Loaded>, CoreError> {
     legacy!(members(conn, key, today));
     let (filter, arg) = candidates(key, today);
+    let headed = *key == ViewKey::System(View::Anytime);
     select(conn, &filter, &arg, today, |l| {
-        l.membership(today).contains(key)
+        l.is_in(key, today) && !(headed && l.project)
     })
 }
 
@@ -930,16 +1038,17 @@ fn candidates(key: &ViewKey, today: Day) -> (String, String) {
 
 /// 活动的项：属于某个视图，不在垃圾箱和日志（全应用的标签视图列的就是它们）。
 fn active(l: &Loaded, today: Day) -> bool {
-    let m = l.membership(today);
-    !m.is_empty()
-        && !l.put_away()
-        && !m.contains(&ViewKey::System(View::Trash))
-        && !m.contains(&ViewKey::System(View::Logbook))
+    let r = &l.row;
+    if r.trashed || r.logged || l.put_away() {
+        return false;
+    }
+    let contained = r.area_id.is_some() || r.project_id.is_some();
+    (l.listed() && contained) || !l.system_views(today).is_empty()
 }
 
 /// 全应用的标签视图（快速查找的标签结果）：活动的项里自己、所在项目或所在领域（直接的，或项目所在的）
-/// 带 `tags` 里的一个的（SQL 只缩小候选，是否真的带由调用方按行上的标签再筛）；
-/// 和全部活动的项出现过的标签（页面顶上的筛选条，N11 之前就是这个口径）。
+/// 带 `tags` 里的一个的（从标签的索引找候选，`+` 见 `ACTIVE_TAGS`；是否真的带由调用方按行上的标签再筛）；
+/// 和全部活动的项出现过的标签（页面顶上的筛选条，`active_tags`）。
 pub(crate) fn tag_page(
     conn: &Connection,
     tags: &[String],
@@ -948,55 +1057,66 @@ pub(crate) fn tag_page(
     legacy!(tag_page(conn, tags, today));
     let rows = select(
         conn,
-        "i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL
-         AND (EXISTS(SELECT 1 FROM item_tags it WHERE it.item_id IN (i.id, i.project_id)
-                       AND it.deleted_at IS NULL AND it.tag_id IN (SELECT value FROM json_each(?1)))
-              OR EXISTS(SELECT 1 FROM area_tags at WHERE at.area_id = COALESCE(i.area_id, p.area_id)
-                       AND at.deleted_at IS NULL AND at.tag_id IN (SELECT value FROM json_each(?1))))",
+        "i.id IN (
+           WITH tag(id) AS (SELECT value FROM json_each(?1)),
+                own(id) AS (SELECT item_id FROM item_tags
+                             WHERE tag_id IN tag AND deleted_at IS NULL),
+                area(id) AS (SELECT area_id FROM area_tags
+                              WHERE tag_id IN tag AND deleted_at IS NULL)
+           SELECT id FROM own
+           UNION ALL SELECT id FROM items WHERE project_id IN own
+           UNION ALL SELECT id FROM items WHERE area_id IN area
+           UNION ALL SELECT id FROM items
+                      WHERE project_id IN (SELECT id FROM items WHERE area_id IN area))
+         AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL",
         &serde_json_array(tags),
         today,
         |l| active(l, today),
     )?;
-    // 筛选条只要标签的集合，不要每行的顺序：活动的项自己的、所在项目的和所在领域的标签。
-    let mut owners: BTreeSet<String> = BTreeSet::new();
-    let mut areas: BTreeSet<String> = BTreeSet::new();
-    for l in slim(
-        conn,
-        "i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL",
-        "",
-    )? {
-        if !active(&l, today) {
-            continue;
-        }
-        if let Some(a) = l.row.area_id.as_ref().or(l.parent_area.as_ref()) {
-            areas.insert(a.clone());
-        }
-        owners.extend(l.row.project_id);
-        owners.insert(l.row.id);
-    }
-    let mut shown = BTreeSet::new();
-    for (sql, keep) in [
-        (
-            "SELECT it.item_id, it.tag_id FROM item_tags it JOIN tags t ON t.id = it.tag_id
-             WHERE it.deleted_at IS NULL AND t.deleted_at IS NULL",
-            &owners,
-        ),
-        (
-            "SELECT at.area_id, at.tag_id FROM area_tags at JOIN tags t ON t.id = at.tag_id
-             WHERE at.deleted_at IS NULL AND t.deleted_at IS NULL",
-            &areas,
-        ),
-    ] {
-        let mut stmt = conn.prepare_cached(sql)?;
-        let pairs = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-        for pair in pairs {
-            let (owner, tag) = pair?;
-            if keep.contains(&owner) {
-                shown.insert(tag);
-            }
-        }
-    }
-    Ok((rows, shown))
+    Ok((rows, active_tags(conn)?))
+}
+
+/// `active_tags` 的 SQL。`CROSS JOIN` 固定连接的顺序（从标签的关系到项），一元 `+` 不让 `logged_at` 的索引参选：
+/// 库里没有统计信息，优化器会反过来对每个标签扫一遍全部活动的项，200 个标签要几百 ms。
+const ACTIVE_TAGS: &str = "
+SELECT t.id FROM tags t WHERE t.deleted_at IS NULL AND (
+  EXISTS(SELECT 1 FROM item_tags it CROSS JOIN items i ON i.id = it.item_id
+           LEFT JOIN items p ON p.id = i.project_id
+          WHERE it.tag_id = t.id AND it.deleted_at IS NULL
+            AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+            AND CASE WHEN i.project_id IS NULL
+                     THEN i.area_id IS NOT NULL OR i.is_template = 0
+                     ELSE p.deleted_at IS NULL AND p.trashed_at IS NULL
+                          AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                            SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL))) END)
+  OR EXISTS(SELECT 1 FROM item_tags it CROSS JOIN items p ON p.id = it.item_id
+              CROSS JOIN items i ON i.project_id = p.id
+             WHERE it.tag_id = t.id AND it.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND p.trashed_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+               AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                 SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL))))
+  OR EXISTS(SELECT 1 FROM area_tags at CROSS JOIN items i ON i.area_id = at.area_id
+             WHERE at.tag_id = t.id AND at.deleted_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL)
+  OR EXISTS(SELECT 1 FROM area_tags at CROSS JOIN items p ON p.area_id = at.area_id
+              CROSS JOIN items i ON i.project_id = p.id
+             WHERE at.tag_id = t.id AND at.deleted_at IS NULL
+               AND p.deleted_at IS NULL AND p.trashed_at IS NULL
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+               AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                 SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)))))";
+
+/// 活动的项（`active`）出现过的标签：自己的、所在项目的、所在领域（直接的，或项目所在的）的。
+/// 一句 SQL，每个标签找到一个活动的项就停，不读行（N32）。
+///
+/// `active` 写成 SQL 不看日期：没删、没回收、没入日志的项，有项目的只要项目还在（没回收、没删）就在项目列表里，
+/// 有领域的在领域列表里（模板也在），都没有的只要不是模板，决策表总给它一个视图。
+/// 注（N31）另看一条：随分组归档、随项目关闭收起来的不算（`Loaded::put_away`）。
+fn active_tags(conn: &Connection) -> Result<BTreeSet<String>, CoreError> {
+    let mut stmt = conn.prepare_cached(ACTIVE_TAGS)?;
+    let ids = stmt.query_map([], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
 }
 
 /// 今天视图拆成普通组与今晚组，各自按 `today_order`。
@@ -1201,8 +1321,12 @@ pub(crate) fn group_of(row: &ItemRow) -> Option<ListKey> {
 type GroupRank = (usize, u8, f64);
 
 /// 分组的顺序与侧边栏一致：不在领域里的项目，然后每个领域、紧跟着它的项目（各自按 `sort_order`）。
-/// 返回 组 → (排序键, 标题)；已删除的领域、项目不在里面。
-fn group_order(conn: &Connection) -> Result<HashMap<ListKey, (GroupRank, String)>, CoreError> {
+/// 返回 组 → (排序键, 标题)：全部领域，和 `rows` 所在的项目；已删除的不在里面。
+fn group_order<'a>(
+    conn: &Connection,
+    rows: impl Iterator<Item = &'a ItemRow>,
+) -> Result<HashMap<ListKey, (GroupRank, String)>, CoreError> {
+    legacy!(group_order(conn));
     let mut out = HashMap::new();
     let mut stmt = conn.prepare_cached(
         "SELECT id, title FROM areas WHERE deleted_at IS NULL ORDER BY sort_order, id",
@@ -1213,11 +1337,16 @@ fn group_order(conn: &Connection) -> Result<HashMap<ListKey, (GroupRank, String)
     for (n, (id, title)) in areas.iter().enumerate() {
         out.insert(ListKey::Area(id.clone()), ((n + 1, 0, 0.0), title.clone()));
     }
+    let projects: HashSet<&str> = rows.filter_map(|r| r.project_id.as_deref()).collect();
+    let projects: Vec<&str> = projects.into_iter().collect();
     let mut stmt = conn.prepare_cached(
-        "SELECT id, title, area_id, sort_order FROM items WHERE kind = 'project' AND deleted_at IS NULL",
+        "SELECT id, title, area_id, sort_order FROM items
+         WHERE id IN (SELECT value FROM json_each(?1)) AND kind = 'project' AND deleted_at IS NULL",
     )?;
     let projects: Vec<(String, String, Option<String>, f64)> = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .query_map([serde_json_array(&projects)], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
         .collect::<Result<_, _>>()?;
     for (id, title, area, sort) in projects {
         let rank = area
@@ -1232,12 +1361,12 @@ fn group_order(conn: &Connection) -> Result<HashMap<ListKey, (GroupRank, String)
 /// 再按侧边栏顺序每个领域、每个项目一组；没有行的领域、项目不出现。组内按 `sort_order`。
 fn grouped(
     conn: &Connection,
-    mut rows: Vec<Loaded>,
+    rows: Vec<Loaded>,
     view: View,
     today: Day,
 ) -> Result<Vec<Section>, CoreError> {
-    sort_rows(&mut rows);
-    let order = group_order(conn)?;
+    legacy!(grouped(conn, rows, view, today));
+    let order = group_order(conn, rows.iter().map(|l| &l.row))?;
     // 某天里活动项目（自己不在某天、开始日已到）的组（L3）：排在最后，前面一个 `ActiveProjects` 标记。
     let active: BTreeSet<String> = rows
         .iter()
@@ -1251,7 +1380,7 @@ fn grouped(
         .collect();
     let mut loose = Vec::new();
     let mut groups: HashMap<ListKey, Vec<ItemRow>> = HashMap::new();
-    for l in rows {
+    for l in in_order(rows) {
         match group_of(&l.row) {
             Some(key) if order.contains_key(&key) => groups.entry(key).or_default().push(l.row),
             _ => loose.push(l.row),
@@ -1358,7 +1487,7 @@ pub(crate) fn group_by_container(
     conn: &Connection,
     rows: Vec<ItemRow>,
 ) -> Result<Vec<Section>, CoreError> {
-    let order = group_order(conn)?;
+    let order = group_order(conn, rows.iter())?;
     let mut loose = Vec::new();
     let mut groups: HashMap<ListKey, Vec<ItemRow>> = HashMap::new();
     for row in rows {
@@ -1454,13 +1583,13 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     // 垃圾箱视图的行数（N16）：任何状态的任务和项目，也有注；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
-        .filter(|l| l.system_views(today).contains(&View::Trash))
+        .filter(|l| l.system_views(today).contains(View::Trash))
         .count();
     for l in all
         .iter()
         .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
     {
-        for v in l.system_views(today) {
+        for v in l.system_views(today).iter() {
             counts[view_rank(v)].1 += 1;
             if v == View::Today && l.deadline.is_some_and(|d| d <= today) {
                 today_due += 1;
@@ -1548,7 +1677,7 @@ pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>
         today,
         |_| true,
     )?;
-    let order = group_order(conn)?;
+    let order = group_order(conn, std::iter::empty())?;
     let mut projects: Vec<&Loaded> = all.iter().collect();
     projects.sort_by(|a, b| {
         let rank = |l: &Loaded| match &l.row.area_id {
@@ -1657,8 +1786,15 @@ pub(crate) fn ordered(
     if let ViewKey::List(l) = &key {
         ensure_list_exists(conn, l)?;
     }
-    let rows = members(conn, &key, today)?;
-    Ok(match list {
+    legacy!(ordered(conn, list, &key, today));
+    let (filter, arg) = candidates(&key, today);
+    let rows = read_rows(conn, SLIM, &filter, &arg, |l| l.is_in(&key, today))?;
+    Ok(in_list_order(rows, list, today))
+}
+
+/// 一个可排序列表的成员按显示顺序：(ID, 排序值)。
+fn in_list_order(rows: Vec<Loaded>, list: &OrderList, today: Day) -> Vec<(String, Option<f64>)> {
+    match list {
         OrderList::Today | OrderList::Evening => {
             let (day, evening) = today_split(rows, today);
             let group = if *list == OrderList::Today {
@@ -1687,7 +1823,7 @@ pub(crate) fn ordered(
                 .map(|l| (l.row.id, Some(l.sort_order)))
                 .collect()
         }
-    })
+    }
 }
 
 /// 领域里的全部项（直接的、它的项目和项目里的）此刻所在的视图和列表（K4）：领域的标签变了，
@@ -1711,17 +1847,54 @@ pub(crate) fn area_reach(
     Ok(affected([&map], &extra))
 }
 
-/// 全部行此刻所在的视图：跨日前后各取一次（DayClock）。
-pub(crate) fn all_memberships(
+/// 从 `from` 走到 `to`（或回拨）成员可能变的项，连同跨到 `to` 时要补归档的（`ops::archive_due`），
+/// 此刻按 `from` 所在的视图（DayClock，N32：不再给全部行做快照）。
+///
+/// 成员规则里看日期的只有未关闭的项（关闭的冻结在关闭日）：自己的开始日、截止日，和父项目的开始日，
+/// 是否「不晚于今天」。所以只有这三个日期落在两天之间的项会变；回收的、父项目不在或已关闭的怎么都不变。
+pub(crate) fn before_day_change(
     conn: &Connection,
+    from: Day,
+    to: Day,
+) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
+    let (lo, hi) = (from.min(to).to_string(), from.max(to).to_string());
+    let ids: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE status = 'open' AND deadline > ?1 AND deadline <= ?2
+             UNION SELECT id FROM items
+              WHERE status = 'open' AND trashed_at IS NULL AND start_bucket = 'dated'
+                AND start_date > ?1 AND start_date <= ?2
+             UNION SELECT c.id FROM items p CROSS JOIN items c ON c.project_id = p.id
+              WHERE p.status = 'open' AND p.trashed_at IS NULL AND p.start_bucket = 'dated'
+                AND p.start_date > ?1 AND p.start_date <= ?2 AND c.status = 'open'",
+        )?
+        .query_map([lo, hi], |r| r.get(0))?
+        .chain(crate::ops::archivable(conn, to)?.into_iter().map(Ok))
+        .collect::<Result<_, _>>()?;
+    memberships(conn, &ids, from)
+}
+
+/// 这些项此刻所在的视图；已永久删除的不属于任何视图。
+pub(crate) fn memberships(
+    conn: &Connection,
+    ids: &[String],
     day: Day,
 ) -> Result<HashMap<String, Vec<ViewKey>>, CoreError> {
-    legacy!(all_memberships(conn, day));
-    let mut map = HashMap::new();
-    for l in slim(conn, "i.deleted_at IS NULL", "")? {
-        map.insert(l.row.id.clone(), l.membership(day));
+    if ids.is_empty() {
+        return Ok(HashMap::new());
     }
-    Ok(map)
+    let rows = slim(
+        conn,
+        "i.id IN (SELECT value FROM json_each(?1))",
+        &serde_json_array(ids),
+    )?;
+    Ok(rows
+        .into_iter()
+        .map(|l| {
+            let keys = l.membership(day);
+            (l.row.id, keys)
+        })
+        .collect())
 }
 
 /// 两次快照之间成员变了的项所涉及的视图。
