@@ -136,6 +136,8 @@ final class CardTagFieldTests: XCTestCase {
         f.controller.onRequestCommand = { requested.append($0) }
         f.controller.expandCard(f.plain)
         let cell = try card(f, f.plain)
+        // 展开的行高动画（0.18 秒）走完再点：动画中途点，下拉列表摆好之后输入框还在往下走，下面量的位置就对不上。
+        RunLoopWait.rowsSettled(f.table)
         XCTAssertTrue(cell.tagInput.isHidden, "not editing: no field")
         cell.addTagsButton.performClick(nil)
 
