@@ -1104,6 +1104,11 @@ impl Core {
         store::log_mode(self.store.conn())
     }
 
+    /// 有没有已关闭、还等在列表里没入日志的项（N39）：日志上面的「立即移入日志」按钮只在这时出现。
+    pub fn has_unlogged(&self) -> Result<bool, CoreError> {
+        ops::has_unlogged(self.store.conn())
+    }
+
     /// DayClock（design.md §4.2）：界面层在启动、每分钟、系统唤醒和时区变化时调用。
     /// 补归档「次日」模式的关闭项，跨日或启动时做每日快照，日期变化时通知受影响的视图。
     pub fn notify_system_event(&self, event: SystemEvent) -> Result<DayReport, CoreError> {
