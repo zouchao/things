@@ -298,6 +298,18 @@ final class ListNotesTests: XCTestCase {
         XCTAssertEqual(reason("todo.convert_to_note", main), .cannotConvertToNote, "in the Trash")
     }
 
+    /// 重复项目里的任务不能变成项目（项目不能套在里面），变成笔记没有妨碍，核心也收。
+    func testAToDoInsideARepeatingProjectBecomesANoteButNotAProject() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("周会", area: nil)
+        let t = try store.create(title: "会议号", notes: "", in: .project(p), after: nil)
+        try store.setRepeat(p, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY", anchor: d))
+        let main = open(store, .project(p))
+        main.list.selectIDs([t])
+        XCTAssertEqual(reason("todo.convert", main), .cannotConvert)
+        XCTAssertNil(reason("todo.convert_to_note", main))
+    }
+
     // MARK: 转换
 
     func testConvertingBothWaysFromTheMenuStaysInPlaceAndUndoes() throws {

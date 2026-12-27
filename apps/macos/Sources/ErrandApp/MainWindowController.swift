@@ -261,19 +261,20 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
-        context.selectionIsConvertible = selectionIsConvertible
+        context.canConvertToNote = selectionIsOpenPlainToDos
+        context.canConvertToProject = context.canConvertToNote && !isRepeatingProject
         context.selectionIsAllNotes = !list.selection.isEmpty && list.selectedRows.count == list.selection.count
             && list.selectedRows.allSatisfy(\.isNote)
         return context
     }
 
-    /// 选中的全都能转换为项目或笔记（N12、N33、N31，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
-    /// 垃圾箱里的行只在垃圾箱里选得中，重复项目里的任务只在那个项目里。看列表已有的行，不逐个查库：
+    /// 选中的全是未关闭、不在垃圾箱、不重复的任务：能转换为笔记（N31）；不在重复项目里的还能转换为项目（N12、N33）。
+    /// 核心同样的规则。垃圾箱里的行只在垃圾箱里选得中，重复项目里的任务只在那个项目里。看列表已有的行，不逐个查库：
     /// 行菜单每一项都要问一遍，全选时可能有上千行。
-    private var selectionIsConvertible: Bool {
+    private var selectionIsOpenPlainToDos: Bool {
         let rows = list.selectedRows
         return !rows.isEmpty && rows.count == list.selection.count && currentView != .trash
-            && rows.allSatisfy { !$0.isProject && !$0.isNote && $0.status == .open && $0.repeatBadge == nil } && !isRepeatingProject
+            && rows.allSatisfy { !$0.isProject && !$0.isNote && $0.status == .open && $0.repeatBadge == nil }
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。

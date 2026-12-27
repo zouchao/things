@@ -50,8 +50,10 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var selectionIsAllTemplates = false
     /// 当前是「重复」列表（只列模板，不能在里面新建）。
     public var isRepeatingList = false
-    /// 选中的都能转换为项目（N12、N33）：未关闭、不重复、不在垃圾箱里的任务。窗口按选中的行算好。
-    public var selectionIsConvertible = false
+    /// 选中的都能转换为项目（N12、N33）：未关闭、不重复、不在垃圾箱里、不在重复项目里的任务。窗口按选中的行算好。
+    public var canConvertToProject = false
+    /// 选中的都能转换为笔记（N31）：同上，在重复项目里也行。
+    public var canConvertToNote = false
     /// 选中的全是笔记（N31）：完成、截止日期、提醒、重复都没有。
     public var selectionIsAllNotes = false
     /// 选中的笔记能转换为任务：全是笔记，不在垃圾箱里。
@@ -200,9 +202,9 @@ public struct KeyDispatcher: Sendable {
         case "repeat.edit":
             if !context.selectionIsAllTemplates { return .notATemplate }
         case "todo.convert":
-            if !context.selectionIsConvertible { return .cannotConvert }
+            if !context.canConvertToProject { return .cannotConvert }
         case "todo.convert_to_note":
-            if !context.selectionIsConvertible { return .cannotConvertToNote }
+            if !context.canConvertToNote { return .cannotConvertToNote }
         case "note.convert_to_todo":
             if !context.notesAreConvertible { return .notANote }
         default: break
