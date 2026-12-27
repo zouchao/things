@@ -259,6 +259,9 @@ final class LogbookPagingTests: XCTestCase {
         XCTAssertEqual(button.convert(button.bounds, to: c.tableForTesting).minX,
                        label.convert(label.bounds, to: c.tableForTesting).minX + label.alignmentRectInsets.left, accuracy: 2.5)
 
+        // 按钮下沿到第一组标题下面的线：Things 82pt。
+        XCTAssertEqual(c.tableForTesting.rect(ofRow: 1).maxY - button.convert(button.bounds, to: c.tableForTesting).maxY, 84, accuracy: 3)
+
         L10n.current = Localizer(languages: ["en"])
         c.reloadPage()
         XCTAssertEqual(try logNowCell(c).button.title, "Log Now")

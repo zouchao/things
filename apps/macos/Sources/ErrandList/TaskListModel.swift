@@ -228,7 +228,7 @@ public struct TaskListModel: Sendable {
     public static let subtitledRowHeight: CGFloat = 44
     public static let headerHeight: CGFloat = 36
     /// 日志最上面放按钮的那一行（N39）。
-    public static let logNowHeight: CGFloat = 40
+    public static let logNowHeight: CGFloat = 66
     /// 展开卡片的高度：标题、一行备注、芯片行（没有清单时）。备注多一行，卡片高一行（Things 一样）。
     public static let expandedHeight: CGFloat = 85
     /// 备注一行的高度（12pt 系统字体）；备注最多长到 maxNotesLines 行，再多就在框里滚动。
