@@ -6,6 +6,9 @@
 //!
 //! 纯文本 Things 没有公布样子，只知道按文字拷贝重复任务时带截止日（3.7.4 的修复），粘贴时认 `- [ ]`。
 //! 这里是标题、备注、清单（`- [ ]` / `- [x]`）、截止日；项目后面列它的任务，分组标题自成一段。
+//!
+//! 列表里的注（N31）Things 没有公布写法。JSON 写成 `to-do` 加一个它没有的字段 `note: true`：Things 的解码器
+//! （ThingsJSONCoder）遇到不认识的 `type` 拒收整个数组，不认识的字段略过，文字不丢。纯文本里没有勾选框。
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -28,6 +31,9 @@ enum Object {
 #[serde(rename_all = "kebab-case")]
 struct Item {
     title: String,
+    /// 列表里的注（N31），Errand 自己的字段。
+    #[serde(skip_serializing_if = "is_false")]
+    note: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     notes: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -188,6 +194,7 @@ impl Reader<'_> {
         let info = views::item_info(self.conn, &row.id)?;
         Ok(Item {
             title: row.title.clone(),
+            note: row.kind == "note",
             notes: row.notes.clone(),
             when: when_text(&when, reminder.as_deref(), self.today),
             deadline,
@@ -244,7 +251,11 @@ fn block(object: &Object, deadline_label: &str) -> String {
             Object::Heading(h) => sections.push(vec![h.title.clone()]),
             Object::ToDo(t) => {
                 let lines = sections.last_mut().expect("never empty");
-                lines.push(check(&t.title, t.completed || t.canceled));
+                lines.push(if t.note {
+                    format!("- {}", t.title)
+                } else {
+                    check(&t.title, t.completed || t.canceled)
+                });
                 lines.extend(details(t, deadline_label).iter().map(|d| indent(d)));
             }
             _ => {}
