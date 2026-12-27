@@ -294,6 +294,12 @@ public final class CoreTaskStore: TaskStore {
         return info
     }
 
+    public func copyAsText(_ ids: [TaskID], deadlineLabel: String) throws -> String {
+        try Self.wrap { try core.copyAsText(ids: ids, deadlineLabel: deadlineLabel) }
+    }
+
+    public func copyAsJSON(_ ids: [TaskID]) throws -> String { try Self.wrap { try core.copyAsJson(ids: ids) } }
+
     /// 从垃圾箱放回。`to` 为 nil 时回原归属；原归属不存在时抛 `restore_target_missing`（UX08）。
     public func restore(_ ids: [TaskID], to target: RestoreTarget?) throws {
         let to: String? = switch target {

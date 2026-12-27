@@ -213,7 +213,7 @@ public struct KeyDispatcher: Sendable {
     }
 
     /// 没有选中项时作用于打开的项目（N26，Things：点侧边栏的项目，再 Items → Get Info）。
-    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_link"]
+    static let onOpenProject: Set<String> = ["todo.get_info", "edit.copy_text", "edit.copy_json", "edit.copy_link"]
 
     /// 笔记没有的（N31）：完成状态、截止日期、提醒、重复。混着任务时照常可用，只作用于任务。
     static let notForNotes: Set<String> = [

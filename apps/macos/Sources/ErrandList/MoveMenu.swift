@@ -350,9 +350,4 @@ public enum RowContextMenu {
     private static func convertTitle(_ key: String, _ s: Selection) -> String {
         s.count == 1 ? L10n[key] : L10n.format("\(key)s", s.count)
     }
-
-    /// 共享的纯文本：每项标题，下面是备注；项与项之间空一行。
-    public static func shareText(_ rows: [(title: String, notes: String)]) -> String {
-        rows.map { $0.notes.isEmpty ? $0.title : "\($0.title)\n\($0.notes)" }.joined(separator: "\n\n")
-    }
 }

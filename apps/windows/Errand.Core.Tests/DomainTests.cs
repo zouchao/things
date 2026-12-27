@@ -44,6 +44,20 @@ public class DomainTests
         Assert.True(done.ClosedAt >= done.CreatedAt);
     }
 
+    /// N30（拷贝为 JSON、纯文本）：核心给整段文字，截止日前面的文字由界面给。
+    [Fact]
+    public void CopyAsReturnsTheTextToPutOnTheClipboard()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var a = Create(core, "交报告", "inbox");
+        core.Execute(new FfiCommand.SetDeadline([a], "2026-12-25"), []);
+        Assert.Equal("交报告\n截止日期：2026-12-25", core.CopyAsText([a], "截止日期："));
+        using var json = System.Text.Json.JsonDocument.Parse(core.CopyAsJson([a]));
+        var item = json.RootElement.EnumerateArray().Single();
+        Assert.Equal("to-do", item.GetProperty("type").GetString());
+        Assert.Equal("2026-12-25", item.GetProperty("attributes").GetProperty("deadline").GetString());
+    }
+
     /// K3：「所有项目」按领域分组，以后的项目在 later 组，已关闭的在最后的 logged 组；行带进度。
     [Fact]
     public void AllProjectsGroupsByAreaWithLaterAndLogged()

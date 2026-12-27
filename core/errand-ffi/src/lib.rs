@@ -1298,6 +1298,25 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").item_info(&id)?.into())
     }
 
+    /// 拷贝为 JSON（N30）：Things URL scheme `json` 命令的格式，按给的顺序一个数组。
+    /// `ids` 可以有计划里的预测行（`模板ID@期次`）。
+    pub fn copy_as_json(&self, ids: Vec<String>) -> Result<String, FfiError> {
+        Ok(self.core.lock().expect("core lock").copy_as_json(&ids)?)
+    }
+
+    /// 拷贝为纯文本（N30）。`deadline_label` 是截止日前面的文字（界面的语言）。
+    pub fn copy_as_text(
+        &self,
+        ids: Vec<String>,
+        deadline_label: String,
+    ) -> Result<String, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .copy_as_text(&ids, &deadline_label)?)
+    }
+
     pub fn sidebar(&self) -> Result<FfiSidebar, FfiError> {
         let sidebar = self.core.lock().expect("core lock").sidebar()?;
         Ok(FfiSidebar {

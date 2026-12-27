@@ -156,6 +156,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 当前列表的头部状态（C3，见 TaskListOrganize.swift）。
     public internal(set) var header = ListHeader()
     var tagFilter: String?
+    /// 链接、快速查找定位到以后的项时，只在打开的这个列表里展开（N30）；全局的「隐藏以后的项」不动，换列表就收起。
+    var showsLaterHere = false
     var headingInfo: [HeadingInfo] = []
     var checklistItems: [ChecklistItem] = []
     /// `checklistItems` 是哪一行的清单；与 `model.expandedID` 不同就必须重读。
@@ -275,7 +277,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.collapse()
         model.select([])
         syncCardChecklist()
-        if currentView != view { tagFilter = nil }
+        if currentView != view { tagFilter = nil; showsLaterHere = false }
         currentView = view
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
@@ -1564,8 +1566,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     /// 行菜单右边显示的快捷键：和菜单栏同一张键位表（只显示；按键仍由分派器处理）。
     public var keymap: MacKeymap = .standard
-    /// 共享 › 拷贝写到哪个剪贴板（测试换成私有的）。
-    public var sharePasteboard: NSPasteboard = .general
 
     private func menuItem(_ item: RowContextMenu.Item) -> NSMenuItem {
         if item.isSeparator { return .separator() }
@@ -1597,19 +1597,19 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     // MARK: 共享 ›
 
-    /// 选中项的标题和备注，纯文本。
-    private var shareText: String {
-        RowContextMenu.shareText(model.orderedSelection.compactMap { tasks[$0] }.map { ($0.title, $0.notes) })
+    /// 发给邮件、信息的文字，和「拷贝为纯文本」是同一段（N30）。
+    var shareText: String {
+        (try? (store as? ItemCopying)?.copyAsText(model.orderedSelection, deadlineLabel: L10n["copy_as.deadline"])) ?? ""
     }
 
-    /// 系统的共享子菜单：拷贝、拷贝链接（N26，Things 的 Copy Link）、能接纯文本的常用服务（邮件、信息、隔空投送），最后是系统共享面板「更多…」。
+    /// 系统的共享子菜单：拷贝、拷贝为 JSON（N30，Things 3.26）、拷贝链接（N26，Things 的 Copy Link）、能接纯文本的常用服务（邮件、信息、隔空投送），最后是系统共享面板「更多…」。
     private func shareMenu(title: String) -> NSMenu {
         let menu = NSMenu(title: title)
         menu.autoenablesItems = false
-        let copy = NSMenuItem(title: L10n["command.edit.copy"], action: #selector(copyShareText(_:)), keyEquivalent: "")
-        copy.target = self
-        menu.addItem(copy)
-        menu.addItem(menuItem(RowContextMenu.Item(title: L10n["command.edit.copy_link"], command: "edit.copy_link")))
+        for (title, command) in [("command.edit.copy", "edit.copy_text"), ("command.edit.copy_json", "edit.copy_json"),
+                                 ("command.edit.copy_link", "edit.copy_link")] {
+            menu.addItem(menuItem(RowContextMenu.Item(title: L10n[title], command: command)))
+        }
         let text = shareText
         let services: [NSSharingService.Name] = [.composeEmail, .composeMessage, .sendViaAirDrop]
         let available = services.compactMap { NSSharingService(named: $0) }.filter { $0.canPerform(withItems: [text]) }
@@ -1626,11 +1626,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         more.title = L10n["menu.row.share.more"]
         menu.addItem(more)
         return menu
-    }
-
-    @objc private func copyShareText(_ sender: NSMenuItem) {
-        sharePasteboard.clearContents()
-        sharePasteboard.setString(shareText, forType: .string)
     }
 
     @objc private func performShare(_ sender: NSMenuItem) {

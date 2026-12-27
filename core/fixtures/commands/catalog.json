@@ -224,6 +224,28 @@
       "batch": true,
       "enabled": true,
       "group": "edit",
+      "id": "edit.copy_text",
+      "milestone": "m2",
+      "requirement": "T26",
+      "requires_selection": true,
+      "resource_key": "command.edit.copy_text",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "edit.copy_json",
+      "milestone": "m2",
+      "requirement": "T26",
+      "requires_selection": true,
+      "resource_key": "command.edit.copy_json",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
       "id": "edit.copy_link",
       "milestone": "m2",
       "requirement": "T25",

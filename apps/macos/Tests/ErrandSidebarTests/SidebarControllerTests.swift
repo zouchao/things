@@ -128,12 +128,10 @@ final class SidebarControllerTests: XCTestCase {
         _ = sidebar.view
         let row = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.area(a)) })
         let menu = try XCTUnwrap(sidebar.contextMenu(forRow: row))
-        XCTAssertEqual(menu.items.map(\.title), ["标签…", "重命名", "删除领域…"])
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title), ["标签…", "重命名", "删除领域…", "共享"])
         let item = try XCTUnwrap(menu.items.first)
         _ = item.target?.perform(item.action, with: item)
         XCTAssertEqual(asked, [a])
-        let inbox = try XCTUnwrap(sidebar.rowsForTesting.firstIndex { $0.shape == .item(.inbox) })
-        XCTAssertNil(sidebar.contextMenu(forRow: inbox))
     }
 
     func testUpcomingAndLogbookAreNotDropTargets() throws {

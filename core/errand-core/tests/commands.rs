@@ -533,10 +533,15 @@ fn new_repeating_todo_is_a_create_command() {
     assert!(spec.is_enabled());
 }
 
-/// N26：显示简介…（Things 的 Items › Get Info）一次一项；拷贝链接（Share › Copy Link）可以几项一起。
+/// N26、N30：显示简介…（Things 的 Items › Get Info）一次一项；拷贝为纯文本、JSON、链接（Edit › Copy As）可以几项一起。
 #[test]
-fn get_info_takes_one_item_and_copy_link_takes_several() {
-    for (id, batch) in [("todo.get_info", false), ("edit.copy_link", true)] {
+fn get_info_takes_one_item_and_copy_as_takes_several() {
+    for (id, batch) in [
+        ("todo.get_info", false),
+        ("edit.copy_text", true),
+        ("edit.copy_json", true),
+        ("edit.copy_link", true),
+    ] {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
         assert_eq!(spec.group.as_str(), "edit", "{id}");
         assert_eq!(

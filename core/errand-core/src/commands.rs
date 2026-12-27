@@ -155,6 +155,8 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.convert_to_note", Edit, List, true, true, "T03", M2;
     "note.convert_to_todo", Edit, List, true, true, "T03", M2;
     "edit.copy", Edit, List, true, true, "T26", M2;
+    "edit.copy_text", Edit, List, true, true, "T26", M2;
+    "edit.copy_json", Edit, List, true, true, "T26", M2;
     "edit.copy_link", Edit, List, true, true, "T25", M2;
     "edit.paste", Edit, List, false, false, "T26", M2;
     "todo.complete", Edit, List, true, true, "T03", M1;

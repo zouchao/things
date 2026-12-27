@@ -693,3 +693,35 @@ fn item_info_crosses_the_binding_with_every_time() {
         "not_found"
     );
 }
+
+/// N30（拷贝为 JSON、纯文本）：到绑定层是一段文字；领域、标签、内置列表的链接给视图键。
+#[test]
+fn copy_as_and_list_links_cross_the_binding() {
+    let core = core();
+    let a = create(&core, "交报告", "inbox");
+    let json = core.copy_as_json(vec![a.clone()]).unwrap();
+    assert!(json.contains("\"title\": \"交报告\""), "{json}");
+    core.execute(
+        FfiCommand::SetDeadline {
+            ids: vec![a.clone()],
+            deadline: "2026-12-25".into(),
+        },
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        core.copy_as_text(vec![a], "截止日期：".into()).unwrap(),
+        "交报告\n截止日期：2026-12-25"
+    );
+    assert_eq!(
+        code(core.copy_as_json(vec!["missing".into()]).unwrap_err()),
+        "not_found"
+    );
+    let outcome = core
+        .open_url("errand://show?id=all-projects".into())
+        .unwrap();
+    assert_eq!(
+        (outcome.kind.as_str(), outcome.view.as_deref()),
+        ("show_view", Some("all_projects"))
+    );
+}

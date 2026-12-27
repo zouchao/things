@@ -1884,6 +1884,34 @@ fn next_unconsumed(conn: &Connection, row: &RuleRow) -> Result<Option<Day>, Core
     Ok(None)
 }
 
+/// 模板一期的日子（N30，拷贝为文本、JSON）。
+pub(crate) struct OccurrenceDates {
+    pub(crate) appear: Day,
+    pub(crate) deadline: Option<Day>,
+    pub(crate) reminder_time: Option<String>,
+}
+
+/// 模板的一期（`key` 为 `None` 是它的下一期）的出现日、截止日、提醒。
+/// 暂停、等待中、没有下一期时为 `None`。
+pub(crate) fn occurrence_dates(
+    conn: &Connection,
+    rule_id: &str,
+    key: Option<Day>,
+) -> Result<Option<OccurrenceDates>, CoreError> {
+    let row = load_rule(conn, rule_id)?;
+    let key = match key {
+        None if row.state == RepeatState::Active && row.mode == RepeatMode::Schedule => {
+            next_unconsumed(conn, &row)?
+        }
+        key => key,
+    };
+    Ok(key.map(|k| OccurrenceDates {
+        appear: row.appear(k),
+        deadline: row.deadline(k),
+        reminder_time: row.reminder_time.clone(),
+    }))
+}
+
 /// RepeatPicker 的实时预览：固定日程是接下来最多 4 次（出现日与截止日）；
 /// 完成后模式只有一次：假设今天完成，下一份出现在哪天。
 pub(crate) fn preview(spec: &RepeatSpec, today: Day) -> Result<Vec<RepeatPreview>, CoreError> {

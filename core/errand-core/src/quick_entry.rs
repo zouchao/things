@@ -6,12 +6,12 @@
 //!
 //! 命令在 `ops.rs` 里只有一行分支：这里通过 `Sink` 在同一个事务和撤销组里执行普通命令。
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::date::Day;
 use crate::domain::{CreateTarget, NewTodo, WhenInput};
 use crate::nlp_date::{self, ParsedWhen};
-use crate::{Command, CoreError};
+use crate::{Command, CoreError, View};
 
 /// 新建一个任务的输入。字段名与 `errand://add` 的参数一致。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -389,6 +389,30 @@ pub(crate) fn resolve_project(conn: &Connection, project: &str) -> Result<String
             "`{project}` names more than one project; pass its id"
         ))),
     }
+}
+
+/// 内置列表的名字 → 视图键（N30）：Things `show?id=` 的那些（文章 2803573），加上 Errand 的 `trash`。
+/// `all-projects` 和视图键 `all_projects` 两种写法都认。Errand 没有「明天」列表，和快速查找一样到计划。
+pub(crate) fn built_in_list(name: &str) -> Option<String> {
+    let key = name.replace('-', "_");
+    match key.as_str() {
+        "tomorrow" => Some(View::Upcoming.as_str().into()),
+        "deadlines" | "repeating" | "all_projects" | "logged_projects" => Some(key),
+        _ => View::parse(&key).map(|v| v.as_str().into()),
+    }
+}
+
+/// 这个 ID 是领域（`area`）还是标签（`tag`）；都不是（或已删除）返回 `None`。
+pub(crate) fn area_or_tag(conn: &Connection, id: &str) -> Result<Option<&'static str>, CoreError> {
+    let is_area: Option<bool> = conn
+        .query_row(
+            "SELECT 1 FROM areas WHERE id = ?1 AND deleted_at IS NULL
+             UNION ALL SELECT 0 FROM tags WHERE id = ?1 AND deleted_at IS NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(is_area.map(|area| if area { "area" } else { "tag" }))
 }
 
 // ---- errand:// ----
