@@ -152,6 +152,8 @@ public protocol RepeatReading: AnyObject {
 @MainActor
 public protocol LogModeReading: AnyObject {
     func logMode() throws -> LogMode
+    /// 有没有已关闭、还等在列表里没入日志的项：日志上面的按钮只在这时出现（N39）。
+    func hasUnlogged() throws -> Bool
 }
 
 /// 卡片里的标签输入框（H3，Things）：加一个已有的标签、新建并加上（一个撤销组）、去掉一个。真实核心实现它。

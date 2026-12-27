@@ -120,7 +120,7 @@ public enum TextFindAction: CaseIterable, Sendable {
     }
 }
 
-/// 有自己快捷键的文本编辑器（备注）：焦点在它身上时，路由器先问它要不要这个键。
+/// 有自己快捷键的响应者：备注，选中「显示更多」那一行的列表（N39）。焦点在它身上时，路由器先问它要不要这个键。
 @MainActor
 public protocol TextShortcutHandling: AnyObject {
     /// 返回 true 表示已处理（按键被消费，不再分派给列表或窗口命令）。

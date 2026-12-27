@@ -1083,9 +1083,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if hit.isLogged, hit.kind == "note" {
                 // 笔记自己没有完成状态，不进日志（N31）：打开它所在的项目。
                 if let p = hit.projectID { show(.project(p)) }
-            } else if hit.isLogged {
-                show(.logbook)
-                list.selectIDs([hit.id])
             } else {
                 handlerReveal(hit.id)
             }
@@ -1304,9 +1301,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             }
         }
         show(home)
-        // 被标签筛选或「隐藏以后的项」挡着时先显示出来（Things 也展开 Later Items 再定位）；
+        // 在日志还没显示的那几页里时先显示出来（N39）；被标签筛选或「隐藏以后的项」挡着时也是（Things 也展开 Later Items 再定位）；
         // 只展开这个列表，「隐藏以后的项」的设置不动（N30）。
-        var isHidden: Bool { !list.modelForApp.rows.contains { $0.id == id } }
+        var isHidden: Bool { !list.bringIn([id]) }
         if isHidden { list.setTagFilter(nil) }
         if isHidden, list.header.isHidingLater { list.showLaterHere() }
         list.selectIDs([id])

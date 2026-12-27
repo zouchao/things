@@ -122,6 +122,7 @@ extension TaskListController {
     public func setTagFilter(_ tag: String?) {
         guard tag != tagFilter else { return }
         tagFilter = tag
+        resetPages()
         refresh()
     }
 

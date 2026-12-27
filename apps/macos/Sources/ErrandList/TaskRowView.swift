@@ -1587,3 +1587,34 @@ final class ShowMoreView: NSTableCellView {
 
     @objc private func press() { onPress?() }
 }
+
+/// 日志最上面的「已完成项移入日志」（N39，Things 的 Log Now，logbook-mac-lognow.png）：蓝底白字，左边和分组标题对齐。
+/// Things 的蓝（#509CFF）上白字只有 2.8:1，这里用选择器选中行的蓝（4.5:1 以上，ui-design §4.1）。
+final class LogNowView: NSTableCellView {
+    let button = FilledButton(fill: Theme.pickerSelection, text: Theme.onAccent, size: NSSize(width: 0, height: 24), radius: 3)
+    var onPress: (() -> Void)?
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        button.target = self
+        button.action = #selector(press)
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
+            button.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func configure(title: String, help: String) {
+        button.title = title
+        button.invalidateIntrinsicContentSize()
+        button.setAccessibilityLabel(title)
+        button.setAccessibilityHelp(help)
+    }
+
+    @objc private func press() { onPress?() }
+}
