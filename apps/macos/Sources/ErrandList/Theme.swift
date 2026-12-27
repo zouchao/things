@@ -76,8 +76,8 @@ public enum Theme {
 
     /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
     public enum Font {
-        public static var title: NSFont { NSFont.systemFont(ofSize: 26, weight: .bold) }
-        public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
+        public static var title: NSFont { NSFont.systemFont(ofSize: 23, weight: .semibold) }
+        public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .bold) }
         public static var body: NSFont { NSFont.systemFont(ofSize: 14) }
         public static var meta: NSFont { NSFont.systemFont(ofSize: 12) }
         /// 侧边栏（Things：13pt，领域名加粗）。

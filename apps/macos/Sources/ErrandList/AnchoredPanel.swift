@@ -33,8 +33,8 @@ public final class AnchoredPanel: NSPanel {
     private var popup: PopupStack.Entry?
     private let stack: PopupStack
 
-    /// 左边和行里的标题对齐（复选框 + 间距）。
-    public static let titleInset: CGFloat = 26
+    /// 左边和行里的标题对齐。
+    public static let titleInset: CGFloat = ListMetrics.text
     /// 面板离窗口边的最小距离。
     public static let margin: CGFloat = 8
     public static let cornerRadius: CGFloat = 9

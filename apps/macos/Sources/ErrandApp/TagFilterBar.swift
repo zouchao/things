@@ -14,8 +14,10 @@ import ErrandStore
 final class TagPillButton: NSButton {
     enum Chrome: Equatable { case none, outline, filled }
 
+    /// 点得到的高度；画出来的胶囊矮一点（Things 约 20）。
     static let height: CGFloat = 24
-    static let padding: CGFloat = 10
+    static let pillHeight: CGFloat = 20
+    static let padding: CGFloat = 8
     static let maxCharacters = 10
     static let maxTextWidth: CGFloat = 90
     static var font: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
@@ -67,7 +69,7 @@ final class TagPillButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let rect = bounds.insetBy(dx: 0.5, dy: 0.5 + (Self.height - Self.pillHeight) / 2)
         let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
         switch chrome {
         case .filled:
@@ -123,7 +125,7 @@ final class TagPillButton: NSButton {
 @MainActor
 final class TagFilterBar: NSView {
     static let height = TagPillButton.height
-    static let spacing: CGFloat = 4
+    static let spacing: CGFloat = 5
 
     /// nil 是「全部」。
     var onSelect: ((String?) -> Void)?

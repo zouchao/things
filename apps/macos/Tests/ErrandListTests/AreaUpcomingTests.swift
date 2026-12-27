@@ -84,7 +84,7 @@ final class AreaUpcomingTests: XCTestCase {
         header.frame = NSRect(x: 0, y: 0, width: 600, height: c.modelForTesting.height(ofRowAt: upcoming))
         header.layoutSubtreeIfNeeded()
         XCTAssertLessThan(header.rule.frame.maxY, header.label.frame.minY, "the rule runs under the label")
-        XCTAssertGreaterThan(header.rule.frame.width, 500, "full width")
+        XCTAssertEqual(header.rule.frame.width, 600 - ListMetrics.leading - ListMetrics.trailing, accuracy: 1, "from the checkbox to the right edge of the text")
         let someday = try XCTUnwrap(rows.firstIndex { $0.kind == .header && $0.section == .someday })
         let somedayHeader = try XCTUnwrap(c.tableView(c.tableForTesting, viewFor: nil, row: someday) as? SectionHeaderView)
         XCTAssertEqual(somedayHeader.style, .list(.someday, "某天"))

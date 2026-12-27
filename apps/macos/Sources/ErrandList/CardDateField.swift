@@ -41,7 +41,7 @@ final class DateInputBox: NSView, NSTextFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
+        field.font = Theme.Font.body
         field.textColor = Theme.fg
         field.cell?.isScrollable = true
         field.cell?.wraps = false

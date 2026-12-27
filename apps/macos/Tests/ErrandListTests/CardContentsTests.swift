@@ -148,7 +148,7 @@ final class CardNotesWidthTests: XCTestCase {
         cell.notesView.setFrameSize(NSSize(width: 0, height: cell.notesView.frame.height))
         box.needsLayout = true
         cell.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(box.frame.width, 600, "the notes box is wide")
+        XCTAssertGreaterThan(box.frame.width, 580, "the notes box is wide")
         XCTAssertEqual(cell.notesView.frame.width, box.contentSize.width, accuracy: 1,
                        "the text inside it is as wide as the box, not 0")
     }

@@ -407,15 +407,15 @@ final class HeadingHeaderView: NSTableCellView {
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            label.bottomAnchor.constraint(equalTo: rule.topAnchor, constant: -4),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            label.centerYAnchor.constraint(equalTo: bottomAnchor, constant: SectionHeaderView.titleFromBottom),
             archive.trailingAnchor.constraint(equalTo: more.leadingAnchor, constant: -6),
             archive.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-            more.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            more.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing),
+            rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: SectionHeaderView.ruleFromBottom),
             rule.heightAnchor.constraint(equalToConstant: 1),
         ])
         textField = label

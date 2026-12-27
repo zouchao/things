@@ -28,7 +28,7 @@ final class TaskListModelSectionTests: XCTestCase {
         XCTAssertEqual(m.rows[2].kind, .header)
         XCTAssertEqual(m.rows[2].title, "今晚")
         XCTAssertEqual(m.rows[3].section, .evening)
-        XCTAssertEqual(m.height(ofRowAt: 2), TaskListModel.headerHeight)
+        XCTAssertEqual(m.height(ofRowAt: 2), TaskListModel.headerHeight + TaskListModel.eveningGap)
     }
 
     func testDroppingBelowTheEveningHeaderMovesIntoEvening() {

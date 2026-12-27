@@ -252,6 +252,7 @@ public class MarkdownNotesView: NSTextView, TextShortcutHandling {
         var used = layout.usedRect(for: container).height
         // 末尾是空行时，NSTextView 还会多排一行给光标
         if text.hasSuffix("\n") { used = max(used, layout.extraLineFragmentRect.maxY) }
-        return ceil(used)
+        // 最后一行下面的行距 TextKit 不算进去：补上，每一行都一样高，打第二行字时也正好长一行。
+        return ceil(used + MarkdownStyle.lineSpacing)
     }
 }

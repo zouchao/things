@@ -117,7 +117,7 @@ final class TagTokenField: NSTextField, NSTextFieldDelegate {
         isBordered = false
         drawsBackground = false
         focusRingType = .none
-        font = NSFont.systemFont(ofSize: 13)
+        font = Theme.Font.body
         textColor = Theme.fg
         cell?.isScrollable = true
         cell?.wraps = false

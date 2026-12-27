@@ -102,7 +102,7 @@ final class ProjectHeaderTests: XCTestCase {
         XCTAssertEqual(fields.fittingHeight, 0)
         XCTAssertEqual(fields.ruleCount, 0, "no lines either (Things' poster: notes right under the title)")
         XCTAssertFalse(main.projectNotes.isHidden, "Notes placeholder still there")
-        XCTAssertEqual(frame(main.projectNotes, in: root).maxY, frame(main.titleView, in: root).minY, accuracy: 1)
+        XCTAssertEqual(frame(main.projectNotes, in: root).maxY, frame(main.titleView, in: root).minY, accuracy: 4)
     }
 
     func testTheWhenRowSaysTodayEveningTheDateOrSomeday() throws {

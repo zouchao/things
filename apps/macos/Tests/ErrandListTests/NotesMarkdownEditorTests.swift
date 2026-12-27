@@ -196,7 +196,7 @@ final class NotesMarkdownEditorTests: XCTestCase {
         c.layoutSubtreeIfNeeded()
         let notes = c.notesView
         notes.layoutManager?.ensureLayout(for: notes.textContainer!)
-        let used = ceil(notes.layoutManager!.usedRect(for: notes.textContainer!).height)
+        let used = ceil(notes.layoutManager!.usedRect(for: notes.textContainer!).height + MarkdownStyle.lineSpacing)
         XCTAssertEqual(notes.enclosingScrollView!.frame.height, used, accuracy: 1, "box as tall as the styled text")
     }
 

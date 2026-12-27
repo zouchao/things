@@ -1029,7 +1029,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
-        headerBar.update(header: list.header, isTrash: currentView == .trash, tagNames: [:])
+        headerBar.update(header: list.header, isTrash: currentView == .trash, afterNotes: !projectNotes.isHidden, tagNames: [:])
     }
 
     /// 标题下面的几行（N15）：项目的 When、截止日、标签，领域只有标签。
@@ -1265,7 +1265,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     /// 弹窗挂在哪里（E2，像 Things 3）：卡片图标发出的挂在图标下面，有选中项的挂在第一个选中的行下面
-    /// （打开的卡片挂在它的日期或图标上），都由列表算；否则在列表顶部正中。快速查找、导航始终在顶部正中。
+    /// （打开的卡片挂在它的日期或图标上），都由列表算；否则在列表顶部正中，导航也在那里。快速查找在窗口上部正中。
     /// 面板优先放在锚点下面，放不下时贴在上面（AnchoredPanel）。
     private func popoverAnchor(for kind: PopoverKind) -> PopoverAnchor {
         let command: String? = switch kind {
@@ -1279,6 +1279,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         }
         if let command, let (view, rect) = list.anchorRect(for: command) {
             return PopoverAnchor(view: view, rect: rect)
+        }
+        // 快速查找在窗口正中（不是列表正中），上边离窗口顶 42（quickfind-mac-poster.jpg）。
+        if kind == .quickFind, let content = window?.contentView {
+            return PopoverAnchor(view: content, rect: NSRect(x: content.bounds.midX - 1, y: content.bounds.maxY - 42, width: 2, height: 2))
         }
         let top = list.view
         return PopoverAnchor(view: top, rect: NSRect(x: top.bounds.midX - 1, y: top.bounds.maxY - 40, width: 2, height: 2))
@@ -1322,7 +1326,7 @@ final class ErrandWindow: NSWindow {
     }
 }
 
-/// 列表 + 底部工具栏；列表最大 720 宽，更宽时居中（ui-design §3）。
+/// 列表 + 底部工具栏；列表内容最大 720 宽，更宽时居中（ui-design §3）。各段的空照 Things 量（N38）。
 final class ContentViewController: NSViewController {
     var list: TaskListController!
     var toolbar: BottomToolbarView!
@@ -1353,41 +1357,40 @@ final class ContentViewController: NSViewController {
         root.addSubview(banner)
         root.addSubview(listView)
         root.addSubview(toolbar)
-        // 列表在内容区里最宽 720、居中；内容区本身随窗口变宽。
-        // 以前"列表宽 = 内容区宽"是高优先级（750），和必需的"列表 ≤ 720"合起来，就把内容区钉死在 720，
+        // 列表在内容区里有最大宽度、居中；内容区本身随窗口变宽。
+        // 以前"列表宽 = 内容区宽"是高优先级（750），和必需的最大宽度（当时 720）合起来，就把内容区钉死在 720，
         // 窗口最宽只能到 720 + 侧边栏 320 = 1040，再也拉不宽。现在"列表宽 = 内容区宽"只是低优先级的偏好，
-        // 左右边距约束保证列表在内容区里：窗口更宽时列表停在 720 居中，内容区照样变宽。
+        // 左右边距约束保证列表在内容区里：窗口更宽时列表停在最大宽度居中，内容区照样变宽。
         let fill = listView.widthAnchor.constraint(equalTo: root.widthAnchor)
         fill.priority = .defaultLow
         NSLayoutConstraint.activate([
-            titleView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 8),
+            titleView.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 24),
             titleView.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             titleView.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             titleView.heightAnchor.constraint(equalToConstant: ListTitleView.height),
-            headerFields.topAnchor.constraint(equalTo: titleView.bottomAnchor),
+            headerFields.topAnchor.constraint(equalTo: titleView.bottomAnchor, constant: 3),
             headerFields.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             headerFields.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
             projectNotes.topAnchor.constraint(equalTo: headerFields.bottomAnchor),
             projectNotes.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             projectNotes.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
-            header.topAnchor.constraint(equalTo: projectNotes.bottomAnchor, constant: 6),
+            header.topAnchor.constraint(equalTo: projectNotes.bottomAnchor),
             header.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: ListHeaderBar.height),
-            banner.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
-            banner.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 8),
-            banner.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -8),
+            banner.topAnchor.constraint(equalTo: header.bottomAnchor),
+            banner.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: ListMetrics.leading),
+            banner.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -ListMetrics.trailing),
             listView.topAnchor.constraint(equalTo: banner.bottomAnchor),
             listView.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             listView.leadingAnchor.constraint(greaterThanOrEqualTo: root.leadingAnchor),
             listView.trailingAnchor.constraint(lessThanOrEqualTo: root.trailingAnchor),
-            listView.widthAnchor.constraint(lessThanOrEqualToConstant: 720),
+            listView.widthAnchor.constraint(lessThanOrEqualToConstant: ListMetrics.maxWidth),
             fill,
             listView.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             toolbar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 40),
+            toolbar.heightAnchor.constraint(equalToConstant: SidebarController.barHeight),
         ])
         let height = projectNotes.heightAnchor.constraint(equalToConstant: 0)
         height.isActive = true
@@ -1415,6 +1418,8 @@ final class BottomToolbarView: NSView {
     var onPress: ((String) -> Void)?
     private let stack = NSStackView()
     private(set) var buttons: [BottomToolbar.Button] = []
+    /// 一个按钮占这一栏的几分之几：Things 的按钮间隔跟着窗口变宽（list-today.jpg、headings-project-mac.jpg 都是 13.7%）。
+    private static let share: CGFloat = 0.137
 
     static let symbols: [String: String] = [
         "todo.create": "plus", "heading.create": "text.badge.plus", "when.jump_start": "calendar",
@@ -1424,10 +1429,18 @@ final class BottomToolbarView: NSView {
     init() {
         super.init(frame: .zero)
         stack.orientation = .horizontal
-        stack.spacing = 24
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        stack.spacing = 0
+        // 上面一条细线，和侧边栏底栏的那条连成一条。
+        let separator = NSBox()
+        separator.boxType = .separator
+        for view in [separator, stack] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
         NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: topAnchor),
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -1451,6 +1464,8 @@ final class BottomToolbarView: NSView {
             button.toolTip = b.disabledReason.map { "\(b.tooltip) — \($0)" } ?? b.tooltip
             button.setAccessibilityLabel(b.tooltip)
             stack.addArrangedSubview(button)
+            button.widthAnchor.constraint(equalTo: widthAnchor, multiplier: Self.share).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 28).isActive = true
         }
     }
 

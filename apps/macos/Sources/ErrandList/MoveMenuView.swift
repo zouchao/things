@@ -281,7 +281,7 @@ final class MoveMenuListView: NSView {
     }
 }
 
-/// 移走的项原来的位置上的一条灰底「1 项已移出收件箱」，右边一个「好」（move-mac-advanced-sheet.jpg）。
+/// 移走的项原来的位置上的一条灰底「1 项已移出收件箱」，右边一个「好」（list-inbox.jpg）。
 final class MovedOutView: NSTableCellView {
     private let label = NSTextField(labelWithString: "")
     let okButton = NSButton()
@@ -290,13 +290,11 @@ final class MovedOutView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        label.font = .systemFont(ofSize: 12, weight: .semibold)
-        label.textColor = Theme.fg2
+        label.lineBreakMode = .byTruncatingTail
         okButton.title = L10n["move.ok"]
-        // Things：灰条右边一个白色的小圆角按钮「OK」。
-        okButton.bezelStyle = .rounded
-        okButton.controlSize = .small
-        okButton.font = .systemFont(ofSize: 11, weight: .semibold)
+        // Things：灰条右边一块深一点的灰底圆角「OK」（底在 draw 里画）。
+        okButton.isBordered = false
+        okButton.font = .systemFont(ofSize: 14, weight: .semibold)
         okButton.target = self
         okButton.action = #selector(ok)
         for view in [label, okButton] as [NSView] {
@@ -304,10 +302,13 @@ final class MovedOutView: NSTableCellView {
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            okButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
-            okButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading + 10),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: okButton.leadingAnchor, constant: -8),
+            label.centerYAnchor.constraint(equalTo: bottomAnchor, constant: -Self.below - Self.barHeight / 2),
+            okButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing - 5),
+            okButton.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+            okButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 41),
+            okButton.heightAnchor.constraint(equalToConstant: 24),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -316,8 +317,19 @@ final class MovedOutView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// 灰条的高度和它下面的空；行高（TaskListModel.noticeHeight）剩下的是上面的空。
+    static let barHeight: CGFloat = 34
+    static let below: CGFloat = 14
+
     func configure(title: String) {
-        label.stringValue = title
+        // 数字是粗的（「**2** to-dos moved out of the Inbox」）。
+        let text = NSMutableAttributedString(string: title, attributes: [.font: Theme.Font.body, .foregroundColor: Theme.fg])
+        let digits = (title as NSString).rangeOfCharacter(from: .decimalDigits)
+        if digits.location != NSNotFound {
+            let run = (title as NSString).substring(from: digits.location).prefix { $0.isNumber }.utf16.count
+            text.addAttribute(.font, value: Theme.Font.heading, range: NSRange(location: digits.location, length: run))
+        }
+        label.attributedStringValue = text
         okButton.title = L10n["move.ok"]
         setAccessibilityLabel(title)
         needsDisplay = true
@@ -327,7 +339,11 @@ final class MovedOutView: NSTableCellView {
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.line.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 5), xRadius: 5, yRadius: 5).fill()
+        let bar = NSRect(x: ListMetrics.leading, y: isFlipped ? bounds.height - Self.below - Self.barHeight : Self.below,
+                         width: bounds.width - ListMetrics.leading - ListMetrics.trailing, height: Self.barHeight)
+        NSBezierPath(roundedRect: bar, xRadius: 8, yRadius: 8).fill()
+        Theme.controlBorder.withAlphaComponent(0.35).setFill()
+        NSBezierPath(roundedRect: okButton.frame, xRadius: 6, yRadius: 6).fill()
     }
 
     override func viewDidChangeEffectiveAppearance() {

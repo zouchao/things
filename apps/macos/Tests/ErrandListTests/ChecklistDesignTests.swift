@@ -133,14 +133,14 @@ final class ChecklistDesignTests: XCTestCase {
             let box = ChecklistCheckbox()
             box.frame = NSRect(x: 0, y: 0, width: 24, height: 24)
             let circle = box.circleRect
-            XCTAssertEqual(circle.width, 14, accuracy: 0.5, "a 14pt circle")
+            XCTAssertEqual(circle.width, 12, accuracy: 0.5, "a 12pt circle")
             let accent = resolved(Theme.accent, appearance)
 
             box.isOn = false
             var rep = render(box, appearance)
             // 圆环上（左边缘往里 0.75pt）是强调色，圆心是透明的
             assertClose(pixel(rep, NSPoint(x: circle.minX + 0.75, y: circle.midY), in: box), accent, "\(appearance) ring")
-            XCTAssertLessThan(pixel(rep, NSPoint(x: circle.midX, y: circle.midY + 4), in: box).alphaComponent, 0.1,
+            XCTAssertLessThan(pixel(rep, NSPoint(x: circle.midX, y: circle.midY + 2), in: box).alphaComponent, 0.1,
                               "\(appearance) open circle is hollow")
 
             box.isOn = true
@@ -187,14 +187,14 @@ final class ChecklistDesignTests: XCTestCase {
         }
     }
 
-    func testAFaintSeparatorUnderEachItemFromTheTextToTheTrailingEdge() throws {
+    func testAFaintSeparatorUnderEachItemFromTheCircleToTheTrailingEdge() throws {
         let (_, _, cell) = try expandedCard()
         for row in cell.checklistRows {
             let view = try XCTUnwrap(row.field.superview as? ChecklistRowView)
             XCTAssertTrue(view.drawsSeparator)
             let line = view.convert(view.separatorRect, to: cell)
             XCTAssertEqual(line.height * (cell.window?.backingScaleFactor ?? 1), 1, accuracy: 0.01, "1px")
-            XCTAssertEqual(line.minX, try XCTUnwrap(cell.checklistTextX), accuracy: 0.5, "starts at the item text")
+            XCTAssertEqual(line.minX, view.convert(view.circleRect, to: cell).minX, accuracy: 0.5, "starts at the circle (N38, checklist-done-mac.png)")
             XCTAssertEqual(view.convert(view.bounds, to: cell).maxX, line.maxX, accuracy: 0.5, "runs to the trailing edge")
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let drawn = resolved(view.separatorColor, appearance)
@@ -204,20 +204,19 @@ final class ChecklistDesignTests: XCTestCase {
                 XCTAssertGreaterThan(drawn.alphaComponent, 0.2, "\(appearance): still visible")
             }
         }
-        // 真的画出来了：底边一像素有颜色，线的左边（复选框那一栏）没有
+        // 真的画出来了：底边一像素有颜色，圆的左边没有
         let first = try XCTUnwrap(cell.checklistRows[0].field.superview as? ChecklistRowView)
         let rep = render(first, .aqua)
         let bottom = first.isFlipped ? first.bounds.height - 0.25 : 0.25
         XCTAssertGreaterThan(pixel(rep, NSPoint(x: ChecklistRowView.textInset + 200, y: bottom), in: first).alphaComponent, 0.2,
                              "the separator is drawn")
-        XCTAssertLessThan(pixel(rep, NSPoint(x: ChecklistRowView.textInset - 6, y: bottom), in: first).alphaComponent, 0.1,
-                          "and starts at the text, not under the checkbox")
+        XCTAssertLessThan(pixel(rep, NSPoint(x: first.circleRect.minX - 2, y: bottom), in: first).alphaComponent, 0.1,
+                          "and nothing left of the circle")
     }
 
     func testRowsAreAsTallAsTheModelSaysAndTheCardFitsThem() throws {
         let (c, _, cell) = try expandedCard()
-        XCTAssertGreaterThanOrEqual(TaskListModel.checklistRowHeight, 24)
-        XCTAssertLessThanOrEqual(TaskListModel.checklistRowHeight, 26)
+        XCTAssertEqual(TaskListModel.checklistRowHeight, 27)
         for row in cell.checklistRows {
             XCTAssertEqual(row.field.superview!.frame.height, TaskListModel.checklistRowHeight, accuracy: 0.5)
         }

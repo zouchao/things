@@ -113,7 +113,7 @@ final class CodeBlockTests: XCTestCase {
     func testMeasuredHeightIsTheEditorsLaidOutHeight() throws {
         let text = "```\n一行很长很长的代码 let a = 1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12\n```"
         let notes = editor(text, width: 220)
-        let used = ceil(notes.layoutManager!.usedRect(for: notes.textContainer!).height)
+        let used = ceil(notes.layoutManager!.usedRect(for: notes.textContainer!).height + MarkdownStyle.lineSpacing)
         XCTAssertEqual(MarkdownNotesView.height(of: text, width: 220, style: style), used, accuracy: 0.5,
                        "the card's row height comes from the same layout")
     }

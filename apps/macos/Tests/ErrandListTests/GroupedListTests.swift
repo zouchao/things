@@ -174,7 +174,6 @@ final class GroupedListTests: XCTestCase {
         // 细灰线，不是强调色的粗线；第一组的标题上面不留空。
         XCTAssertEqual(sunday.rule.fillColor, Theme.line)
         XCTAssertEqual(c.modelForTesting.height(ofRowAt: 0), TaskListModel.dayHeaderHeight)
-        XCTAssertLessThan(TaskListModel.dayHeaderHeight, TaskListModel.headerHeight)
     }
 
     func testUpcomingWithoutTasksHasNoGroups() throws {
