@@ -1448,8 +1448,9 @@ final class SectionHeaderView: NSTableCellView {
 
     /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天）。
     static func style(for section: TaskSection.Kind, title: String, today: LocalDay, view: ViewID? = nil) -> Style {
-        // 「有截止日期」（N17，deadlines-list-mac-user.png）：日子、月份都是普通的粗体小标题，不是计划页的大日期。
-        if view == .deadlines { return .plain(title) }
+        // 「有截止日期」（N17，deadlines-list-mac-user.png）、「已归档项目」（N34，logged-projects-mac.png）：
+        // 日子、月份都是普通的粗体小标题，不是计划页的大日期。
+        if view == .deadlines || view == .loggedProjects { return .plain(title) }
         switch section {
         case .container(let kind, _, let name) where view == .today: return .openable(kind, name)
         case .day(let day):

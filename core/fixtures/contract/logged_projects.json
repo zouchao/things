@@ -1,0 +1,31 @@
+{
+  "name": "logged_projects",
+  "description": "N34（Things 的 Logged Projects）：已完成、已取消的项目按关闭的月份分组，新的在前，组内按关闭时间倒序；别的年份的同一个月是另一组。重新打开的离开它的月份，撤销后回到原来的位置。D = 2025-12-31。",
+  "clock": { "day": "2025-12-31", "time": "23:59" },
+  "steps": [
+    { "view": "logged_projects", "expect_sections": [] },
+    { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "move" },
+    { "do": { "command": "project.create", "title": "年会" }, "save_created_as": "party" },
+    { "do": { "command": "project.create", "title": "没做完" } },
+    { "do": { "command": "todo.complete", "ids": ["$move"] } },
+    { "set_today": "2026-12-01" },
+    { "do": { "command": "todo.cancel", "ids": ["$party"] } },
+    {
+      "view": "logged_projects",
+      "expect_sections": [
+        { "kind": "month", "date": "2026-12-01", "rows": [{ "id": "$party", "status": "canceled" }] },
+        { "kind": "month", "date": "2025-12-01", "rows": [{ "id": "$move", "status": "completed", "closed_day": "2025-12-31" }] }
+      ]
+    },
+    { "do": { "command": "todo.reopen", "ids": ["$move"] } },
+    { "view": "logged_projects", "expect_sections": [{ "kind": "month", "date": "2026-12-01", "rows": [{ "id": "$party" }] }] },
+    { "do": { "command": "edit.undo" } },
+    {
+      "view": "logged_projects",
+      "expect_sections": [
+        { "kind": "month", "date": "2026-12-01", "rows": [{ "id": "$party" }] },
+        { "kind": "month", "date": "2025-12-01", "rows": [{ "id": "$move" }] }
+      ]
+    }
+  ]
+}

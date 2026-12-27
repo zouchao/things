@@ -1335,6 +1335,7 @@ pub(crate) fn list_page(
         PageKey::Tomorrow => views::day_rows(conn, today.add_days(1), today)?,
         PageKey::On(day) => views::day_rows(conn, views::parse_day(day)?, today)?,
         PageKey::Notes => views::notes(conn, today)?,
+        PageKey::LoggedProjects => views::logged_projects(conn, today)?,
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;
@@ -1418,11 +1419,11 @@ pub(crate) fn list_page(
     }
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
     // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
-    // 「有截止日期」（N17）只有有行的组。
-    let deadlines = query.key == PageKey::Deadlines;
+    // 「有截止日期」（N17）、「已归档项目」（N34）只有有行的组。
+    let rows_only = matches!(query.key, PageKey::Deadlines | PageKey::LoggedProjects);
     sections.retain(|s| {
         !s.rows.is_empty()
-            || !(deadlines
+            || !(rows_only
                 || matches!(
                     s.kind,
                     SectionKind::Container { .. } | SectionKind::Upcoming | SectionKind::Someday

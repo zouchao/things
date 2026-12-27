@@ -123,7 +123,7 @@ final class DeadlinesListTests: XCTestCase {
 
     func testEnglishTitlesSpellOutWeekdaysAndMonths() {
         L10n.current = Localizer(languages: ["en"])
-        let title = { RowFormat.deadlinesTitle(of: $0, today: self.d) }
+        let title = { RowFormat.plainTitle(of: $0, today: self.d) }
         XCTAssertEqual(title(.overdue), "Overdue")
         XCTAssertEqual(title(.day(d)), "Today")
         XCTAssertEqual(title(.day(d.adding(days: 1))), "Tomorrow")

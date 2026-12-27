@@ -103,7 +103,7 @@ fn replay(fixture: &Value) -> Result<(), String> {
             check_rows(&step["expect_rows"], &rows, &aliases).map_err(at)?;
         } else if let Some(key) = step.get("view") {
             let key = resolve(str_of(key), &aliases);
-            // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+            // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
             let result = match page_key(&key) {
                 Some(PageKey::Deadlines) => core.deadlines(),
                 Some(page) => core
@@ -650,6 +650,7 @@ fn page_key(s: &str) -> Option<PageKey> {
         "deadlines" => Some(PageKey::Deadlines),
         "tomorrow" => Some(PageKey::Tomorrow),
         "notes" => Some(PageKey::Notes),
+        "logged_projects" => Some(PageKey::LoggedProjects),
         _ => s.strip_prefix("day:").map(|d| PageKey::On(d.into())),
     }
 }

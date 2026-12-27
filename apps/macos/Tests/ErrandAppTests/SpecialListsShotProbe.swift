@@ -1,5 +1,6 @@
 // 截图探针（不是测试）：设置 ERRAND_SPECIAL_SHOTS=<目录> 才跑。N34，浅色、深色各一张：
 // tomorrow：「明天」页；datepage-1-quickfind、2-page：输入日期，打开那一天；notespage：「笔记」页；
+// loggedprojects：「已归档项目」按月分组；
 // specialicons-1-quickfind、2-goto：Quick Find 和 显示 › 前往 里的图标；3-titles：每个列表标题里的图标。
 // 在和 Errand.app 外观一样的宿主里拍（AppLookHost）；窗口放在最后面（orderBack），不抢前台。
 
@@ -37,7 +38,7 @@ final class SpecialListsShotProbe: XCTestCase {
             window.orderBack(nil)
 
             for (view, step) in [(ViewID.tomorrow, "tomorrow"), (.day(LocalDay(year: 2027, month: 1, day: 1)), "datepage-2-page"),
-                                 (.notes, "notespage")] {
+                                 (.notes, "notespage"), (.loggedProjects, "loggedprojects")] {
                 main.show(view)
                 pause(0.6)
                 try shoot(window.windowNumber, to: out(step))
@@ -68,6 +69,17 @@ final class SpecialListsShotProbe: XCTestCase {
         let store = try CoreTaskStore.inMemory(today: d)
         let family = try store.createArea("家庭")
         let work = try store.createArea("工作")
+        // 已归档的项目：今年几个月各有几个，还有去年的。
+        for (title, area, day) in [("整理相册", family, LocalDay(year: 2025, month: 11, day: 8)), ("年终总结", work, LocalDay(year: 2025, month: 12, day: 31)),
+                                   ("辅导代数", family, LocalDay(year: 2026, month: 4, day: 1)), ("改版注册页", work, LocalDay(year: 2026, month: 6, day: 16)),
+                                   ("教程视频", work, LocalDay(year: 2026, month: 8, day: 13)), ("挪威之旅", family, LocalDay(year: 2026, month: 8, day: 20))] {
+            try store.setToday(day)
+            let id = try store.createProject(title, area: area)
+            try store.setStatus([id], .completed)
+            if title == "辅导代数" { _ = try store.createTag("小山", on: [id]) }
+        }
+        try store.setToday(d)
+        try store.notify(.launch)
         let rome = try store.createProject("罗马度假", area: family)
         let launch = try store.createProject("发布 2.0", area: work)
         let tomorrow = ViewID.tomorrow, day = ViewID.day(LocalDay(year: 2027, month: 1, day: 1))
