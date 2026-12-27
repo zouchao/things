@@ -312,6 +312,11 @@ impl Loaded {
         self.evening && self.start_date == Some(today)
     }
 
+    /// 在 `day` 这一天的页里（N34）：计划视图把它归到这一天。
+    pub(crate) fn is_on(&self, day: Day, today: Day) -> bool {
+        self.system_views(today).contains(View::Upcoming) && self.upcoming_day() == day
+    }
+
     /// 计划视图里归到哪天：开始日优先；只有截止日的随时项按截止日（§4.1）。
     fn upcoming_day(&self) -> Day {
         match self.row.when {
@@ -1328,7 +1333,6 @@ pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, C
 /// 某一天的页（N34；明天就是 `today + 1`）：计划视图里归到 `day` 的行，同样的成员、同样的顺序，不分组。
 /// 预测的重复期次排在最后，不受计划视图的预测窗口限制。今天和过去的日子没有自己的行（到了的都在今天）。
 pub(crate) fn day_rows(conn: &Connection, day: Day, today: Day) -> Result<Vec<Section>, CoreError> {
-    let upcoming = ViewKey::System(View::Upcoming);
     // 候选：开始日或截止日是这一天的活动行；成员仍按计划视图的规则筛。
     let mut rows = select(
         conn,
@@ -1337,7 +1341,7 @@ pub(crate) fn day_rows(conn: &Connection, day: Day, today: Day) -> Result<Vec<Se
               OR (i.start_bucket IN ('inbox', 'anytime') AND i.deadline = ?1))",
         &day.to_string(),
         today,
-        |l| day > today && l.is_in(&upcoming, today),
+        |l| l.is_on(day, today),
     )?;
     sort_rows(&mut rows);
     let mut rows: Vec<ItemRow> = rows.into_iter().map(|l| l.row).collect();

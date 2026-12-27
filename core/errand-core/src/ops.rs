@@ -1152,6 +1152,22 @@ pub(crate) fn place(
                 }
             }
         }
+        OrderList::On(day) => {
+            // 别的列表拖来的（N34）：改成这一天。已经在这一天的（含只按截止日在这里的）只排序。
+            let day = views::parse_day(day)?;
+            for id in ids {
+                if !ctx.item(id)?.is_on(day, ctx.today) {
+                    ctx.set(
+                        id,
+                        &[
+                            ("start_bucket", text("dated")),
+                            ("start_date", text(&day.to_string())),
+                            ("evening", Value::Integer(0)),
+                        ],
+                    )?;
+                }
+            }
+        }
         OrderList::AnytimeGroup(group) | OrderList::SomedayGroup(group) => {
             // 从别的组拖进来（F1）：先移到这个领域或项目，再在组内排序。同一个命令、同一个撤销组。
             for id in ids {

@@ -150,7 +150,7 @@ pub enum OrderList {
     AnytimeGroup(Option<ListKey>),
     /// 某天里的一个分组，规则同 `AnytimeGroup`。
     SomedayGroup(Option<ListKey>),
-    /// 某一天的页（N34，`YYYY-MM-DD`）：只排已经在这一天的行，别的先改日期。
+    /// 某一天的页（N34，`YYYY-MM-DD`）。放进来的别的项改成这一天。
     On(String),
 }
 

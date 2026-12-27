@@ -341,16 +341,25 @@ fn a_day_can_be_put_in_order_and_upcoming_follows() {
     let upcoming = core.view(&ViewKey::System(View::Upcoming)).unwrap();
     let day: Vec<_> = upcoming.sections[0].rows.iter().map(|r| &r.title).collect();
     assert_eq!(day, ["c", "a", "b"]);
-    // 不在这一天的先改日期，不能直接排进来。
-    let err = core
-        .execute(Command::Reorder {
-            ids: vec![other],
-            list: OrderList::On(d.into()),
-            after: Some(a),
-            before: None,
-        })
-        .unwrap_err();
-    assert_eq!(err.code().as_str(), "invalid_argument");
+    // 别的列表拖来的（和拖进今天一样）：改成这一天，就在放下的位置，一步撤销。
+    set_when(&core, &[&other], WhenInput::Evening);
+    place(&core, &other, d, Some(&c), Some(&a));
+    assert_eq!(tomorrow(&core), ["c", "后天", "a", "b"]);
+    assert_eq!(
+        row(&core, &other).when,
+        errand_core::When::On {
+            date: d.into(),
+            evening: false
+        }
+    );
+    undo(&core);
+    assert_eq!(tomorrow(&core), ["c", "a", "b"]);
+    // 按截止日在这一天的行只排序，不改日期。
+    let due = anytime(&core, "截止");
+    deadline(&core, &[&due], d);
+    place(&core, &due, d, None, Some(&c));
+    assert_eq!(tomorrow(&core), ["截止", "c", "a", "b"]);
+    assert_eq!(row(&core, &due).when, errand_core::When::Anytime);
 }
 
 #[test]
