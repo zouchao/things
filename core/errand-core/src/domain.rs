@@ -95,6 +95,8 @@ pub enum CreateTarget {
     Evening,
     /// 计划视图里新建：明天开始。
     Upcoming,
+    /// 某一天的页里新建（N34）：那一天（`YYYY-MM-DD`）开始。
+    On(String),
     Anytime,
     Someday,
     Area(String),
@@ -438,6 +440,19 @@ pub enum PageKey {
     Tag(String),
     /// 「有截止日期」列表（N17，Quick Find 的 Deadlines）。
     Deadlines,
+    /// 「明天」（N34，Things 的 Tomorrow）：随日期走的那一天。
+    Tomorrow,
+    /// 某一天的页（N34）：`YYYY-MM-DD`，明天以后。
+    On(String),
+    /// 「笔记」（N34）：全部活动的注。
+    Notes,
+}
+
+/// 快速查找里输入的日期（N34）：哪一天，打开哪个视图（`today`、`tomorrow`、`day:YYYY-MM-DD`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayPage {
+    pub day: String,
+    pub view: String,
 }
 
 /// 列表页查询：顶部的标签筛选（T16）和隐藏以后的项（T26d）都在核心里算，两端一致。

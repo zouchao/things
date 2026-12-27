@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::date::Day;
 use crate::domain::{CreateTarget, NewTodo, WhenInput};
 use crate::nlp_date::{self, ParsedWhen};
-use crate::{Command, CoreError, View};
+use crate::{views, Command, CoreError, View};
 
 /// 新建一个任务的输入。字段名与 `errand://add` 的参数一致。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -392,14 +392,26 @@ pub(crate) fn resolve_project(conn: &Connection, project: &str) -> Result<String
 }
 
 /// 内置列表的名字 → 视图键（N30）：Things `show?id=` 的那些（文章 2803573），加上 Errand 的 `trash`。
-/// `all-projects` 和视图键 `all_projects` 两种写法都认。Errand 没有「明天」列表，和快速查找一样到计划。
-pub(crate) fn built_in_list(name: &str) -> Option<String> {
-    let key = name.replace('-', "_");
-    match key.as_str() {
-        "tomorrow" => Some(View::Upcoming.as_str().into()),
-        "deadlines" | "repeating" | "all_projects" | "logged_projects" => Some(key),
-        _ => View::parse(&key).map(|v| v.as_str().into()),
+/// `all-projects` 和视图键 `all_projects` 两种写法都认。Errand 自己的（N34）：`notes`，和一个日期
+/// （`2027-01-01`，或视图键 `day:2027-01-01`）的页；今天、明天的日期给「今天」「明天」，过去的日子报错。
+pub(crate) fn built_in_list(name: &str, today: Day) -> Result<Option<String>, CoreError> {
+    let day = match name.strip_prefix("day:") {
+        Some(d) => Some(views::parse_day(d)?),
+        None => Day::parse(name),
+    };
+    if let Some(day) = day {
+        return match views::day_view(day, today) {
+            Some(view) => Ok(Some(view)),
+            None => Err(invalid(format!(
+                "`{day}` is in the past; only today and later days have a page"
+            ))),
+        };
     }
+    let key = name.replace('-', "_");
+    Ok(match key.as_str() {
+        k if views::is_special_list(k) => Some(key),
+        _ => View::parse(&key).map(|v| v.as_str().into()),
+    })
 }
 
 /// 这个 ID 是领域（`area`）还是标签（`tag`）；都不是（或已删除）返回 `None`。

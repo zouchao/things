@@ -14,6 +14,7 @@ mod common;
 mod en;
 mod zh;
 
+pub(crate) use candidates::typed_day;
 pub use candidates::{
     candidates, candidates_at, CandidateLabel, CandidateMode, DateCandidate, OffsetUnit,
 };

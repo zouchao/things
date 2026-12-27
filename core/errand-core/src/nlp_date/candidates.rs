@@ -95,6 +95,25 @@ pub fn candidates_at(
     run(text, today, Some(now), mode, day_first)
 }
 
+/// 快速查找里输入的日期（N34）：整段是一个日子（没有时间）时给第一种读法。搜索框里输入的多半是标题，
+/// 所以比输入框严：最后一个词要写完（或至少三个字母的缩写，「fri」），单独一个数字不算。
+pub(crate) fn typed_day(
+    text: &str,
+    today: &str,
+    day_first: bool,
+) -> Result<Option<Day>, CoreError> {
+    let text = text.trim();
+    if text.bytes().all(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    // 后面跟着逗号（不影响意思），词典就不再把最后一个词当成没输完的前缀。
+    let found = candidates(&format!("{text},"), today, CandidateMode::When, day_first)?;
+    Ok(found.into_iter().find_map(|c| match (c.when, c.time) {
+        (ParsedWhen::On(day), None) => Day::parse(&day),
+        _ => None,
+    }))
+}
+
 fn run(
     text: &str,
     today: &str,

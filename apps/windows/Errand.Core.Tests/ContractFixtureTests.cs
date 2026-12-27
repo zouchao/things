@@ -57,8 +57,14 @@ public class ContractFixtureTests
                 else if (step.TryGetProperty("view", out var key))
                 {
                     var viewKey = Resolve(key.GetString()!);
-                    // 「有截止日期」（N17）不是视图键，有自己的查询。
-                    var sections = viewKey == "deadlines" ? core.Deadlines() : core.View(viewKey);
+                    // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+                    var sections = viewKey switch
+                    {
+                        "deadlines" => core.Deadlines(),
+                        "tomorrow" or "notes" => core.ListPage(viewKey, null, false).Sections,
+                        _ when viewKey.StartsWith("day:") => core.ListPage(viewKey, null, false).Sections,
+                        _ => core.View(viewKey),
+                    };
                     if (step.TryGetProperty("expect_rows_where", out var filter))
                         CheckDates(sections, filter, step, at);
                     else

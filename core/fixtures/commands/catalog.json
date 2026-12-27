@@ -1225,6 +1225,17 @@
       "batch": false,
       "enabled": true,
       "group": "navigate",
+      "id": "nav.tomorrow",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.tomorrow",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
       "id": "nav.deadlines",
       "milestone": "m1",
       "requirement": "T20b",
@@ -1263,6 +1274,17 @@
       "requirement": "T20b",
       "requires_selection": false,
       "resource_key": "command.nav.logged_projects",
+      "scope": "window"
+    },
+    {
+      "batch": false,
+      "enabled": true,
+      "group": "navigate",
+      "id": "nav.notes",
+      "milestone": "m1",
+      "requirement": "T20b",
+      "requires_selection": false,
+      "resource_key": "command.nav.notes",
       "scope": "window"
     },
     {

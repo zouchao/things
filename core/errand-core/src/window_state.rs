@@ -6,7 +6,8 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::{CoreError, View};
+use crate::date::Day;
+use crate::{views, CoreError, View};
 
 /// 只属于这台设备的表：撤销、搜索和将来的同步都不碰它们。
 pub const DEVICE_LOCAL_TABLES: &[&str] = &["window_state"];
@@ -69,7 +70,7 @@ pub(crate) fn save(conn: &Connection, windows: &[WindowState]) -> Result<(), Cor
 }
 
 /// 上次存下的布局，顺序同 `save`。打不开的列表换成今天，别的字段原样。
-pub(crate) fn load(conn: &Connection) -> Result<Vec<WindowState>, CoreError> {
+pub(crate) fn load(conn: &Connection, today: Day) -> Result<Vec<WindowState>, CoreError> {
     let mut windows: Vec<WindowState> = conn
         .prepare(
             "SELECT view, x, y, width, height, screen, sidebar_hidden, sidebar_width
@@ -89,7 +90,7 @@ pub(crate) fn load(conn: &Connection) -> Result<Vec<WindowState>, CoreError> {
         })?
         .collect::<Result<_, _>>()?;
     for w in &mut windows {
-        if !can_show(conn, &w.view)? {
+        if !can_show(conn, &w.view, today)? {
             w.view = FALLBACK_VIEW.into();
         }
     }
@@ -97,19 +98,16 @@ pub(crate) fn load(conn: &Connection) -> Result<Vec<WindowState>, CoreError> {
 }
 
 /// 这个视图键现在还能打开吗。
-fn can_show(conn: &Connection, view: &str) -> Result<bool, CoreError> {
-    if View::parse(view).is_some()
-        || matches!(
-            view,
-            "repeating" | "deadlines" | "all_projects" | "logged_projects"
-        )
-    {
+fn can_show(conn: &Connection, view: &str, today: Day) -> Result<bool, CoreError> {
+    if View::parse(view).is_some() || views::is_special_list(view) {
         return Ok(true);
     }
     let Some((kind, id)) = view.split_once(':') else {
         return Ok(false);
     };
     let sql = match kind {
+        // 某一天的页（N34）到那一天就完了：它的任务这时都在「今天」里。
+        "day" => return Ok(Day::parse(id).is_some_and(|d| d > today)),
         // 进了垃圾箱的项目不再是可以打开的列表（侧边栏里也没有它）。
         "project" => {
             "SELECT 1 FROM items WHERE id = ?1 AND kind = 'project'

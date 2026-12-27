@@ -35,8 +35,8 @@ pub use domain::{
     SectionKind, Sidebar, ViewKey, ViewResult, When, WhenInput,
 };
 pub use domain::{
-    ChecklistRow, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining, SearchPage,
-    TagRow, TagState,
+    ChecklistRow, DayPage, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining,
+    SearchPage, TagRow, TagState,
 };
 pub use error::{CoreError, ErrorCode};
 pub use migrations::{SCHEMA_VERSION, SYNCED_TABLES};
@@ -934,7 +934,7 @@ impl Core {
             }),
             // 内置列表、领域、标签（N30，Things 的 `show?id=`）给视图，其余是任务和项目。
             UrlRequest::ShowItem(id) => {
-                if let Some(view) = quick_entry::built_in_list(&id) {
+                if let Some(view) = quick_entry::built_in_list(&id, self.today()?)? {
                     return Ok(UrlOutcome::ShowView { view });
                 }
                 if let Some(kind) = quick_entry::area_or_tag(self.store.conn(), &id)? {
@@ -945,7 +945,7 @@ impl Core {
                 self.item(&id)?;
                 Ok(UrlOutcome::ShowItem { id })
             }
-            UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view) {
+            UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view, self.today()?)? {
                 Some(view) => Ok(UrlOutcome::ShowView { view }),
                 None => Err(CoreError::Invalid {
                     reason: format!("unknown view `{view}`"),
@@ -992,6 +992,18 @@ impl Core {
             Some(now) => nlp_date::candidates_at(text, &today, &now, mode, day_first),
             None => nlp_date::candidates(text, &today, mode, day_first),
         }
+    }
+
+    /// 快速查找里输入的整段文字是不是一个日期（N34），是的话打开哪个视图；规则见 `nlp_date::typed_day`。
+    pub fn day_page(&self, text: &str, day_first: bool) -> Result<Option<DayPage>, CoreError> {
+        let today = self.today()?;
+        let day = nlp_date::typed_day(text, &today.to_string(), day_first)?;
+        Ok(day.and_then(|day| {
+            views::day_view(day, today).map(|view| DayPage {
+                day: day.to_string(),
+                view,
+            })
+        }))
     }
 
     /// 侧边栏：各系统视图的未完成任务数、领域、可见项目与进度。
@@ -1253,7 +1265,7 @@ impl Core {
 
     /// 上次存下的窗口布局；列表已经不在的窗口换成今天（`FALLBACK_VIEW`）。新库是空的。
     pub fn window_layout(&self) -> Result<Vec<WindowState>, CoreError> {
-        window_state::load(self.store.conn())
+        window_state::load(self.store.conn(), self.today()?)
     }
 
     /// A0 契约的扁平查询：视图里的全部行，按显示顺序。
