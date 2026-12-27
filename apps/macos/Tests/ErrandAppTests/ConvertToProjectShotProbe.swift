@@ -98,7 +98,7 @@ final class ConvertToProjectShotProbe: XCTestCase {
 }
 
 /// 把行菜单画成一张图：每项一行，分隔线，有子菜单的项右边一个 ›，`highlighted` 那一项是蓝底白字。
-private final class RowMenuPicture: NSView {
+final class RowMenuPicture: NSView {
     let items: NSMenu
     let highlighted: String
     static let row: CGFloat = 22
@@ -107,7 +107,8 @@ private final class RowMenuPicture: NSView {
         items = menu
         self.highlighted = highlighted
         let height = menu.items.reduce(CGFloat(10)) { $0 + ($1.isSeparatorItem ? 10 : Self.row) }
-        super.init(frame: NSRect(x: 0, y: 0, width: 180, height: height))
+        let text = menu.items.map { ($0.title as NSString).size(withAttributes: [.font: NSFont.menuFont(ofSize: 13)]).width }.max() ?? 0
+        super.init(frame: NSRect(x: 0, y: 0, width: max(180, ceil(text) + 40), height: height))
     }
 
     @available(*, unavailable)

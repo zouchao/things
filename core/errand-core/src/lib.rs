@@ -288,9 +288,10 @@ pub enum Command {
     /// 任务转换为项目（N12，Things 的 Convert to Project…）：同一个 ID 原地变成项目，标题、备注、标签、
     /// 日期、提醒、截止日都留着；项目里的任务变成那个项目所在领域里的项目，收件箱里的放到随时。
     /// 清单项按顺序变成项目里的任务，勾过的是已完成的任务。返回这个 ID。
-    /// 重复模板、副本、重复项目里的任务和已关闭、回收的任务返回 `invalid_argument`。
+    /// 可以一次几个（N33）：各自变成一个项目，一个撤销组，返回第一个的 ID。
+    /// 有一个是重复模板、副本、重复项目里的任务、已关闭或回收的任务时返回 `invalid_argument`，一个都不转。
     ConvertTodo {
-        id: String,
+        ids: Vec<String>,
     },
     /// 新建一条注（N31，Things 列表里的注）：目标和 `after` 同新建任务。注有标题、正文、When、标签和
     /// 所属列表，没有完成状态、截止日、提醒、重复和清单，从不算作任务。
@@ -910,7 +911,9 @@ impl Core {
                     return Err(CoreError::ExternalAddDisabled);
                 }
                 let id = id.trim().to_owned();
-                self.execute(Command::ConvertTodo { id: id.clone() })?;
+                self.execute(Command::ConvertTodo {
+                    ids: vec![id.clone()],
+                })?;
                 Ok(UrlOutcome::Changed { id })
             }
             UrlRequest::Windows => Ok(UrlOutcome::Windows {

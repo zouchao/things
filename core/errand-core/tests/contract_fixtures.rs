@@ -538,7 +538,7 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
             before: opt_str(action, "before", aliases),
         },
         "project.duplicate" => Command::DuplicateProject { id: text("id") },
-        "todo.convert" => Command::ConvertTodo { id: text("id") },
+        "todo.convert" => Command::ConvertTodo { ids: ids() },
         "note.create" => Command::CreateNote(NewTodo {
             title: text("title"),
             notes: text("notes"),

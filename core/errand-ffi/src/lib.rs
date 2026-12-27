@@ -575,9 +575,9 @@ pub enum FfiCommand {
     ConvertHeading {
         id: String,
     },
-    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。
+    /// 任务转换为项目（N12）：同一个 ID 变成项目，清单项变成里面的任务。几个一起转是一个撤销组（N33）。
     ConvertTodo {
-        id: String,
+        ids: Vec<String>,
     },
     /// 任务变笔记：ID、位置、日期、标签不变，清单写进备注，截止日期和提醒清掉。
     ConvertToNote {
@@ -2037,7 +2037,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         },
         FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
         FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
-        FfiCommand::ConvertTodo { id } => Command::ConvertTodo { id },
+        FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
         FfiCommand::ConvertToNote { ids } => Command::ConvertToNote { ids },
         FfiCommand::ConvertToTodo { ids } => Command::ConvertToTodo { ids },
         FfiCommand::Close {

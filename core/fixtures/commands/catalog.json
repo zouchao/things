@@ -177,7 +177,7 @@
       "scope": "list"
     },
     {
-      "batch": false,
+      "batch": true,
       "enabled": true,
       "group": "edit",
       "id": "todo.convert",

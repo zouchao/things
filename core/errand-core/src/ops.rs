@@ -160,12 +160,11 @@ fn command_ids(command: &Command) -> Vec<String> {
         | Command::CreateTagOn { ids, .. }
         | Command::CreateProjectWith { ids, .. }
         | Command::CreateHeadingAt { ids, .. }
+        | Command::ConvertTodo { ids }
         | Command::ConvertToNote { ids }
         | Command::ConvertToTodo { ids }
         | Command::Duplicate { ids } => ids.clone(),
-        Command::DuplicateProject { id }
-        | Command::ReorderProject { id, .. }
-        | Command::ConvertTodo { id } => vec![id.clone()],
+        Command::DuplicateProject { id } | Command::ReorderProject { id, .. } => vec![id.clone()],
         Command::AddChecklist { item, .. } => vec![item.clone()],
         _ => Vec::new(),
     }

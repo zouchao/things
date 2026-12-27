@@ -205,11 +205,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onSelectionChange = { [weak self] in self?.refreshToolbar() }
         list.onOpenTemplate = { [weak self] id in self?.revealTemplate(id) }
         list.onOpenList = { [weak self] view in self?.show(view) }
-        // 撤销「转换为项目」（N12）：它又是任务了，回到它所在的列表并选中它；整个没了（撤销新建项目）就去随时。
-        list.onProjectGone = { [weak self] id in
-            guard let self, (try? self.store.task(id))?.isProject != true else { return false }
-            if (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
-            return true
+        // 撤销「转换为项目」（N12）：它又是任务了，回到它所在的列表并选中它；整个没了的项目、领域、标签、分组（N33）去随时。
+        list.onListGone = { [weak self] view in
+            guard let self else { return }
+            if case .project(let id) = view, (try? self.store.task(id)) != nil { self.handlerReveal(id) } else { self.show(.anytime) }
         }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
@@ -262,17 +261,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
-        context.selectionIsConvertible = list.selection.count == 1 && isConvertible(list.selection[0])
+        context.selectionIsConvertible = selectionIsConvertible
         return context
     }
 
-    /// 能转换为项目（N12，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
-    /// 垃圾箱里的行只在垃圾箱里选得中。
-    func isConvertible(_ id: TaskID) -> Bool {
-        guard currentView != .trash, CoreTaskStore.forecastKey(id) == nil, let row = try? store.task(id),
-              !row.isProject, row.status == .open, row.repeatBadge == nil else { return false }
-        if case .project(let p) = row.container, (try? store.task(p))?.repeatBadge?.isTemplate == true { return false }
-        return true
+    /// 选中的全都能转换为项目（N12、N33，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
+    /// 垃圾箱里的行只在垃圾箱里选得中，重复项目里的任务只在那个项目里。看列表已有的行，不逐个查库：
+    /// 行菜单每一项都要问一遍，全选时可能有上千行。
+    private var selectionIsConvertible: Bool {
+        let rows = list.selectedRows
+        return !rows.isEmpty && rows.count == list.selection.count && currentView != .trash
+            && rows.allSatisfy { !$0.isProject && $0.status == .open && $0.repeatBadge == nil } && !isRepeatingProject
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
@@ -598,14 +597,13 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         refreshHeader()
     }
 
-    /// 删除领域（L2）：先确认里面有多少项进垃圾箱，取消什么都不改；删除后回到随时。一次撤销全部回来。
+    /// 删除领域（L2）：先确认里面有多少项进垃圾箱，取消什么都不改；打开着它的窗口回到随时（`list.onListGone`）。一次撤销全部回来。
     public func deleteArea(_ id: String) {
         do {
             let title = (try store.sidebar()).areas.first { $0.id == id }?.title ?? ""
             let preview = try store.deletePreview([id])
             guard confirmDeleteArea(title: title, items: preview.items) else { return }
             try store.deleteArea(id)
-            if currentView == .area(id) { show(.anytime) }
         } catch { report(error) }
     }
 

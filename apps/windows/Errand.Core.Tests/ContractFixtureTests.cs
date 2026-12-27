@@ -369,7 +369,7 @@ public class ContractFixtureTests
                 case "area.reorder": command = new FfiCommand.ReorderArea(Text("id"), Opt("after"), Opt("before")); break;
                 case "project.reorder": command = new FfiCommand.ReorderProject(Text("id"), Opt("area"), Opt("after"), Opt("before")); break;
                 case "project.duplicate": command = new FfiCommand.DuplicateProject(Text("id")); break;
-                case "todo.convert": command = new FfiCommand.ConvertTodo(Text("id")); break;
+                case "todo.convert": command = new FfiCommand.ConvertTodo(Ids()); break;
                 case "todo.convert_to_note": command = new FfiCommand.ConvertToNote(Ids()); break;
                 case "note.convert_to_todo": command = new FfiCommand.ConvertToTodo(Ids()); break;
                 case "todo.duplicate": command = new FfiCommand.Duplicate(Ids()); break;

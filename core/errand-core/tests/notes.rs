@@ -274,7 +274,9 @@ fn commands_a_note_cannot_have_are_refused() {
             after: None,
             titles: vec!["一".into()],
         },
-        Command::ConvertTodo { id: n.clone() },
+        Command::ConvertTodo {
+            ids: vec![n.clone()],
+        },
         Command::ConvertToNote { ids: one() },
     ] {
         refused(&core, command);

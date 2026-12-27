@@ -116,9 +116,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     var checklistPending: String??
     /// 「所有项目」里回车、双击一个项目（K3），分组的今天里点了领域、项目标题（K4）：窗口打开这个列表。
     public var onOpenList: ((ViewID) -> Void)?
-    /// 打开的项目页有改动、重查之前问一句：项目已经不是项目了（N12：撤销「转换为项目」，它变回任务），
-    /// 窗口换到别的列表并返回 true；返回 false 照常重查。
-    public var onProjectGone: ((TaskID) -> Bool)?
+    /// 打开着的项目、领域、标签或分组不在了（撤销新建、重做删除、在别处删掉；N12：撤销「转换为项目」，它变回任务）：
+    /// 窗口换到别的列表（N33）。没有设置时照常报「找不到」。
+    public var onListGone: ((ViewID) -> Void)?
     /// 同上但在新窗口（M2，Things）：⌘ 点分组标题、⌘ 双击项目行。
     public var onOpenInNewWindow: ((ViewID) -> Void)?
     /// 卡片备注里点了链接：返回 true 表示窗口处理了（`errand://`），否则交给默认程序（M2）。
@@ -279,11 +279,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         currentView = view
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
-        refresh()
+        refresh(opening: true)
         table.scrollRowToVisible(0)
     }
 
-    func refresh() {
+    /// `opening`：刚换到这个列表。打开一个不存在的列表要报错；开着的时候没了就离开它。
+    func refresh(opening: Bool = false) {
         guard let store, let currentView else { return }
         reloadDeferred = false
         do {
@@ -321,6 +322,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                 focusCard(row: row, restoring: caret)
             }
         } catch {
+            if !opening, let onListGone, (error as? StoreError)?.code == "not_found" { return onListGone(currentView) }
             onError?(error)
         }
     }
@@ -331,8 +333,6 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let filtered = tagFilter != nil || currentView == .deadlines || { if case .tag = currentView { true } else { false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
-        // 重查一个不存在的项目会报「找不到」：先让窗口换到别的列表。
-        if case .project(let p) = currentView, onProjectGone?(p) == true { return }
         // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。
         // 推迟到组字结束：上屏后的停输保存、收起、切列表都会经 commitDraft 补上。
         if isComposingInCard {
@@ -1407,10 +1407,28 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func showMovedOut(count: Int, from view: ViewID, at index: Int) {
         let name = view == .inbox ? L10n["move.moved_out_inbox"] : title(of: view)
         let title = count == 1 ? L10n.format("move.moved_out_one", name) : L10n.format("move.moved_out_many", count, name)
+        showNotice(title, at: index)
+        announce(title)
+    }
+
+    /// 几个任务转换为项目（N33）：留在这个列表，看得见的新项目选中。有的不再属于这个列表（收件箱、项目里的任务）时，
+    /// 原来的位置上说一声它们变成了什么，和移动一样。
+    public func convert(_ ids: [TaskID], by command: () throws -> Void) rethrows {
+        commitDraft()
+        dismissMovedOut()
+        let index = model.rows.firstIndex { ids.contains($0.id) }
+        try command()
+        selectIDs(Set(ids))
+        let text = L10n.format("announce.converted_many", ids.count)
+        if let index, !Set(ids).isSubset(of: model.rows.map(\.id)) { showNotice(text, at: index) }
+        announce(text)
+    }
+
+    /// 列表里的一行「…… [好]」：过几秒、下一个操作、换列表时去掉。
+    private func showNotice(_ title: String, at index: Int) {
         movedOut = (title, index)
         model.insertNotice(title, at: index)
         reloadPreservingScroll()
-        announce(title)
         movedOutTimer?.cancel()
         let delay = movedOutDuration
         movedOutTimer = Task { @MainActor [weak self] in
@@ -1503,8 +1521,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         RowContextMenu.items(for: contextSelection())
     }
 
+    /// 选中的行，数据是列表最近一次查到的。
+    public var selectedRows: [TaskRow] { model.orderedSelection.compactMap { tasks[$0] } }
+
     private func contextSelection() -> RowContextMenu.Selection {
-        let rows = model.orderedSelection.compactMap { tasks[$0] }
+        let rows = selectedRows
         let todos = rows.filter { !$0.isProject }
         var s = RowContextMenu.Selection(count: max(rows.count, 1), projects: rows.count - todos.count)
         if todos.contains(where: { if case .project = $0.container { true } else { false } }) {
