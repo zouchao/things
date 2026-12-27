@@ -265,6 +265,7 @@ static CATALOG: &[CommandSpec] = commands![
     "nav.open_in_new_window", Navigate, List, false, true, "T29", M2;
 
     "window.new", Window, Window, false, false, "T29", M2;
+    "window.print", Window, Window, false, false, "T32", M2;
     "window.toggle_sidebar", Window, Window, false, false, "T26c", M2;
     "window.toggle_toolbar", Window, Window, false, false, "T13", M1;
     "view.toggle_later", Window, Window, false, false, "T26d", M2;

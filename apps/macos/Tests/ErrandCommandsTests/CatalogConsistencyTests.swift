@@ -64,7 +64,7 @@ final class CatalogConsistencyTests: XCTestCase {
             "when.next_week": "⌃⇧]", "deadline.set": "⇧⌘D", "deadline.next_day": "⌃.",
             "deadline.prev_week": "⌃⇧,", "repeat.set": "⇧⌘R", "reminder.set": "⇧⌘A",
             "nav.quick_find": "⌘F", "nav.popover": "⇧⌘O", "nav.inbox": "⌘1", "nav.trash": "⌘7",
-            "nav.reveal": "⌘L", "nav.sidebar_next": "⌃⌥⌘↓", "window.new": "⌃⌘N", "nav.open_in_new_window": "⌘↩",
+            "nav.reveal": "⌘L", "nav.sidebar_next": "⌃⌥⌘↓", "window.new": "⌃⌘N", "window.print": "⌘P", "nav.open_in_new_window": "⌘↩",
             "window.toggle_sidebar": "⌘/", "window.toggle_toolbar": "⌥⌘T",
             "view.toggle_later": "⇧⌘E", "app.settings": "⌘,", "help.shortcuts": "⌘?",
         ]
@@ -102,6 +102,19 @@ final class CatalogConsistencyTests: XCTestCase {
             } else {
                 XCTAssertEqual(item.keyEquivalent, "", spec.id)
             }
+        }
+    }
+
+    /// N35（Things 的 File › Print）：文件菜单的最后一项，和新窗口隔一条线。
+    @MainActor
+    func testPrintIsTheLastItemOfTheFileMenu() throws {
+        for (language, file, title) in [("zh-Hans", "文件", "打印…"), ("en", "File", "Print…")] {
+            let bar = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: .init(languages: [language])).buildMainMenu(appName: "Errand")
+            let menu = try XCTUnwrap(bar.items.first { $0.title == file }?.submenu)
+            XCTAssertEqual(menu.items.last?.title, title)
+            XCTAssertEqual(menu.items.last?.keyEquivalent, "p")
+            XCTAssertEqual(menu.items.last?.keyEquivalentModifierMask, .command)
+            XCTAssertTrue(try XCTUnwrap(menu.items.dropLast().last).isSeparatorItem)
         }
     }
 

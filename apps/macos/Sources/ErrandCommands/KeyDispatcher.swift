@@ -56,6 +56,8 @@ public struct FocusContext: Equatable, Sendable, CustomStringConvertible {
     public var canConvertToNote = false
     /// 选中的全是笔记（N31）：完成、截止日期、提醒、重复都没有。
     public var selectionIsAllNotes = false
+    /// 当前的列表（或打开着的搜索结果页）是空的（N35）：没有东西可打印。
+    public var hasNothingToPrint = false
     /// 选中的笔记能转换为任务：全是笔记，不在垃圾箱里。
     public var notesAreConvertible: Bool { selectionIsAllNotes && view != .trash }
 
@@ -108,6 +110,8 @@ public enum DisabledReason: String, Sendable {
     case cannotConvertToNote = "cannot_convert_to_note"
     /// 转换为任务：选中的不全是笔记，或在垃圾箱里。
     case notANote = "not_a_note"
+    /// 打印：列表里什么都没有。
+    case nothingToPrint = "nothing_to_print"
 
     public var resourceKey: String { "disabled.\(rawValue)" }
 }
@@ -206,6 +210,8 @@ public struct KeyDispatcher: Sendable {
             if !context.canConvertToNote { return .cannotConvertToNote }
         case "note.convert_to_todo":
             if !context.notesAreConvertible { return .notANote }
+        case "window.print":
+            if context.hasNothingToPrint { return .nothingToPrint }
         default: break
         }
         return nil

@@ -374,6 +374,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 | T28 | §9.3 TaskSource（Jira） |
 | T20b、T26b–d | §4.7 + ui-design.md §5.13–5.18 |
 | T29、T30、T31 | §4.10、§4.11、§9.4 |
+| T32 | ui-design.md §5.20 |
 
 ## 9. 集成与插件（V1 预留，V1.1 实现）
 
