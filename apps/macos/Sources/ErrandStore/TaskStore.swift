@@ -89,6 +89,12 @@ public protocol HeadingCreating: AnyObject {
     func createHeading(_ title: String, in project: String, before: String?, moving ids: [TaskID]) throws -> String
 }
 
+/// 列表里的笔记（N31）：新建，参数同 `TaskStore.create`。CoreTaskStore 实现。
+@MainActor
+public protocol NoteCreating: AnyObject {
+    func createNote(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID
+}
+
 /// 移动菜单的目标（I2）：无项目、分组标题、新建项目也在这里，各是一个命令、一个撤销组。
 @MainActor
 public protocol TargetMoving: AnyObject {

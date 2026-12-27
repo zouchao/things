@@ -128,6 +128,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     /// 项目行（H2、K3，list-someday.jpg、all-projects-mac.jpg）：复选框的位置画进度饼（蓝色，休眠的项目灰色），
     /// 粗体标题后面是描边小框里的未完成数。
     let projectPie = ProgressPie()
+    /// 笔记行（N31）：复选框的位置上一张带横线的纸，不接点击。
+    let noteIcon = NSImageView()
     /// 重复项目（模板）：饼的位置换成蓝色循环箭头（L4，用户定的），标题前不再另画一个。
     let projectRepeatIcon = NSImageView()
     let countBox = CountBoxLabel()

@@ -38,7 +38,7 @@ public enum QuickFindDestination: Hashable, Sendable {
 
 /// 核心搜索结果的平台层形状，与 `SearchHit` 一一对应。
 public struct TaskHit: Equatable, Sendable {
-    public enum Kind: String, Sendable { case area, project, heading, tag, todo }
+    public enum Kind: String, Sendable { case area, project, heading, tag, todo, note }
 
     public let id: String
     public let kind: Kind

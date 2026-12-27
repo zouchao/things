@@ -68,6 +68,8 @@ public struct TaskListModel: Sendable {
         public var occurrence: LocalDay?
         /// 清单进度「2/5」（T15），行上只显示清单图标，进度给读屏；没有清单时为 nil。
         public var checklistText: String?
+        /// 列表里的笔记（N31）：复选框的位置画一张纸，不能完成。
+        public var isNote = false
         /// 开始于某天：复选框画虚线（Things 一样）。
         public var isSomeday = false
         /// 以后的项（⇧⌘E 隐藏的那些）：未完成，开始日在以后或某天（L3）。

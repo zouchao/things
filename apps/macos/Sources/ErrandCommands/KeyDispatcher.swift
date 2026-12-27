@@ -96,6 +96,13 @@ public enum DisabledReason: String, Sendable {
     /// 转换为项目（N12）：项目、重复的、已关闭的或垃圾箱里的任务。
     case cannotConvert = "cannot_convert"
 
+    /// 笔记（N31）没有完成、截止日期、提醒、重复。
+    case isNote = "is_note"
+    /// 转换为笔记：项目、笔记、重复的、已关闭的或垃圾箱里的。
+    case cannotConvertToNote = "cannot_convert_to_note"
+    /// 转换为任务：选中的不全是笔记，或在垃圾箱里。
+    case notANote = "not_a_note"
+
     public var resourceKey: String { "disabled.\(rawValue)" }
 }
 

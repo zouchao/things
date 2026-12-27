@@ -35,6 +35,9 @@ public final class RecordingTaskStore: TaskStore {
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
         try base.create(title: title, notes: notes, in: view, after: after)
     }
+    public func createNote(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
+        try base.createNote(title: title, notes: notes, in: view, after: after)
+    }
     public func edit(_ id: TaskID, title: String?, notes: String?) throws {
         try base.edit(id, title: title, notes: notes)
         edits.append(EditRecord(id: id, title: title, notes: notes))
@@ -76,7 +79,7 @@ extension RecordingTaskStore: RevisionReporting {
     public var revision: UInt64 { base.revision }
 }
 
-extension RecordingTaskStore: ListOrganizing, HeadingCreating {
+extension RecordingTaskStore: ListOrganizing, HeadingCreating, NoteCreating {
     public func page(_ view: ViewID, filter: ListFilter) throws -> ListPage { try base.page(view, filter: filter) }
     public func hideLater() throws -> Bool { try base.hideLater() }
     public func setHideLater(_ hide: Bool) throws { try base.setHideLater(hide) }

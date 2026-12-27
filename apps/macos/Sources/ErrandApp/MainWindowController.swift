@@ -1149,6 +1149,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         } catch { report(error) }
     }
 
+    func openForTesting(_ hit: SearchResult) { open(hit) }
     func jumpForTesting(_ destination: QuickFindDestination) { jump(destination) }
 
     /// 文件 › 新建重复任务（Things 的 File › New Repeating To-Do）：在当前列表（不能新建时在随时）新建一项，

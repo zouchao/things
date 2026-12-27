@@ -212,6 +212,8 @@ public struct TaskRow: Hashable, Sendable {
     public var version: Int64
     /// 项目本身也会作为一行出现在随时、某天、垃圾箱等列表里。
     public var isProject: Bool
+    /// 列表里的笔记（N31）：没有复选框、截止日期、提醒、重复和清单，也不算任务。
+    public var isNote = false
     /// 重复：模板、副本或计划视图里的预测行（C1）；普通项为 nil。
     public var repeatBadge: RepeatBadge? = nil
     /// 标签，按标签窗口的顺序（T16）。
@@ -520,6 +522,7 @@ public struct UndoHistory: Hashable, Sendable {
 public struct ItemInfo: Hashable, Sendable {
     public let id: TaskID
     public let isProject: Bool
+    public var isNote = false
     public let title: String
     public let status: TaskStatus
     public let createdAt: Date
@@ -728,7 +731,7 @@ public struct ListPage: Hashable, Sendable {
     }
 }
 
-/// 一条搜索结果（核心的 SearchHit）。`kind`：`area` `project` `heading` `tag` `todo`。
+/// 一条搜索结果（核心的 SearchHit）。`kind`：`area` `project` `heading` `tag` `todo` `note`。
 public struct SearchResult: Hashable, Sendable {
     public let id: String
     public let kind: String
