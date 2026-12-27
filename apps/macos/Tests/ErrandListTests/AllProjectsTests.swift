@@ -170,18 +170,20 @@ final class AllProjectsTests: XCTestCase {
         XCTAssertEqual(outline(c), ["#10月", "挪威之旅", "#8月", "教程视频"])
     }
 
-    /// 开着这一页跨年：「12月」要写上年份，「今天」变成日期。
+    /// 开着这一页跨年：「12月」要写上年份。项目早就归档了，跨年的通知里没有它。
     func testTheTitlesFollowTheNewYearWhileThePageIsOpen() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         try store.notify(.launch)
-        let ids = try logged([("年终总结", LocalDay(year: 2026, month: 12, day: 31))], in: store)
+        let ids = try logged([("年终总结", LocalDay(year: 2026, month: 12, day: 30))], in: store)
         let c = controller(store, .loggedProjects)
         XCTAssertEqual(outline(c), ["#12月", "年终总结"])
         XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "今天")
+        try store.setToday(LocalDay(year: 2026, month: 12, day: 31))
+        XCTAssertEqual(try store.notify(.tick).archived, ids)
         try store.setToday(LocalDay(year: 2027, month: 1, day: 1))
         try store.notify(.tick)
         XCTAssertEqual(outline(c), ["#2026年12月", "年终总结"])
-        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "12月31日")
+        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "12月30日")
     }
 
     func testLoggedProjectsHaveATagFilter() throws {
