@@ -357,6 +357,7 @@ private final class Replayer {
                 return FfiOutcome(createdId: id, unchanged: false, change: FfiChange(revision: 0, ids: [id], views: [], lists: []))
             }
             command = .create(title: text("title"), notes: text("notes"), target: target, after: opt("after"))
+        case "note.create": command = .createNote(title: text("title"), notes: text("notes"), target: text("target"), after: opt("after"))
         case "project.create" where a["ids"] != nil: command = .createProjectWith(title: text("title"), ids: ids)
         case "project.create": command = .createProject(title: text("title"), notes: text("notes"), area: opt("area"))
         case "todo.complete" where a.keys.contains("remaining"), "todo.cancel" where a.keys.contains("remaining"):
@@ -389,6 +390,8 @@ private final class Replayer {
             command = .reorderProject(id: text("id"), area: opt("area"), after: opt("after"), before: opt("before"))
         case "project.duplicate": command = .duplicateProject(id: text("id"))
         case "todo.convert": command = .convertTodo(ids: ids)
+        case "todo.convert_to_note": command = .convertToNote(ids: ids)
+        case "note.convert_to_todo": command = .convertToTodo(ids: ids)
         case "todo.duplicate": command = .duplicate(ids: ids)
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
         case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))

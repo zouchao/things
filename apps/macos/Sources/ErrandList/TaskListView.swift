@@ -1098,7 +1098,11 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         do {
             if edit.isNew {
                 // 第一次有内容才入库（UX01：空白新建不存、不占撤销）。
-                let id = try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                let id = if edit.isNote, let store = store as? NoteCreating {
+                    try store.createNote(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                } else {
+                    try store.create(title: edit.title ?? "", notes: edit.notes ?? "", in: currentView, after: edit.after)
+                }
                 // 正在编辑的单元格还带着占位 ID：组字期间重载推迟了、或变更通知晚到时它不会被重建，
                 // 之后的输入按占位 ID 交来会被当成别的行丢掉（上屏的字不进草稿）。先记下它，入库后换成真实 ID。
                 let editing = cell(of: edit.id)
@@ -1123,7 +1127,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     /// 列表能执行的命令目录 ID（core/fixtures/commands/catalog.json）。按键由 B4 的 CommandRouter
     /// 分派，以命令 ID 调 `perform`；列表自己不再拦截快捷键。
     public static let commandIDs: Set<String> = [
-        "todo.create", "todo.create_below", "todo.open", "todo.save_close", "todo.complete", "todo.cancel",
+        "todo.create", "todo.create_below", "note.create", "todo.open", "todo.save_close", "todo.complete", "todo.cancel",
         "todo.delete", "todo.move", "todo.move_up", "todo.move_down", "todo.move_top", "todo.move_bottom",
         "select.first", "select.last", "select.extend_up", "select.extend_down", "select.extend_top",
         "select.extend_bottom", "select.all",
@@ -1135,6 +1139,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         dismissMovedOut()
         switch commandID {
         case "todo.create", "todo.create_below": createTask()
+        case "note.create": if store is NoteCreating { createTask(note: true) }
         case "todo.open": toggleExpanded()
         case "todo.save_close": collapseCard()
         case "todo.complete": toggleStatus(model.orderedSelection, cancel: false)
@@ -1268,8 +1273,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    /// ⌘K 完成选中项；全部已完成时重开。⌥⌘K 取消（T09 批量完成）。
+    /// ⌘K 完成选中项；全部已完成时重开。⌥⌘K 取消（T09 批量完成）。笔记没有完成状态，跳过（N31）。
     public func toggleStatus(_ ids: [TaskID], cancel: Bool) {
+        let ids = ids.filter { tasks[$0]?.isNote != true }
         guard let store, !ids.isEmpty else { return }
         commitDraft()
         let target: TaskStatus = cancel ? .canceled : .completed
@@ -1362,12 +1368,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         announce(ids.count > 1 ? L10n.format("announce.deleted_many", ids.count) : L10n["announce.deleted"])
     }
 
-    /// ⌘N / Space：新建任务，选中项存在时插在其下方，然后展开卡片编辑标题。
-    public func createTask() {
+    /// ⌘N / Space：新建任务，选中项存在时插在其下方，然后展开卡片编辑标题。`note`：新建笔记（N31）。
+    public func createTask(note: Bool = false) {
         guard store != nil, let currentView, currentView.allowsCreate else { return }
         commitDraft()
         let after = model.orderedSelection.last.flatMap { TaskListModel.isPendingID($0) ? nil : $0 }
-        if let edit = model.insertPending(after: after, heading: model.selectedHeading) { submit(edit) }
+        if let edit = model.insertPending(after: after, heading: model.selectedHeading, note: note) { submit(edit) }
         syncCardChecklist()
         // 新行还不在数据源里：整表重载，再把焦点放进卡片标题。
         table.reloadData()
@@ -1411,6 +1417,16 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let title = count == 1 ? L10n.format("move.moved_out_one", name) : L10n.format("move.moved_out_many", count, name)
         showNotice(title, at: index)
         announce(title)
+    }
+
+    /// 任务转换为笔记，或反过来（N31）：行留在原处、照旧选中。打开的卡片先存好收起：清单会接到备注后面，
+    /// 卡片里的旧草稿再存一次就把它盖掉了。
+    public func convertInPlace(_ ids: [TaskID], announcing text: String, by command: () throws -> Void) rethrows {
+        collapseCard()
+        dismissMovedOut()
+        try command()
+        selectIDs(Set(ids))
+        announce(text)
     }
 
     /// 几个任务转换为项目（N33）：留在这个列表，看得见的新项目选中。有的不再属于这个列表（收件箱、项目里的任务）时，
@@ -1530,6 +1546,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let rows = selectedRows
         let todos = rows.filter { !$0.isProject }
         var s = RowContextMenu.Selection(count: max(rows.count, 1), projects: rows.count - todos.count)
+        s.notes = rows.filter(\.isNote).count
         if todos.contains(where: { if case .project = $0.container { true } else { false } }) {
             s.container = .project
         } else if todos.contains(where: { if case .area = $0.container { true } else { false } }) {

@@ -281,12 +281,14 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
                 id,
                 &[("archived_at", Value::Integer(ctx.now))],
             )?;
+            bump_heading_notes(ctx, id)?;
             heading_lists(ctx, id, &h.project_id);
             Ok(None)
         }
         Command::RestoreHeading { id } => {
             let h = live_heading(ctx.conn, id)?;
             set_row(ctx, "headings", id, &[("archived_at", Value::Null)])?;
+            bump_heading_notes(ctx, id)?;
             heading_lists(ctx, id, &h.project_id);
             Ok(None)
         }
@@ -298,6 +300,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             }
             Ok(ids.first().cloned())
         }
+        Command::ConvertToNote { ids } => convert_to_note(ctx, ids).map(|()| None),
+        Command::ConvertToTodo { ids } => convert_to_todo(ctx, ids).map(|()| None),
         Command::MoveHeading { id, project } => move_heading(ctx, id, project),
         Command::Close {
             ids,
@@ -436,7 +440,9 @@ fn add_checklist(
     after: Option<&str>,
     titles: &[String],
 ) -> Result<Option<String>, CoreError> {
-    ctx.item(item)?;
+    if ctx.item(item)?.note() {
+        return Err(invalid(format!("`{item}` is a note; it has no checklist")));
+    }
     let titles: Vec<&str> = titles
         .iter()
         .map(|t| t.trim())
@@ -947,22 +953,41 @@ fn heading_order(conn: &Connection, project: &str) -> Result<Vec<(String, f64)>,
 fn open_in_heading(conn: &Connection, heading: &str) -> Result<Vec<String>, CoreError> {
     Ok(conn
         .prepare_cached(
-            "SELECT id FROM items WHERE heading_id = ?1 AND status = 'open'
+            "SELECT id FROM items WHERE heading_id = ?1 AND status = 'open' AND kind != 'note'
                AND trashed_at IS NULL AND deleted_at IS NULL ORDER BY sort_order, id",
         )?
         .query_map([heading], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
 }
 
-/// 项目的分组标题，含已归档的，按 `sort_order`；带未关闭与全部任务数（不含垃圾箱）。
+/// 分组里的注（没回收的）：分组归档、恢复时跟着收起来、回来（N31，`Loaded::put_away`）。
+pub(crate) fn heading_notes(conn: &Connection, heading: &str) -> Result<Vec<String>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE heading_id = ?1 AND kind = 'note'
+               AND trashed_at IS NULL AND deleted_at IS NULL ORDER BY sort_order, id",
+        )?
+        .query_map([heading], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// 注自己的列没变，所在的视图变了：进撤销组，执行和撤销的通知才带上那些视图。
+fn bump_heading_notes(ctx: &mut Ctx<'_>, heading: &str) -> Result<(), CoreError> {
+    for id in heading_notes(ctx.conn, heading)? {
+        bump_item(ctx, &id)?;
+    }
+    Ok(())
+}
+
+/// 项目的分组标题，含已归档的，按 `sort_order`；带未关闭与全部任务数（不含垃圾箱和注）。
 pub(crate) fn headings(conn: &Connection, project: &str) -> Result<Vec<HeadingRow>, CoreError> {
     views::ensure_list_exists(conn, &ListKey::Project(project.to_owned()))?;
     Ok(conn
         .prepare_cached(
             "SELECT h.id, h.project_id, h.title, h.archived_at IS NOT NULL, h.version,
-                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id AND i.status = 'open'
+                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id AND i.status = 'open' AND i.kind != 'note'
                        AND i.trashed_at IS NULL AND i.deleted_at IS NULL),
-                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id
+                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id AND i.kind != 'note'
                        AND i.trashed_at IS NULL AND i.deleted_at IS NULL)
              FROM headings h WHERE h.project_id = ?1 AND h.deleted_at IS NULL
              ORDER BY h.sort_order, h.id",
@@ -1076,6 +1101,11 @@ fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CoreError> {
     if item.project() {
         return Err(invalid(format!("`{id}` is already a project")));
     }
+    if item.note() {
+        return Err(invalid(format!(
+            "`{id}` is a note; convert it to a to-do first"
+        )));
+    }
     // Things 3.17：「Disabled the Convert to Project command in a repeating to-do's ••• menu」。
     if item.template() || item.row.repeat.is_some() || in_template(ctx.conn, id)? {
         return Err(invalid(format!(
@@ -1155,9 +1185,74 @@ fn convert_todo(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// 任务原地变成注（N31）。清单不能悄悄丢：接在正文后面，写成备注里认得的任务行。
+fn convert_to_note(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<(), CoreError> {
+    for id in ids {
+        let item = ctx.item(id)?;
+        if item.project() || item.note() {
+            return Err(invalid(format!("`{id}` is not a to-do")));
+        }
+        if item.row.repeat.is_some() {
+            return Err(invalid(format!(
+                "`{id}` repeats; stop the repeat before converting it"
+            )));
+        }
+        if item.row.trashed {
+            return Err(invalid(format!("`{id}` is in the Trash")));
+        }
+        if item.row.status != ItemStatus::Open {
+            return Err(invalid(format!("`{id}` is closed; reopen it first")));
+        }
+        let lines = checklist(ctx.conn, id)?;
+        let mut parts = Vec::with_capacity(lines.len() + 1);
+        let notes = item.row.notes.trim_end();
+        if !notes.is_empty() {
+            parts.push(notes.to_owned());
+        }
+        parts.extend(
+            lines
+                .iter()
+                .map(|l| format!("- [{}] {}", if l.done { "x" } else { " " }, l.title)),
+        );
+        let mut cols = vec![
+            ("kind", text("note")),
+            ("deadline", Value::Null),
+            ("reminder_time", Value::Null),
+        ];
+        if !lines.is_empty() {
+            cols.push(("notes", text(&parts.join("\n"))));
+        }
+        ctx.set(id, &cols)?;
+        for line in &lines {
+            set_row(
+                ctx,
+                "checklist_items",
+                &line.id,
+                &[("deleted_at", Value::Integer(ctx.now))],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// 注原地变回未完成的任务（N31）。
+fn convert_to_todo(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<(), CoreError> {
+    for id in ids {
+        let item = ctx.item(id)?;
+        if !item.note() {
+            return Err(invalid(format!("`{id}` is not a note")));
+        }
+        if item.row.trashed {
+            return Err(invalid(format!("`{id}` is in the Trash")));
+        }
+        ctx.set(id, &[("kind", text("todo"))])?;
+    }
+    Ok(())
+}
+
 // MARK: 关闭项目、垃圾箱
 
-/// 选中项里未关闭项目的未关闭子项（不含选中项自己、垃圾箱里的和模板），去重，按项目顺序。
+/// 选中项里未关闭项目的未关闭子项（不含选中项自己、垃圾箱里的、模板和注），去重，按项目顺序。
 pub(crate) fn remaining_children(
     conn: &Connection,
     ids: &[String],
@@ -1169,7 +1264,7 @@ pub(crate) fn remaining_children(
              WHERE p.id IN (SELECT value FROM json_each(?1))
                AND p.kind = 'project' AND p.status = 'open' AND p.deleted_at IS NULL
                AND c.status = 'open' AND c.trashed_at IS NULL AND c.deleted_at IS NULL
-               AND c.is_template = 0
+               AND c.is_template = 0 AND c.kind != 'note'
                AND c.id NOT IN (SELECT value FROM json_each(?1))
              ORDER BY p.sort_order, c.sort_order, c.id",
         )?
@@ -1355,7 +1450,7 @@ pub(crate) fn search_page(
     let all_tags = tags(conn)?;
     let ids: Vec<String> = hits
         .iter()
-        .filter(|h| matches!(h.kind.as_str(), "todo" | "project"))
+        .filter(|h| matches!(h.kind.as_str(), "todo" | "project" | "note"))
         .map(|h| h.id.clone())
         .collect();
     let rows = views::load_ids(conn, &ids, today)?;

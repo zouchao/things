@@ -401,21 +401,25 @@ impl Store {
         } else {
             ("instr(d.title, ?1) > 0", String::new())
         };
+        const LOGGED: &str = "(i.logged_at IS NOT NULL OR (d.kind = 'note'
+                    AND (p.logged_at IS NOT NULL OR nh.archived_at IS NOT NULL)))";
         // Quick Find 只查活动标题；继续搜索扩大到日志（§4.7）。
         let logged = if in_body {
-            ""
+            String::new()
         } else {
-            "AND i.logged_at IS NULL"
+            format!("AND NOT COALESCE({LOGGED}, 0)")
         };
         let sql = format!(
             "SELECT d.entity_id, d.kind, COALESCE(i.title, a.title, h.title, t.title),
                     COALESCE(i.status, 'open'), instr(d.title, ?1) > 0 AS in_title,
-                    COALESCE(h.project_id, i.project_id), i.logged_at IS NOT NULL,
+                    COALESCE(h.project_id, i.project_id), COALESCE({LOGGED}, 0),
                     CASE d.kind WHEN 'area' THEN 0 WHEN 'project' THEN 1 WHEN 'heading' THEN 2
                                 WHEN 'tag' THEN 3 ELSE 4 END AS rank
              FROM search_docs d
-             LEFT JOIN items i ON d.kind IN ('todo', 'project') AND i.id = d.entity_id
+             LEFT JOIN items i ON d.kind IN ('todo', 'project', 'note') AND i.id = d.entity_id
              LEFT JOIN items p ON p.id = i.project_id
+             -- 注没有自己的入日志时刻（N31）：随项目入日志、随分组归档。
+             LEFT JOIN headings nh ON d.kind = 'note' AND nh.id = i.heading_id
              LEFT JOIN areas a ON d.kind = 'area' AND a.id = d.entity_id
              LEFT JOIN headings h ON d.kind = 'heading' AND h.id = d.entity_id
              LEFT JOIN items hp ON hp.id = h.project_id
@@ -452,7 +456,7 @@ impl Store {
         if !in_body {
             let mut todos = 0;
             hits.retain(|h| {
-                if h.kind != "todo" {
+                if !matches!(h.kind.as_str(), "todo" | "note") {
                     return true;
                 }
                 todos += 1;
@@ -461,7 +465,8 @@ impl Store {
         }
         for hit in &mut hits {
             hit.title_ranges = highlight_ranges(&hit.title, query);
-            if in_body && !hit.in_title && matches!(hit.kind.as_str(), "todo" | "project") {
+            if in_body && !hit.in_title && matches!(hit.kind.as_str(), "todo" | "project" | "note")
+            {
                 hit.snippet = snippet(&self.conn, &hit.id, query)?;
             }
         }
@@ -533,9 +538,9 @@ pub(crate) fn index_item(conn: &Connection, id: &str) -> Result<(), CoreError> {
         })?;
     let (notes, mut lines, tags) = body_parts(conn, id)?;
     lines.extend(tags);
-    // 任务转成项目（N12）或撤销回来：投影按 (kind, entity_id) 唯一，旧种类的那一行要先移走。
+    // 任务转成项目（N12）、注（N31）或撤销回来：投影按 (kind, entity_id) 唯一，旧种类的那一行要先移走。
     conn.execute(
-        "DELETE FROM search_docs WHERE entity_id = ?1 AND kind IN ('todo', 'project') AND kind != ?2",
+        "DELETE FROM search_docs WHERE entity_id = ?1 AND kind IN ('todo', 'project', 'note') AND kind != ?2",
         [id, &kind],
     )?;
     upsert_doc(conn, id, &kind, &title, &body_text(&notes, &lines))

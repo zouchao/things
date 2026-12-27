@@ -294,6 +294,19 @@ pub enum Command {
     ConvertTodo {
         ids: Vec<String>,
     },
+    /// 新建一条注（N31，Things 列表里的注）：目标和 `after` 同新建任务。注有标题、正文、When、标签和
+    /// 所属列表，没有完成状态、截止日、提醒、重复和清单，从不算作任务。
+    CreateNote(NewTodo),
+    /// 任务转换为注（N31，Things 的 Convert to Note）：同一个 ID 留在原位，标题、备注、标签、When 都在；
+    /// 截止日、提醒去掉，清单接在备注后面（`- [ ]` / `- [x]`）。项目、重复的、已关闭、回收的返回
+    /// `invalid_argument`，整组不改。
+    ConvertToNote {
+        ids: Vec<String>,
+    },
+    /// 注变回未完成的任务（N31），留在原位；正文不拆回清单。
+    ConvertToTodo {
+        ids: Vec<String>,
+    },
     /// 完成或取消，带上项目剩余子项的处理（requirements.md §2.3 末尾）：先用
     /// `Core::open_children` 查数量，有剩余时必须带 `remaining`。命令 ID 同 `Complete` / `Cancel`。
     Close {
@@ -459,6 +472,9 @@ impl Command {
             Command::RestoreHeading { .. } => "heading.restore",
             Command::ConvertHeading { .. } => "heading.convert",
             Command::ConvertTodo { .. } => "todo.convert",
+            Command::CreateNote(_) => "note.create",
+            Command::ConvertToNote { .. } => "todo.convert_to_note",
+            Command::ConvertToTodo { .. } => "note.convert_to_todo",
             Command::Close { status, .. } => match status {
                 ItemStatus::Canceled => "todo.cancel",
                 _ => "todo.complete",

@@ -214,7 +214,7 @@ final class MoveMenuTests: XCTestCase {
         XCTAssertEqual(main.list.selection, [b], "right-clicking a row selects it")
         XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
                        ["计划…", "移动…", "标签…", "截止日期…", "完成", "快捷操作", "-", "重复…", "显示简介…", "复制任务",
-                        "转换为项目", "删除任务", "-", "从项目中移除", "-", "共享"])
+                        "转换为项目", "转换为笔记", "删除任务", "-", "从项目中移除", "-", "共享"])
         XCTAssertEqual(menu.items[4].submenu?.items.map(\.title), ["标为完成", "标为取消"])
         let commands = main.list.contextMenuItems().flatMap { [$0] + $0.submenu }.compactMap(\.command)
         for id in commands {

@@ -113,6 +113,10 @@ impl Views {
 pub(crate) struct Loaded {
     pub(crate) row: ItemRow,
     project: bool,
+    /// 注（N31）：从不算作任务。
+    note: bool,
+    /// 注所在的分组已归档。任务归档分组时都关闭了，注没有完成状态，要单独看这一条。
+    heading_archived: bool,
     deleted: bool,
     template: bool,
     start_date: Option<Day>,
@@ -134,6 +138,15 @@ impl Loaded {
 
     pub(crate) fn project(&self) -> bool {
         self.project
+    }
+
+    pub(crate) fn note(&self) -> bool {
+        self.note
+    }
+
+    /// 随分组归档、随项目关闭收起来的注：不在活动列表里，只在那个分组、项目里看得到。
+    fn put_away(&self) -> bool {
+        self.note && (self.heading_archived || self.parent.as_ref().is_some_and(|p| !p.open))
     }
 
     pub(crate) fn template(&self) -> bool {
@@ -185,7 +198,7 @@ impl Loaded {
             return Views::of(View::Logbook);
         }
         // 已关闭的项目不再贡献活动子项。
-        if self.parent.as_ref().is_some_and(|p| !p.open) {
+        if self.heading_archived || self.parent.as_ref().is_some_and(|p| !p.open) {
             return Views::default();
         }
         let d = self.day(today);
@@ -331,7 +344,9 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        CASE WHEN i.repeat_rule_id IS NOT NULL THEN
          (SELECT r.template_item_id FROM repeat_rules AS r WHERE r.id = i.repeat_rule_id) END,
        CASE WHEN i.is_template = 1 THEN (SELECT r.id FROM repeat_rules AS r
-         WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END
+         WHERE r.template_item_id = i.id AND r.state != 'stopped' AND r.deleted_at IS NULL) END,
+       i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
+         WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
 FROM items AS i";
 
 /// 只为推导成员和顺序（侧边栏、命令前后的成员、手动排序）：同样的列位置，备注、提醒、重复这些换成空值。
@@ -340,7 +355,9 @@ const SLIM: &str = "
 SELECT i.id, i.kind, i.title, '', i.status, i.start_bucket, i.start_date, i.evening,
        NULL, i.deadline, i.area_id, i.project_id, i.heading_id, i.closed_day,
        i.logged_at IS NOT NULL, i.trashed_at, i.deleted_at IS NOT NULL, i.is_template,
-       i.sort_order, i.today_order, i.closed_at, 0, NULL, NULL, NULL, NULL, NULL
+       i.sort_order, i.today_order, i.closed_at, 0, NULL, NULL, NULL, NULL, NULL,
+       i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
+         WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
 FROM items AS i";
 
 /// 一列文本，借用 SQLite 的缓冲区：只比较、不留下的值不必建 String。
@@ -373,6 +390,8 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let repeat = crate::repeat::info(&id, r.get(26)?, r.get(23)?, r.get(24)?, r.get(25)?);
     Ok(Loaded {
         project: kind == "project",
+        note: kind == "note",
+        heading_archived: r.get(27)?,
         deleted: r.get(16)?,
         template: r.get(17)?,
         start_date,
@@ -662,7 +681,7 @@ fn add_tags(conn: &Connection, rows: &mut [Loaded]) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板。
+/// 项目的进度：项目 → (未完成, 已完成) 的任务数，不含已取消、回收的、模板和注。
 fn project_progress(
     conn: &Connection,
     projects: &[&str],
@@ -674,7 +693,7 @@ fn project_progress(
     let (within, arg) = keyed("project_id", projects);
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT project_id, SUM(status = 'open'), SUM(status = 'completed') FROM items
-         WHERE project_id IS NOT NULL AND {within}
+         WHERE project_id IS NOT NULL AND kind != 'note' AND {within}
            AND trashed_at IS NULL AND deleted_at IS NULL AND is_template = 0
          GROUP BY project_id"
     ))?;
@@ -1020,7 +1039,7 @@ fn candidates(key: &ViewKey, today: Day) -> (String, String) {
 /// 活动的项：属于某个视图，不在垃圾箱和日志（全应用的标签视图列的就是它们）。
 fn active(l: &Loaded, today: Day) -> bool {
     let r = &l.row;
-    if r.trashed || r.logged {
+    if r.trashed || r.logged || l.put_away() {
         return false;
     }
     let contained = r.area_id.is_some() || r.project_id.is_some();
@@ -1067,12 +1086,16 @@ SELECT t.id FROM tags t WHERE t.deleted_at IS NULL AND (
             AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
             AND CASE WHEN i.project_id IS NULL
                      THEN i.area_id IS NOT NULL OR i.is_template = 0
-                     ELSE p.deleted_at IS NULL AND p.trashed_at IS NULL END)
+                     ELSE p.deleted_at IS NULL AND p.trashed_at IS NULL
+                          AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                            SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL))) END)
   OR EXISTS(SELECT 1 FROM item_tags it CROSS JOIN items p ON p.id = it.item_id
               CROSS JOIN items i ON i.project_id = p.id
              WHERE it.tag_id = t.id AND it.deleted_at IS NULL
                AND p.deleted_at IS NULL AND p.trashed_at IS NULL
-               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL)
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+               AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                 SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL))))
   OR EXISTS(SELECT 1 FROM area_tags at CROSS JOIN items i ON i.area_id = at.area_id
              WHERE at.tag_id = t.id AND at.deleted_at IS NULL
                AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL)
@@ -1080,13 +1103,16 @@ SELECT t.id FROM tags t WHERE t.deleted_at IS NULL AND (
               CROSS JOIN items i ON i.project_id = p.id
              WHERE at.tag_id = t.id AND at.deleted_at IS NULL
                AND p.deleted_at IS NULL AND p.trashed_at IS NULL
-               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL))";
+               AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND +i.logged_at IS NULL
+               AND NOT (i.kind = 'note' AND (p.status != 'open' OR EXISTS(
+                 SELECT 1 FROM headings h WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)))))";
 
 /// 活动的项（`active`）出现过的标签：自己的、所在项目的、所在领域（直接的，或项目所在的）的。
 /// 一句 SQL，每个标签找到一个活动的项就停，不读行（N32）。
 ///
 /// `active` 写成 SQL 不看日期：没删、没回收、没入日志的项，有项目的只要项目还在（没回收、没删）就在项目列表里，
 /// 有领域的在领域列表里（模板也在），都没有的只要不是模板，决策表总给它一个视图。
+/// 注（N31）另看一条：随分组归档、随项目关闭收起来的不算（`Loaded::put_away`）。
 fn active_tags(conn: &Connection) -> Result<BTreeSet<String>, CoreError> {
     let mut stmt = conn.prepare_cached(ACTIVE_TAGS)?;
     let ids = stmt.query_map([], |r| r.get(0))?;
@@ -1539,7 +1565,10 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     // 全部行，但只要推导成员的列（N11）。项目进度在这些行上数：口径同 `project_progress`。
     let all = slim(conn, "i.deleted_at IS NULL", "")?;
     let mut progress: HashMap<&str, (usize, usize)> = HashMap::new();
-    for c in all.iter().filter(|c| !c.row.trashed && !c.template) {
+    for c in all
+        .iter()
+        .filter(|c| !c.row.trashed && !c.template && !c.note)
+    {
         if let Some(p) = c.row.project_id.as_deref() {
             let entry = progress.entry(p).or_default();
             match c.row.status {
@@ -1551,14 +1580,14 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
     }
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
     let mut today_due = 0;
-    // 垃圾箱视图的行数（N16）：任何状态的任务和项目；随项目进去的子项不单独成行。
+    // 垃圾箱视图的行数（N16）：任何状态的任务和项目，也有注；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
         .filter(|l| l.system_views(today).contains(View::Trash))
         .count();
     for l in all
         .iter()
-        .filter(|l| !l.project && l.row.status == ItemStatus::Open)
+        .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
     {
         for v in l.system_views(today).iter() {
             counts[view_rank(v)].1 += 1;

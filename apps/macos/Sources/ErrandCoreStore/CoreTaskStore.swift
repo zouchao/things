@@ -93,12 +93,23 @@ public final class CoreTaskStore: TaskStore {
     }
 
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
-        let target: String
+        try create(.create(title: title, notes: notes, target: try Self.createTarget(view), after: after))
+    }
+
+    /// 列表里的笔记（N31）。
+    public func createNote(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
+        try create(.createNote(title: title, notes: notes, target: try Self.createTarget(view), after: after))
+    }
+
+    private static func createTarget(_ view: ViewID) throws -> String {
         switch view {
         case .logbook, .trash, .tag: throw StoreError.invalid("cannot create in \(view)")
-        default: target = view.description
+        default: view.description
         }
-        let outcome = try execute(.create(title: title, notes: notes, target: target, after: after))
+    }
+
+    private func create(_ command: FfiCommand) throws -> TaskID {
+        let outcome = try execute(command)
         // 空白新建不入库（UX01）：界面照常展开卡片，等有了标题再建。没有 ID 就是没建。
         guard let id = outcome.createdId else { throw StoreError(code: "unchanged", message: "blank to-do was not stored") }
         return id
@@ -276,9 +287,11 @@ public final class CoreTaskStore: TaskStore {
     public func itemInfo(_ id: TaskID) throws -> ItemInfo {
         let i = try Self.wrap { try core.itemInfo(id: id) }
         func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
-        return ItemInfo(id: i.id, isProject: i.kind == "project", title: i.title, status: TaskStatus(rawValue: i.status) ?? .open,
+        var info = ItemInfo(id: i.id, isProject: i.kind == "project", title: i.title, status: TaskStatus(rawValue: i.status) ?? .open,
                         createdAt: date(i.createdAt), updatedAt: date(i.updatedAt), closedAt: i.closedAt.map(date),
                         loggedAt: i.loggedAt.map(date), trashedAt: i.trashedAt.map(date))
+        info.isNote = i.kind == "note"
+        return info
     }
 
     public func copyAsText(_ ids: [TaskID], deadlineLabel: String) throws -> String {
@@ -620,6 +633,7 @@ public final class CoreTaskStore: TaskStore {
                           checklist: r.checklistTotal == 0 ? nil
                               : ChecklistProgress(done: Int(r.checklistDone), total: Int(r.checklistTotal)),
                           headingID: r.headingId)
+        row.isNote = r.kind == "note"
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime
         row.nextAppear = r.nextAppear.flatMap(LocalDay.init)

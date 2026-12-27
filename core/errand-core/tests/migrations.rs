@@ -72,7 +72,7 @@ fn fresh_library_records_the_single_baseline() {
     drop(open(&path).unwrap());
 
     assert_eq!(SCHEMA_VERSION, 1);
-    assert_eq!(versions(&path), vec![(1, "baseline".to_owned())]);
+    assert_eq!(versions(&path), vec![(1, "baseline_notes".to_owned())]);
     assert!(
         !backup_dir_for(&path).exists(),
         "an empty new library has nothing to snapshot before migrating"
@@ -195,7 +195,9 @@ fn full_schema_enforces_check_and_foreign_key_constraints() {
         "INSERT INTO areas (id, title, sort_order, created_at, updated_at) VALUES ('a1', '工作', 0, 0, 0);
          {base}, start_bucket, area_id) VALUES ('p1', 'project', 'P', 0, 0, 0, 'anytime', 'a1');
          INSERT INTO headings (id, project_id, title, sort_order, created_at, updated_at) VALUES ('h1', 'p1', 'H', 0, 0, 0);
-         {base}, start_bucket, project_id, heading_id) VALUES ('ok', 'todo', 'T', 0, 0, 0, 'anytime', 'p1', 'h1');"
+         {base}, start_bucket, project_id, heading_id) VALUES ('ok', 'todo', 'T', 0, 0, 0, 'anytime', 'p1', 'h1');
+         {base}, start_bucket, project_id, heading_id) VALUES ('n1', 'note', 'N', 0, 0, 0, 'anytime', 'p1', 'h1');
+         {base}) VALUES ('n2', 'note', 'N', 0, 0, 0);"
     ))
     .expect("valid rows insert");
 
@@ -209,6 +211,13 @@ fn full_schema_enforces_check_and_foreign_key_constraints() {
         format!("{base}, start_bucket, reminder_time) VALUES ('x', 'todo', 'T', 0, 0, 0, 'anytime', '09:00')"),
         // 收件箱项不能有容器
         format!("{base}, area_id) VALUES ('x', 'todo', 'T', 0, 0, 0, 'a1')"),
+        // 注（N31）没有完成状态、截止日、提醒，也不是重复模板
+        format!("{base}, status, closed_at, closed_day, log_mode) VALUES ('x', 'note', 'N', 0, 0, 0, 'completed', 1, '2026-12-19', 'manual')"),
+        format!("{base}, deadline) VALUES ('x', 'note', 'N', 0, 0, 0, '2026-12-20')"),
+        format!("{base}, start_bucket, start_date, reminder_time) VALUES ('x', 'note', 'N', 0, 0, 0, 'dated', '2026-12-20', '09:00')"),
+        format!("{base}, is_template) VALUES ('x', 'note', 'N', 0, 0, 0, 1)"),
+        // 未知种类
+        format!("{base}) VALUES ('x', 'memo', 'N', 0, 0, 0)"),
         // 已关闭必须有 closed_at / closed_day / log_mode
         format!("{base}, status, closed_day) VALUES ('x', 'todo', 'T', 0, 0, 0, 'completed', '2026-12-19')"),
         // logged_at 需要先关闭
@@ -325,7 +334,7 @@ fn pre_squash_library_is_set_aside_and_a_fresh_one_opens() {
 
     let core = open(&path).expect("an old library never blocks opening");
     assert!(titles(&core).is_empty(), "a fresh library");
-    assert_eq!(versions(&path), vec![(1, "baseline".to_owned())]);
+    assert_eq!(versions(&path), vec![(1, "baseline_notes".to_owned())]);
     core.execute(Command::CreateTodo {
         title: "新库".into(),
     })
@@ -382,21 +391,22 @@ fn library_without_migration_records_is_set_aside() {
         .unwrap();
     let core = open(&path).expect("opens");
     assert!(core.set_aside_library().is_some());
-    assert_eq!(versions(&path), vec![(1, "baseline".to_owned())]);
+    assert_eq!(versions(&path), vec![(1, "baseline_notes".to_owned())]);
 }
 
 #[test]
 fn renamed_baseline_is_incompatible() {
+    // N31 之前的库：同一个版本号，但 `items.kind` 里没有 `note`。
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("errand.sqlite");
     drop(open(&path).unwrap());
     Connection::open(&path)
         .unwrap()
-        .execute("UPDATE schema_migrations SET name = 'baseline_old'", [])
+        .execute("UPDATE schema_migrations SET name = 'baseline'", [])
         .unwrap();
     let core = open(&path).expect("opens");
     assert!(core.set_aside_library().is_some());
-    assert_eq!(versions(&path), vec![(1, "baseline".to_owned())]);
+    assert_eq!(versions(&path), vec![(1, "baseline_notes".to_owned())]);
 }
 
 #[test]

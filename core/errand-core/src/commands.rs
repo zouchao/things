@@ -136,6 +136,7 @@ macro_rules! commands {
 static CATALOG: &[CommandSpec] = commands![
     "todo.create", Create, Window, false, false, "T03", M1;
     "todo.create_below", Create, List, false, false, "T03", M1;
+    "note.create", Create, Window, false, false, "T03", M2;
     "checklist.add", Create, TextEditing, false, false, "T15", M2;
     "repeat.new_todo", Create, Window, false, false, "T14", M2;
     "project.create", Create, Window, false, false, "T07", M1;
@@ -151,6 +152,8 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.duplicate", Edit, List, true, true, "T03", M1;
     "todo.get_info", Edit, List, false, true, "T03", M2;
     "todo.convert", Edit, List, true, true, "T07", M2;
+    "todo.convert_to_note", Edit, List, true, true, "T03", M2;
+    "note.convert_to_todo", Edit, List, true, true, "T03", M2;
     "edit.copy", Edit, List, true, true, "T26", M2;
     "edit.copy_text", Edit, List, true, true, "T26", M2;
     "edit.copy_json", Edit, List, true, true, "T26", M2;

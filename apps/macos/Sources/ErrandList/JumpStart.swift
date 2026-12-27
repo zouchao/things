@@ -98,10 +98,11 @@ public struct JumpStartModel: Equatable, Sendable {
     public private(set) var grid: MonthGrid
     public private(set) var selection: Selection
 
-    /// `hasDate`：选中项已有计划日期（或截止日期），多一行「清除」。
-    public init(mode: Mode, today: LocalDay, hasDate: Bool) {
+    /// `hasDate`：选中项已有计划日期（或截止日期），多一行「清除」。`offersReminder`：有「添加提醒」（笔记没有，N31）。
+    public init(mode: Mode, today: LocalDay, hasDate: Bool, offersReminder: Bool = true) {
         self.mode = mode
         var items: [Item] = mode == .when ? [.today, .evening, .calendar, .someday, .addReminder] : [.calendar]
+        if !offersReminder { items.removeAll { $0 == .addReminder } }
         if hasDate { items.append(.clear) }
         self.items = items
         grid = MonthGrid(today: today)

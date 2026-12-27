@@ -399,6 +399,87 @@ fn several_items_as_text_are_blocks_with_a_blank_line_between() {
     );
 }
 
+// ---- 列表里的注（N31）----
+
+/// 「准备」分组里一条注、一个任务，分组外一条注。
+fn project_with_notes(core: &Core) -> (String, String) {
+    let p = project(core, "搬家");
+    let note = |title: &str, body: &str, target| {
+        run(
+            core,
+            Command::CreateNote(errand_core::NewTodo {
+                title: title.into(),
+                notes: body.into(),
+                target,
+                after: None,
+            }),
+        )
+        .created_id()
+        .unwrap()
+    };
+    note("先看这里", "", CreateTarget::Project(p.clone()));
+    let h = run(
+        core,
+        Command::CreateHeading {
+            project: p.clone(),
+            title: "准备".into(),
+        },
+    )
+    .created_id()
+    .unwrap();
+    new_in(core, "打包", CreateTarget::Heading(h.clone()));
+    let n = note(
+        "搬家公司",
+        "电话 123\n\n周末不上班",
+        CreateTarget::Heading(h),
+    );
+    (p, n)
+}
+
+/// Things 公布的 JSON 只有任务、项目、分组标题、清单项；它的解码器遇到别的 `type` 会拒收整个数组，不认识的
+/// 字段则略过。所以注写成 `to-do`，另加 `note: true`。
+#[test]
+fn a_note_as_json_is_a_todo_marked_as_a_note() {
+    let l = lib();
+    let (p, n) = project_with_notes(&l.core);
+    assert_eq!(
+        l.json(&[&n]),
+        json!([{ "type": "to-do", "attributes": {
+            "title": "搬家公司", "note": true, "notes": "电话 123\n\n周末不上班", "when": "anytime",
+            "list": "搬家", "heading": "准备", "creation-date": CREATED } }])
+    );
+    let project = l.json(&[&p]);
+    let items = project[0]["attributes"]["items"].as_array().unwrap();
+    let marks: Vec<_> = items
+        .iter()
+        .map(|i| {
+            let a = &i["attributes"];
+            (a["title"].as_str().unwrap(), a.get("note").is_some())
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            ("先看这里", true),
+            ("准备", false),
+            ("打包", false),
+            ("搬家公司", true)
+        ]
+    );
+}
+
+/// 注没有勾选框；项目里用 `- ` 开头，和任务、分组标题都分得开。
+#[test]
+fn a_note_as_text_has_no_checkbox() {
+    let l = lib();
+    let (p, n) = project_with_notes(&l.core);
+    assert_eq!(l.text(&[&n]), "搬家公司\n电话 123\n\n周末不上班");
+    assert_eq!(
+        l.text(&[&p]),
+        "搬家\n\n- 先看这里\n\n准备\n- [ ] 打包\n- 搬家公司\n  电话 123\n\n  周末不上班"
+    );
+}
+
 // ---- 重复 ----
 
 /// 计划里的预测行（`模板ID@期次`）是那一期的日子；模板是它下一期的日子（「重复」列表里写的那一天）。

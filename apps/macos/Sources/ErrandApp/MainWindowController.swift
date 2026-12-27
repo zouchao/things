@@ -259,17 +259,20 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.selectionIsAllTemplates = !list.selection.isEmpty
             && list.selection.allSatisfy { CoreTaskStore.forecastKey($0) != nil || (try? store.task($0))?.repeatBadge?.isTemplate == true }
         context.isRepeatingList = currentView == .repeating
-        context.selectionIsConvertible = selectionIsConvertible
+        context.canConvertToNote = selectionIsOpenPlainToDos
+        context.canConvertToProject = context.canConvertToNote && !isRepeatingProject
+        context.selectionIsAllNotes = !list.selection.isEmpty && list.selectedRows.count == list.selection.count
+            && list.selectedRows.allSatisfy(\.isNote)
         return context
     }
 
-    /// 选中的全都能转换为项目（N12、N33，核心同样的规则）：未关闭、不在垃圾箱、不重复、不在重复项目里的任务。
-    /// 垃圾箱里的行只在垃圾箱里选得中，重复项目里的任务只在那个项目里。看列表已有的行，不逐个查库：
+    /// 选中的全是未关闭、不在垃圾箱、不重复的任务：能转换为笔记（N31）；不在重复项目里的还能转换为项目（N12、N33）。
+    /// 核心同样的规则。垃圾箱里的行只在垃圾箱里选得中，重复项目里的任务只在那个项目里。看列表已有的行，不逐个查库：
     /// 行菜单每一项都要问一遍，全选时可能有上千行。
-    private var selectionIsConvertible: Bool {
+    private var selectionIsOpenPlainToDos: Bool {
         let rows = list.selectedRows
         return !rows.isEmpty && rows.count == list.selection.count && currentView != .trash
-            && rows.allSatisfy { !$0.isProject && $0.status == .open && $0.repeatBadge == nil } && !isRepeatingProject
+            && rows.allSatisfy { !$0.isProject && !$0.isNote && $0.status == .open && $0.repeatBadge == nil }
     }
 
     /// 选中项为什么不能设重复（Things：副本已经有模板；重复项目里的任务不能单独重复）；nil 表示可以。
@@ -715,7 +718,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         return DatePickerController(localizer: localizer, mode: .when, today: store.today, hasDate: hasDate,
                                     preview: { [store] in try? store.parseDate($0) },
                                     suggest: { [store] in store.dateCandidates($0, deadline: false) },
-                                    embedded: embedded, reminder: single?.reminderTime, reminderDay: day,
+                                    embedded: embedded, offersReminder: !rows.allSatisfy(\.isNote) || rows.isEmpty,
+                                    reminder: single?.reminderTime, reminderDay: day,
                                     addingReminder: reminder) { [weak self] choice in
             guard let self else { return }
             if let close { close() } else { self.closePopover() }
@@ -1000,7 +1004,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case "heading": if let p = hit.projectID { show(.project(p)) }
         case "tag": show(.tag(hit.id))
         default:
-            if hit.isLogged {
+            if hit.isLogged, hit.kind == "note" {
+                // 笔记自己没有完成状态，不进日志（N31）：打开它所在的项目。
+                if let p = hit.projectID { show(.project(p)) }
+            } else if hit.isLogged {
                 show(.logbook)
                 list.selectIDs([hit.id])
             } else {
@@ -1158,6 +1165,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         } catch { report(error) }
     }
 
+    func openForTesting(_ hit: SearchResult) { open(hit) }
     func jumpForTesting(_ destination: QuickFindDestination) { jump(destination) }
 
     /// 文件 › 新建重复任务（Things 的 File › New Repeating To-Do）：在当前列表（不能新建时在随时）新建一项，

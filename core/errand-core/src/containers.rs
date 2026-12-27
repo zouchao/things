@@ -240,6 +240,9 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
             "SELECT id, heading_id FROM items
              WHERE project_id = ?1 AND status = 'open' AND is_template = 0
                AND deleted_at IS NULL AND trashed_at IS NULL
+               -- 归档分组里的注留在原项目（N31）；那里的任务都已关闭。
+               AND NOT (kind = 'note' AND heading_id IS NOT NULL AND heading_id IN
+                        (SELECT id FROM headings WHERE archived_at IS NOT NULL))
              ORDER BY sort_order, id",
         )?
         .query_map([from], |r| Ok((r.get(0)?, r.get(1)?)))?

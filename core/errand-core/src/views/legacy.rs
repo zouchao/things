@@ -42,7 +42,7 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
        (SELECT COUNT(*) FROM checklist_items c
          WHERE c.item_id = i.id AND c.deleted_at IS NULL AND c.done = 1),
        CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
-         WHERE k.project_id = i.id AND k.status = 'open' AND k.trashed_at IS NULL
+         WHERE k.project_id = i.id AND k.status = 'open' AND k.kind != 'note' AND k.trashed_at IS NULL
            AND k.deleted_at IS NULL AND k.is_template = 0) ELSE 0 END,
        CASE WHEN i.kind = 'project' THEN (SELECT COUNT(*) FROM items AS k
          WHERE k.project_id = i.id AND k.status = 'completed' AND k.trashed_at IS NULL
@@ -58,7 +58,9 @@ SELECT i.id, i.kind, i.title, i.notes, i.status, i.start_bucket, i.start_date, i
                   OR EXISTS(SELECT 1 FROM item_tags pt WHERE pt.tag_id = t.id
                            AND pt.item_id = i.project_id AND pt.deleted_at IS NULL))
              AND NOT EXISTS(SELECT 1 FROM item_tags it WHERE it.tag_id = t.id
-                           AND it.item_id = i.id AND it.deleted_at IS NULL)) END
+                           AND it.item_id = i.id AND it.deleted_at IS NULL)) END,
+       i.kind = 'note' AND EXISTS(SELECT 1 FROM headings AS h
+         WHERE h.id = i.heading_id AND h.archived_at IS NOT NULL)
 FROM items AS i LEFT JOIN items AS p ON p.id = i.project_id
 LEFT JOIN areas AS a ON a.id = i.area_id";
 
@@ -100,6 +102,8 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let repeat = crate::repeat::info(&id, r.get(33)?, r.get(29)?, r.get(30)?, r.get(31)?);
     Ok(Loaded {
         project: kind == "project",
+        note: kind == "note",
+        heading_archived: r.get(40)?,
         row: ItemRow {
             id,
             kind,
@@ -212,7 +216,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         .count();
     for l in all
         .iter()
-        .filter(|l| !l.project && l.row.status == ItemStatus::Open)
+        .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
     {
         for v in system_views(l, today) {
             counts[view_rank(v)].1 += 1;
@@ -232,7 +236,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
             continue;
         }
         let children = all.iter().filter(|c| {
-            c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed && !c.template
+            c.row.project_id.as_deref() == Some(&r.id) && !c.row.trashed && !c.template && !c.note
         });
         let (mut open, mut completed) = (0, 0);
         for c in children {
@@ -412,6 +416,7 @@ pub(crate) fn tag_page(
         .filter(|l| {
             let m = membership(l, today);
             !m.is_empty()
+                && !put_away(l)
                 && !m.contains(&ViewKey::System(View::Trash))
                 && !m.contains(&ViewKey::System(View::Logbook))
         })
@@ -487,7 +492,7 @@ pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, C
     Ok(sections)
 }
 
-// ---- 成员规则和分组：N32 之前的原样。N32 改了 `Loaded::system_views`、`lists`、`group_order` 和 `grouped`，
+// ---- 成员规则和分组：N32 之前的原样，加上 N31 的注（main 上的写法）。N32 改了 `Loaded::system_views`、`lists`、`group_order` 和 `grouped`，
 // 两条路径共用它们的话，等价测试就是自己比自己。
 
 /// 系统视图成员。优先级：墓碑 → 垃圾箱 → 已归档 → 决策表。
@@ -510,7 +515,7 @@ fn system_views(l: &Loaded, today: Day) -> Vec<View> {
         return vec![View::Logbook];
     }
     // 已关闭的项目不再贡献活动子项。
-    if l.parent.as_ref().is_some_and(|p| !p.open) {
+    if l.heading_archived || l.parent.as_ref().is_some_and(|p| !p.open) {
         return Vec::new();
     }
     let d = l.day(today);
@@ -587,6 +592,11 @@ fn lists(l: &Loaded) -> Vec<ListKey> {
         lists.push(ListKey::Heading(h.clone()));
     }
     lists
+}
+
+/// N31：随分组归档、随项目关闭收起来的注。
+fn put_away(l: &Loaded) -> bool {
+    l.row.kind == "note" && (l.heading_archived || l.parent.as_ref().is_some_and(|p| !p.open))
 }
 
 fn membership(l: &Loaded, today: Day) -> Vec<ViewKey> {

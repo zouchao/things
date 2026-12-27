@@ -1104,6 +1104,9 @@ fn set_repeat(ctx: &mut Ctx<'_>, id: &str, spec: &RepeatSpec) -> Result<(), Core
     let v = validate(spec)?;
     let item = ctx.item(id)?;
     let r = &item.row;
+    if item.note() {
+        return Err(invalid(format!("`{id}` is a note; notes do not repeat")));
+    }
     if r.repeat.is_some() {
         return Err(invalid(format!(
             "`{id}` already repeats; edit its rule instead"
@@ -1562,18 +1565,28 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
         )?;
         mapped.insert(old, hid);
     }
-    let children: Vec<(String, String, String, Option<String>, String)> = ctx
+    let children: Vec<(String, String, String, String, Option<String>, String)> = ctx
         .conn
         .prepare_cached(
-            "SELECT id, title, notes, heading_id, start_bucket FROM items
+            "SELECT id, kind, title, notes, heading_id, start_bucket FROM items
              WHERE project_id = ?1 AND deleted_at IS NULL AND trashed_at IS NULL
+               -- 归档分组里的注留在原项目（N31）；那里的任务都已关闭。
+               AND NOT (kind = 'note' AND heading_id IS NOT NULL AND heading_id IN
+                        (SELECT id FROM headings WHERE archived_at IS NOT NULL))
              ORDER BY sort_order, id",
         )?
         .query_map([from], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
-    for (old, title, notes, heading, bucket) in children {
+    for (old, kind, title, notes, heading, bucket) in children {
         let cid = uuid::Uuid::now_v7().to_string();
         let heading = heading.and_then(|h| mapped.get(&h).cloned());
         // 模板子树里的日期对副本没有意义：某天保留，其余都是随时。
@@ -1586,7 +1599,7 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
         ctx.conn.execute(
             "INSERT INTO items (id, kind, title, notes, project_id, heading_id, start_bucket,
                                 sort_order, created_at, updated_at)
-             VALUES (?1, 'todo', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+             VALUES (?1, ?9, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
             params![
                 cid,
                 title,
@@ -1595,7 +1608,8 @@ fn copy_subtree(ctx: &mut Ctx<'_>, from: &str, to: &str) -> Result<(), CoreError
                 heading,
                 bucket,
                 ctx.next_sort()?,
-                ctx.now
+                ctx.now,
+                kind
             ],
         )?;
         copy_checklist(ctx, &old, &cid)?;

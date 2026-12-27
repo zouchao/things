@@ -36,6 +36,10 @@ enum Op {
     Repeat(u8, bool),
     Reminder(u8),
     ArchiveHeading(u8),
+    RestoreHeading(u8),
+    CloseProject(u8),
+    ToNote(u8),
+    ToTodo(u8),
     Reorder(u8),
     Tombstone(u8),
     LogMode(u8),
@@ -65,6 +69,10 @@ fn op() -> impl Strategy<Value = Op> {
         1 => (i, any::<bool>()).prop_map(|(a, b)| Op::Repeat(a, b)),
         1 => i.prop_map(Op::Reminder),
         1 => i.prop_map(Op::ArchiveHeading),
+        1 => i.prop_map(Op::RestoreHeading),
+        1 => i.prop_map(Op::CloseProject),
+        2 => i.prop_map(Op::ToNote),
+        1 => i.prop_map(Op::ToTodo),
         1 => i.prop_map(Op::Reorder),
         1 => i.prop_map(Op::Tombstone),
         1 => i.prop_map(Op::LogMode),
@@ -148,7 +156,7 @@ impl Lib {
                     7 => CreateTarget::Project(pick(&self.projects, *n)?.clone()),
                     _ => CreateTarget::Heading(pick(&self.headings, *n)?.clone()),
                 };
-                Command::Create(NewTodo {
+                let new = NewTodo {
                     title: format!("任务 {n} report"),
                     notes: if n % 3 == 0 {
                         "备注 report".into()
@@ -157,7 +165,13 @@ impl Lib {
                     },
                     target,
                     after: None,
-                })
+                };
+                // 四个里有一个是注（N31）：计数、进度和成员的规则两条路径要一致。
+                if n % 4 == 1 {
+                    Command::CreateNote(new)
+                } else {
+                    Command::Create(new)
+                }
             }
             Op::Project(n) => Command::CreateProject {
                 title: format!("项目 {n} report"),
@@ -276,6 +290,17 @@ impl Lib {
                 id: pick(&self.headings, *n)?.clone(),
                 remaining: Some(crate::Remaining::CompleteAll),
             },
+            Op::RestoreHeading(n) => Command::RestoreHeading {
+                id: pick(&self.headings, *n)?.clone(),
+            },
+            // 连同剩下的任务一起完成；里面的注留着、收起来（N31）。
+            Op::CloseProject(n) => Command::Close {
+                ids: vec![pick(&self.projects, *n)?.clone()],
+                status: crate::ItemStatus::Completed,
+                remaining: Some(crate::Remaining::CompleteAll),
+            },
+            Op::ToNote(n) => Command::ConvertToNote { ids: ids(n)? },
+            Op::ToTodo(n) => Command::ConvertToTodo { ids: ids(n)? },
             Op::Reorder(n) => Command::Nudge {
                 ids: ids(n)?,
                 list: OrderList::Anytime,
@@ -856,6 +881,63 @@ fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
     tag("领域里的模板", &template, true);
     tag("只有模板的领域", &a, true);
 
+    // 注（N31）：和任务一样算活动的，但随归档的分组、随关闭的项目收起来的不算，也带不出项目、领域的标签。
+    let note = |target: CreateTarget| {
+        run(Command::CreateNote(NewTodo {
+            title: "注".into(),
+            target,
+            ..NewTodo::default()
+        }))
+        .unwrap()
+    };
+    tag("收件箱里的注", &note(CreateTarget::Inbox), true);
+    let a = area("只有注");
+    tag("领域里的注", &note(CreateTarget::Area(a.clone())), true);
+    tag("只有注的领域", &a, true);
+    let p = project("有注的项目", None);
+    for archived in [false, true] {
+        let h = run(Command::CreateHeading {
+            project: p.clone(),
+            title: format!("归档 {archived}"),
+        })
+        .unwrap();
+        let n = note(CreateTarget::Heading(h.clone()));
+        tag(&format!("分组里的注，归档 {archived}"), &n, !archived);
+        if archived {
+            run(Command::ArchiveHeading {
+                id: h,
+                remaining: None,
+            });
+        }
+    }
+    let a = area("只剩日志项目里的注");
+    tag("只剩收起来的注的领域", &a, false);
+    let p = project("入日志、有注", Some(&a));
+    tag("只剩收起来的注的项目", &p, false);
+    let n = note(CreateTarget::Project(p.clone()));
+    tag("关闭的项目里的注", &n, false);
+    complete(&p);
+    lib.projects.push(p);
+    // 重复项目的模板不属于领域时自己不算活动的，里面的行才算；只剩归档分组里的注就没有了。
+    for archived in [false, true] {
+        let p = project("重复的项目", None);
+        let h = run(Command::CreateHeading {
+            project: p.clone(),
+            title: "分组".into(),
+        })
+        .unwrap();
+        note(CreateTarget::Heading(h.clone()));
+        if archived {
+            run(Command::ArchiveHeading {
+                id: h,
+                remaining: None,
+            });
+        }
+        tag(&format!("模板里的注，归档 {archived}"), &p, !archived);
+        repeat(&p);
+        assert!(core.item(&p).unwrap().repeat.is_some());
+    }
+
     // 去掉的关系和删掉的标签都不算。
     let t = todo(CreateTarget::Inbox);
     tag("去掉的", &t, false);
@@ -879,6 +961,145 @@ fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
     expected.sort();
     assert_eq!(shown, expected);
     lib.tags = tags.into_iter().map(|t| t.1).collect();
+    compare(&lib).unwrap();
+}
+
+/// 注在每一种地方（N31）：收件箱、今天、今晚、计划、某天、领域、项目、分组、归档的分组、关闭的项目、垃圾箱，
+/// 都带标签；任务转过去、再转回来的也有。两条路径一致，计数写明：注从不算作任务。
+#[test]
+fn notes_everywhere_read_the_same_and_are_never_counted() {
+    let mut lib = Lib::new();
+    let core = &lib.core;
+    let run = |c: Command| core.execute(c).unwrap().created_id();
+    let add = |target: CreateTarget, as_note: bool| {
+        let new = NewTodo {
+            title: "report".into(),
+            notes: "备注".into(),
+            target,
+            after: None,
+        };
+        let c = if as_note {
+            Command::CreateNote(new)
+        } else {
+            Command::Create(new)
+        };
+        run(c).unwrap()
+    };
+    let area = run(Command::CreateArea {
+        title: "家".into()
+    })
+    .unwrap();
+    let project = |title: &str| {
+        run(Command::CreateProject {
+            title: title.into(),
+            notes: String::new(),
+            area: Some(area.clone()),
+        })
+        .unwrap()
+    };
+    let (open, closed) = (project("开着"), project("关闭"));
+    let heading = |title: &str| {
+        run(Command::CreateHeading {
+            project: open.clone(),
+            title: title.into(),
+        })
+        .unwrap()
+    };
+    let (shown, archived) = (heading("分组"), heading("归档"));
+    let places = [
+        CreateTarget::Inbox,
+        CreateTarget::Today,
+        CreateTarget::Evening,
+        CreateTarget::Upcoming,
+        CreateTarget::Anytime,
+        CreateTarget::Someday,
+        CreateTarget::Area(area.clone()),
+        CreateTarget::Project(open.clone()),
+        CreateTarget::Heading(shown.clone()),
+    ];
+    let mut items = Vec::new();
+    // 每处一个任务、一个注、一个任务转成的注，和一个来回转过的任务：两个算数，两个不算。
+    for place in &places {
+        let ids: Vec<String> = [false, true, false, false]
+            .into_iter()
+            .map(|as_note| add(place.clone(), as_note))
+            .collect();
+        run(Command::ConvertToNote {
+            ids: ids[2..].to_vec(),
+        });
+        run(Command::ConvertToTodo {
+            ids: ids[3..].to_vec(),
+        });
+        items.extend(ids);
+    }
+    let put_away = [
+        add(CreateTarget::Heading(archived.clone()), true),
+        add(CreateTarget::Project(closed.clone()), true),
+        add(CreateTarget::Project(closed.clone()), true),
+    ];
+    // 收起来的注里有两个排在今天：不能进今天。
+    run(Command::SetWhen {
+        ids: put_away[..2].to_vec(),
+        when: WhenInput::Today,
+    });
+    run(Command::ArchiveHeading {
+        id: archived.clone(),
+        remaining: None,
+    });
+    run(Command::Complete {
+        ids: vec![closed.clone()],
+    });
+    let trashed = add(CreateTarget::Today, true);
+    run(Command::Delete {
+        ids: vec![trashed.clone()],
+    });
+    items.extend(put_away.clone());
+    items.push(trashed);
+    for (n, id) in items.iter().enumerate() {
+        run(Command::SetTags {
+            ids: vec![id.clone()],
+            add: vec![lib.tags[n % 3].clone()],
+            remove: vec![],
+        });
+    }
+
+    let side = core.sidebar().unwrap();
+    let count = |v: View| side.counts.iter().find(|c| c.0 == v).unwrap().1;
+    assert_eq!(count(View::Inbox), 2);
+    assert_eq!(count(View::Today), 4, "today and this evening");
+    assert_eq!(count(View::Upcoming), 2);
+    assert_eq!(count(View::Someday), 2);
+    // 随时：今天、今晚、随时、领域、项目、分组，各两个。
+    assert_eq!(count(View::Anytime), 12);
+    assert_eq!(count(View::Logbook), 0);
+    assert_eq!(side.trash_items, 1, "the Trash lists the note itself");
+    let progress = side.projects.iter().find(|p| p.id == open).unwrap();
+    assert_eq!((progress.open, progress.completed), (4, 0));
+    let row = core.item(&open).unwrap();
+    assert_eq!((row.project_open, row.project_completed), (4, 0));
+    // 行都在：注在列表里，只是不计数；收起来的不在。
+    let rows = |v: View| -> Vec<String> {
+        let page = core.view(&ViewKey::System(v)).unwrap();
+        let rows = page.sections.into_iter().flat_map(|s| s.rows);
+        rows.map(|r| r.id).collect()
+    };
+    assert_eq!(rows(View::Today).len(), 8);
+    assert_eq!(rows(View::Anytime).len(), 24);
+    for id in &put_away {
+        assert!(!rows(View::Today).contains(id) && !rows(View::Anytime).contains(id));
+    }
+
+    lib.items = items;
+    lib.items.extend([open.clone(), closed.clone()]);
+    lib.projects = vec![open, closed];
+    lib.areas = vec![area];
+    lib.headings = vec![shown, archived];
+    compare(&lib).unwrap();
+    // 跨日：明天的注进今天，收起来的不动；入日志的项目把注也带走。
+    lib.clock.set("2026-12-19");
+    day_clock(&lib, SystemEvent::Tick);
+    compare(&lib).unwrap();
+    lib.core.execute(Command::LogCompleted).unwrap();
     compare(&lib).unwrap();
 }
 

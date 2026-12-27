@@ -335,6 +335,7 @@ public class ContractFixtureTests
                     var created = core.CreateTodo(Text("title"));
                     return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
                 case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), Opt("target")!, Opt("after")); break;
+                case "note.create": command = new FfiCommand.CreateNote(Text("title"), Text("notes"), Text("target"), Opt("after")); break;
                 case "project.create" when a.TryGetProperty("ids", out _): command = new FfiCommand.CreateProjectWith(Text("title"), Ids()); break;
                 case "project.create": command = new FfiCommand.CreateProject(Text("title"), Text("notes"), Opt("area")); break;
                 case "todo.complete" or "todo.cancel" when a.TryGetProperty("remaining", out var remaining):
@@ -369,6 +370,8 @@ public class ContractFixtureTests
                 case "project.reorder": command = new FfiCommand.ReorderProject(Text("id"), Opt("area"), Opt("after"), Opt("before")); break;
                 case "project.duplicate": command = new FfiCommand.DuplicateProject(Text("id")); break;
                 case "todo.convert": command = new FfiCommand.ConvertTodo(Ids()); break;
+                case "todo.convert_to_note": command = new FfiCommand.ConvertToNote(Ids()); break;
+                case "note.convert_to_todo": command = new FfiCommand.ConvertToTodo(Ids()); break;
                 case "todo.duplicate": command = new FfiCommand.Duplicate(Ids()); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;
                 case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;

@@ -75,10 +75,10 @@ CREATE TABLE areas (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER
 );
 
--- 任务与项目共用一张表：二者字段几乎相同（When/Deadline/备注/标签/重复）
+-- 任务、项目和列表里的笔记（N31）共用一张表：字段几乎相同（When/Deadline/备注/标签/重复）
 CREATE TABLE items (
   id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('todo','project')),
+  kind TEXT NOT NULL CHECK (kind IN ('todo','project','note')),
   title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','canceled')),
   -- 容器：todo 可属于 project 或 area（二选一）；project 只能属于 area
@@ -104,10 +104,13 @@ CREATE TABLE items (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   deleted_at INTEGER,              -- 墓碑（彻底删除），为同步保留
   CHECK (NOT (project_id IS NOT NULL AND area_id IS NOT NULL)),
-  CHECK (kind = 'todo' OR (project_id IS NULL AND heading_id IS NULL)),
+  CHECK (kind != 'project' OR (project_id IS NULL AND heading_id IS NULL)),
+  -- 笔记没有完成状态、截止日期、提醒和重复
+  CHECK (kind != 'note' OR (status = 'open' AND deadline IS NULL AND reminder_time IS NULL
+         AND is_template = 0 AND repeat_rule_id IS NULL)),
   CHECK (heading_id IS NULL OR project_id IS NOT NULL),
   FOREIGN KEY (heading_id, project_id) REFERENCES headings(id, project_id),
-  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND area_id IS NULL AND kind='todo')),
+  CHECK (start_bucket != 'inbox' OR (project_id IS NULL AND area_id IS NULL AND kind != 'project')),
   CHECK (evening = 0 OR start_date IS NOT NULL),
   CHECK ((repeat_rule_id IS NULL) = (occurrence_date IS NULL)),
   CHECK (is_template = 0 OR repeat_rule_id IS NULL),
@@ -274,6 +277,7 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 - 计划视图的拖放目标是"日期"或"月份"，界面层调用 `reschedule(ids, date)` 命令，与 Jump Start 共用一个命令和一个撤销组。
 - 分组标题整组移动只改 `headings.sort_order`，组内任务的 `sort_order` 不变。
 - 归档分组写 `headings.archived_at`。项目视图默认不查询已归档分组下的任务；"已归档的分组"一栏只显示数量，展开时再加载。
+- 列表里的笔记（N31，`kind='note'`）：和任务在同样的视图里、同样排序，但不算任务——侧边栏的数量、今天角标、项目进度、「还剩几个任务」都不数它。项目移入日志或分组归档后，里面的笔记跟着收起来，自己不进日志。`todo.convert_to_note` 同一行原地变：清掉截止日期和提醒，清单按 `- [ ]` / `- [x]` 接在备注后面；`note.convert_to_todo` 变回未完成的任务，备注不拆。
 - 分组标题转换为项目：在同一事务内新建 `items(kind='project')`，把任务的 `project_id` 改到新项目并清空 `heading_id`，然后删除原分组。
 
 ### 4.10 多窗口（M2 交付窗口本身，N2 恢复窗口布局，N3 交付跨窗口拖动）
