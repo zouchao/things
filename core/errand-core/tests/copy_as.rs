@@ -3,6 +3,7 @@
 
 mod support;
 
+use errand_core::quick_entry::UrlOutcome;
 use errand_core::{
     Command, Core, CreateTarget, ErrorCode, ListTarget, ManualClock, RepeatMode, RepeatSpec,
     WhenInput,
@@ -530,4 +531,188 @@ fn an_unknown_or_erased_item_is_not_found() {
         let err = l.core.copy_as_text(&ids, "").unwrap_err();
         assert_eq!(err.code(), ErrorCode::NotFound, "{id}");
     }
+}
+
+// ---- errand://copy（N37，`errand copy`）----
+
+const LABEL: &str = "Deadline: ";
+
+fn copy(core: &Core, format: &str, id: &str) -> String {
+    let url = format!("errand://copy?as={format}&id={id}");
+    match core.answer_url(&url, LABEL) {
+        Ok(UrlOutcome::Text { text }) => text,
+        other => panic!("{url}: {other:?}"),
+    }
+}
+
+/// 和「拷贝为」同一段文字；只读，不用打开「允许外部添加」。
+#[test]
+fn the_copy_url_gives_what_copy_as_gives() {
+    let l = lib();
+    let p = project(&l.core, "罗马度假");
+    let a = new_in(&l.core, "订机票", CreateTarget::Project(p.clone()));
+    deadline(&l.core, &[&a], "2026-12-25");
+    for id in [&a, &p] {
+        let ids = ids(&[id]);
+        assert_eq!(
+            copy(&l.core, "text", id),
+            l.core.copy_as_text(&ids, LABEL).unwrap()
+        );
+        assert_eq!(
+            copy(&l.core, "json", id),
+            l.core.copy_as_json(&ids).unwrap()
+        );
+        assert_eq!(copy(&l.core, "link", id), format!("errand://show?id={id}"));
+    }
+    assert_eq!(copy(&l.core, "text", &a), "订机票\nDeadline: 2026-12-25");
+}
+
+/// `id` 和 `show?id=` 一样，也可以是一个列表：里面的每一项，按显示的顺序，和全选再拷贝一样。
+#[test]
+fn a_list_copies_every_item_in_it_in_order() {
+    let l = lib();
+    let core = &l.core;
+    let work = area(core, "工作");
+    let today = new_in(core, "今天的", CreateTarget::Today);
+    let evening = new_in(core, "今晚的", CreateTarget::Evening);
+    let day = inbox_todo(core, "24 号的");
+    on(core, &[&day], "2026-12-24");
+    let tomorrow = inbox_todo(core, "明天的");
+    on(core, &[&tomorrow], "2026-12-19");
+    let p = project(core, "搬家");
+    let packed = new_in(core, "打包", CreateTarget::Project(p.clone()));
+    let in_area = new_in(core, "写周报", CreateTarget::Area(work.clone()));
+    let tag = run(
+        core,
+        Command::CreateTag {
+            title: "急".into(),
+            parent: None,
+        },
+    )
+    .created_id()
+    .unwrap();
+    run(
+        core,
+        Command::SetTags {
+            ids: ids(&[&today, &packed]),
+            add: vec![tag.clone()],
+            remove: vec![],
+        },
+    );
+    let done = project(core, "修好的");
+    complete(core, &[&done]);
+    run(core, Command::LogCompleted);
+    let gone = inbox_todo(core, "不要的");
+    delete(core, &[&gone]);
+    let repeating = anytime(core, "例会");
+    repeat(core, &repeating, "FREQ=YEARLY;BYMONTH=6;BYMONTHDAY=1", None);
+
+    let cases: [(&str, Vec<&str>); 11] = [
+        ("inbox", vec![]),
+        ("today", vec![&today, &evening]),
+        ("tomorrow", vec![&tomorrow]),
+        ("2026-12-24", vec![&day]),
+        ("trash", vec![&gone]),
+        ("repeating", vec![&repeating]),
+        ("all-projects", vec![&p, &done]),
+        ("logged-projects", vec![&done]),
+        ("notes", vec![]),
+        (&work, vec![&in_area]),
+        (&tag, vec![&today, &packed]),
+    ];
+    for (id, items) in &cases {
+        let ids: Vec<String> = items.iter().map(|s| s.to_string()).collect();
+        let text = l.core.copy_as_text(&ids, LABEL).unwrap();
+        assert_eq!(copy(core, "text", id), text, "{id}");
+        let json = l.core.copy_as_json(&ids).unwrap();
+        assert_eq!(copy(core, "json", id), json, "{id}");
+    }
+    assert_eq!(copy(core, "text", "inbox"), "");
+    assert_eq!(copy(core, "json", "inbox"), "[]");
+    // 每个内置列表都能拷贝。
+    for id in ["upcoming", "anytime", "someday", "logbook", "deadlines"] {
+        copy(core, "text", id);
+    }
+    for (id, link) in [
+        ("today", "today"),
+        ("all_projects", "all-projects"),
+        ("logged-projects", "logged-projects"),
+        ("day:2026-12-24", "2026-12-24"),
+        (work.as_str(), work.as_str()),
+        (tag.as_str(), tag.as_str()),
+    ] {
+        let url = copy(core, "link", id);
+        assert_eq!(url, format!("errand://show?id={link}"));
+        core.open_url(&url).unwrap();
+    }
+}
+
+/// 领域里「隐藏以后的项」打开时，拷贝到的和看到的一样。
+#[test]
+fn an_area_leaves_out_the_later_items_the_app_hides() {
+    let l = lib();
+    let work = area(&l.core, "工作");
+    new_in(&l.core, "现在的", CreateTarget::Area(work.clone()));
+    let later = new_in(&l.core, "以后的", CreateTarget::Area(work.clone()));
+    set_when(&l.core, &[&later], WhenInput::Someday);
+    assert_eq!(copy(&l.core, "text", &work), "现在的\n\n以后的");
+    l.core.set_hide_later(true).unwrap();
+    assert_eq!(copy(&l.core, "text", &work), "现在的");
+}
+
+/// 计划里的一期：文字是那一期的日子，链接是它的模板，和界面里的「拷贝链接」一样。
+#[test]
+fn a_forecast_row_copies_its_dates_and_links_to_the_template() {
+    let l = lib();
+    let t = anytime(&l.core, "例会");
+    repeat(&l.core, &t, "FREQ=WEEKLY;BYDAY=MO", Some(2));
+    let second = format!("{t}@2026-12-28");
+    assert_eq!(copy(&l.core, "text", &second), "例会\nDeadline: 2026-12-28");
+    let link = format!("errand://show?id={t}");
+    assert_eq!(copy(&l.core, "link", &second), link);
+    // 普通任务没有期次，写错的日子也不是一期。
+    let plain = anytime(&l.core, "a");
+    for id in [format!("{plain}@2026-12-28"), format!("{t}@someday")] {
+        let url = format!("errand://copy?as=link&id={id}");
+        let err = l.core.answer_url(&url, LABEL).unwrap_err();
+        assert_eq!(err.code(), ErrorCode::NotFound, "{id}");
+    }
+}
+
+#[test]
+fn a_bad_copy_url_says_what_is_wrong() {
+    let l = lib();
+    let gone = inbox_todo(&l.core, "b");
+    delete(&l.core, &[&gone]);
+    run(&l.core, Command::EmptyTrash);
+    for (query, code) in [
+        ("as=text&id=nope", ErrorCode::NotFound),
+        ("as=link&id=nope", ErrorCode::NotFound),
+        ("as=json&id=2026-12-01", ErrorCode::InvalidArgument),
+        ("as=html&id=today", ErrorCode::InvalidArgument),
+        ("id=today", ErrorCode::InvalidArgument),
+        ("as=text", ErrorCode::InvalidArgument),
+        ("as=text&id=today&when=fri", ErrorCode::InvalidArgument),
+    ] {
+        let err = l
+            .core
+            .answer_url(&format!("errand://copy?{query}"), LABEL)
+            .unwrap_err();
+        assert_eq!(err.code(), code, "{query}: {err}");
+    }
+    for format in ["text", "json", "link"] {
+        let url = format!("errand://copy?as={format}&id={gone}");
+        let err = l.core.answer_url(&url, LABEL).unwrap_err();
+        assert_eq!(
+            err.code(),
+            ErrorCode::NotFound,
+            "{format} of an erased item"
+        );
+    }
+    // 从网页、备注里点开的链接没有地方放这段文字：不认。
+    let err = l
+        .core
+        .open_url("errand://copy?as=text&id=today")
+        .unwrap_err();
+    assert_eq!(err.code(), ErrorCode::InvalidArgument);
 }

@@ -14,7 +14,8 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::date::{utc_iso, Day};
-use crate::views;
+use crate::quick_entry;
+use crate::views::{self, Loaded};
 use crate::{organize, repeat, CoreError, ItemRow, ItemStatus, RepeatKind, TagRow, When};
 
 #[derive(Serialize)]
@@ -100,6 +101,27 @@ pub(crate) fn text(
     Ok(blocks.join("\n\n"))
 }
 
+/// 一项的链接（「拷贝链接」，N26）。计划里的预测行还没有自己的任务，链接是它的模板。
+pub(crate) fn link(conn: &Connection, id: &str, today: Day) -> Result<String, CoreError> {
+    load(conn, id, today)?;
+    let item = id.rsplit_once('@').map_or(id, |(template, _)| template);
+    Ok(quick_entry::show_link(item))
+}
+
+/// 一项，或计划里的预测行（`模板ID@期次`）：它的模板和那一期。
+fn load(conn: &Connection, id: &str, today: Day) -> Result<(Loaded, Option<Day>), CoreError> {
+    let not_found = || CoreError::NotFound { id: id.to_owned() };
+    let (item, key) = match id.rsplit_once('@') {
+        Some((template, day)) => (template, Some(Day::parse(day).ok_or_else(not_found)?)),
+        None => (id, None),
+    };
+    let loaded = views::load_one(conn, item, today)?;
+    if loaded.deleted() || (key.is_some() && !loaded.template()) {
+        return Err(not_found());
+    }
+    Ok((loaded, key))
+}
+
 fn objects(conn: &Connection, ids: &[String], today: Day) -> Result<Vec<Object>, CoreError> {
     let reader = Reader {
         conn,
@@ -116,23 +138,14 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// 一项，或计划里的预测行（`模板ID@期次`）。
     fn object(&self, id: &str) -> Result<Object, CoreError> {
-        let not_found = || CoreError::NotFound { id: id.to_owned() };
-        let (item, key) = match id.rsplit_once('@') {
-            Some((template, day)) => (template, Some(Day::parse(day).ok_or_else(not_found)?)),
-            None => (id, None),
-        };
-        let loaded = views::load_one(self.conn, item, self.today)?;
-        if key.is_some() && !loaded.template() {
-            return Err(not_found());
-        }
+        let (loaded, key) = load(self.conn, id, self.today)?;
         let row = &loaded.row;
         let fields = self.fields(row, key)?;
         if loaded.project() {
             return Ok(Object::Project(Item {
                 area: row.container_title.clone(),
-                items: self.contents(item)?,
+                items: self.contents(&row.id)?,
                 ..fields
             }));
         }

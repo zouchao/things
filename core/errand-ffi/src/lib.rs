@@ -2234,6 +2234,11 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
             id: None,
             view: None,
         }),
+        Ok(errand_cli::Reply::Text { .. }) => Ok(FfiUrlOutcome {
+            kind: "text".into(),
+            id: None,
+            view: None,
+        }),
         Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
         Err(e) => Err(failed("not_running", e.to_string())),
     }
@@ -2302,6 +2307,8 @@ impl From<UrlOutcome> for FfiUrlOutcome {
             UrlOutcome::Changed { id } => ("changed", Some(id), None),
             // 布局本身经 `window_layout` 读；链接只说「这是布局」。
             UrlOutcome::Windows { .. } => ("windows", None, None),
+            // 文字只回给 `errand copy`（N37），界面没有要做的。
+            UrlOutcome::Text { .. } => ("text", None, None),
         };
         FfiUrlOutcome {
             kind: kind.into(),
@@ -2428,10 +2435,15 @@ impl ErrandCore {
             .external_add_allowed()?)
     }
 
-    /// 在 `socket` 上服务 `errand` 命令行，请求走 `open_url`。已经有一个应用在服务这个 socket 时
+    /// 在 `socket` 上服务 `errand` 命令行，请求走 `answer_url`。已经有一个应用在服务这个 socket 时
     /// 返回 `already_running`：同一数据目录只有一个写入宿主。
-    pub fn start_ipc(self: Arc<Self>, socket: String) -> Result<Arc<IpcServer>, FfiError> {
-        self.serve_ipc(socket, None)
+    /// `deadline_label` 是 `errand copy text` 里截止日期前面的字（N37），同 `copy_as_text`。
+    pub fn start_ipc(
+        self: Arc<Self>,
+        socket: String,
+        deadline_label: String,
+    ) -> Result<Arc<IpcServer>, FfiError> {
+        self.serve_ipc(socket, None, deadline_label)
     }
 
     /// 同 `start_ipc`，另外把每个成功请求的结果交给 `observer`（C5）：`errand show` 和同一数据目录的
@@ -2440,8 +2452,9 @@ impl ErrandCore {
         self: Arc<Self>,
         socket: String,
         observer: Arc<dyn IpcObserver>,
+        deadline_label: String,
     ) -> Result<Arc<IpcServer>, FfiError> {
-        self.serve_ipc(socket, Some(observer))
+        self.serve_ipc(socket, Some(observer), deadline_label)
     }
 }
 
@@ -2450,12 +2463,13 @@ impl ErrandCore {
         self: Arc<Self>,
         socket: String,
         observer: Option<Arc<dyn IpcObserver>>,
+        deadline_label: String,
     ) -> Result<Arc<IpcServer>, FfiError> {
         let core = Arc::downgrade(&self);
         let server = errand_cli::server::Server::start(Path::new(&socket), move |url| {
             match core.upgrade() {
                 Some(core) => {
-                    let result = core.writing(|c| c.open_url(url));
+                    let result = core.writing(|c| c.answer_url(url, &deadline_label));
                     if let (Ok(outcome), Some(observer)) = (&result, &observer) {
                         observer.on_outcome(outcome.clone().into());
                     }

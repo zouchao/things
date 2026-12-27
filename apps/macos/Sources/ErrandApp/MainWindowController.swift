@@ -243,7 +243,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
         sidebar.onShowInfo = { [weak self] project in self?.showInfo(for: project) }
-        sidebar.onCopyLink = { [weak self] view in self?.handler.copyLinks([DeepLink.show(view)]) }
+        sidebar.makeShareMenu = { [weak self] view in self?.shareMenu(of: view) ?? NSMenu() }
         sidebar.onCreate = { [weak self] draft, title in self?.createList(draft, title: title) }
         sidebar.onRename = { [weak self] view, title in self?.renameList(view, to: title) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
@@ -532,27 +532,37 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         switch currentView {
         case .project: projectMenu(from: button)
         case .area: areaMenu(from: button)
-        case .tag: shareMenu()
+        case .tag: addShare(to: NSMenu())
         default: nil
         }
     }
 
-    /// 共享 › 拷贝链接（N30）。标签只有这一项：Errand 的侧边栏不列标签，标签页的标题是唯一点得到它的地方
-    /// （Things 的标签列表也在 ··· 里共享）。
-    private func shareMenu(in menu: NSMenu = NSMenu()) -> NSMenu {
-        let view = currentView
-        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: share.title)
-        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+    /// 一个列表的共享 ›：拷贝、拷贝为 JSON（N37，Things 能共享整个列表）、拷贝链接（N30）。空列表没有可拷贝的，只能拷贝链接。
+    private func shareMenu(of view: ViewID) -> NSMenu {
+        let menu = NSMenu(title: localizer["menu.row.share"])
+        menu.autoenablesItems = false
+        let isEmpty = ((try? list.items(in: view)) ?? []).isEmpty
+        for (title, asJSON) in [("command.edit.copy", false), ("command.edit.copy_json", true)] {
+            let item = ClosureMenuItem(title: localizer[title]) { [weak self] in self?.handler.copyList(view, asJSON: asJSON) }
+            item.isEnabled = !isEmpty
+            menu.addItem(item)
+        }
+        menu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
             self?.handler.copyLinks([DeepLink.show(view)])
         })
-        share.submenu = submenu
+        return menu
+    }
+
+    /// 标题后面 ··· 里的共享 ›。标签只有这一项（Things 的标签列表也在 ··· 里共享）。
+    private func addShare(to menu: NSMenu) -> NSMenu {
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        share.submenu = shareMenu(of: currentView)
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         menu.addItem(share)
         return menu
     }
 
-    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目、共享（N37）。
     /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
     func projectMenu(from button: NSView) -> NSMenu? {
         guard case .project(let id) = currentView else { return nil }
@@ -571,7 +581,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if i == 4 || i == 6 { menu.addItem(.separator()) }
             menu.addItem(ClosureMenuItem(title: title, handler: action))
         }
-        return menu
+        return addShare(to: menu)
     }
 
     /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…、共享（N30）。领域是长期的，没有完成和取消。
@@ -582,7 +592,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.headerFields.beginTagEditing() })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
-        return shareMenu(in: menu)
+        return addShare(to: menu)
     }
 
     /// 「重命名」（N4）：在侧边栏那一行里原地改；侧边栏收起时（Slim Mode）打开领域，改大标题。
@@ -971,11 +981,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// ⌃⌘T：标签窗口。
     public func showTagsWindow() {
-        if tagsWindow == nil {
-            tagsWindow = TagsWindowController(store: store, localizer: localizer)
-            tagsWindow?.onError = { [weak self] in self?.report($0) }
-        }
+        if tagsWindow == nil { tagsWindow = makeTagsWindow() }
         tagsWindow?.showWindow(nil)
+    }
+
+    func makeTagsWindow() -> TagsWindowController {
+        let tags = TagsWindowController(store: store, localizer: localizer)
+        tags.onError = { [weak self] in self?.report($0) }
+        tags.onCopyLink = { [weak self] tag in self?.handler.copyLinks([DeepLink.show(.tag(tag))]) }
+        return tags
     }
 
     /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。页上的查找框改了就重查（N9）。

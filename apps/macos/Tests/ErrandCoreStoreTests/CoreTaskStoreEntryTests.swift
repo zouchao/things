@@ -97,7 +97,7 @@ final class CoreTaskStoreEntryTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let socket = dir.appendingPathComponent("errand.sock")
-        let server = try store.startIPC(socket: socket)
+        let server = try store.startIPC(socket: socket, deadlineLabel: "")
         defer { server.stop() }
 
         let delivered = expectation(description: "change on main")
@@ -110,7 +110,7 @@ final class CoreTaskStoreEntryTests: XCTestCase {
         wait(for: [delivered], timeout: 5)
         XCTAssertEqual(try store.query(.inbox).rows.map(\.title), ["cli"])
 
-        XCTAssertThrowsError(try store.startIPC(socket: socket)) {
+        XCTAssertThrowsError(try store.startIPC(socket: socket, deadlineLabel: "")) {
             XCTAssertEqual(($0 as? StoreError)?.code, "already_running")
         }
     }

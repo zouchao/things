@@ -346,6 +346,39 @@ final class ItemLinkTests: XCTestCase {
         XCTAssertNil(main.moreMenu(from: main.titleView.more))
     }
 
+    /// N37：标签窗口里右键一个标签 › 共享 › 拷贝链接，链接打开这个标签。
+    func testATagInTheTagsWindowHasShareCopyLink() throws {
+        let home = try store.createTag("家")
+        let urgent = try store.createTag("急")
+        main.show(.inbox)
+        let tags = main.makeTagsWindow()
+        defer { tags.detach() }
+        let window = try XCTUnwrap(tags.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? NSScrollView }.first)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        for (row, tag) in [home, urgent].enumerated() {
+            let menu = try XCTUnwrap(rightClick(table, row: row))
+            XCTAssertEqual(menu.items.map { $0.isSeparatorItem ? "-" : $0.title },
+                           ["重命名标签…", "放到标签下…", "设置标签快捷键…", "删除标签", "-", "共享"])
+            click(try item(try item(menu, "共享").submenu, "拷贝链接"))
+            XCTAssertEqual(pasted, "errand://show?id=\(tag)")
+            main.show(.inbox)
+            open(try XCTUnwrap(pasted))
+            XCTAssertEqual(main.currentView, .tag(tag))
+        }
+        XCTAssertEqual(reported, [])
+    }
+
+    /// 右键那一行时系统会弹出的菜单（只取，不弹）。
+    private func rightClick(_ table: NSTableView, row: Int) throws -> NSMenu? {
+        let rect = table.rect(ofRow: row)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: table.convert(NSPoint(x: 20, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: table.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        return table.menu(for: event)
+    }
+
     /// Things 3.18.1：「Prevented the Copy Link command from erroneously showing in the Share menu when sharing a project’s heading」。
     func testAHeadingHasNoCopyLink() throws {
         let p = try store.createProject("罗马度假")

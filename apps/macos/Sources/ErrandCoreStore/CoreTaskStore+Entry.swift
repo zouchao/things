@@ -161,15 +161,19 @@ public extension CoreTaskStore {
 
     /// 在 `socket` 上服务 `errand` 命令行。已有一个 Errand 在服务同一个 socket 时抛 `already_running`。
     /// 请求在后台线程执行，变更由回调桥切回主线程投递。
-    func startIPC(socket: URL) throws -> IPCServerHandle {
-        IPCServerHandle(try Self.wrap { try core.startIpc(socket: socket.path) })
+    /// `deadlineLabel` 是 `errand copy text` 里截止日期前面的字（N37），和「拷贝为纯文本」用同一个。
+    func startIPC(socket: URL, deadlineLabel: String) throws -> IPCServerHandle {
+        IPCServerHandle(try Self.wrap { try core.startIpc(socket: socket.path, deadlineLabel: deadlineLabel) })
     }
 
     /// 同上，另外把每个成功请求的结果切回主线程交给 `onOutcome`（C5：`errand show` 和第二个实例
     /// 让应用显示主窗口）。
-    func startIPC(socket: URL, onOutcome: @escaping @MainActor (URLOutcome) -> Void) throws -> IPCServerHandle {
+    func startIPC(socket: URL, deadlineLabel: String,
+                  onOutcome: @escaping @MainActor (URLOutcome) -> Void) throws -> IPCServerHandle {
         let observer = OutcomeBridge(onOutcome)
-        return IPCServerHandle(try Self.wrap { try core.startIpcObserved(socket: socket.path, observer: observer) })
+        return IPCServerHandle(try Self.wrap {
+            try core.startIpcObserved(socket: socket.path, observer: observer, deadlineLabel: deadlineLabel)
+        })
     }
 }
 

@@ -57,6 +57,10 @@ pub enum UrlOutcome {
     Windows {
         layout: Vec<crate::WindowState>,
     },
+    /// `errand://copy`（N37，`errand copy`）：一段文字，和界面里的「拷贝为」一样。只读。
+    Text {
+        text: String,
+    },
 }
 
 /// 一个 URL 解析后的请求。
@@ -92,6 +96,19 @@ pub(crate) enum UrlRequest {
     },
     /// `windows`（N2）：读窗口布局。
     Windows,
+    /// `copy`（N37）：`id` 和 `show?id=` 一样。
+    Copy {
+        format: CopyFormat,
+        id: String,
+    },
+}
+
+/// `errand://copy?as=`（N37）：界面里「拷贝为 ›」的三种。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyFormat {
+    Text,
+    Json,
+    Link,
 }
 
 /// 命令在 ops 的事务里执行时需要的写入口。
@@ -463,9 +480,10 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
         "reorder-project" => &["project", "area", "after", "before"],
         "convert-todo" => &["id"],
         "windows" => &[],
+        "copy" => &["as", "id"],
         other => {
             return Err(invalid(format!(
-                "unknown action `{other}`; use add, show, rename-area, delete-area, reorder-area, reorder-project, convert-todo or windows"
+                "unknown action `{other}`; use add, show, rename-area, delete-area, reorder-area, reorder-project, convert-todo, windows or copy"
             )))
         }
     };
@@ -493,6 +511,22 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             .filter(|v| !v.trim().is_empty())
             .ok_or_else(|| invalid(format!("{action} needs {key}")))
     };
+    if action == "copy" {
+        let format = match required("as")?.as_str() {
+            "text" => CopyFormat::Text,
+            "json" => CopyFormat::Json,
+            "link" => CopyFormat::Link,
+            other => {
+                return Err(invalid(format!(
+                    "cannot copy as `{other}`; use text, json or link"
+                )))
+            }
+        };
+        return Ok(UrlRequest::Copy {
+            format,
+            id: required("id")?,
+        });
+    }
     if action == "reorder-area" {
         return Ok(UrlRequest::ReorderArea {
             area: required("area")?,
@@ -588,6 +622,19 @@ pub fn encode(s: &str) -> String {
         }
     }
     out
+}
+
+/// 「拷贝链接」给的链接（N26）。
+pub(crate) fn show_link(id: &str) -> String {
+    format!("errand://show?id={}", encode(id))
+}
+
+/// 一个列表的链接（N30）：领域、标签是它的 ID，日期页是那个日期，内置列表用 Things 的名字（`all-projects`）。
+pub(crate) fn list_link(view: &str) -> String {
+    match view.split_once(':') {
+        Some((_, id)) => show_link(id),
+        None => show_link(&view.replace('_', "-")),
+    }
 }
 
 /// 拼 `errand://add?…`（CLI、测试用）。参数顺序固定，空值省略。

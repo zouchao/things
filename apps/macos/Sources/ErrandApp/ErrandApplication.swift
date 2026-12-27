@@ -456,7 +456,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // CLI 连这个 socket；另一个 Errand 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
         // 经 socket 来的请求（`errand show`、第二个实例）在这里显示并激活主窗口（C5）。
         do {
-            ipc = try store.startIPC(socket: socket) { [weak self] outcome in self?.revealFromSocket(outcome) }
+            ipc = try store.startIPC(socket: socket, deadlineLabel: L10n["copy_as.deadline"]) { [weak self] outcome in
+                self?.revealFromSocket(outcome)
+            }
             Self.log("cli socket \(socket.path)")
         } catch {
             Self.log("cli socket unavailable: \(error)")
