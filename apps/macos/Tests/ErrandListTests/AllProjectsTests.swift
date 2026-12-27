@@ -152,7 +152,7 @@ final class AllProjectsTests: XCTestCase {
         }
         // 行：完成的那一天，和标题下灰色的领域名。
         let row = try XCTUnwrap(c.modelForTesting.rows.first { $0.id == ids[1] })
-        XCTAssertEqual(row.dateChip, "8月13日")
+        XCTAssertEqual(row.closedDate, "8月13日")
         XCTAssertEqual(row.containerTitle, "工作")
 
         L10n.current = Localizer(languages: ["en"])
@@ -177,13 +177,13 @@ final class AllProjectsTests: XCTestCase {
         let ids = try logged([("年终总结", LocalDay(year: 2026, month: 12, day: 30))], in: store)
         let c = controller(store, .loggedProjects)
         XCTAssertEqual(outline(c), ["#12月", "年终总结"])
-        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "今天")
+        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.closedDate, "今天")
         try store.setToday(LocalDay(year: 2026, month: 12, day: 31))
         XCTAssertEqual(try store.notify(.tick).archived, ids)
         try store.setToday(LocalDay(year: 2027, month: 1, day: 1))
         try store.notify(.tick)
         XCTAssertEqual(outline(c), ["#2026年12月", "年终总结"])
-        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "12月30日")
+        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.closedDate, "2026年12月30日")
     }
 
     func testLoggedProjectsHaveATagFilter() throws {

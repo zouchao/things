@@ -1,6 +1,6 @@
 // J3：标题前的灰色日期块，照 Things 3（sidebar-project-mac.png 的「Nov 13 Print handouts for attendees」）。
 // - 项目、领域、随时、标签列表：排在以后某天开始的任务，标题前一块灰色的开始日（一周内写星期「周四」，否则「11月13日」）；
-// - 日志：完成日（Things 3.x 起日志里显示完整的完成日期）；
+// - 日志：没有灰色块，完成日是蓝字（N34c，LogbookListTests）；
 // - 计划：没有（已经按天分组）；收件箱、今天、某天也没有。今天 / 今晚的项照旧是 ⭐ / 🌙。
 
 import AppKit
@@ -53,17 +53,18 @@ final class DateChipRowTests: XCTestCase {
         XCTAssertEqual(try chips(store, .tag(tag)), ["打印讲义": "1月13日"])
     }
 
-    func testTheLogbookShowsTheCompletionDate() throws {
+    func testTheLogbookShowsTheCompletionDateInsteadOfAChip() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         try store.setLogMode(.immediate)
         let a = try store.create(title: "交报告", notes: "", in: .anytime, after: nil)
         try store.setWhen([a], .on(d.adding(days: 5), evening: false))
         try store.setStatus([a], .completed)
-        XCTAssertEqual(try chips(store, .logbook), ["交报告": "今天"], "the day it was completed, not its start date")
+        XCTAssertEqual(try chips(store, .logbook), [:], "its start date does not matter any more")
+        XCTAssertEqual(TaskListModel(result: try store.query(.logbook), today: d).taskRows.first?.closedDate, "今天")
         // 跨过午夜：昨天完成的写「12月21日」（已经过去，不写星期）。
         try store.setToday(d.adding(days: 1))
         let model = TaskListModel(result: try store.query(.logbook), today: d.adding(days: 1))
-        XCTAssertEqual(model.taskRows.first?.dateChip, "12月21日")
+        XCTAssertEqual(model.taskRows.first?.closedDate, "12月21日")
     }
 
     func testTheChipSitsBetweenTheCheckboxAndTheTitle() throws {

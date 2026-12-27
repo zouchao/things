@@ -249,8 +249,10 @@ public struct TaskRow: Hashable, Sendable {
     public var projectProgress: ProjectProgress? = nil
     /// 模板的下一次出现日（I4）：只在「重复」列表里有值，行首的灰色日期「9月2日」「周四」。
     public var nextAppear: LocalDay? = nil
-    /// 关闭日（完成或取消的那一天）：日志行首的灰色日期（J3，Things）。未关闭的项为 nil。
+    /// 关闭日（完成或取消的那一天）：日志行首的蓝字日期（N34c，Things）。未关闭的项为 nil。
     public var closedDay: LocalDay? = nil
+    /// 已经移入日志。完成了还没归档的项是 false。
+    public var isLogged = false
 
     public init(id: TaskID, title: String, notes: String = "", status: TaskStatus = .open, when: When = .inbox,
                 deadline: LocalDay? = nil, container: Container = .none, containerTitle: String? = nil,
@@ -302,7 +304,7 @@ public struct TaskSection: Hashable, Sendable {
         case day(LocalDay)
         /// 计划视图中的某个月（值为该月 1 日）。
         case month(LocalDay)
-        /// 日志按关闭日分组。
+        /// 日志里今天或昨天关闭的项（N34c）；更早的按月。
         case closedOn(LocalDay)
         /// 项目里的一个分组标题。
         case heading(id: String, title: String)
