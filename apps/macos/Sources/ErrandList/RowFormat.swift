@@ -43,9 +43,9 @@ public enum RowFormat {
         return Deadline(text: days == 0 ? L10n["sidebar.deadline_today"] : daysLeft(until: day, today: today), isDue: days <= 0)
     }
 
-    /// 「有截止日期」的分组标题（截图：「Today」「Tomorrow」「April」）：已过期、今天、明天，再往后一周内写星期
-    /// （「Monday」），然后今年的月份写月名，明年的写「2027年4月」，12 个月以后写年份。
-    public static func deadlinesTitle(of section: TaskSection.Kind, today: LocalDay) -> String {
+    /// 「有截止日期」「已归档项目」（N34）的分组标题（截图：「Today」「Tomorrow」「April」）：已过期、今天、明天，再往后一周内写星期
+    /// （「Monday」），然后今年的月份写月名，别的年份写「2027年4月」，12 个月以后写年份。
+    public static func plainTitle(of section: TaskSection.Kind, today: LocalDay) -> String {
         switch section {
         case .overdue: L10n["section.overdue"]
         case .day(let day) where day == today: L10n["section.today"]

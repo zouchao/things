@@ -6,7 +6,10 @@
 
 mod support;
 
-use errand_core::{Command, CreateTarget, SectionKind, WhenInput};
+use errand_core::{
+    Command, Core, CreateTarget, ListPage, ListQuery, ManualClock, PageKey, SectionKind,
+    SystemEvent, WhenInput,
+};
 use support::*;
 
 fn project_in(core: &errand_core::Core, title: &str, area: Option<&String>) -> String {
@@ -187,4 +190,176 @@ fn url_scheme_can_show_all_and_logged_projects() {
             errand_core::quick_entry::UrlOutcome::ShowView { view: view.into() }
         );
     }
+}
+
+// MARK: 已归档项目，按关闭的月份分组（N34）
+
+fn logged_page(core: &Core, tag: Option<&str>) -> ListPage {
+    core.list_page(&ListQuery {
+        key: PageKey::LoggedProjects,
+        tag: tag.map(str::to_owned),
+        hide_later: false,
+    })
+    .unwrap()
+}
+
+/// (月份的 1 日, 项目名)
+fn months(page: &ListPage) -> Vec<(String, Vec<String>)> {
+    page.sections
+        .iter()
+        .map(|s| {
+            let SectionKind::Month(first) = &s.kind else {
+                panic!("not a month: {:?}", s.kind)
+            };
+            (
+                first.clone(),
+                s.rows.iter().map(|r| r.title.clone()).collect(),
+            )
+        })
+        .collect()
+}
+
+/// 时钟停在 `day`，关闭一个新项目；关闭时间（毫秒）各不相同。
+fn close_on(core: &Core, clock: &ManualClock, day: &str, title: &str) -> String {
+    clock.set(day);
+    let p = project(core, title);
+    complete(core, &[&p]);
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    p
+}
+
+#[test]
+fn logged_projects_are_grouped_by_the_month_they_were_closed_newest_first() {
+    let (core, clock) = core();
+    assert!(logged_page(&core, None).sections.is_empty());
+    close_on(&core, &clock, "2026-08-13", "Update tutorial videos");
+    close_on(&core, &clock, "2026-10-01", "First of October");
+    close_on(&core, &clock, "2026-10-31", "Morning");
+    close_on(&core, &clock, "2026-10-31", "Evening");
+    clock.set("2026-11-05");
+    let dropped = project(&core, "Dropped");
+    cancel(&core, &[&dropped]);
+    // 不在里面：未关闭的、回收的、已完成的任务。
+    clock.set(D);
+    project(&core, "Open");
+    let trashed = close_on(&core, &clock, "2026-09-09", "Trashed");
+    delete(&core, &[&trashed]);
+    let todo = anytime(&core, "A to-do");
+    complete(&core, &[&todo]);
+
+    let all = shape(&core).pop().unwrap();
+    assert_eq!(
+        (all.0.as_str(), all.1.len()),
+        ("logged", 5),
+        "the same ones"
+    );
+    // 没有项目的月份不出现；同一天的按关闭时间，新的在前。
+    assert_eq!(
+        months(&logged_page(&core, None)),
+        vec![
+            group("2026-11-01", &["Dropped"]),
+            group("2026-10-01", &["Evening", "Morning", "First of October"]),
+            group("2026-08-01", &["Update tutorial videos"]),
+        ]
+    );
+}
+
+#[test]
+fn the_same_month_of_another_year_is_another_group() {
+    let (core, clock) = core();
+    for (day, title) in [
+        ("2025-12-31", "New Year's Eve"),
+        ("2026-01-01", "New Year"),
+        ("2026-12-02", "This December"),
+    ] {
+        close_on(&core, &clock, day, title);
+    }
+    assert_eq!(
+        months(&logged_page(&core, None)),
+        vec![
+            group("2026-12-01", &["This December"]),
+            group("2026-01-01", &["New Year"]),
+            group("2025-12-01", &["New Year's Eve"]),
+        ]
+    );
+}
+
+#[test]
+fn a_project_closed_just_before_midnight_stays_in_the_month_that_was_ending() {
+    // 11-30 23:59 完成，零点以后才归档：看关闭的那一天，不看归档的那一天。
+    let clock = ManualClock::at("2026-11-30", "23:59");
+    let core = Core::open_in_memory(clock.clone()).unwrap();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    let p = project(&core, "Last minute");
+    complete(&core, &[&p]);
+    let november = vec![group("2026-11-01", &["Last minute"])];
+    assert_eq!(months(&logged_page(&core, None)), november);
+    clock.set("2026-12-01");
+    let report = core.notify_system_event(SystemEvent::Tick).unwrap();
+    assert_eq!(report.archived, vec![p]);
+    close_on(&core, &clock, "2026-12-01", "First minute");
+    assert_eq!(
+        months(&logged_page(&core, None)),
+        [vec![group("2026-12-01", &["First minute"])], november].concat()
+    );
+}
+
+#[test]
+fn reopening_takes_a_project_out_of_its_month_and_undo_puts_it_back_in_place() {
+    let (core, clock) = core();
+    close_on(&core, &clock, "2026-10-05", "Older");
+    let p = close_on(&core, &clock, "2026-10-20", "Middle");
+    close_on(&core, &clock, "2026-10-25", "Newer");
+    let alone = close_on(&core, &clock, "2026-11-30", "Alone");
+    clock.set(D);
+    run(&core, Command::LogCompleted);
+    let before = months(&logged_page(&core, None));
+    assert_eq!(before[1].1, ["Newer", "Middle", "Older"]);
+
+    run(
+        &core,
+        Command::Reopen {
+            ids: ids(&[&p, &alone]),
+        },
+    );
+    assert_eq!(
+        months(&logged_page(&core, None)),
+        vec![group("2026-10-01", &["Newer", "Older"])],
+        "a month left empty goes too"
+    );
+    undo(&core);
+    assert_eq!(
+        months(&logged_page(&core, None)),
+        before,
+        "back in the month it was closed in, not today's"
+    );
+    // 重开以后再完成：是今天关闭的了。
+    run(&core, Command::Reopen { ids: ids(&[&p]) });
+    complete(&core, &[&p]);
+    assert_eq!(
+        months(&logged_page(&core, None))[0],
+        group("2026-12-01", &["Middle"])
+    );
+}
+
+#[test]
+fn logged_projects_can_be_filtered_by_tag() {
+    let (core, clock) = core();
+    close_on(&core, &clock, "2026-07-03", "Explore South Norway");
+    let p = close_on(&core, &clock, "2026-04-01", "Tutor Olivia in Algebra");
+    let sam = run(
+        &core,
+        Command::CreateTagOn {
+            title: "Sam".into(),
+            ids: vec![p],
+        },
+    )
+    .created_id()
+    .unwrap();
+    assert_eq!(logged_page(&core, None).tags, vec![sam.clone()]);
+    assert_eq!(
+        months(&logged_page(&core, Some(&sam))),
+        vec![group("2026-04-01", &["Tutor Olivia in Algebra"])],
+        "no empty July"
+    );
 }

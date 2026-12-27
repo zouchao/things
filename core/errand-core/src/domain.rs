@@ -448,6 +448,8 @@ pub enum PageKey {
     On(String),
     /// 「笔记」（N34）：全部活动的注。
     Notes,
+    /// 「已归档项目」（N34，Things 的 Logged Projects）：已关闭的项目，按关闭的月份分组。
+    LoggedProjects,
 }
 
 /// 快速查找里输入的日期（N34）：哪一天，打开哪个视图（`today`、`tomorrow`、`day:YYYY-MM-DD`）。

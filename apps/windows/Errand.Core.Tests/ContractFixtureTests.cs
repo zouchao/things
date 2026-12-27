@@ -57,11 +57,11 @@ public class ContractFixtureTests
                 else if (step.TryGetProperty("view", out var key))
                 {
                     var viewKey = Resolve(key.GetString()!);
-                    // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+                    // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
                     var sections = viewKey switch
                     {
                         "deadlines" => core.Deadlines(),
-                        "tomorrow" or "notes" => core.ListPage(viewKey, null, false).Sections,
+                        "tomorrow" or "notes" or "logged_projects" => core.ListPage(viewKey, null, false).Sections,
                         _ when viewKey.StartsWith("day:") => core.ListPage(viewKey, null, false).Sections,
                         _ => core.View(viewKey),
                     };

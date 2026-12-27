@@ -334,8 +334,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     private func storeDidChange(_ change: StoreChange) {
         // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
-        // 「有截止日期」（N17）、某一天的页和「笔记」（N34）也是：改动的可能是一个还不在这页上的项。
-        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes: true; default: false } }()
+        // 「有截止日期」（N17）、某一天的页、「笔记」和「已归档项目」（N34）也是：改动的可能是一个还不在这页上的项；
+        // 跨年时「已归档项目」的月份标题要补上年份。
+        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes, .loggedProjects: true; default: false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys) else { return }
         // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。

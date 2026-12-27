@@ -123,7 +123,75 @@ final class AllProjectsTests: XCTestCase {
     func testLoggedProjectsOpensWithTheClosedOnesOnly() throws {
         let w = try world()
         let c = controller(w.store, .loggedProjects)
-        XCTAssertEqual(outline(c), ["旧发布"])
+        XCTAssertEqual(outline(c), ["#12月", "旧发布"])
+    }
+
+    // MARK: 已归档项目按月分组（N34，Things 的 Logged Projects）
+
+    /// 每个项目在自己的那一天完成。
+    private func logged(_ projects: [(String, LocalDay)], area: String? = nil, in store: CoreTaskStore) throws -> [String] {
+        try projects.map { title, day in
+            try store.setToday(day)
+            let id = try store.createProject(title, area: area)
+            try store.setStatus([id], .completed)
+            return id
+        }
+    }
+
+    func testLoggedProjectsAreGroupedUnderPlainMonthTitles() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let work = try store.createArea("工作")
+        let ids = try logged([("年终总结", LocalDay(year: 2025, month: 12, day: 31)), ("教程视频", LocalDay(year: 2026, month: 8, day: 13)),
+                              ("挪威之旅", LocalDay(year: 2026, month: 8, day: 20))], area: work, in: store)
+        try store.setToday(d)
+        let c = controller(store, .loggedProjects)
+        XCTAssertEqual(outline(c), ["#8月", "挪威之旅", "教程视频", "#2025年12月", "年终总结"])
+        for (n, row) in c.modelForTesting.rows.enumerated() where row.kind == .header {
+            let header = try XCTUnwrap(c.tableForTesting.view(atColumn: 0, row: n, makeIfNecessary: true) as? SectionHeaderView)
+            guard case .plain = header.style else { return XCTFail("\(row.title) is \(header.style)") }
+        }
+        // 行：完成的那一天，和标题下灰色的领域名。
+        let row = try XCTUnwrap(c.modelForTesting.rows.first { $0.id == ids[1] })
+        XCTAssertEqual(row.dateChip, "8月13日")
+        XCTAssertEqual(row.containerTitle, "工作")
+
+        L10n.current = Localizer(languages: ["en"])
+        XCTAssertEqual(controller(store, .loggedProjects).modelForTesting.rows.filter { $0.kind == .header }.map(\.title), ["August", "December 2025"])
+    }
+
+    func testReopeningAProjectTakesItOutOfItsMonthAndUndoPutsItBack() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let ids = try logged([("教程视频", LocalDay(year: 2026, month: 8, day: 13)), ("挪威之旅", LocalDay(year: 2026, month: 10, day: 3))], in: store)
+        try store.setToday(d)
+        let c = controller(store, .loggedProjects)
+        try store.setStatus([ids[0]], .open)
+        XCTAssertEqual(outline(c), ["#10月", "挪威之旅"])
+        _ = try store.undo()
+        XCTAssertEqual(outline(c), ["#10月", "挪威之旅", "#8月", "教程视频"])
+    }
+
+    /// 开着这一页跨年：「12月」要写上年份，「今天」变成日期。
+    func testTheTitlesFollowTheNewYearWhileThePageIsOpen() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        try store.notify(.launch)
+        let ids = try logged([("年终总结", LocalDay(year: 2026, month: 12, day: 31))], in: store)
+        let c = controller(store, .loggedProjects)
+        XCTAssertEqual(outline(c), ["#12月", "年终总结"])
+        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "今天")
+        try store.setToday(LocalDay(year: 2027, month: 1, day: 1))
+        try store.notify(.tick)
+        XCTAssertEqual(outline(c), ["#2026年12月", "年终总结"])
+        XCTAssertEqual(c.modelForTesting.rows.first { $0.id == ids[0] }?.dateChip, "12月31日")
+    }
+
+    func testLoggedProjectsHaveATagFilter() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let ids = try logged([("教程视频", LocalDay(year: 2026, month: 8, day: 13)), ("辅导代数", LocalDay(year: 2026, month: 4, day: 1))], in: store)
+        let sam = try store.createTag("Sam", on: [ids[1]])
+        XCTAssertEqual(try store.page(.loggedProjects, filter: ListFilter()).tags, [sam])
+        let page = try store.page(.loggedProjects, filter: ListFilter(tag: sam))
+        XCTAssertEqual(page.result.sections.map(\.kind), [.month(LocalDay(year: 2026, month: 4, day: 1))])
+        XCTAssertEqual(page.result.rows.map(\.id), [ids[1]])
     }
 
     func testAProjectRowIsABluePieBoldTitleOutlinedCountAndNotesIcon() throws {

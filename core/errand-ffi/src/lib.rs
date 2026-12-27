@@ -1426,7 +1426,7 @@ impl ErrandCore {
     }
 
     /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）、`deadlines`、`tomorrow`、
-    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`（N34）。`tag` 是顶部的标签筛选，
+    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`、`logged_projects`（按月分组，N34）。`tag` 是顶部的标签筛选，
     /// `hide_later` 只在项目和领域里生效。
     pub fn list_page(
         &self,
@@ -1441,6 +1441,7 @@ impl ErrandCore {
                 "deadlines" => PageKey::Deadlines,
                 "tomorrow" => PageKey::Tomorrow,
                 "notes" => PageKey::Notes,
+                "logged_projects" => PageKey::LoggedProjects,
                 _ => match key.strip_prefix("day:") {
                     Some(day) => PageKey::On(day.into()),
                     None => PageKey::View(view_key(&key)?),

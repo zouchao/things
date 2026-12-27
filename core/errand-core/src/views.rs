@@ -1179,25 +1179,8 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             sections
         }
         ViewKey::System(View::Logbook) => {
-            // 按关闭日（不是归档日）分组，组内按关闭时间倒序（§2.3）。
-            rows.sort_by(|a, b| {
-                b.closed_day
-                    .cmp(&a.closed_day)
-                    .then(b.closed_at.cmp(&a.closed_at))
-                    .then_with(|| b.row.id.cmp(&a.row.id))
-            });
-            let mut groups: Vec<Section> = Vec::new();
-            for l in rows {
-                let day = l.row.closed_day.clone().unwrap_or_default();
-                match groups.last_mut() {
-                    Some(s) if s.kind == SectionKind::ClosedOn(day.clone()) => s.rows.push(l.row),
-                    _ => groups.push(Section {
-                        kind: SectionKind::ClosedOn(day),
-                        rows: vec![l.row],
-                    }),
-                }
-            }
-            groups
+            // 按关闭日（不是归档日）分组（§2.3）。
+            by_closing(rows, |day| SectionKind::ClosedOn(day.to_string()))
         }
         ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v, today)?,
         ViewKey::System(View::Trash) => {
@@ -1812,6 +1795,44 @@ pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>
         });
     }
     Ok(sections)
+}
+
+/// 「已归档项目」（N34，Things 的 Logged Projects）：已完成、已取消的项目，成员同「所有项目」最后那一组，
+/// 按关闭的月份分组；只有有项目的月份。
+pub(crate) fn logged_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let rows = select(
+        conn,
+        "i.kind = 'project' AND i.status != 'open' AND i.deleted_at IS NULL
+         AND i.trashed_at IS NULL AND i.is_template = 0",
+        "",
+        today,
+        |_| true,
+    )?;
+    Ok(by_closing(rows, |day| {
+        SectionKind::Month(day.first_of_month().to_string())
+    }))
+}
+
+/// 已关闭的行按关闭日分组，新的在前；组内按关闭时间倒序。日志一天一组，「已归档项目」一个月一组。
+fn by_closing(mut rows: Vec<Loaded>, kind_of: impl Fn(Day) -> SectionKind) -> Vec<Section> {
+    rows.sort_by(|a, b| {
+        b.closed_day
+            .cmp(&a.closed_day)
+            .then(b.closed_at.cmp(&a.closed_at))
+            .then_with(|| b.row.id.cmp(&a.row.id))
+    });
+    let mut groups: Vec<Section> = Vec::new();
+    for l in rows {
+        let kind = kind_of(l.closed_day.expect("closed items have a closing day"));
+        match groups.last_mut() {
+            Some(s) if s.kind == kind => s.rows.push(l.row),
+            _ => groups.push(Section {
+                kind,
+                rows: vec![l.row],
+            }),
+        }
+    }
+    groups
 }
 
 fn bucket_of(when: &When) -> &'static str {
