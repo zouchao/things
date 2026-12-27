@@ -37,6 +37,7 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     public override func loadView() {
         field.onCommandReturn = { [weak self] in self?.commandReturn() ?? false }
         field.placeholderString = localizer["quickfind.placeholder"]
+        field.stringValue = controller.model.query
         field.delegate = self
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 15)
@@ -63,10 +64,10 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     }
 
     public func focusInitialResponder() {
-        guard view.window?.firstResponder !== field.currentEditor() || field.currentEditor() == nil else { return }
-        field.stringValue = controller.model.query
-        view.window?.makeFirstResponder(field)
-        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+        // Errand.app 里面板一成为 key，系统就把焦点给了输入框、全选了打的字（N34）：不再聚焦一次，只把光标放到末尾。
+        if field.currentEditor() == nil { view.window?.makeFirstResponder(field) }
+        guard let editor = field.currentEditor() as? NSTextView, !editor.hasMarkedText() else { return }
+        editor.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
     }
 
     public override func viewDidAppear() {
@@ -167,25 +168,36 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
             let text = item.shortcut.map { "\(item.title)    \($0)" } ?? item.title
             label = NSTextField(labelWithString: text)
             label.lineBreakMode = .byTruncatingTail
-            if let icon = Self.icon(for: item.destination) { return Self.row(icon, label) }
+            if let icon = Self.icon(for: item.destination) {
+                let view = ListIconView(size: ListIcon.sidebarSize, place: .content)
+                view.icon = icon
+                return Self.row(view, label)
+            }
+            // 设置：灰色的齿轮（Things 的 Quick Find）。
+            if item.destination == .quickJump(.settings) {
+                let gear = NSImageView(image: NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: nil) ?? NSImage())
+                gear.contentTintColor = Theme.fg2
+                gear.widthAnchor.constraint(equalToConstant: ListIcon.sidebarSize).isActive = true
+                return Self.row(gear, label)
+            }
         }
         return label
     }
 
-    /// 列表、领域、项目的结果带上和侧边栏同一个彩色图标（I1）；快速跳转、标签、任务没有。
+    /// 列表、领域、项目的结果带上彩色图标（I1）；平时不在侧边栏里的列表、某一天也是（N34，Things 一样）；标签、任务没有。
     static func icon(for destination: QuickFindDestination) -> ListIcon? {
         switch destination {
         case .list(let kind): ListIcon(kind)
+        case .quickJump(let jump): ListIcon(rawValue: jump.rawValue)
+        case .day: .day
         case .area: .area
         case .project: .project
         default: nil
         }
     }
 
-    private static func row(_ icon: ListIcon, _ label: NSTextField) -> NSView {
-        let view = ListIconView(size: ListIcon.sidebarSize)
-        view.icon = icon
-        let row = NSStackView(views: [view, label])
+    private static func row(_ icon: NSImageView, _ label: NSTextField) -> NSView {
+        let row = NSStackView(views: [icon, label])
         row.orientation = .horizontal
         row.spacing = 6
         return row

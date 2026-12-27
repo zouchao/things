@@ -95,6 +95,22 @@ public class DomainTests
         Assert.Equal(2, page.Sections.Length);
     }
 
+    /// N34：明天、某一天的页和「笔记」页；快速查找里输入的日期给那一天和它的视图键。
+    [Fact]
+    public void DayPagesAndTheNotesPage()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var t = Create(core, "t", "day:2026-12-19");
+        var y = Create(core, "y", "day:2027-01-01");
+        string[] Rows(string key) =>
+            core.ListPage(key, null, false).Sections.SelectMany(s => s.Rows).Select(r => r.Id).ToArray();
+        Assert.Equal([t], Rows("tomorrow"));
+        Assert.Equal([y], Rows("day:2027-01-01"));
+        Assert.Empty(Rows("notes"));
+        Assert.Equal(new FfiDayPage("2027-01-01", "day:2027-01-01"), core.DayPage("1/1", false));
+        Assert.Null(core.DayPage("report", false));
+    }
+
     /// N8：领域页里开始日在以后的在 upcoming 组，某天的在 someday 组；隐藏以后的项时两组都不要。
     [Fact]
     public void AreaPageGroupsUpcomingAndSomeday()

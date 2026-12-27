@@ -447,7 +447,7 @@ final class ListTitleView: NSView {
     /// 项目标题后面的 ···（I2，Things 的项目菜单）；别的视图不显示。
     let more = NSButton()
     var onMore: ((NSView) -> Void)?
-    /// 「重复」列表的标题图标：蓝色的圆形循环箭头（I4，repeating-list-mac.jpg）。
+    /// 重复项目标题前的蓝色循环箭头，代替进度饼（L4）。
     let repeatIcon = NSImageView()
     /// 项目标题前的圆环可以点（L2，Things）：完成项目，已完成时重开。透明按钮盖在饼上。
     let pieButton = NSButton()
@@ -524,7 +524,7 @@ final class ListTitleView: NSView {
 
     /// progress 只对项目有意义（饼图的份额）；`closed`：项目已完成（L2，蓝色实心勾）。
     /// 领域、项目自己的标签不在这一行，在下面单独一行（N15，ProjectHeaderFields）。
-    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图，和「重复」列表的标题一样；圆环不能点（L2）。
+    /// `repeating`：这是重复项目的模板（L4）：蓝色循环箭头代替饼图；圆环不能点（L2）。
     /// `dashed`：打开的是某天的项目（L3）：标题的饼画虚线（完成的勾优先）。
     func update(view: ViewID, title: String, progress: Double?, closed: Bool = false,
                 repeating: Bool = false, dashed: Bool = false) {
@@ -549,8 +549,8 @@ final class ListTitleView: NSView {
         let isTag = if case .tag = view { true } else { false }
         more.isHidden = !isProject && !isArea && !isTag
         more.setAccessibilityLabel(L10n[isArea ? "area.menu" : isTag ? "tag.menu" : "project.menu"])
-        repeatIcon.isHidden = view != .repeating && !(isProject && repeating)
-        let hasIcon = icon.icon != nil || view == .repeating
+        repeatIcon.isHidden = !(isProject && repeating)
+        let hasIcon = icon.icon != nil
         withIconLeading.isActive = hasIcon
         noIconLeading.isActive = !hasIcon
         setAccessibilityElement(true)

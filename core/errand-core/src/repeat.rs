@@ -1682,15 +1682,15 @@ fn window_end(today: Day) -> Day {
     m.add_days(-1)
 }
 
-/// 计划视图：把窗口内未落实、未跳过的未来期次作为预测行插进对应的天或月（虚线框）。
-pub(crate) fn add_forecasts(
+/// 一批期次的预测行（虚线框），连同出现日：模板的内容，排期和截止日是这一期的。
+fn forecast_rows(
     conn: &Connection,
-    sections: &mut Vec<Section>,
+    pending: Vec<(RuleRow, Day)>,
     today: Day,
-) -> Result<(), CoreError> {
-    let last_daily = today.add_days(views::UPCOMING_DAYS);
+) -> Result<Vec<(Day, ItemRow)>, CoreError> {
     let mut templates: std::collections::HashMap<String, ItemRow> = Default::default();
-    for (row, key) in pending(conn, today.add_days(1), window_end(today))? {
+    let mut out = Vec::with_capacity(pending.len());
+    for (row, key) in pending {
         let template = match templates.get(&row.template_id) {
             Some(t) => t.clone(),
             None => {
@@ -1724,6 +1724,30 @@ pub(crate) fn add_forecasts(
             }),
             ..template
         };
+        out.push((appear, forecast));
+    }
+    Ok(out)
+}
+
+/// 某一天的页（N34）里的预测行：在 `day` 出现、未落实也未跳过的期次，多远的一天都算。
+pub(crate) fn forecasts_on(
+    conn: &Connection,
+    day: Day,
+    today: Day,
+) -> Result<Vec<ItemRow>, CoreError> {
+    let rows = forecast_rows(conn, pending(conn, day, day)?, today)?;
+    Ok(rows.into_iter().map(|(_, row)| row).collect())
+}
+
+/// 计划视图：把窗口内未落实、未跳过的未来期次作为预测行插进对应的天或月（虚线框）。
+pub(crate) fn add_forecasts(
+    conn: &Connection,
+    sections: &mut Vec<Section>,
+    today: Day,
+) -> Result<(), CoreError> {
+    let last_daily = today.add_days(views::UPCOMING_DAYS);
+    let pending = pending(conn, today.add_days(1), window_end(today))?;
+    for (appear, forecast) in forecast_rows(conn, pending, today)? {
         let kind = if appear <= last_daily {
             SectionKind::Day(appear.to_string())
         } else {

@@ -486,6 +486,9 @@ fn m1_keyboard_loop_is_enabled() {
         "nav.inbox",
         "nav.trash",
         "nav.quick_find",
+        // N34：Things 前往菜单的 Tomorrow，和 Errand 自己的「笔记」。
+        "nav.tomorrow",
+        "nav.notes",
     ];
     for id in m1 {
         let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));

@@ -1,0 +1,31 @@
+{
+  "name": "day_pages",
+  "description": "N34：「明天」（Things 的 Tomorrow）、任意一天的页 `day:YYYY-MM-DD` 和「笔记」页 `notes`。一天的页是计划视图里那一天的行，一个 plain 组：同样的成员和顺序，重复的预测行在最后，多远的一天都有。「明天」随日期走；笔记页是全部活动的注，按领域、项目分组。D = 2026-12-18。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "view": "tomorrow", "expect_sections": [{ "kind": "plain", "rows": [] }] },
+    { "do": { "command": "todo.create", "title": "对账", "target": "day:2026-12-31" }, "save_created_as": "real" },
+    { "do": { "command": "todo.create", "title": "回信", "deadline": "2026-12-19" }, "save_created_as": "mail" },
+    { "do": { "command": "todo.create", "title": "后天的", "target": "day:2026-12-20" }, "save_created_as": "later" },
+    { "do": { "command": "project.create", "title": "搬家" }, "save_created_as": "p" },
+    { "do": { "command": "note.create", "title": "门禁", "target": "project:$p" }, "save_created_as": "n" },
+    { "do": { "command": "note.create", "title": "跨年", "target": "day:2026-12-31" }, "save_created_as": "m" },
+    { "do": { "command": "todo.create", "title": "月底备份", "target": "anytime" }, "save_created_as": "tpl" },
+    { "do": { "command": "repeat.set", "id": "$tpl", "mode": "schedule", "rrule": "FREQ=MONTHLY;BYMONTHDAY=-1", "anchor": "2026-12-31" } },
+    { "view": "tomorrow", "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$mail", "deadline": "2026-12-19" }] }] },
+    {
+      "view": "day:2026-12-31",
+      "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$real", "start_date": "2026-12-31" }, { "id": "$m", "kind": "note" }, { "title": "月底备份", "repeat_kind": "forecast", "occurrence_date": "2026-12-31" }] }]
+    },
+    { "view": "day:2027-11-30", "expect_sections": [{ "kind": "plain", "rows": [{ "title": "月底备份", "repeat_kind": "forecast" }] }] },
+    {
+      "view": "notes",
+      "expect_sections": [
+        { "kind": "plain", "rows": [{ "id": "$m" }] },
+        { "kind": "project", "container_id": "$p", "container_title": "搬家", "rows": [{ "id": "$n" }] }
+      ]
+    },
+    { "set_today": "2026-12-19" },
+    { "view": "tomorrow", "expect_sections": [{ "kind": "plain", "rows": [{ "id": "$later" }] }] }
+  ]
+}

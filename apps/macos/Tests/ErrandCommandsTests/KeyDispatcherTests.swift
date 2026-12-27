@@ -177,7 +177,7 @@ final class KeyDispatcherTests: XCTestCase {
             context.view = view
             XCTAssertEqual(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), .cannotTakeItems, "\(view)")
         }
-        for view: ListKind in [.inbox, .today, .anytime, .someday, .project, .area] {
+        for view: ListKind in [.inbox, .today, .day, .anytime, .someday, .project, .area] {
             context.view = view
             XCTAssertNil(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), "\(view)")
         }

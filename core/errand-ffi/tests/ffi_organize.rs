@@ -471,6 +471,56 @@ fn deadlines_through_the_binding() {
     assert_eq!(shape(page.sections), want);
 }
 
+#[test]
+fn day_pages_and_notes_through_the_binding() {
+    // N34：`list_page` 认 `tomorrow`、`day:YYYY-MM-DD`、`notes`；新建的目标认 `day:YYYY-MM-DD`；
+    // 快速查找里输入的日期给那一天和它的视图键。
+    let core = core();
+    let t = todo(&core, "明天", "day:2026-12-19");
+    let y = todo(&core, "元旦", "day:2027-01-01");
+    let n = run(
+        &core,
+        FfiCommand::CreateNote {
+            title: "笔记".into(),
+            notes: String::new(),
+            target: "inbox".into(),
+            after: None,
+        },
+    )
+    .unwrap();
+    let rows = |key: &str| -> Vec<String> {
+        core.list_page(key.into(), None, false)
+            .unwrap()
+            .sections
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .map(|r| r.id)
+            .collect()
+    };
+    let t2 = todo(&core, "先做", "day:2026-12-19");
+    run(
+        &core,
+        FfiCommand::Reorder {
+            ids: vec![t2.clone()],
+            list: "day:2026-12-19".into(),
+            after: None,
+            before: Some(t.clone()),
+        },
+    );
+    assert_eq!(rows("tomorrow"), [t2, t]);
+    assert_eq!(rows("day:2027-01-01"), [y]);
+    assert_eq!(rows("notes"), [n]);
+    for bad in ["day:", "day:2027-02-29"] {
+        assert!(core.list_page(bad.into(), None, false).is_err(), "{bad}");
+    }
+    let page = core.day_page("jan 1".into(), false).unwrap().unwrap();
+    assert_eq!(
+        (page.day.as_str(), page.view.as_str()),
+        ("2027-01-01", "day:2027-01-01")
+    );
+    assert_eq!(core.day_page("report".into(), false).unwrap(), None);
+}
+
 /// L2：领域改名、删除领域（含删除前的数量），复制项目、⌘D 复制任务，侧边栏里已完成未入日志的项目。
 #[test]
 fn areas_and_projects_through_the_binding() {

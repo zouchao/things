@@ -59,7 +59,8 @@ final class ReminderRequestTests: XCTestCase {
     /// N30：列表的链接用 Things 的名字（文章 2803573），领域、标签、项目用 ID。
     func testListLinksUseTheNamesOfTheThingsURLScheme() {
         let links: [(ViewID, String)] = [(.today, "today"), (.allProjects, "all-projects"), (.loggedProjects, "logged-projects"),
-                                         (.deadlines, "deadlines"), (.area("A1"), "A1"), (.tag("T1"), "T1"), (.project("P1"), "P1")]
+                                         (.deadlines, "deadlines"), (.tomorrow, "tomorrow"), (.notes, "notes"),
+                                         (.day(LocalDay(year: 2027, month: 1, day: 1)), "2027-01-01"), (.area("A1"), "A1"), (.tag("T1"), "T1"), (.project("P1"), "P1")]
         for (view, id) in links { XCTAssertEqual(DeepLink.show(view).absoluteString, "errand://show?id=\(id)") }
     }
 

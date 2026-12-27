@@ -52,7 +52,7 @@ use errand_core::{
     ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, DayStep, ItemRow, ItemStatus,
     ListKey, ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey,
     Remaining, RepeatMode, RepeatSpec, RescheduleTo, Section, SectionKind, Status, SystemEvent,
-    TodoRow, View, ViewKey, When, WhenInput,
+    TodoRow, View, ViewKey, ViewResult, When, WhenInput,
 };
 use serde_json::Value;
 
@@ -103,11 +103,19 @@ fn replay(fixture: &Value) -> Result<(), String> {
             check_rows(&step["expect_rows"], &rows, &aliases).map_err(at)?;
         } else if let Some(key) = step.get("view") {
             let key = resolve(str_of(key), &aliases);
-            // 「有截止日期」（N17）不是视图键，有自己的查询。
-            let result = if key == "deadlines" {
-                core.deadlines()
-            } else {
-                core.view(&view_key(&key).map_err(at)?)
+            // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+            let result = match page_key(&key) {
+                Some(PageKey::Deadlines) => core.deadlines(),
+                Some(page) => core
+                    .list_page(&ListQuery {
+                        key: page,
+                        tag: None,
+                        hide_later: false,
+                    })
+                    .map(|p| ViewResult {
+                        sections: p.sections,
+                    }),
+                None => core.view(&view_key(&key).map_err(at)?),
             }
             .map_err(|e| at(e.to_string()))?;
             if let Some(filter) = step.get("expect_rows_where") {
@@ -637,6 +645,15 @@ fn list_key_str(key: &ListKey) -> String {
     }
 }
 
+fn page_key(s: &str) -> Option<PageKey> {
+    match s {
+        "deadlines" => Some(PageKey::Deadlines),
+        "tomorrow" => Some(PageKey::Tomorrow),
+        "notes" => Some(PageKey::Notes),
+        _ => s.strip_prefix("day:").map(|d| PageKey::On(d.into())),
+    }
+}
+
 fn view_key(s: &str) -> Result<ViewKey, String> {
     View::parse(s)
         .map(ViewKey::System)
@@ -652,6 +669,7 @@ fn create_target(s: &str) -> Result<CreateTarget, String> {
         "upcoming" => CreateTarget::Upcoming,
         "anytime" => CreateTarget::Anytime,
         "someday" => CreateTarget::Someday,
+        _ if s.starts_with("day:") => CreateTarget::On(s["day:".len()..].into()),
         _ => match list_key(s) {
             Some(ListKey::Area(id)) => CreateTarget::Area(id),
             Some(ListKey::Project(id)) => CreateTarget::Project(id),
@@ -675,6 +693,8 @@ fn order_list(s: &str) -> Result<OrderList, String> {
         _ => match s {
             "anytime" => OrderList::Anytime,
             "someday" => OrderList::Someday,
+            // 某一天的页（N34）。
+            _ if s.starts_with("day:") => OrderList::On(s["day:".len()..].into()),
             "inbox" => OrderList::Inbox,
             _ => match list_key(s) {
                 Some(ListKey::Area(id)) => OrderList::Area(id),

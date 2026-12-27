@@ -27,14 +27,67 @@ final class ListIconsTests: XCTestCase {
             (.trash, .trash, Theme.listTrash),
             (.area("a"), .area, Theme.listArea),
             (.project("p"), .project, Theme.pie),
+            (.deadlines, .deadlines, Theme.deadlineIcon),
+            (.allProjects, .allProjects, Theme.projectContent),
+            // N34：平时不在侧边栏里的列表也都有图标。明天在 Things 里就是计划的粉色日历。
+            (.tomorrow, .tomorrow, Theme.listUpcoming),
+            (.day(LocalDay(year: 2027, month: 1, day: 1)), .day, Theme.listUpcoming),
+            (.repeating, .repeating, Theme.onRepeatBadge),
+            (.loggedProjects, .loggedProjects, Theme.projectContent),
+            (.notes, .notes, Theme.listNotes),
         ]
         for (view, icon, color) in expected {
             XCTAssertEqual(ListIcon(view), icon, "\(view)")
             XCTAssertEqual(icon.color, color, "\(icon) uses its own token")
         }
+        XCTAssertEqual(Set(expected.map(\.1)), Set(ListIcon.allCases), "a new list needs a row here")
         XCTAssertNil(ListIcon(.tag("t")), "tag lists have no list icon")
-        XCTAssertEqual(Set(ListIcon.allCases.map { ObjectIdentifier($0.color) }).count, ListIcon.allCases.count,
-                       "every icon has a distinct token")
+        // 计划、明天、某一天是同一族的日历，所有项目和已归档项目是同一叠圆圈；别的各有各的颜色。
+        XCTAssertEqual(Set(ListIcon.allCases.map { ObjectIdentifier($0.color) }).count, ListIcon.allCases.count - 3)
+    }
+
+    /// 每个图标都画出了东西，浅色、深色下不一样；除了明天用的就是计划的日历，两两都分得开。
+    func testEveryIconIsDrawnAndLooksDifferentFromTheOthers() throws {
+        var seen: [Data: ListIcon] = [:]
+        for icon in ListIcon.allCases {
+            let light = try png(icon, .aqua), dark = try png(icon, .darkAqua)
+            XCTAssertNotEqual(light, dark, "\(icon) follows the appearance")
+            XCTAssertNotEqual(light, try blank(), "\(icon) is empty")
+            if icon == .tomorrow { XCTAssertEqual(light, try png(.upcoming, .aqua)); continue }
+            XCTAssertNil(seen[light], "\(icon) looks like \(String(describing: seen[light]))")
+            seen[light] = icon
+        }
+    }
+
+    /// 自己画的图标不出框：最外面一圈没有被裁掉的实心像素。
+    func testDrawnIconsStayInsideTheirBox() throws {
+        for icon in ListIcon.allCases where icon.symbol == nil {
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: try png(icon, .aqua)))
+            for i in 0..<32 {
+                for (x, y) in [(i, 0), (i, 31), (0, i), (31, i)] {
+                    XCTAssertLessThan(rep.colorAt(x: x, y: y)?.alphaComponent ?? 0, 0.6, "\(icon) is cut at \(x),\(y)")
+                }
+            }
+        }
+    }
+
+    private func png(_ icon: ListIcon, _ appearance: NSAppearance.Name) throws -> Data {
+        try render { NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+            icon.image(size: 32, place: .content).draw(in: NSRect(x: 0, y: 0, width: 32, height: 32))
+        } }
+    }
+
+    private func blank() throws -> Data { try render {} }
+
+    private func render(_ draw: () -> Void) throws -> Data {
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
 
     func testMoveDestinationsAndQuickFindListsMapToTheSameIcons() {
@@ -106,7 +159,7 @@ final class ListIconsTests: XCTestCase {
         // J1：官方符号；项目在侧边栏和标题上是实时进度饼（ProgressPie），垃圾箱 Things 没有符号，都还是自己画的。
         let expected: [ListIcon: ThingsSymbol] = [.inbox: .inbox, .today: .today, .upcoming: .upcoming, .anytime: .anytime,
                                                   .someday: .someday, .logbook: .logbook, .area: .area,
-                                                  .deadlines: .deadline]
+                                                  .deadlines: .deadline, .tomorrow: .upcoming]
         for icon in ListIcon.allCases {
             XCTAssertEqual(icon.symbol, expected[icon], "\(icon)")
         }

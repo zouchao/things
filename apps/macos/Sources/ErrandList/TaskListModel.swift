@@ -105,8 +105,8 @@ public struct TaskListModel: Sendable {
             }
             greyFlagAhead = view == .deadlines
             switch view {
-            // 随时、某天按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
-            case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects: containerTitle = nil
+            // 随时、某天、笔记按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
+            case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects, .notes: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
@@ -122,7 +122,7 @@ public struct TaskListModel: Sendable {
         }
 
         /// 标题前灰色日期块上的那一天（J3，Things 的 sidebar-project-mac.png「Nov 13」）：
-        /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签里是以后某天的开始日。
+        /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签、笔记里是以后某天的开始日。
         /// 计划已按天分组，收件箱、今天、某天没有；今天、今晚的项照旧是 ⭐ / 🌙。
         /// 项目页最后的已归档任务（L3，project-completed-mac-dark.png 的「today」）也是关闭日。
         public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay, section: TaskSection.Kind = .plain) -> LocalDay? {
@@ -130,7 +130,7 @@ public struct TaskListModel: Sendable {
             switch view {
             case .repeating: return row.nextAppear
             case .logbook: return row.closedDay
-            case .project, .area, .heading, .anytime, .tag:
+            case .project, .area, .heading, .anytime, .tag, .notes:
                 guard case .on(let start, _) = row.when, start > today else { return nil }
                 return start
             default: return nil

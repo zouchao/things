@@ -1425,7 +1425,8 @@ impl ErrandCore {
             .into())
     }
 
-    /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）。`tag` 是顶部的标签筛选，
+    /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）、`deadlines`、`tomorrow`、
+    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`（N34）。`tag` 是顶部的标签筛选，
     /// `hide_later` 只在项目和领域里生效。
     pub fn list_page(
         &self,
@@ -1436,8 +1437,15 @@ impl ErrandCore {
         let key = match key.strip_prefix("tag:") {
             Some("") => return Err(unknown("view", &key)),
             Some(id) => PageKey::Tag(id.into()),
-            None if key == "deadlines" => PageKey::Deadlines,
-            None => PageKey::View(view_key(&key)?),
+            None => match key.as_str() {
+                "deadlines" => PageKey::Deadlines,
+                "tomorrow" => PageKey::Tomorrow,
+                "notes" => PageKey::Notes,
+                _ => match key.strip_prefix("day:") {
+                    Some(day) => PageKey::On(day.into()),
+                    None => PageKey::View(view_key(&key)?),
+                },
+            },
         };
         let page = self.core.lock().expect("core lock").list_page(&ListQuery {
             key,
@@ -1775,6 +1783,8 @@ fn create_target(s: &str) -> Result<CreateTarget, FfiError> {
         "upcoming" => CreateTarget::Upcoming,
         "anytime" => CreateTarget::Anytime,
         "someday" => CreateTarget::Someday,
+        // 某一天的页里新建（N34）。
+        _ if s.starts_with("day:") => CreateTarget::On(s["day:".len()..].into()),
         _ => match list_key(s) {
             Some(ListKey::Area(id)) => CreateTarget::Area(id),
             Some(ListKey::Project(id)) => CreateTarget::Project(id),
@@ -1804,6 +1814,8 @@ fn order_list(s: &str) -> Result<OrderList, FfiError> {
         "inbox" => OrderList::Inbox,
         "anytime" => OrderList::Anytime,
         "someday" => OrderList::Someday,
+        // 某一天的页（N34）。
+        _ if s.starts_with("day:") => OrderList::On(s["day:".len()..].into()),
         // 随时、某天里的一个分组（F1）：`anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。
         _ if s.starts_with("anytime:") || s.starts_with("someday:") => {
             let (view, group) = s.split_once(':').expect("checked");
@@ -2129,6 +2141,15 @@ pub struct FfiDateParse {
     pub rejected: Vec<FfiSpan>,
 }
 
+/// 快速查找里输入的日期（N34）。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiDayPage {
+    /// `YYYY-MM-DD`。
+    pub day: String,
+    /// 视图键：`today`、`tomorrow` 或 `day:YYYY-MM-DD`。
+    pub view: String,
+}
+
 /// When / 截止日输入框的一个候选（I3，只追加）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiDateCandidate {
@@ -2365,6 +2386,20 @@ impl ErrandCore {
             .expect("core lock")
             .parse_date_candidates(&text, mode, day_first)?;
         Ok(list.into_iter().map(Into::into).collect())
+    }
+
+    /// 快速查找里输入的整段文字是一个日期（N34）：那一天和打开它的视图键；不是日期（或已过去）给空。只读。
+    /// 单独的数字、带时间的、没写完的词（「to」）都不算：搜索框里输入的多半是标题。
+    pub fn day_page(&self, text: String, day_first: bool) -> Result<Option<FfiDayPage>, FfiError> {
+        let page = self
+            .core
+            .lock()
+            .expect("core lock")
+            .day_page(&text, day_first)?;
+        Ok(page.map(|p| FfiDayPage {
+            day: p.day,
+            view: p.view,
+        }))
     }
 
     /// 外部入口 `errand://add?…` / `errand://show?…`。新建需要先打开「允许外部添加」，

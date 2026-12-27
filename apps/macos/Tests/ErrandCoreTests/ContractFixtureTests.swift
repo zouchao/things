@@ -84,8 +84,13 @@ private final class Replayer {
                     XCTAssertEqual(got.closedDay, want["closed_day"] as? String, at)
                 }
             } else if let key = step["view"] as? String {
-                // 「有截止日期」（N17）不是视图键，有自己的查询。
-                let sections = key == "deadlines" ? try core.deadlines() : try core.view(key: resolve(key))
+                // 「有截止日期」（N17）、「明天」、某一天、「笔记」（N34）不是视图键：前者有自己的查询，后三个走列表页。
+                let sections = switch key {
+                case "deadlines": try core.deadlines()
+                case "tomorrow", "notes": try core.listPage(key: key, tag: nil, hideLater: false).sections
+                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tag: nil, hideLater: false).sections
+                default: try core.view(key: resolve(key))
+                }
                 if let filter = step["expect_rows_where"] as? [String: Any] {
                     try checkDates(sections, filter, step, at)
                 } else {

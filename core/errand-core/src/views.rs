@@ -312,12 +312,35 @@ impl Loaded {
         self.evening && self.start_date == Some(today)
     }
 
+    /// 在 `day` 这一天的页里（N34）：计划视图把它归到这一天。
+    pub(crate) fn is_on(&self, day: Day, today: Day) -> bool {
+        self.system_views(today).contains(View::Upcoming) && self.upcoming_day() == day
+    }
+
     /// 计划视图里归到哪天：开始日优先；只有截止日的随时项按截止日（§4.1）。
     fn upcoming_day(&self) -> Day {
         match self.row.when {
             When::On { .. } => self.start_date.expect("dated"),
             _ => self.deadline.expect("upcoming anytime item has a deadline"),
         }
+    }
+}
+
+/// 不在侧边栏里的内置列表（前往菜单、快速查找、链接、窗口恢复都认这几个键）；某一天的页另有 `day:` 键。
+pub(crate) fn is_special_list(key: &str) -> bool {
+    matches!(
+        key,
+        "tomorrow" | "deadlines" | "repeating" | "all_projects" | "logged_projects" | "notes"
+    )
+}
+
+/// 一个日子打开哪个视图（N34）：今天、明天有自己的列表，再往后是那一天的页；过去的日子没有。
+pub(crate) fn day_view(day: Day, today: Day) -> Option<String> {
+    match day {
+        d if d < today => None,
+        d if d == today => Some(View::Today.as_str().into()),
+        d if d == today.add_days(1) => Some("tomorrow".into()),
+        d => Some(format!("day:{d}")),
     }
 }
 
@@ -1307,6 +1330,41 @@ pub(crate) fn deadlines(conn: &Connection, today: Day) -> Result<Vec<Section>, C
     Ok(sections)
 }
 
+/// 某一天的页（N34；明天就是 `today + 1`）：计划视图里归到 `day` 的行，同样的成员、同样的顺序，不分组。
+/// 预测的重复期次排在最后，不受计划视图的预测窗口限制。今天和过去的日子没有自己的行（到了的都在今天）。
+pub(crate) fn day_rows(conn: &Connection, day: Day, today: Day) -> Result<Vec<Section>, CoreError> {
+    // 候选：开始日或截止日是这一天的活动行；成员仍按计划视图的规则筛。
+    let mut rows = select(
+        conn,
+        "i.deleted_at IS NULL AND i.is_template = 0 AND i.trashed_at IS NULL AND i.logged_at IS NULL
+         AND ((i.start_bucket = 'dated' AND i.start_date = ?1)
+              OR (i.start_bucket IN ('inbox', 'anytime') AND i.deadline = ?1))",
+        &day.to_string(),
+        today,
+        |l| l.is_on(day, today),
+    )?;
+    sort_rows(&mut rows);
+    let mut rows: Vec<ItemRow> = rows.into_iter().map(|l| l.row).collect();
+    if day > today {
+        rows.extend(crate::repeat::forecasts_on(conn, day, today)?);
+    }
+    Ok(plain(rows))
+}
+
+/// 「笔记」（N34）：全部活动的注，按领域、项目分组（顺序同随时），组内按 `sort_order`。不看 When：
+/// 某天的、以后的、休眠项目里的都在；随项目、分组收起来的，垃圾箱里的，重复项目模板里的不在。
+pub(crate) fn notes(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let mut rows = select(
+        conn,
+        "i.kind = 'note' AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND i.logged_at IS NULL",
+        "",
+        today,
+        |l| !l.parent.as_ref().is_some_and(|p| p.template) && active(l, today),
+    )?;
+    sort_rows(&mut rows);
+    group_by_container(conn, rows.into_iter().map(|l| l.row).collect())
+}
+
 /// 随时、某天里一行归到哪一组（F1）：项目里的任务归项目，领域里的任务和项目行归领域，
 /// 其余（含不在领域里的项目行）在最前面不带标题的组。
 pub(crate) fn group_of(row: &ItemRow) -> Option<ListKey> {
@@ -1782,6 +1840,7 @@ pub(crate) fn ordered(
         OrderList::Heading(h) => ViewKey::List(ListKey::Heading(h.clone())),
         OrderList::AnytimeGroup(_) => ViewKey::System(View::Anytime),
         OrderList::SomedayGroup(_) => ViewKey::System(View::Someday),
+        OrderList::On(_) => ViewKey::System(View::Upcoming),
     };
     if let ViewKey::List(l) = &key {
         ensure_list_exists(conn, l)?;
@@ -1815,6 +1874,7 @@ fn in_list_order(rows: Vec<Loaded>, list: &OrderList, today: Day) -> Vec<(String
                     OrderList::AnytimeGroup(g) | OrderList::SomedayGroup(g) => {
                         group_of(&l.row) == *g
                     }
+                    OrderList::On(day) => l.upcoming_day().to_string() == *day,
                     _ => true,
                 })
                 .collect();

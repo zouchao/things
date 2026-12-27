@@ -14,16 +14,19 @@ public final class QuickFindController {
     public private(set) var model: QuickFindModel
     public private(set) var isOpen = false
     private let search: TaskSearching
+    private let typedDay: @MainActor (String) -> TypedDay?
     private let jump: @MainActor (QuickFindDestination) -> Void
     /// ⌘Return、⌘ 点结果（M2，Things）：在新窗口跳过去。
     private let jumpInNewWindow: @MainActor (QuickFindDestination) -> Void
     private var inFlight: [Task<Void, Never>] = []
 
     public init(localizer: Localizer, search: @escaping TaskSearching,
+                typedDay: @escaping @MainActor (String) -> TypedDay? = { _ in nil },
                 jump: @escaping @MainActor (QuickFindDestination) -> Void = { _ in },
                 jumpInNewWindow: (@MainActor (QuickFindDestination) -> Void)? = nil) {
         model = QuickFindModel(localizer: localizer)
         self.search = search
+        self.typedDay = typedDay
         self.jump = jump
         self.jumpInNewWindow = jumpInNewWindow ?? jump
     }
@@ -42,7 +45,7 @@ public final class QuickFindController {
     }
 
     public func textDidChange(_ text: String, composing: Bool) {
-        guard let request = model.setQuery(text, composing: composing) else { return }
+        guard let request = model.setQuery(text, composing: composing, day: composing ? nil : typedDay(text)) else { return }
         let search = search
         inFlight.append(Task { [weak self] in
             let hits: [TaskHit]?

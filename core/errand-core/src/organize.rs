@@ -1332,6 +1332,9 @@ pub(crate) fn list_page(
     let mut sections = match &query.key {
         PageKey::View(key) => views::query(conn, key, today)?.sections,
         PageKey::Deadlines => views::deadlines(conn, today)?,
+        PageKey::Tomorrow => views::day_rows(conn, today.add_days(1), today)?,
+        PageKey::On(day) => views::day_rows(conn, views::parse_day(day)?, today)?,
+        PageKey::Notes => views::notes(conn, today)?,
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;

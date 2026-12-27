@@ -48,6 +48,20 @@ final class QuickFindControllerTests: XCTestCase {
         XCTAssertEqual(controller.model.sections.first { $0.kind == .todos }?.items.map(\.destination), [.todo("a")])
     }
 
+    /// N34：每次输入都问一遍是不是日期；组字期间不问。
+    func testTheControllerAsksForATypedDate() {
+        var asked: [String] = []
+        let controller = QuickFindController(localizer: .init(languages: ["en"]), search: { _ in [] }, typedDay: {
+            asked.append($0)
+            return $0 == "1/1" ? .page("2027-01-01", title: "Friday, Jan 1") : nil
+        })
+        controller.open(typing: nil)
+        controller.textDidChange("1/", composing: true)
+        XCTAssertEqual(asked, [""])
+        controller.textDidChange("1/1", composing: false)
+        XCTAssertEqual(controller.model.confirm(), .day("2027-01-01"))
+    }
+
     func testCommandFOpensEmpty() {
         let controller = QuickFindController(localizer: .init(languages: ["en"]), search: { _ in [] })
         controller.open(typing: nil)

@@ -55,13 +55,15 @@ public final class CoreTaskStore: TaskStore {
     public var today: LocalDay { LocalDay(core.today()) ?? LocalDay.today() }
 
     public func query(_ view: ViewID) throws -> ViewResult {
-        if case .tag = view { return try page(view, filter: ListFilter()).result }
+        switch view {
+        case .tag, .deadlines, .tomorrow, .day, .notes: return try page(view, filter: ListFilter()).result
+        default: break
+        }
         if view == .repeating {
             let today = self.today
             let sections = try Self.wrap { try core.repeatingList() }
             return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
-        if view == .deadlines { return try page(view, filter: ListFilter()).result }
         if view == .allProjects || view == .loggedProjects {
             let today = self.today
             var sections = try Self.wrap { try core.allProjects() }.map { Self.section($0, today: today) }
@@ -93,19 +95,24 @@ public final class CoreTaskStore: TaskStore {
     }
 
     public func create(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
-        try create(.create(title: title, notes: notes, target: try Self.createTarget(view), after: after))
+        try create(.create(title: title, notes: notes, target: try createTarget(view), after: Self.neighbour(after)))
     }
 
     /// 列表里的笔记（N31）。
     public func createNote(title: String, notes: String, in view: ViewID, after: TaskID?) throws -> TaskID {
-        try create(.createNote(title: title, notes: notes, target: try Self.createTarget(view), after: after))
+        try create(.createNote(title: title, notes: notes, target: try createTarget(view), after: Self.neighbour(after)))
     }
 
-    private static func createTarget(_ view: ViewID) throws -> String {
+    func createTarget(_ view: ViewID) throws -> String {
         switch view {
-        case .logbook, .trash, .tag: throw StoreError.invalid("cannot create in \(view)")
-        default: view.description
+        case .logbook, .trash, .tag, .notes: throw StoreError.invalid("cannot create in \(view)")
+        default: view.day(today: today).map { "day:\($0)" } ?? view.description
         }
+    }
+
+    /// 重复的下一期（`模板ID@期次`）没有对应的任务，不能当邻居；它总在一天的最后，没有邻居就是放在它前面。
+    static func neighbour(_ id: TaskID?) -> TaskID? {
+        id.flatMap { forecastKey($0) == nil ? $0 : nil }
     }
 
     private func create(_ command: FfiCommand) throws -> TaskID {
@@ -167,6 +174,9 @@ public final class CoreTaskStore: TaskStore {
             try execute(.reorder(ids: ids, list: "\(view):\(group)", after: after, before: before))
         case (.project, .heading(let id, _)):
             try execute(.reorder(ids: ids, list: "heading:\(id)", after: after, before: before))
+        case (.tomorrow, .plain), (.day, .plain):
+            // 从别的列表拖来的由核心改成这一天（N34），同一个撤销组。
+            try execute(.reorder(ids: ids, list: try createTarget(view), after: Self.neighbour(after), before: Self.neighbour(before)))
         case (_, .plain) where view.allowsManualOrder:
             try execute(.reorder(ids: ids, list: view.description, after: after, before: before))
         default:
@@ -550,8 +560,8 @@ public final class CoreTaskStore: TaskStore {
         revision = max(revision, change.revision)
         var views = Set(change.views.compactMap(ViewID.init(key:)))
         views.formUnion(change.lists.compactMap(ViewID.init(key:)))
-        // 「重复」列表没有自己的视图键：重复命令和跨日（DayClock 生成副本）都会通知计划视图。
-        if views.contains(.upcoming) { views.insert(.repeating) }
+        // 「重复」和「明天」没有自己的视图键：重复命令、跨日（DayClock 生成副本）和改动明天的提交都会通知计划视图。
+        if views.contains(.upcoming) { views.formUnion([.repeating, .tomorrow]) }
         // 「所有项目」也没有视图键（K3）：改动项目或它的任务（进度、未完成数）、领域的提交都带上那个项目或领域列表。
         if views.contains(where: { if case .project = $0 { true } else if case .area = $0 { true } else { false } }) {
             views.formUnion([.allProjects, .loggedProjects])

@@ -115,9 +115,14 @@ public final class AppCommandHandler {
     static let navigation: [String: ViewID] = [
         "nav.inbox": .inbox, "nav.today": .today, "nav.upcoming": .upcoming, "nav.anytime": .anytime,
         "nav.someday": .someday, "nav.logbook": .logbook, "nav.trash": .trash,
-        "nav.deadlines": .deadlines, "nav.repeating": .repeating,
-        "nav.all_projects": .allProjects, "nav.logged_projects": .loggedProjects,
+        "nav.tomorrow": .tomorrow, "nav.deadlines": .deadlines, "nav.repeating": .repeating,
+        "nav.all_projects": .allProjects, "nav.logged_projects": .loggedProjects, "nav.notes": .notes,
     ]
+
+    /// 「前往」里一项的图标（N34）：它打开的列表的图标，内容区的颜色（和标题、Quick Find 一样）。
+    static func icon(for command: String) -> NSImage? {
+        navigation[command].flatMap(ListIcon.init)?.image(size: ListIcon.sidebarSize, place: .content)
+    }
 
     /// 直接对选中项发数据源命令的批量排期类命令。
     static let scheduling: Set<String> = [
@@ -548,9 +553,17 @@ public final class AppCommandHandler {
     /// 已经不存在（永久删除）的 ID 忽略。日志、垃圾箱、计划、过滤视图不接收（分派器同样置灰）。
     private func moveCopiedHere() throws {
         // 和分派器同一条规则：垃圾箱虽然是移动目标（拖进去就是删除），⌥⌘V 不往里放。
-        guard let view = window?.currentView, Self.takesCopiedItems(view), let destination = MoveDestination(view) else { return }
+        guard let view = window?.currentView, Self.takesCopiedItems(view) else { return }
         let ids = Self.copiedIDs(on: pasteboard).filter { (try? store.task($0)) != nil }
         guard !ids.isEmpty else { return }
+        // 明天、某一天的页（N34）：移进来就是改成这一天。
+        if let day = view.day(today: store.today) {
+            guard let moved = try redate(ids, .when(.on(day, evening: false))) else { return }
+            list()?.selectIDs(Set(moved))
+            list()?.announceMoved(moved)
+            return
+        }
+        guard let destination = MoveDestination(view) else { return }
         if let list = list() {
             list.move(ids, to: destination)
             list.selectIDs(Set(ids))
@@ -559,11 +572,11 @@ public final class AppCommandHandler {
         }
     }
 
-    /// ⌥⌘V 能放进的列表：收件箱、今天、随时、某天、项目、领域。
+    /// ⌥⌘V 能放进的列表：收件箱、今天、明天和某一天的页、随时、某天、项目、领域。
     static func takesCopiedItems(_ view: ViewID) -> Bool {
         switch view {
-        case .inbox, .today, .anytime, .someday, .project, .area: true
-        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects: false
+        case .inbox, .today, .tomorrow, .day, .anytime, .someday, .project, .area: true
+        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
         }
     }
 

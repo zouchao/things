@@ -98,8 +98,8 @@ final class CoreTaskStoreTests: XCTestCase {
         _ = store.subscribe { changes.append($0) }
         try store.restore(snapshot: snapshot)
         XCTAssertEqual(try store.query(.inbox).rows.map(\.id), [kept])
-        // 「重复」列表跟着计划视图重查（I4）。
-        XCTAssertEqual(changes.last?.views, Set(ViewID.system + [.repeating]), "every view reloads after a restore")
+        // 「重复」（I4）和「明天」（N34）跟着计划视图重查。
+        XCTAssertEqual(changes.last?.views, Set(ViewID.system + [.repeating, .tomorrow]), "every view reloads after a restore")
         XCTAssertTrue(try store.snapshots().contains { $0.kind == .preRestore })
         XCTAssertFalse(store.history.canUndo)
 

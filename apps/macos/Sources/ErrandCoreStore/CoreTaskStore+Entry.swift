@@ -74,7 +74,7 @@ public extension CoreTaskStore {
     func paste(_ text: String, in view: ViewID, after: TaskID?) throws -> [TaskID] {
         guard view.allowsCreate else { throw StoreError.invalid("cannot paste into \(view)") }
         let outcome = try Self.wrap {
-            try core.execute(command: .createTodos(text: text, target: view.description, after: after), expected: [])
+            try core.execute(command: .createTodos(text: text, target: try createTarget(view), after: Self.neighbour(after)), expected: [])
         }
         return outcome.unchanged ? [] : outcome.change.ids
     }
@@ -125,6 +125,11 @@ public extension CoreTaskStore {
             }
             return when.map { DateCandidate(when: $0, time: c.time, label: label, text: c.text, timeIgnored: c.timeIgnored) }
         }
+    }
+
+    /// 快速查找里输入的日期打开哪一页（N34）：今天、明天是它们自己的列表；过去的日子和不是日期的字为 nil。
+    func dayPage(_ text: String) throws -> ViewID? {
+        try Self.wrap { try core.dayPage(text: text, dayFirst: Self.dayFirst) }.flatMap { ViewID(key: $0.view) }
     }
 
     /// 区域设置里的短日期是不是日在月前（「d/M/y」）。

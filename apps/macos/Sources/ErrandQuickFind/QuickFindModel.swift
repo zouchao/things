@@ -10,7 +10,7 @@ import ErrandCommands
 import Foundation
 
 public enum QuickJump: String, Sendable, CaseIterable {
-    case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", settings
+    case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", notes, settings
 
     public var resourceKey: String { "jump.\(rawValue)" }
 
@@ -27,6 +27,8 @@ public enum QuickJump: String, Sendable, CaseIterable {
 public enum QuickFindDestination: Hashable, Sendable {
     case list(ListKind)
     case quickJump(QuickJump)
+    /// 某一天的页（N34），`YYYY-MM-DD`。
+    case day(String)
     case area(String)
     case project(String)
     case heading(String, project: String)
@@ -34,6 +36,12 @@ public enum QuickFindDestination: Hashable, Sendable {
     case todo(String)
     /// 扩大到备注、清单和日志，不含垃圾箱（`SearchScope::Full`）。
     case continueSearch(String)
+}
+
+/// 输入的字是一个日期（N34，Errand 自己的）：今天、明天是它们自己的列表，再往后是那一天的页（`title` 是它的标题）。
+public enum TypedDay: Equatable, Sendable {
+    case today, tomorrow
+    case page(String, title: String)
 }
 
 /// 核心搜索结果的平台层形状，与 `SearchHit` 一一对应。
@@ -123,6 +131,7 @@ public struct QuickFindModel: Sendable {
     public private(set) var pendingSearch: Request?
     private var sequence: UInt64 = 0
     private var hits: [TaskHit] = []
+    private var day: TypedDay?
     /// 用户用 ↑↓ 选过的项：结果刷新后仍选中它；查询文字变了就清掉，回到第一项。
     private var picked: QuickFindDestination?
 
@@ -138,10 +147,12 @@ public struct QuickFindModel: Sendable {
     public var selected: Item? { items.indices.contains(selectedIndex) ? items[selectedIndex] : nil }
 
     /// 查找框文字变化。组字期间不刷新结果、不发请求（§5.11）；返回需要发给核心的搜索。
-    public mutating func setQuery(_ text: String, composing: Bool) -> Request? {
+    /// `day`：这些字是一个日期时，它的页。
+    public mutating func setQuery(_ text: String, composing: Bool, day: TypedDay? = nil) -> Request? {
         guard !composing else { return nil }
         if text != query { picked = nil }
         query = text
+        self.day = day
         hits = []
         sequence += 1
         if text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -204,6 +215,15 @@ public struct QuickFindModel: Sendable {
             listItems += jumps.filter { item in
                 guard case .quickJump(let jump) = item.destination else { return false }
                 return nameMatches(jump.resourceKey) || jump.aliases.contains { matches($0, needle) }
+            }
+            if let day {
+                // 日期排在最前面，回车就去；今天、明天是那两个列表自己的行，名字也匹配时不重复。
+                let item = switch day {
+                case .today: lists[1]
+                case .tomorrow: jumps[0]
+                case .page(let key, let title): Item(destination: .day(key), title: String(format: localizer["quickfind.go_to_day"], title), shortcut: nil)
+                }
+                listItems = [item] + listItems.filter { $0 != item }
             }
             listItems += hits.filter { $0.kind == .area }.map { Item(destination: .area($0.id), title: $0.title, shortcut: nil) }
             listItems += hits.filter { $0.kind == .project }

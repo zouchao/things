@@ -420,7 +420,6 @@ fn show_urls_are_read_only_and_always_allowed() {
 }
 
 /// N30：`show?id=` 还接受领域、标签和内置列表（Things 文章 2803573 的名字；`trash` 是 Errand 自己的）。
-/// 没有「明天」列表：和快速查找的 Tomorrow 一样到计划。
 #[test]
 fn show_id_takes_areas_tags_and_built_in_lists() {
     let (core, _) = core();
@@ -444,7 +443,7 @@ fn show_id_takes_areas_tags_and_built_in_lists() {
         ("someday", "someday".into()),
         ("logbook", "logbook".into()),
         ("trash", "trash".into()),
-        ("tomorrow", "upcoming".into()),
+        ("tomorrow", "tomorrow".into()),
         ("deadlines", "deadlines".into()),
         ("repeating", "repeating".into()),
         ("all-projects", "all_projects".into()),
