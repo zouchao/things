@@ -809,6 +809,24 @@ pub(crate) fn logged_in_project(
     Ok(rows)
 }
 
+/// 项目里的全部任务，含已归档的和已归档分组里的，不含垃圾箱里的，按项目页的顺序（N30，拷贝项目）。
+pub(crate) fn project_contents(
+    conn: &Connection,
+    project: &str,
+    today: Day,
+) -> Result<Vec<ItemRow>, CoreError> {
+    let mut rows = select(
+        conn,
+        "i.project_id = ?1 AND i.trashed_at IS NULL AND i.deleted_at IS NULL",
+        project,
+        today,
+        |_| true,
+    )?;
+    sort_rows(&mut rows);
+    later_last(&mut rows, today);
+    Ok(rows.into_iter().map(|l| l.row).collect())
+}
+
 /// 项目是否已关闭（完成或取消）。
 pub(crate) fn project_closed(conn: &Connection, project: &str) -> Result<bool, CoreError> {
     Ok(conn.query_row(

@@ -99,6 +99,19 @@ pub(crate) fn utc_stamp(ms: i64) -> String {
     )
 }
 
+/// UTC 毫秒 → `yyyy-MM-ddTHH:mm:ssZ`（ISO 8601，到秒）：拷贝为 JSON 的创建、完成时间（N30）。
+pub(crate) fn utc_iso(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let t = secs.rem_euclid(86_400);
+    format!(
+        "{}T{:02}:{:02}:{:02}Z",
+        Day::from_epoch_days(secs.div_euclid(86_400)),
+        t / 3600,
+        t % 3600 / 60,
+        t % 60
+    )
+}
+
 /// Howard Hinnant 的公历换算：年月日 → 1970-01-01 起的天数。
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
