@@ -32,6 +32,7 @@ class IntentTestCase: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        IntentActivity.reset()
         L10n.current = Localizer(languages: ["zh-Hans"])
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("errand-intents-\(UUID().uuidString)")
         try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -43,6 +44,7 @@ class IntentTestCase: XCTestCase {
 
     override func tearDown() {
         ErrandIntentRuntime.shared = nil
+        IntentActivity.reset()
         store?.close()
         store = nil
         try? FileManager.default.removeItem(at: directory)

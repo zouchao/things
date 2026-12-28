@@ -63,6 +63,30 @@ public protocol IntentPresenting: AnyObject {
     func presentQuickEntry(_ draft: IntentQuickEntry)
 }
 
+/// 本进程里动作的活动。记在进程上而不是某一个运行时实例上：应用装运行时（launch）之前动作可能已经
+/// 在等它了，装好之后立刻开始，启动摆窗口那一步要看得见这笔活动。
+@MainActor
+public enum IntentActivity {
+    public private(set) static var running = 0
+    public private(set) static var hasRun = false
+
+    static func begin() {
+        running += 1
+        hasRun = true
+    }
+
+    static func end() { running = max(0, running - 1) }
+
+    /// 这次启动是不是只为跑动作。
+    public static var isBackgroundRun: Bool { running > 0 || hasRun }
+
+    /// 测试之间清干净。
+    public static func reset() {
+        running = 0
+        hasRun = false
+    }
+}
+
 @MainActor
 public final class ErrandIntentRuntime {
     /// 应用启动时装配；测试直接换成临时库上的那一份。
@@ -70,27 +94,21 @@ public final class ErrandIntentRuntime {
 
     public let library: IntentLibrary
     public weak var presenter: (any IntentPresenting)?
-    /// 正在跑的动作数。
-    public private(set) var running = 0
-    /// 本次进程里跑过动作：后台启动的判断用它（启动那一小段时间里动作可能还没开始）。
-    public private(set) var hasRunIntent = false
+    /// 正在跑的动作数（本进程）。
+    public var running: Int { IntentActivity.running }
+    /// 本次进程里跑过动作。
+    public var hasRunIntent: Bool { IntentActivity.hasRun }
 
     public init(store: CoreTaskStore, presenter: (any IntentPresenting)? = nil) {
         library = IntentLibrary(store: store)
         self.presenter = presenter
     }
 
-    public func begin() {
-        running += 1
-        hasRunIntent = true
-    }
-
-    public func end() {
-        running = max(0, running - 1)
-    }
+    public func begin() { IntentActivity.begin() }
+    public func end() { IntentActivity.end() }
 
     /// 这次启动是不是只为跑动作：窗口不要摆出来。
-    public var isBackgroundRun: Bool { running > 0 || hasRunIntent }
+    public var isBackgroundRun: Bool { IntentActivity.isBackgroundRun }
 
     /// 等应用把运行时装好（系统为了跑动作冷启动应用时，perform 可能比 didFinishLaunching 早到）。
     /// `poll` 是每次等待的间隔，测试给 0；超过 `timeout` 还没有就报错，不无限等。
@@ -111,5 +129,29 @@ public final class ErrandIntentRuntime {
             defer { runtime.end() }
             return try work(runtime)
         }
+    }
+}
+
+/// 「问问 Siri」（N41）。Things 3.24.1 在右键菜单里加了 Ask Siri，但支持文章、发布说明和博客都没写
+/// 点了以后做什么；OS 27 的「带着这一项去问 Siri」没有公开 API（AppIntents 里没有 Siri 入口，
+/// AppKit 里也没有）。Errand 做能公开做到的那一半：把这些项的「显示」动作捐给 Siri，
+/// Siri 建议和 Spotlight 里就会出现它们。捐赠的闭包可以换掉，测试不碰系统。
+@MainActor
+public enum SiriDonation {
+    public static var donate: ([ErrandItem]) -> Void = { items in
+        let intent = ShowItemsIntent()
+        intent.items = items
+        Task { _ = try? await intent.donate() }
+    }
+
+    /// 捐了哪几项（测试和排查用）。
+    public private(set) static var lastDonation: [String] = []
+
+    public static func askSiri(about ids: [String]) {
+        guard let library = ErrandIntentRuntime.shared?.library else { return }
+        let items = ids.compactMap { try? library.item($0) }
+        guard !items.isEmpty else { return }
+        lastDonation = items.map(\.id)
+        donate(items)
     }
 }
