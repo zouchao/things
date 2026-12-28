@@ -143,6 +143,9 @@ public final class AppCommandHandler {
         "heading.reorder", "heading.rename", "heading.archive", "heading.restore", "heading.convert", "heading.move",
         "area.reorder", "project.reorder",
         "tag.create", "tag.rename", "tag.set_parent", "tag.set_shortcut", "tag.delete",
+        // N43：入口在快捷指令里（Delete Items › Delete Immediately、Edit Items 的两个日期属性），
+        // 应用自己没有对应的菜单项或键位（Things 也没有），所以按键分派到这里什么都不做。
+        "todo.delete_forever", "todo.set_completion_date", "todo.set_creation_date",
     ]
 
     /// 这条命令有没有去处（不看当前能不能用）。

@@ -323,6 +323,17 @@
       "batch": true,
       "enabled": true,
       "group": "edit",
+      "id": "todo.delete_forever",
+      "milestone": "m2",
+      "requirement": "T21",
+      "requires_selection": true,
+      "resource_key": "command.todo.delete_forever",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
       "id": "todo.restore",
       "milestone": "m1",
       "requirement": "T21",
@@ -340,6 +351,28 @@
       "requires_selection": false,
       "resource_key": "command.trash.empty",
       "scope": "window"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "todo.set_completion_date",
+      "milestone": "m2",
+      "requirement": "T05",
+      "requires_selection": true,
+      "resource_key": "command.todo.set_completion_date",
+      "scope": "list"
+    },
+    {
+      "batch": true,
+      "enabled": true,
+      "group": "edit",
+      "id": "todo.set_creation_date",
+      "milestone": "m2",
+      "requirement": "T03",
+      "requires_selection": true,
+      "resource_key": "command.todo.set_creation_date",
+      "scope": "list"
     },
     {
       "batch": false,

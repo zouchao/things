@@ -37,6 +37,24 @@ public enum ErrandStart: String, AppEnum, CaseIterable, Sendable {
     ]
 }
 
+/// Find Items 的 Sort by（N43，文章 9596775 的八种）。都升序，没有值的排在最后。
+public enum ErrandFindSort: String, AppEnum, CaseIterable, Sendable {
+    case title, start, reminder, deadline, completion, creation, modification, random
+
+    public static let typeDisplayRepresentation: TypeDisplayRepresentation =
+        TypeDisplayRepresentation(name: LocalizedStringResource("intent.type.find_sort", defaultValue: "Sort By"))
+    public static let caseDisplayRepresentations: [ErrandFindSort: DisplayRepresentation] = [
+        .title: DisplayRepresentation(title: LocalizedStringResource("intent.sort.title", defaultValue: "Title")),
+        .start: DisplayRepresentation(title: LocalizedStringResource("intent.sort.start", defaultValue: "Start Date")),
+        .reminder: DisplayRepresentation(title: LocalizedStringResource("intent.sort.reminder", defaultValue: "Reminder Date")),
+        .deadline: DisplayRepresentation(title: LocalizedStringResource("intent.sort.deadline", defaultValue: "Deadline")),
+        .completion: DisplayRepresentation(title: LocalizedStringResource("intent.sort.completion", defaultValue: "Completion Date")),
+        .creation: DisplayRepresentation(title: LocalizedStringResource("intent.sort.creation", defaultValue: "Creation Date")),
+        .modification: DisplayRepresentation(title: LocalizedStringResource("intent.sort.modification", defaultValue: "Modification Date")),
+        .random: DisplayRepresentation(title: LocalizedStringResource("intent.sort.random", defaultValue: "Random")),
+    ]
+}
+
 /// Things 的 Status：Open / Completed / Canceled。
 public enum ErrandStatus: String, AppEnum, CaseIterable, Sendable {
     case open, completed, canceled
@@ -83,6 +101,8 @@ public struct ErrandItem: AppEntity, Identifiable, Sendable {
     public var checklist: String
     @EntityProperty(title: LocalizedStringResource("intent.prop.tags", defaultValue: "Tags"))
     public var tags: [String]
+    @EntityProperty(title: LocalizedStringResource("intent.prop.all_matching_tags", defaultValue: "All Matching Tags"))
+    public var allMatchingTags: [String]
     @EntityProperty(title: LocalizedStringResource("intent.prop.status", defaultValue: "Status"))
     public var status: ErrandStatus
     @EntityProperty(title: LocalizedStringResource("intent.prop.start", defaultValue: "Start"))
@@ -111,7 +131,7 @@ public struct ErrandItem: AppEntity, Identifiable, Sendable {
     public var completionDate: Date?
 
     public init(id: String, title: String, kind: ErrandItemKind, notes: String = "", checklist: String = "",
-                tags: [String] = [], status: ErrandStatus = .open, start: ErrandStart = .anytime,
+                tags: [String] = [], allMatchingTags: [String] = [], status: ErrandStatus = .open, start: ErrandStart = .anytime,
                 startDate: Date? = nil, isEvening: Bool = false, reminderDate: Date? = nil, deadline: Date? = nil,
                 isInbox: Bool = false, isLogged: Bool = false, parentID: String? = nil, headingID: String? = nil,
                 creationDate: Date? = nil, modificationDate: Date? = nil, completionDate: Date? = nil) {
@@ -121,6 +141,7 @@ public struct ErrandItem: AppEntity, Identifiable, Sendable {
         self.notes = notes
         self.checklist = checklist
         self.tags = tags
+        self.allMatchingTags = allMatchingTags
         self.status = status
         self.start = start
         self.startDate = startDate

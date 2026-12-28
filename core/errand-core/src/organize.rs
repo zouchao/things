@@ -355,6 +355,36 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             }
             Ok(None)
         }
+        Command::DeleteForever { ids } => {
+            let doomed = delete_forever_items(ctx.conn, ids)?;
+            // 分组标题：点名的那些，加上被删项目里的（和清空垃圾箱一样）。先认出来，再打墓碑。
+            let mut headings: Vec<String> = Vec::new();
+            let mut projects: Vec<String> = Vec::new();
+            for id in ids {
+                if heading_version(ctx.conn, id)?.is_some() {
+                    headings.push(id.clone());
+                } else if project_kind(ctx.conn, id)? {
+                    projects.push(id.clone());
+                    headings.extend(project_headings(ctx.conn, id)?);
+                }
+            }
+            for id in &doomed {
+                ctx.set(id, &[("deleted_at", Value::Integer(ctx.now))])?;
+            }
+            for h in headings {
+                set_row(
+                    ctx,
+                    "headings",
+                    &h,
+                    &[("deleted_at", Value::Integer(ctx.now))],
+                )?;
+                ctx.lists.push(ListKey::Heading(h));
+            }
+            for p in projects {
+                ctx.lists.push(ListKey::Project(p));
+            }
+            Ok(None)
+        }
         _ => unreachable!("not an organize command: {}", command.id()),
     }
 }
@@ -1292,6 +1322,90 @@ fn children_of(conn: &Connection, projects: &[String]) -> Result<Vec<String>, Co
                AND trashed_at IS NULL AND deleted_at IS NULL ORDER BY sort_order, id",
         )?
         .query_map([views::serde_json_array(projects)], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// 彻底删除这几项时会打墓碑的任务（N43）：列出的项，加上项目里的子项、分组标题下的项。
+/// 领域忽略（Things 的 Delete Items：「Areas are ignored」）。任一 ID 不存在返回 `not_found`。
+pub(crate) fn delete_forever_items(
+    conn: &Connection,
+    ids: &[String],
+) -> Result<Vec<String>, CoreError> {
+    let mut items: Vec<String> = Vec::new();
+    let mut projects: Vec<String> = Vec::new();
+    let mut headings: Vec<String> = Vec::new();
+    for id in ids {
+        if is_area(conn, id)? {
+            continue;
+        }
+        if heading_version(conn, id)?.is_some() {
+            headings.push(id.clone());
+            continue;
+        }
+        let kind: Option<String> = conn
+            .query_row(
+                "SELECT kind FROM items WHERE id = ?1 AND deleted_at IS NULL",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match kind {
+            None => return Err(CoreError::NotFound { id: id.clone() }),
+            Some(kind) => {
+                items.push(id.clone());
+                if kind == "project" {
+                    projects.push(id.clone());
+                }
+            }
+        }
+    }
+    // 项目里的子项（自己也单独回收过的也算）、分组标题下的项。
+    let mut extra: Vec<String> = conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE deleted_at IS NULL
+               AND (project_id IN (SELECT value FROM json_each(?1))
+                    OR heading_id IN (SELECT value FROM json_each(?2)))
+             ORDER BY sort_order, id",
+        )?
+        .query_map(
+            params![
+                views::serde_json_array(&projects),
+                views::serde_json_array(&headings)
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<Result<_, _>>()?;
+    extra.retain(|id| !items.contains(id));
+    items.extend(extra);
+    Ok(items)
+}
+
+/// `id` 是未删除的领域。
+fn is_area(conn: &Connection, id: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM areas WHERE id = ?1 AND deleted_at IS NULL)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
+/// `id` 是未删除的项目。
+fn project_kind(conn: &Connection, id: &str) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND kind = 'project' AND deleted_at IS NULL)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
+/// 项目里未删除的分组标题。
+fn project_headings(conn: &Connection, project: &str) -> Result<Vec<String>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM headings WHERE project_id = ?1 AND deleted_at IS NULL
+             ORDER BY sort_order, id",
+        )?
+        .query_map([project], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
 }
 

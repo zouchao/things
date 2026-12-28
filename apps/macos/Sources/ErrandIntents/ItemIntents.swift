@@ -34,15 +34,51 @@ public struct FindItemsIntent: AppIntent {
     public var status: ErrandStatus?
     @Parameter(title: LocalizedStringResource("intent.prop.is_logged", defaultValue: "Is Logged"))
     public var isLogged: Bool?
+    @Parameter(title: LocalizedStringResource("intent.prop.all_matching_tags", defaultValue: "All Matching Tags"))
+    public var allMatchingTags: String?
+    @Parameter(title: LocalizedStringResource("intent.prop.evening", defaultValue: "Evening"))
+    public var evening: Bool?
+    @Parameter(title: LocalizedStringResource("intent.prop.id", defaultValue: "ID"))
+    public var id: String?
+    @Parameter(title: LocalizedStringResource("intent.filter.creation_from", defaultValue: "Creation Date (from)"))
+    public var creationFrom: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.creation_to", defaultValue: "Creation Date (to)"))
+    public var creationTo: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.modification_from", defaultValue: "Modification Date (from)"))
+    public var modificationFrom: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.modification_to", defaultValue: "Modification Date (to)"))
+    public var modificationTo: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.completion_from", defaultValue: "Completion Date (from)"))
+    public var completionFrom: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.completion_to", defaultValue: "Completion Date (to)"))
+    public var completionTo: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.reminder_from", defaultValue: "Reminder Date (from)"))
+    public var reminderFrom: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.reminder_to", defaultValue: "Reminder Date (to)"))
+    public var reminderTo: Date?
+    @Parameter(title: LocalizedStringResource("intent.filter.sort_by", defaultValue: "Sort by"))
+    public var sortBy: ErrandFindSort?
     @Parameter(title: LocalizedStringResource("intent.filter.limit", defaultValue: "Limit"))
     public var limit: Int?
 
     public init() {}
 
     public func perform() async throws -> some IntentResult & ReturnsValue<[ErrandItem]> {
-        let input = FindItemsInput(kind: kind, title: itemTitle, notes: notes, parentID: parentID, isInbox: isInbox,
+        var input = FindItemsInput(kind: kind, title: itemTitle, notes: notes, parentID: parentID, isInbox: isInbox,
                                    start: start, startDate: startDate, deadline: deadline, tag: tag, status: status,
                                    isLogged: isLogged, limit: limit)
+        input.sortBy = sortBy
+        input.evening = evening
+        input.id = id
+        input.allMatchingTags = allMatchingTags
+        input.creationFrom = creationFrom
+        input.creationTo = creationTo
+        input.modificationFrom = modificationFrom
+        input.modificationTo = modificationTo
+        input.completionFrom = completionFrom
+        input.completionTo = completionTo
+        input.reminderFrom = reminderFrom
+        input.reminderTo = reminderTo
         let items = try await ErrandIntentRuntime.run { try $0.library.find(input) }
         return .result(value: items)
     }

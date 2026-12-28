@@ -87,6 +87,20 @@ public struct FindItemsInput: Equatable, Sendable {
     public var isLogged: Bool?
     public var limit: Int?
 
+    /// N43：Sort by、日期区间、All Matching Tags、Evening、ID。
+    public var sortBy: ErrandFindSort?
+    public var evening: Bool?
+    public var id: String?
+    public var allMatchingTags: String?
+    public var creationFrom: Date?
+    public var creationTo: Date?
+    public var modificationFrom: Date?
+    public var modificationTo: Date?
+    public var completionFrom: Date?
+    public var completionTo: Date?
+    public var reminderFrom: Date?
+    public var reminderTo: Date?
+
     public init(kind: ErrandItemKind? = nil, title: String? = nil, notes: String? = nil, parentID: String? = nil,
                 isInbox: Bool? = nil, start: ErrandStart? = nil, startDate: Date? = nil, deadline: Date? = nil,
                 tag: String? = nil, status: ErrandStatus? = nil, isLogged: Bool? = nil, limit: Int? = nil) {
@@ -124,6 +138,7 @@ public enum ErrandEditOperation: String, AppEnum, CaseIterable, Sendable {
 /// Edit Items 改哪个属性（Things 的 Detail）。
 public enum ErrandEditDetail: String, AppEnum, CaseIterable, Sendable {
     case title, parent, start, reminderTime = "reminder_time", deadline, tags, status, notes, checklist
+    case completionDate = "completion_date", creationDate = "creation_date"
 
     public static let typeDisplayRepresentation: TypeDisplayRepresentation =
         TypeDisplayRepresentation(name: LocalizedStringResource("intent.type.edit_detail", defaultValue: "Detail"))
@@ -137,6 +152,8 @@ public enum ErrandEditDetail: String, AppEnum, CaseIterable, Sendable {
         .status: DisplayRepresentation(title: LocalizedStringResource("intent.prop.status", defaultValue: "Status")),
         .notes: DisplayRepresentation(title: LocalizedStringResource("intent.prop.notes", defaultValue: "Notes")),
         .checklist: DisplayRepresentation(title: LocalizedStringResource("intent.prop.checklist", defaultValue: "Checklist")),
+        .completionDate: DisplayRepresentation(title: LocalizedStringResource("intent.prop.completion_date", defaultValue: "Completion Date")),
+        .creationDate: DisplayRepresentation(title: LocalizedStringResource("intent.prop.creation_date", defaultValue: "Creation Date")),
     ]
 }
 
@@ -241,6 +258,7 @@ public final class IntentLibrary {
                 id: id, title: row?.title ?? info.title, kind: info.isProject ? .project : .todo,
                 notes: row?.notes ?? "", checklist: checklist.map(\.title).joined(separator: "\n"),
                 tags: (row?.tagIDs ?? []).compactMap { titles[$0] },
+                allMatchingTags: ((row?.tagIDs ?? []) + (row?.inheritedTagIDs ?? [])).compactMap { titles[$0] },
                 status: ErrandStatus(info.status), start: start, startDate: startDate,
                 isEvening: row?.isEveningToday ?? false,
                 reminderDate: row?.reminderTime.flatMap { time in startDate.map { date(of: day(of: $0), time: time) } },
@@ -256,7 +274,8 @@ public final class IntentLibrary {
         }
         if let area = try areas().first(where: { $0.id == id }) {
             let titles = try tagTitles()
-            return ErrandItem(id: id, title: area.title, kind: .area, tags: area.tagIDs.compactMap { titles[$0] })
+            let names = area.tagIDs.compactMap { titles[$0] }
+            return ErrandItem(id: id, title: area.title, kind: .area, tags: names, allMatchingTags: names)
         }
         throw IntentFailure("not_found", id)
     }
@@ -480,37 +499,28 @@ public final class IntentLibrary {
 
     // MARK: 查找
 
+    /// 筛选、排序、上限都在核心（`find.rs`）：这里只把动作的参数换成查询，再按 ID 读各项的属性。
+    /// 标签名先解析成 ID（库里没有的名字报错，和 N41 一样）。
     public func find(_ input: FindItemsInput) throws -> [ErrandItem] {
-        var candidates: [ErrandItem]
-        if let text = input.title ?? input.notes, !text.trimmingCharacters(in: .whitespaces).isEmpty {
-            candidates = try search(text).compactMap { try? item($0.id) }
-        } else {
-            candidates = try allItems()
+        func range(_ from: Date?, _ to: Date?) -> FindItemsQuery.Range? {
+            (from != nil || to != nil) ? FindItemsQuery.Range(from: from, to: to) : nil
         }
-        let wantedTag = try input.tag.flatMap { try tagID(named: $0) }
-        let tagTitles = try tagTitles()
-        var out = candidates.filter { item in
-            if let kind = input.kind, item.kind != kind { return false }
-            if let text = input.title, !text.isEmpty, !Self.fold(item.title).contains(Self.fold(text)) { return false }
-            if let text = input.notes, !text.isEmpty, !Self.fold(item.notes).contains(Self.fold(text)) { return false }
-            if let parent = input.parentID, item.parentID != parent { return false }
-            if let inbox = input.isInbox, item.isInbox != inbox { return false }
-            if let start = input.start, item.start != start { return false }
-            if let day = input.startDate.map({ self.day(of: $0) }),
-               item.startDate.map({ self.day(of: $0) }) != day { return false }
-            if let day = input.deadline.map({ self.day(of: $0) }),
-               item.deadline.map({ self.day(of: $0) }) != day { return false }
-            if let status = input.status, item.status != status { return false }
-            if let logged = input.isLogged, item.isLogged != logged { return false }
-            if let tag = wantedTag {
-                let names = item.tags
-                guard names.contains(tagTitles[tag] ?? "") else { return false }
-            }
-            return true
-        }
-        let limit = min(max(input.limit ?? Self.findLimit, 0), Self.findLimit)
-        if out.count > limit { out = Array(out.prefix(limit)) }
-        return out
+        let query = FindItemsQuery(
+            kind: input.kind.map { FindItemsQuery.Kind(rawValue: $0.rawValue) ?? .todo },
+            title: input.title, notes: input.notes, parentID: input.parentID, isInbox: input.isInbox,
+            start: input.start.map { FindItemsQuery.Start(rawValue: $0.rawValue) ?? .anytime },
+            startDate: input.startDate.map { day(of: $0) }, evening: input.evening,
+            reminder: range(input.reminderFrom, input.reminderTo),
+            deadline: input.deadline.map { day(of: $0) },
+            tagID: try input.tag.flatMap { try tagID(named: $0) },
+            allMatchingTagID: try input.allMatchingTags.flatMap { try tagID(named: $0) },
+            status: input.status?.taskStatus,
+            completion: range(input.completionFrom, input.completionTo), isLogged: input.isLogged,
+            creation: range(input.creationFrom, input.creationTo),
+            modification: range(input.modificationFrom, input.modificationTo), id: input.id,
+            sort: input.sortBy.map { FindItemsQuery.Sort(rawValue: $0.rawValue) ?? .title },
+            limit: input.limit ?? Self.findLimit)
+        return try store.findItems(query).map { try item($0) }
     }
 
     // MARK: 编辑
@@ -577,6 +587,12 @@ public final class IntentLibrary {
         case .status:
             guard let status = ErrandStatus(rawValue: text.lowercased()) else { throw IntentFailure("unknown_status", text) }
             try store.setStatus(ids, status.taskStatus)
+        case .completionDate, .creationDate:
+            // Things 的 Edit Items 只「设为」：日期没有追加 / prepend 的说法。
+            guard operation == .set else { throw IntentFailure("cannot_append_date") }
+            let at = try dateValue(text)
+            if detail == .completionDate { try store.setCompletionDate(ids, to: at) }
+            else { try store.setCreationDate(ids, to: at) }
         case .checklist:
             for id in ids {
                 let lines = Self.splitList(text).map(Self.checklistLine)
@@ -625,6 +641,21 @@ public final class IntentLibrary {
         throw IntentFailure("unknown_date", text)
     }
 
+    /// 日期 + 时刻（N43 的 Completion Date / Creation Date）：`YYYY-MM-DD[ HH:MM]`，
+    /// 或自然语言（交给核心的日期解析，识别出的时刻当时间用）。
+    func dateValue(_ text: String) throws -> Date {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { throw IntentFailure("unknown_date", text) }
+        let parts = trimmed.split(separator: " ", maxSplits: 1).map(String.init)
+        if let day = LocalDay(parts[0]) {
+            return date(of: day, time: parts.count > 1 ? reminderText(parts[1]) : nil)
+        }
+        if let parsed = try? store.parseDate(trimmed), case .on(let day, _) = parsed.when {
+            return date(of: day, time: parsed.reminderTime)
+        }
+        throw IntentFailure("unknown_date", text)
+    }
+
     func deadlineValue(_ text: String) throws -> LocalDay {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if let day = LocalDay(trimmed) { return day }
@@ -635,29 +666,28 @@ public final class IntentLibrary {
 
     // MARK: 复制、删除
 
+    /// 任务、笔记、分组标题、项目都交给同一条 `todo.duplicate`（N43 起核心也认分组标题）：
+    /// 一次动作一步撤销。核心只返回第一份副本的 ID，其余按前后差集找。
+    /// 前一份快照读失败就整条失败：差集算错会把别的项当成副本返回。
     public func duplicate(_ ids: [String]) throws -> [ErrandItem] {
         guard !ids.isEmpty else { throw IntentFailure("needs_items") }
-        var copies: [String] = []
-        let projects = ids.filter { (try? item($0))?.kind == .project }
-        let headings = ids.filter { (try? item($0))?.kind == .heading }
-        if let first = headings.first { throw IntentFailure("cannot_duplicate_heading", first) }
-        let plain = ids.filter { !projects.contains($0) && !headings.contains($0) }
-        for id in projects { copies.append(try store.duplicateProject(id)) }
-        if !plain.isEmpty {
-            // 一条命令、一步撤销（和 ⌘D 一样）；核心只返回第一份副本的 ID，其余按前后差集找。
-            // 前一份快照读失败就整条失败：差集算错会把别的项当成副本返回。
-            let before = Set(try allItems().map(\.id))
-            try store.duplicate(plain)
-            copies += try allItems().map(\.id).filter { !before.contains($0) }
+        let before = Set(try allItems().map(\.id))
+        try store.duplicate(ids)
+        let added = try allItems().filter { !before.contains($0.id) }
+        let made = Set(added.map(\.id))
+        // Things 返回的是「传进去那几项的副本」，不是副本里面的东西：复制项目带出的分组和任务、
+        // 复制分组带出的任务都不算。判据：所属（项目 / 领域 / 分组）本身不是这次新建的。
+        let copies = added.filter { copy in
+            !made.contains(copy.parentID ?? "") && !made.contains(copy.headingID ?? "")
         }
-        return try copies.map { try item($0) }
+        return copies
     }
 
+    /// Delete Immediately 关＝进垃圾箱，开＝彻底删除（N43）。领域两种都忽略（Things 一样）。
     public func delete(_ ids: [String], immediately: Bool) throws {
         guard !ids.isEmpty else { throw IntentFailure("needs_items") }
-        guard !immediately else { throw IntentFailure("no_permanent_delete") }
         let items = ids.filter { (try? item($0))?.kind != .area }
         guard !items.isEmpty else { return }
-        try store.delete(items)
+        if immediately { try store.deleteForever(items) } else { try store.delete(items) }
     }
 }
