@@ -41,7 +41,7 @@ final class CreateIntentTests: IntentTestCase {
         let tagIDs = try store.tags().filter { $0.title == "工作" }.map(\.id)
         XCTAssertEqual(row.tagIDs, tagIDs)
         // 界面新建同样是一条命令、一步撤销。
-        XCTAssertEqual(store.history.undoCommandID, "todo.quick_entry")
+        XCTAssertEqual(store.history.undoCommandID, "todo.create")
         try store.undo()
         XCTAssertThrowsError(try store.task(item.id))
     }

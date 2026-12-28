@@ -143,32 +143,520 @@ public enum ErrandEditDetail: String, AppEnum, CaseIterable, Sendable {
 @MainActor
 public final class IntentLibrary {
     public let store: CoreTaskStore
+    /// Things 的 Find Items 最多返回 500 项。
+    public static let findLimit = 500
 
     public init(store: CoreTaskStore) {
         self.store = store
     }
 
+    // MARK: 日期
+
+    func day(of date: Date) -> LocalDay {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return LocalDay(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
+    }
+
+    func date(of day: LocalDay, time: String? = nil) -> Date {
+        var c = DateComponents()
+        c.year = day.year; c.month = day.month; c.day = day.day
+        let parts = (time ?? "").split(separator: ":").compactMap { Int($0) }
+        c.hour = parts.first ?? 0
+        c.minute = parts.count > 1 ? parts[1] : 0
+        return Calendar.current.date(from: c) ?? Date()
+    }
+
+    /// `HH:MM`（Things 的 Reminder Time 也认 12 小时制，交给核心的日期解析）。
+    func reminderText(_ text: String?) -> String? {
+        guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        let parsed = try? store.parseDate(text)
+        if let time = parsed?.reminderTime { return time }
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard let hour = parts.first, (0...23).contains(hour) else { return nil }
+        let minute = parts.count > 1 ? parts[1] : 0
+        guard (0...59).contains(minute) else { return nil }
+        return String(format: "%02d:%02d", hour, minute)
+    }
+
     // MARK: 读
 
-    public func item(_ id: String) throws -> ErrandItem { throw IntentFailure("not_implemented") }
-    public func todayItems() throws -> [ErrandItem] { throw IntentFailure("not_implemented") }
-    public func allItems() throws -> [ErrandItem] { throw IntentFailure("not_implemented") }
-    public func search(_ text: String) throws -> [SearchResult] { throw IntentFailure("not_implemented") }
-    public func lists() throws -> [ErrandList] { throw IntentFailure("not_implemented") }
-    public func lists(matching text: String) throws -> [ErrandList] { throw IntentFailure("not_implemented") }
-    public func resolveList(_ key: String) throws -> ViewID { throw IntentFailure("not_implemented") }
-    /// 标签名（不分大小写）或 ID → 标签 ID；nil 进 nil 出，找不到报错。
-    public func tagID(named name: String?) throws -> String? { throw IntentFailure("not_implemented") }
+    /// 全部项目（侧边栏的、以后的、已归档的），按 ID 去重。
+    func projects() throws -> [String: ProjectSummary] {
+        let sidebar = try store.sidebar()
+        var out: [String: ProjectSummary] = [:]
+        for p in sidebar.projects + sidebar.laterProjects { out[p.id] = p }
+        for row in try rows(.allProjects) where row.isProject {
+            if out[row.id] == nil {
+                let areaID: String? = if case .area(let a) = row.container { a } else { nil }
+                out[row.id] = ProjectSummary(id: row.id, title: row.title, areaID: areaID,
+                                             openCount: 0, doneCount: 0, deadline: row.deadline,
+                                             isSomeday: row.when == .someday, isClosed: row.status != .open)
+            }
+        }
+        return out
+    }
 
-    // MARK: 写
+    func areas() throws -> [AreaSummary] { try store.sidebar().areas }
 
-    public func createToDo(_ input: CreateToDoInput) throws -> ErrandItem { throw IntentFailure("not_implemented") }
-    public func quickEntryDraft(_ input: CreateToDoInput) throws -> IntentQuickEntry { throw IntentFailure("not_implemented") }
-    public func createProject(_ input: CreateProjectInput) throws -> ErrandItem { throw IntentFailure("not_implemented") }
-    public func createHeading(title: String, project: String) throws -> ErrandItem { throw IntentFailure("not_implemented") }
-    public func find(_ input: FindItemsInput) throws -> [ErrandItem] { throw IntentFailure("not_implemented") }
+    /// 分组标题只能按项目读（核心没有按 ID 读一个标题的接口），这里建一次索引。
+    func headingIndex() throws -> [String: HeadingInfo] {
+        var out: [String: HeadingInfo] = [:]
+        for id in try projects().keys {
+            for heading in try store.headings(in: id) { out[heading.id] = heading }
+        }
+        return out
+    }
+
+    func tagTitles() throws -> [String: String] {
+        var out: [String: String] = [:]
+        for tag in try store.tags() { out[tag.id] = tag.title }
+        return out
+    }
+
+    func rows(_ view: ViewID) throws -> [TaskRow] {
+        try store.page(view, filter: ListFilter(tag: nil, hideLater: false)).result.sections.flatMap(\.rows)
+    }
+
+    public func item(_ id: String) throws -> ErrandItem {
+        if let info = try? store.itemInfo(id) {
+            let row = try? store.task(id)
+            let titles = try tagTitles()
+            let checklist = (try? store.checklist(of: id)) ?? []
+            let when = row?.when ?? .anytime
+            let start: ErrandStart
+            var startDate: Date?
+            var isInbox = false
+            switch when {
+            case .inbox: start = .anytime; isInbox = true
+            case .anytime: start = .anytime
+            case .someday: start = .someday
+            case .on(let day, _): start = .onDate; startDate = date(of: day)
+            }
+            let parentID: String?
+            let parentKey: String?
+            switch row?.container ?? .none {
+            case .none: parentID = nil; parentKey = nil
+            case .project(let p): parentID = p; parentKey = "project:\(p)"
+            case .area(let a): parentID = a; parentKey = "area:\(a)"
+            }
+            var item = ErrandItem(
+                id: id, title: row?.title ?? info.title, kind: info.isProject ? .project : .todo,
+                notes: row?.notes ?? "", checklist: checklist.map(\.title).joined(separator: "\n"),
+                tags: (row?.tagIDs ?? []).compactMap { titles[$0] },
+                status: ErrandStatus(info.status), start: start, startDate: startDate,
+                isEvening: row?.isEveningToday ?? false,
+                reminderDate: row?.reminderTime.flatMap { time in startDate.map { date(of: day(of: $0), time: time) } },
+                deadline: row?.deadline.map { date(of: $0) },
+                isInbox: isInbox, isLogged: row?.isLogged ?? (info.loggedAt != nil),
+                parentID: parentID, headingID: row?.headingID,
+                creationDate: info.createdAt, modificationDate: info.updatedAt, completionDate: info.closedAt)
+            item.parentViewKey = parentKey
+            return item
+        }
+        if let heading = try headingIndex()[id] {
+            var item = ErrandItem(id: id, title: heading.title, kind: .heading,
+                                  status: heading.isArchived ? .completed : .open,
+                                  isLogged: heading.isArchived, parentID: heading.projectID)
+            item.parentViewKey = "project:\(heading.projectID)"
+            return item
+        }
+        if let area = try areas().first(where: { $0.id == id }) {
+            let titles = try tagTitles()
+            return ErrandItem(id: id, title: area.title, kind: .area, tags: area.tagIDs.compactMap { titles[$0] })
+        }
+        throw IntentFailure("not_found", id)
+    }
+
+    public func todayItems() throws -> [ErrandItem] {
+        try rows(.today).map { try item($0.id) }
+    }
+
+    /// 全部项：各聚合列表 + 每个项目、领域自己的页（含以后的项）+ 分组标题 + 领域。
+    /// 核心没有「列出全部项」的查询，这里按列表取并集，按 ID 去重。
+    public func allItems() throws -> [ErrandItem] {
+        var seen = Set<String>()
+        var out: [ErrandItem] = []
+        func add(_ id: String) throws {
+            guard !seen.contains(id) else { return }
+            seen.insert(id)
+            out.append(try item(id))
+        }
+        for view in [ViewID.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash, .repeating] {
+            for row in try rows(view) { try add(row.id) }
+        }
+        for id in try projects().keys {
+            try add(id)
+            for row in try rows(.project(id)) { try add(row.id) }
+        }
+        for area in try areas() {
+            try add(area.id)
+            for row in try rows(.area(area.id)) { try add(row.id) }
+        }
+        for id in try headingIndex().keys { try add(id) }
+        return out
+    }
+
+    public func search(_ text: String) throws -> [SearchResult] {
+        try store.fullSearch(text).filter { $0.kind != "tag" }
+    }
+
+    // MARK: 清单
+
+    /// Things 的 List：内置列表（侧边栏的 + 快速查找能去的）、领域、项目、标签。
+    /// `notes`、`trash` 是 Errand 自己的两页。
+    public static let builtInLists: [(ViewID, String)] = [
+        (.inbox, "view.inbox"), (.today, "view.today"), (.upcoming, "view.upcoming"),
+        (.anytime, "view.anytime"), (.someday, "view.someday"), (.logbook, "view.logbook"),
+        (.tomorrow, "jump.tomorrow"), (.deadlines, "jump.deadlines"), (.repeating, "jump.repeating"),
+        (.allProjects, "jump.all_projects"), (.loggedProjects, "jump.logged_projects"),
+        (.notes, "jump.notes"), (.trash, "view.trash"),
+    ]
+
+    public func lists() throws -> [ErrandList] {
+        var out = Self.builtInLists.map { ErrandList(id: $0.0.description, title: L10n[$0.1], isBuiltIn: true) }
+        let sidebar = try store.sidebar()
+        out += sidebar.areas.map { ErrandList(id: "area:\($0.id)", title: $0.title) }
+        for project in try projects().values.sorted(by: { $0.title < $1.title }) {
+            out.append(ErrandList(id: "project:\(project.id)", title: project.title))
+        }
+        out += (try store.tags()).map { ErrandList(id: "tag:\($0.id)", title: $0.title) }
+        return out
+    }
+
+    public func lists(matching text: String) throws -> [ErrandList] {
+        let needle = Self.fold(text)
+        guard !needle.isEmpty else { return try lists() }
+        return try lists().filter { Self.fold($0.title).contains(needle) || Self.fold($0.id).contains(needle) }
+    }
+
+    /// 搜索用的折叠：大小写、全角、重音不论（和快速查找同一套想法）。
+    static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+    }
+
+    public func resolveList(_ key: String) throws -> ViewID {
+        if let view = ViewID(key: key) { return view }
+        let folded = Self.fold(key)
+        if let match = try lists().first(where: { Self.fold($0.title) == folded }) {
+            return ViewID(key: match.id) ?? .today
+        }
+        throw IntentFailure("unknown_list", key)
+    }
+
+    public func tagID(named name: String?) throws -> String? {
+        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        let tags = try store.tags()
+        if let byID = tags.first(where: { $0.id == name }) { return byID.id }
+        let folded = Self.fold(name)
+        if let byTitle = tags.first(where: { Self.fold($0.title) == folded }) { return byTitle.id }
+        throw IntentFailure("unknown_tag", name)
+    }
+
+    /// 标签名或 ID → ID；库里没有的名字返回 nil（调用方决定新建还是报错）。
+    func existingTag(_ name: String) throws -> String? {
+        let tags = try store.tags()
+        if let byID = tags.first(where: { $0.id == name }) { return byID.id }
+        let folded = Self.fold(name)
+        return tags.first { Self.fold($0.title) == folded }?.id
+    }
+
+    // MARK: 新建
+
+    /// 目的清单 + Start → 交给核心的 list 和 when。内置列表没有「归属」，换成对应的排期。
+    func destination(_ input: CreateToDoInput) throws -> (list: String?, when: When?) {
+        var listID: String?
+        var implied: When?
+        if let key = input.list {
+            switch try resolveList(key) {
+            case .project(let id): listID = id
+            case .area(let id): listID = id
+            case .heading(let id): listID = id
+            case .inbox: implied = .inbox
+            case .anytime: implied = .anytime
+            case .someday: implied = .someday
+            case .today: implied = .on(store.today, evening: false)
+            case .tomorrow: implied = .on(store.today.adding(days: 1), evening: false)
+            case .day(let d): implied = .on(d, evening: false)
+            default: throw IntentFailure("cannot_create_here", key)
+            }
+        }
+        if let headingID = input.heading {
+            guard let heading = try headingIndex()[headingID] else { throw IntentFailure("not_found", headingID) }
+            if let listID, listID != heading.projectID {
+                throw IntentFailure("heading_project_mismatch")
+            }
+            listID = headingID
+        }
+        return (listID, try schedule(start: input.start, startDate: input.startDate, evening: input.evening) ?? implied)
+    }
+
+    /// Start / Start Date / Evening → When。On Date 没给日期就是今天；Evening 只在今天成立（Things）。
+    func schedule(start: ErrandStart?, startDate: Date?, evening: Bool) throws -> When? {
+        switch start {
+        case nil: return nil
+        case .anytime: return .anytime
+        case .someday: return .someday
+        case .onDate:
+            let day = startDate.map { self.day(of: $0) } ?? store.today
+            return .on(day, evening: evening && day == store.today)
+        }
+    }
+
+    /// 清单的一行：Things 认 `- [ ]`、`- [x]`、`- [~]`；Errand 的清单只有完成/未完成，取消按完成存。
+    static func checklistLine(_ line: String) -> (title: String, done: Bool) {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        var done = false
+        for prefix in ["- [x]", "- [X]", "- [~]", "- [ ]"] where text.hasPrefix(prefix) {
+            done = prefix != "- [ ]"
+            text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+            break
+        }
+        return (text, done)
+    }
+
+    public func createToDo(_ input: CreateToDoInput) throws -> ErrandItem {
+        let title = (input.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw IntentFailure("needs_title") }
+        let target = try destination(input)
+        let lines = input.checklist.map(Self.checklistLine).filter { !$0.title.isEmpty }
+        var known: [String] = []
+        var fresh: [String] = []
+        for name in input.tags {
+            if let id = try existingTag(name) { known.append(id) } else if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+                fresh.append(name.trimmingCharacters(in: .whitespaces))
+            }
+        }
+        let id = try store.quickEntry(title: title, notes: input.notes ?? "", list: target.list, when: target.when,
+                                      reminder: reminderText(input.reminderTime),
+                                      deadline: input.deadline.map { day(of: $0) },
+                                      tags: known, newTags: fresh, checklist: lines.map(\.title))
+        if let status = input.status, status != .open {
+            try store.setStatus([id], status.taskStatus)
+        }
+        let done = lines.filter(\.done).map(\.title)
+        if !done.isEmpty {
+            for item in try store.checklist(of: id) where done.contains(item.title) && !item.isDone {
+                try store.toggleChecklist(item.id)
+            }
+        }
+        return try item(id)
+    }
+
+    public func quickEntryDraft(_ input: CreateToDoInput) throws -> IntentQuickEntry {
+        let target = try destination(input)
+        var tags: [String] = []
+        for name in input.tags {
+            if let id = try existingTag(name) { tags.append(id) }
+        }
+        return IntentQuickEntry(title: (input.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                notes: input.notes ?? "", when: target.when,
+                                reminder: reminderText(input.reminderTime),
+                                deadline: input.deadline.map { day(of: $0) }, tags: tags,
+                                checklist: input.checklist.map { Self.checklistLine($0).title }.filter { !$0.isEmpty },
+                                list: target.list)
+    }
+
+    public func createProject(_ input: CreateProjectInput) throws -> ErrandItem {
+        let title = (input.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw IntentFailure("needs_title") }
+        var areaID: String?
+        if let key = input.area {
+            guard case .area(let id) = try resolveList(key) else { throw IntentFailure("needs_area", key) }
+            areaID = id
+        }
+        let when = try schedule(start: input.start, startDate: input.startDate, evening: input.evening) ?? .anytime
+        let id = try store.createProject(title, area: areaID, when: when)
+        if let notes = input.notes, !notes.isEmpty { try store.edit(id, title: nil, notes: notes) }
+        if let deadline = input.deadline { try store.setDeadline([id], day(of: deadline)) }
+        if let time = reminderText(input.reminderTime) { try store.setReminder([id], time: time) }
+        try applyTags(input.tags, to: [id], operation: .add)
+        if let status = input.status, status != .open { try store.setStatus([id], status.taskStatus) }
+        return try item(id)
+    }
+
+    public func createHeading(title: String, project: String) throws -> ErrandItem {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw IntentFailure("needs_title") }
+        guard case .project(let id) = try resolveList(project) else { throw IntentFailure("needs_project", project) }
+        let heading = try store.createHeading(name, in: id)
+        return try item(heading)
+    }
+
+    // MARK: 查找
+
+    public func find(_ input: FindItemsInput) throws -> [ErrandItem] {
+        var candidates: [ErrandItem]
+        if let text = input.title ?? input.notes, !text.trimmingCharacters(in: .whitespaces).isEmpty {
+            candidates = try search(text).compactMap { try? item($0.id) }
+        } else {
+            candidates = try allItems()
+        }
+        let today = store.today
+        let wantedTag = try input.tag.flatMap { try tagID(named: $0) }
+        let tagTitles = try tagTitles()
+        var out = candidates.filter { item in
+            if let kind = input.kind, item.kind != kind { return false }
+            if let text = input.title, !text.isEmpty, !Self.fold(item.title).contains(Self.fold(text)) { return false }
+            if let text = input.notes, !text.isEmpty, !Self.fold(item.notes).contains(Self.fold(text)) { return false }
+            if let parent = input.parentID, item.parentID != parent { return false }
+            if let inbox = input.isInbox, item.isInbox != inbox { return false }
+            if let start = input.start, item.start != start { return false }
+            if let day = input.startDate.map({ self.day(of: $0) }),
+               item.startDate.map({ self.day(of: $0) }) != day { return false }
+            if let day = input.deadline.map({ self.day(of: $0) }),
+               item.deadline.map({ self.day(of: $0) }) != day { return false }
+            if let status = input.status, item.status != status { return false }
+            if let logged = input.isLogged, item.isLogged != logged { return false }
+            if let tag = wantedTag {
+                let names = item.tags
+                guard names.contains(tagTitles[tag] ?? "") else { return false }
+            }
+            _ = today
+            return true
+        }
+        let limit = min(max(input.limit ?? Self.findLimit, 0), Self.findLimit)
+        if out.count > limit { out = Array(out.prefix(limit)) }
+        return out
+    }
+
+    // MARK: 编辑
+
+    /// 标签的加、减、清空、替换。名字不存在时新建（和快速添加一样）。
+    func applyTags(_ names: [String], to ids: [TaskID], operation: ErrandEditOperation) throws {
+        guard !ids.isEmpty else { return }
+        var known: [String] = []
+        var fresh: [String] = []
+        for name in names {
+            let trimmed = name.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            if let id = try existingTag(trimmed) { known.append(id) } else { fresh.append(trimmed) }
+        }
+        switch operation {
+        case .add, .set:
+            if operation == .set {
+                let all = try store.tags().map(\.id)
+                try store.editTags(ids, add: [], remove: all)
+            }
+            if !known.isEmpty { try store.editTags(ids, add: known, remove: []) }
+            for name in fresh { try store.createTag(name, on: ids) }
+        case .remove, .removeAll:
+            let remove = operation == .removeAll || names.isEmpty ? try store.tags().map(\.id) : known
+            if !remove.isEmpty { try store.editTags(ids, add: [], remove: remove) }
+        case .append, .prepend:
+            throw IntentFailure("cannot_append_tags")
+        }
+    }
+
     public func edit(_ ids: [String], detail: ErrandEditDetail, operation: ErrandEditOperation,
-                     value: String?) throws -> [ErrandItem] { throw IntentFailure("not_implemented") }
-    public func duplicate(_ ids: [String]) throws -> [ErrandItem] { throw IntentFailure("not_implemented") }
-    public func delete(_ ids: [String], immediately: Bool) throws { throw IntentFailure("not_implemented") }
+                     value: String?) throws -> [ErrandItem] {
+        guard !ids.isEmpty else { throw IntentFailure("needs_items") }
+        let text = value ?? ""
+        switch detail {
+        case .title, .notes:
+            for id in ids {
+                let current = try item(id)
+                let old = detail == .title ? current.title : current.notes
+                let new = Self.combine(old, text, operation)
+                if detail == .title { try store.edit(id, title: new, notes: nil) }
+                else { try store.edit(id, title: nil, notes: new) }
+            }
+        case .parent:
+            let view = try resolveList(text)
+            switch view {
+            case .project(let id): try store.move(ids, to: .project(id))
+            case .area(let id): try store.move(ids, to: .area(id))
+            case .heading(let id): try store.move(ids, toHeading: id)
+            case .inbox: try store.move(ids, to: .inbox)
+            default: throw IntentFailure("cannot_move_here", text)
+            }
+        case .start:
+            let when = try whenValue(text)
+            try store.setWhen(ids, when)
+        case .reminderTime:
+            if let time = reminderText(text) { try store.setReminder(ids, time: time) }
+            else { try store.clearReminder(ids) }
+        case .deadline:
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { try store.setDeadline(ids, nil) }
+            else { try store.setDeadline(ids, try deadlineValue(text)) }
+        case .tags:
+            try applyTags(Self.splitList(text), to: ids, operation: operation)
+        case .status:
+            guard let status = ErrandStatus(rawValue: text.lowercased()) else { throw IntentFailure("unknown_status", text) }
+            try store.setStatus(ids, status.taskStatus)
+        case .checklist:
+            for id in ids {
+                let lines = Self.splitList(text).map(Self.checklistLine)
+                if operation == .set {
+                    for existing in try store.checklist(of: id) { try store.deleteChecklist(existing.id) }
+                }
+                let titles = lines.map(\.title).filter { !$0.isEmpty }
+                if !titles.isEmpty { try store.addChecklist(to: id, titles: titles, after: nil) }
+                for item in try store.checklist(of: id) where lines.first { $0.title == item.title }?.done == true && !item.isDone {
+                    try store.toggleChecklist(item.id)
+                }
+            }
+        }
+        return try ids.map { try item($0) }
+    }
+
+    static func combine(_ old: String, _ new: String, _ operation: ErrandEditOperation) -> String {
+        switch operation {
+        case .append: old + new
+        case .prepend: new + old
+        default: new
+        }
+    }
+
+    /// 逗号或换行分隔的一串（标签、清单项）。
+    static func splitList(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == "\r" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Start 的值：`anytime` / `someday` / `on_date`，或自然语言、`YYYY-MM-DD`（核心的日期解析）。
+    func whenValue(_ text: String) throws -> When {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if let start = ErrandStart(rawValue: trimmed.lowercased()) {
+            return try schedule(start: start, startDate: nil, evening: false) ?? .anytime
+        }
+        if trimmed.isEmpty { return .inbox }
+        if let parsed = try? store.parseDate(trimmed), let when = parsed.when { return when }
+        throw IntentFailure("unknown_date", text)
+    }
+
+    func deadlineValue(_ text: String) throws -> LocalDay {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if let day = LocalDay(trimmed) { return day }
+        if let candidate = store.dateCandidates(trimmed, deadline: true).first,
+           case .on(let day, _) = candidate.when { return day }
+        throw IntentFailure("unknown_date", text)
+    }
+
+    // MARK: 复制、删除
+
+    public func duplicate(_ ids: [String]) throws -> [ErrandItem] {
+        guard !ids.isEmpty else { throw IntentFailure("needs_items") }
+        var copies: [String] = []
+        let projects = ids.filter { (try? item($0))?.kind == .project }
+        let headings = ids.filter { (try? item($0))?.kind == .heading }
+        if let first = headings.first { throw IntentFailure("cannot_duplicate_heading", first) }
+        let plain = ids.filter { !projects.contains($0) && !headings.contains($0) }
+        for id in projects { copies.append(try store.duplicateProject(id)) }
+        if !plain.isEmpty {
+            // 一条命令、一步撤销（和 ⌘D 一样）；核心只返回第一份副本的 ID，其余按前后差集找。
+            let before = Set((try? allItems())?.map(\.id) ?? [])
+            try store.duplicate(plain)
+            let after = try allItems()
+            copies += after.map(\.id).filter { !before.contains($0) }
+        }
+        return try copies.map { try item($0) }
+    }
+
+    public func delete(_ ids: [String], immediately: Bool) throws {
+        guard !ids.isEmpty else { throw IntentFailure("needs_items") }
+        guard !immediately else { throw IntentFailure("no_permanent_delete") }
+        let items = ids.filter { (try? item($0))?.kind != .area }
+        guard !items.isEmpty else { return }
+        try store.delete(items)
+    }
 }
