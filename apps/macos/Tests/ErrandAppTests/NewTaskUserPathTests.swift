@@ -62,13 +62,15 @@ final class NewTaskUserPathTests: XCTestCase {
 
         for (i, title) in ["aaa", "bbb", "ccc"].enumerated() {
             main.handler.perform("todo.create")   // 底部 +
-            RunLoopWait.rowsSettled(table)         // 展开动画走完
+            try RunLoopWait.rowsSettled(table)     // 展开动画走完
             for ch in title { key(window, code: 0, chars: String(ch)) }
             // 停顿：等自动保存入库（不固定睡，存进去就继续）
-            RunLoopWait.until { (try? store.query(.inbox))?.sections.flatMap(\.rows).contains { $0.title == title } ?? false }
+            try RunLoopWait.until("“\(title)” is saved into the inbox") {
+                (try? store.query(.inbox))?.sections.flatMap(\.rows).contains { $0.title == title } ?? false
+            }
             for ch in title { key(window, code: 0, chars: String(ch)) }
             if i == 1 { key(window, code: 36, chars: "\r") } else { click(window, at: sidebarPoint) }
-            RunLoopWait.rowsSettled(table)         // 等收起动画走完
+            try RunLoopWait.rowsSettled(table)     // 等收起动画走完
 
             let rows = main.list.modelForApp.rows
             for r in rows.indices where rows[r].id != main.list.modelForApp.expandedID {

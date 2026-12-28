@@ -58,10 +58,6 @@ final class BackgroundLaunchTests: XCTestCase {
         return r
     }
 
-    private func spin(_ seconds: TimeInterval) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-    }
-
     /// 应用装好的界面接线要一直活着：动作在启动之后很久才跑，那时还得能显示清单、读选中项。
     func testTheAppKeepsAPresenterForTheActions() throws {
         let t = try app(delay: 0)
@@ -100,7 +96,9 @@ final class BackgroundLaunchTests: XCTestCase {
         XCTAssertEqual(t.app.main?.window?.isVisible, false, "还没到摆窗口的时候")
         let r = try runtime(t)
         r.begin()
-        spin(0.6)
+        try RunLoopWait.until("the grace ends and the background launch is recognised") {
+            t.app.launchPresentationWasSkipped
+        }
         XCTAssertEqual(t.app.main?.window?.isVisible, false)
         XCTAssertTrue(t.app.launchPresentationWasSkipped)
     }
@@ -109,7 +107,9 @@ final class BackgroundLaunchTests: XCTestCase {
         let t = try app(delay: 0.2)
         t.launch()
         XCTAssertEqual(t.app.main?.window?.isVisible, false)
-        spin(0.5)
+        try RunLoopWait.until("the grace ends and the window appears") {
+            t.app.main?.window?.isVisible == true
+        }
         XCTAssertEqual(t.app.main?.window?.isVisible, true)
         XCTAssertFalse(t.app.launchPresentationWasSkipped)
     }

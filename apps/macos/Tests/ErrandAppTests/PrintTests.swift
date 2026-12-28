@@ -682,7 +682,7 @@ final class PrintTests: XCTestCase {
         }
         main.handler.perform("window.print")
         try XCTUnwrap(main.printWindow).printButton.performClick(nil)
-        XCTAssertTrue(RunLoopWait.until { self.main.printWindow == nil })
+        try RunLoopWait.until("the print window closes") { self.main.printWindow == nil }
         XCTAssertTrue(has(try XCTUnwrap(PDFDocument(url: url)), "写报告"))
     }
 

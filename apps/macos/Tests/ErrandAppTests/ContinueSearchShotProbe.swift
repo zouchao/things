@@ -89,7 +89,7 @@ final class ContinueSearchShotProbe: XCTestCase {
             let panel = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
             let editor = try XCTUnwrap(panel.fieldForTesting.currentEditor() as? NSTextView)
             editor.insertText("菲总", replacementRange: editor.selectedRange())
-            XCTAssertTrue(RunLoopWait.until { panel.controller.model.pendingSearch == nil })
+            try RunLoopWait.until("quick find finishes its pending search") { panel.controller.model.pendingSearch == nil }
             try shot("1-quickfind")
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             let page = try XCTUnwrap(main.popoverControllerForTesting as? SearchResultsController)

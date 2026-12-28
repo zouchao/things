@@ -164,7 +164,9 @@ final class AreaUpcomingTests: XCTestCase {
         XCTAssertTrue(c.isLeavingForTesting(r.next))
         // N7：分组只剩离开的那一行时，标题留在它上面，到时间一起走。
         XCTAssertEqual(outline(c), ["weekly", "#计划", "[3月18日] weekly", "#某天", "年度回顾", "~隐藏以后的项"])
-        XCTAssertTrue(RunLoopWait.until { !c.isLeavingForTesting(r.next) && !self.outline(c).contains("[3月18日] weekly") })
+        try RunLoopWait.until("the repeating row and its date header leave together") {
+            !c.isLeavingForTesting(r.next) && !self.outline(c).contains("[3月18日] weekly")
+        }
         XCTAssertEqual(outline(c), ["weekly", "#某天", "年度回顾", "~隐藏以后的项"])
     }
 

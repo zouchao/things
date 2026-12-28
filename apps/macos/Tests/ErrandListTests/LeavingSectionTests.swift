@@ -43,7 +43,7 @@ final class LeavingSectionTests: XCTestCase {
 
     /// 勾上 `id`，等的时候它上面紧挨着 `headers`（自上而下），到时间都走，表格是一次动画删除，不是重载。
     private func assertLeavesWithHeaders(_ c: TaskListController, _ id: TaskID, headers: [String],
-                                         file: StaticString = #filePath, line: UInt = #line) {
+                                         file: StaticString = #filePath, line: UInt = #line) throws {
         let before = ids(c)
         var removals: [TaskListController.LeaveRemoval] = []
         c.reduceMotion = { false }
@@ -55,7 +55,7 @@ final class LeavingSectionTests: XCTestCase {
         guard at >= headers.count else { return XCTFail("no room for \(headers) above the row: \(during)", file: file, line: line) }
         XCTAssertEqual(Array(during[(at - headers.count)..<at]), headers, "the header stays right above it", file: file, line: line)
         XCTAssertEqual(c.tableForTesting.numberOfRows, during.count, file: file, line: line)
-        XCTAssertTrue(RunLoopWait.until { !self.ids(c).contains(id) }, file: file, line: line)
+        try RunLoopWait.until("the row leaves", file: file, line: line) { !self.ids(c).contains(id) }
         let after = ids(c)
         for h in headers { XCTAssertFalse(after.contains(h), "\(h) leaves with its last to-do", file: file, line: line) }
         XCTAssertEqual(after, before.filter { $0 != id && !headers.contains($0) }, file: file, line: line)
@@ -71,7 +71,7 @@ final class LeavingSectionTests: XCTestCase {
         let night = try today(store, "打电话", evening: true)
         let c = controller(store, .today)
         XCTAssertEqual(ids(c).suffix(2), ["header:evening", night])
-        assertLeavesWithHeaders(c, night, headers: ["header:evening"])
+        try assertLeavesWithHeaders(c, night, headers: ["header:evening"])
     }
 
     func testTheLastToDoOfAGroupedTodayProjectTakesItsHeader() throws {
@@ -82,7 +82,7 @@ final class LeavingSectionTests: XCTestCase {
         try store.setWhen([box], .on(d, evening: false))
         try store.setGroupToday(true)
         let c = controller(store, .today)
-        assertLeavesWithHeaders(c, box, headers: ["header:project:\(p)"])
+        try assertLeavesWithHeaders(c, box, headers: ["header:project:\(p)"])
     }
 
     /// 分组的今天：今晚只有一个项目组里的一项。它走时「今晚」和项目组的标题都和它一起走。
@@ -94,7 +94,7 @@ final class LeavingSectionTests: XCTestCase {
         try store.setWhen([box], .on(d, evening: true))
         try store.setGroupToday(true)
         let c = controller(store, .today)
-        assertLeavesWithHeaders(c, box, headers: ["header:evening", "header:evening:project:\(p)"])
+        try assertLeavesWithHeaders(c, box, headers: ["header:evening", "header:evening:project:\(p)"])
     }
 
     func testTheLastToDoOfAnUpcomingDayTakesTheDayHeader() throws {
@@ -104,7 +104,7 @@ final class LeavingSectionTests: XCTestCase {
         let b = try store.create(title: "看牙", notes: "", in: .anytime, after: nil)
         try store.setWhen([b], .on(d.adding(days: 4), evening: false))
         let c = controller(store, .upcoming)
-        assertLeavesWithHeaders(c, a, headers: ["header:day:\(d.adding(days: 2))"])
+        try assertLeavesWithHeaders(c, a, headers: ["header:day:\(d.adding(days: 2))"])
     }
 
     func testTheLastToDoOfAnAnytimeGroupTakesTheGroupHeader() throws {
@@ -113,7 +113,7 @@ final class LeavingSectionTests: XCTestCase {
         _ = try store.create(title: "买菜", notes: "", in: .anytime, after: nil)
         let box = try store.create(title: "打包", notes: "", in: .project(p), after: nil)
         let c = controller(store, .anytime)
-        assertLeavesWithHeaders(c, box, headers: ["header:project:\(p)"])
+        try assertLeavesWithHeaders(c, box, headers: ["header:project:\(p)"])
     }
 
     func testTwoOfThreeEveningToDosKeepTheHeaderThroughout() throws {
@@ -125,10 +125,10 @@ final class LeavingSectionTests: XCTestCase {
         c.toggleStatus([n[1]], cancel: false)
         XCTAssertTrue(ids(c).contains("header:evening"))
         var always = true
-        XCTAssertTrue(RunLoopWait.until {
+        try RunLoopWait.until("the evening header stays above the last row") {
             always = always && self.ids(c).contains("header:evening")
             return self.ids(c).suffix(2) == ["header:evening", n[2]]
-        })
+        }
         XCTAssertTrue(always, "the header never leaves")
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(ids(c).suffix(2), ["header:evening", n[2]])
@@ -147,7 +147,7 @@ final class LeavingSectionTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         c.toggleStatus([n[1]], cancel: false)
         XCTAssertEqual(ids(c).suffix(3), ["header:evening", n[0], n[1]], "both still wait under the header")
-        XCTAssertTrue(RunLoopWait.until { !self.ids(c).contains("header:evening") })
+        try RunLoopWait.until("the evening header leaves too") { !self.ids(c).contains("header:evening") }
         XCTAssertEqual(removals.map(\.indexes.count), [3], "header and both rows in one removal")
     }
 
@@ -173,7 +173,7 @@ final class LeavingSectionTests: XCTestCase {
         c.toggleStatus([night], cancel: false)
         try store.edit(first, title: "买水果", notes: nil)
         XCTAssertEqual(ids(c), [first, "header:evening", night])
-        XCTAssertTrue(RunLoopWait.until { self.ids(c) == [first] })
+        try RunLoopWait.until("only the first row is left") { self.ids(c) == [first] }
     }
 
     func testReduceMotionRemovesHeaderAndRowAtOnce() throws {
@@ -185,7 +185,7 @@ final class LeavingSectionTests: XCTestCase {
         c.reduceMotion = { true }
         c.onLeaveRemovalForTesting = { removals.append($0) }
         c.toggleStatus([night], cancel: false)
-        XCTAssertTrue(RunLoopWait.until { !self.ids(c).contains(night) })
+        try RunLoopWait.until("the night row leaves") { !self.ids(c).contains(night) }
         XCTAssertFalse(ids(c).contains("header:evening"))
         XCTAssertEqual(removals.map(\.animated), [false])
         XCTAssertEqual(removals.first?.indexes.count, 2)

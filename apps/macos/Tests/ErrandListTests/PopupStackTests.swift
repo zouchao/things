@@ -132,13 +132,13 @@ final class PopupStackTests: XCTestCase {
         XCTAssertEqual(log.closed, ["when", "quick"], "another app coming to the front closes both")
     }
 
-    func testAResignKeyNotificationChecksTheKeyWindowOnTheNextTurn() {
+    func testAResignKeyNotificationChecksTheKeyWindowOnTheNextTurn() throws {
         let stack = PopupStack(), log = Log()
         let picker = window()
         stack.keyWindow = { nil }
         _ = open(stack, "picker", picker, log: log)
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: picker)
-        RunLoopWait.until { stack.isEmpty }
+        try RunLoopWait.until("the stack empties on the next turn") { stack.isEmpty }
         XCTAssertEqual(log.closed, ["picker"])
     }
 

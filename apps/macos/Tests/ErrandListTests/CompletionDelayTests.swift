@@ -47,7 +47,7 @@ final class CompletionDelayTests: XCTestCase {
         let row = try XCTUnwrap(c.modelForTesting.taskRows.first { $0.id == ids[1] })
         XCTAssertEqual(row.status, .completed, "shows the tick and strike-through while it waits")
         XCTAssertTrue(c.isLeavingForTesting(ids[1]))
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["a", "c"] }, "then it leaves: \(titles(c))")
+        try RunLoopWait.until("then it leaves: \(titles(c))") { self.titles(c) == ["a", "c"] }
         XCTAssertFalse(c.isLeavingForTesting(ids[1]))
         XCTAssertEqual(try store.query(.logbook).rows.map(\.title), ["b"])
     }
@@ -73,7 +73,7 @@ final class CompletionDelayTests: XCTestCase {
         // 另一行改名：列表重查，勾上的那一行还在等，不提前消失。
         try store.edit(ids[2], title: "c2", notes: nil)
         XCTAssertEqual(titles(c), ["a", "b", "c2"])
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["b", "c2"] })
+        try RunLoopWait.until("the retitled row is the only one left") { self.titles(c) == ["b", "c2"] }
     }
 
     func testSeveralTicksInARowLeaveTogetherAfterTheLastOne() throws {
@@ -83,7 +83,7 @@ final class CompletionDelayTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         c.toggleStatus([ids[1]], cancel: false)
         XCTAssertEqual(titles(c), ["a", "b", "c"], "the first one is still waiting")
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["c"] })
+        try RunLoopWait.until("only c is left") { self.titles(c) == ["c"] }
     }
 
     func testSwitchingListsDuringTheWaitFinishesAtOnce() throws {
@@ -113,12 +113,12 @@ final class CompletionDelayTests: XCTestCase {
         c.reduceMotion = { true }
         c.onRowsLeaveForTesting = { animated.append($0) }
         c.toggleStatus([ids[0]], cancel: false)
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["b", "c"] })
+        try RunLoopWait.until("the completed row leaves") { self.titles(c) == ["b", "c"] }
         XCTAssertEqual(animated, [false], "Reduce Motion: no fade, no collapse")
 
         c.reduceMotion = { false }
         c.toggleStatus([ids[1]], cancel: false)
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["c"] })
+        try RunLoopWait.until("only c is left") { self.titles(c) == ["c"] }
         XCTAssertEqual(animated, [false, true], "otherwise the row fades and collapses")
     }
 
@@ -141,7 +141,7 @@ final class CompletionDelayTests: XCTestCase {
         c.toggleStatus([ids[0]], cancel: false)
         XCTAssertEqual(try store.task(ids[0]).status, .completed)
         XCTAssertEqual(titles(c), ["a", "b", "c"], "still there, ticked")
-        XCTAssertTrue(RunLoopWait.until { self.titles(c) == ["b", "c"] })
+        try RunLoopWait.until("the completed row leaves") { self.titles(c) == ["b", "c"] }
 
         answer = false
         c.toggleStatus([ids[1]], cancel: false)

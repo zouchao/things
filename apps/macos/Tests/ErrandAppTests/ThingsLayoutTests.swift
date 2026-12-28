@@ -42,15 +42,15 @@ final class ThingsLayoutTests: XCTestCase {
 
     // MARK: 量
 
-    private func show(_ view: ViewID) {
+    private func show(_ view: ViewID) throws {
         main.show(view)
-        settle()
+        try settle()
     }
 
     /// 等布局和行高停下来：屏幕亮着时，打开卡片的行还是会用约 0.2 秒长到位。
-    private func settle() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        RunLoopWait.rowsSettled(table)
+    private func settle() throws {
+        RunLoopWait.spin(for: 0.05)
+        try RunLoopWait.rowsSettled(table)
         window.layoutIfNeeded()
     }
 
@@ -95,9 +95,9 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-anytime.jpg、quickfind-lists-311.png：一行 28、带项目名的一行 38。
     func testRowsAreAsTallAsInThings() throws {
-        show(.inbox)
+        try show(.inbox)
         check(frame(try task(at: 1).titleLabel).midY - frame(try task(at: 0).titleLabel).midY, 28, "one line")
-        show(.today)
+        try show(.today)
         let first = try task(at: 0), second = try task(at: 1)
         check(frame(second.titleLabel).midY - frame(first.titleLabel).midY, 38, "with the project's name")
         check(frame(first.containerLabel).midY - frame(first.titleLabel).midY, 15, "name to title")
@@ -109,7 +109,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-anytime.jpg、headings-project-mac.jpg、quickfind-lists-311.png：上一行到标题 57、标题到线 15.5、标题到下一行 38。
     func testSectionHeadersSitWhereThingsPutsThem() throws {
-        show(.anytime)
+        try show(.anytime)
         let family = try header("Family")
         let text = frame(family.label).midY
         check(text - frame(try task("Get a haircut").titleLabel).midY, 57, "row above to the title")
@@ -120,7 +120,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-today.jpg、slim-mode-mac.jpg：「今晚」离上面更远（带项目名的行到标题 73），下面和别的标题一样。
     func testThisEveningHasMoreRoomAbove() throws {
-        show(.today)
+        try show(.today)
         let evening = try header("This Evening")
         let last = try XCTUnwrap(main.list.modelForTesting.rows.last { $0.kind == .task && $0.section != .evening }?.title)
         check(frame(evening.label).midY - frame(try task(last).checkbox).midY, 73, "row above to the title")
@@ -144,7 +144,7 @@ final class ThingsLayoutTests: XCTestCase {
     /// list-upcoming.jpg、repeat-upcoming-since-323.png：线在日子数字的顶上，从星期那几个字的左边开始；
     /// 上一行到线 60，线到下一行 57（带项目名的行，量复选框）。
     func testDayHeadersHaveTheLineAboveTheWeekday() throws {
-        show(.upcoming)
+        try show(.upcoming)
         let rows = main.list.modelForTesting.rows
         let headers = rows.indices.filter { rows[$0].kind == .header }
         let second = try XCTUnwrap(cell(headers[1]) as? SectionHeaderView)
@@ -160,7 +160,7 @@ final class ThingsLayoutTests: XCTestCase {
     /// list-anytime.jpg：「Show 18 more」比行里的字小一号、粗一点；离上一行 31。
     func testShowMore() throws {
         for title in ["Pack", "Learn a few words"] { _ = try sample.store.create(title: title, notes: "", in: .project(sample.rome), after: nil) }
-        show(.anytime)
+        try show(.anytime)
         let row = try XCTUnwrap(main.list.modelForTesting.rows.firstIndex { $0.kind == .more })
         let more = try XCTUnwrap(cell(row) as? ShowMoreView)
         check(frame(more.button).midY - frame(try XCTUnwrap(cell(row - 1) as? TaskCellView).titleLabel).midY, 31, "row above")
@@ -172,7 +172,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-anytime.jpg、list-upcoming.jpg、list-today.jpg、all-projects-mac.jpg。
     func testTitleFilterAndFirstRow() throws {
-        show(.anytime)
+        try show(.anytime)
         let title = frame(main.titleView.label).midY
         check(title - lights, 59, "lights to the title", accuracy: 1.5)
         let filter = frame(main.headerBar.tagBar).midY
@@ -180,7 +180,7 @@ final class ThingsLayoutTests: XCTestCase {
         check(frame(try task("Get a haircut").titleLabel).midY - filter, 57, "filter to the first row")
         XCTAssertEqual(main.titleView.label.font, NSFont.systemFont(ofSize: 23, weight: .semibold))
 
-        show(.upcoming)
+        try show(.upcoming)
         XCTAssertTrue(main.headerBar.isHidden, "no tags in Upcoming here")
         let day = try XCTUnwrap(cell(0) as? SectionHeaderView)
         check(frame(day.rule).midY - frame(main.titleView.label).midY, 41, "no filter: title to the first day's line")
@@ -192,13 +192,13 @@ final class ThingsLayoutTests: XCTestCase {
         try sample.store.edit(sample.rome, title: nil, notes: "We'll go from June 14-22.")
         let tag = try sample.store.tags()[0].id
         try sample.store.editTags([sample.guide], add: [tag], remove: [])
-        show(.project(sample.rome))
+        try show(.project(sample.rome))
         let left = pane.minX + 56
         check(boxLeft(try task("Book flights")), left, "checkbox")
         check(frame(main.titleView.pie).minX, left, "title's icon", accuracy: 1.5)
         check(frame(main.projectNotes.editor).minX, left, "notes")
         check(frame(main.headerBar.tagBar).minX, left, "filter")
-        show(.anytime)
+        try show(.anytime)
         let family = try header("Family")
         check(frame(family.rule).minX, left, "a section's line")
         check(pane.maxX - frame(family.rule).maxX, 45, "right margin")
@@ -209,7 +209,7 @@ final class ThingsLayoutTests: XCTestCase {
         try sample.store.edit(sample.rome, title: nil, notes: "One line")
         let tag = try sample.store.tags()[0].id
         try sample.store.editTags([sample.guide], add: [tag], remove: [])
-        show(.project(sample.rome))
+        try show(.project(sample.rome))
         let notes = frame(main.projectNotes.editor).minY + 8.5
         check(notes - frame(main.titleView.label).midY, 35, "title to the notes", accuracy: 1.5)
         check(frame(main.headerBar.tagBar).midY - notes, 45, "notes to the filter", accuracy: 1.5)
@@ -219,9 +219,9 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-inbox.jpg、when-picker-mac.jpg：卡片里的字和正文一样大；各行的距离。
     func testTheOpenCard() throws {
-        show(.upcoming)
+        try show(.upcoming)
         main.list.expandCard(sample.inboxCard)
-        settle()
+        try settle()
         let c = try XCTUnwrap(main.list.expandedCell)
         let card = frame(c.card)
         check(frame(c.titleField).midY - card.minY, 29, "card's top to the title")
@@ -243,22 +243,22 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// 打开的卡片上下让开：上面 30，下面 45。
     func testTheOpenCardMakesRoomAroundIt() throws {
-        show(.inbox)
+        try show(.inbox)
         main.list.expandCard(try XCTUnwrap(main.list.modelForTesting.rows.first?.id))
-        settle()
+        try settle()
         let c = try XCTUnwrap(main.list.expandedCell)
         check(frame(try task(at: 1).titleLabel).midY - frame(c.card).maxY, 59, "card to the row below")
         main.list.expandCard(try XCTUnwrap(main.list.modelForTesting.rows.last?.id))
-        settle()
+        try settle()
         let last = try XCTUnwrap(main.list.expandedCell)
         check(frame(last.card).minY - frame(try task(at: main.list.modelForTesting.taskRows.count - 2).titleLabel).midY, 44, "row above to the card")
     }
 
     /// checklist-done-mac.png：每项 27，第一项上面也有一条线，线从圆的左边开始；字和标题一样大。
     func testTheChecklistInTheCard() throws {
-        show(.area(try XCTUnwrap(sample.store.sidebar().areas.first { $0.title == "Family" }?.id)))
+        try show(.area(try XCTUnwrap(sample.store.sidebar().areas.first { $0.title == "Family" }?.id)))
         main.list.expandCard(sample.passport)
-        settle()
+        try settle()
         let c = try XCTUnwrap(main.list.expandedCell)
         let rows = c.checklistStack.arrangedSubviews.compactMap { $0 as? ChecklistRowView }
         check(frame(rows[1]).midY - frame(rows[0]).midY, 27, "item to item")
@@ -276,7 +276,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-today.jpg、list-inbox.jpg（按 13pt 的字换算）：一行 23，组之间多空 15。
     func testSidebarRows() throws {
-        show(.today)
+        try show(.today)
         let t = main.sidebar.tableForTesting
         func y(_ i: Int) -> CGFloat { frame(t.rowView(atRow: i, makeIfNecessary: true)!).midY }
         // 收件箱、空一格、今天。
@@ -288,7 +288,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-today.jpg：侧边栏的底栏和列表的底栏一样高，上面的细线连成一条；按钮之间隔内容区宽度的 13.7%。
     func testBottomBars() throws {
-        show(.today)
+        try show(.today)
         let bar = main.toolbarForTesting
         XCTAssertEqual(bar.frame.height, SidebarController.barHeight)
         XCTAssertEqual(bar.frame.height, 40)
@@ -313,7 +313,7 @@ final class ThingsLayoutTests: XCTestCase {
     /// when-picker-mac.jpg、natural-language-mac-sheet.jpg：宽 218；选项每行 24，月历一格 29 × 21.5。
     func testTheWhenPopover() throws {
         try sample.show("when", in: main)
-        settle()
+        try settle()
         let picker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
         let panel = try XCTUnwrap(picker.view.window)
         check(panel.frame.width, 218, "width")
@@ -350,7 +350,7 @@ final class ThingsLayoutTests: XCTestCase {
         try sample.show("when", in: main)
         let picker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
         picker.typeForTesting("fri")
-        settle()
+        try settle()
         let box = picker.fieldBoxForTesting
         XCTAssertTrue(box.showsBox)
         check(try inPanel(box).minY, 5, "above the field", accuracy: 0.5)
@@ -361,7 +361,7 @@ final class ThingsLayoutTests: XCTestCase {
         let panel = try XCTUnwrap(picker.view.window)
         check(panel.frame.height - (try inPanel(list).maxY), 5, "below the last")
         box.clear.performClick(nil)
-        settle()
+        try settle()
         XCTAssertFalse(box.showsBox, "✕ empties the field")
         XCTAssertFalse(picker.isChoicesHidden)
     }
@@ -370,8 +370,10 @@ final class ThingsLayoutTests: XCTestCase {
     func testQuickFind() throws {
         try sample.show("quickfind", in: main)
         let find = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
-        XCTAssertTrue(RunLoopWait.until { find.controller.model.pendingSearch == nil && find.tableForTesting.numberOfRows > 3 })
-        settle()
+        try RunLoopWait.until("quick find lists its results") {
+            find.controller.model.pendingSearch == nil && find.tableForTesting.numberOfRows > 3
+        }
+        try settle()
         let panel = try XCTUnwrap(find.view.window)
         check(panel.frame.width, 278, "width")
         check(window.frame.maxY - panel.frame.maxY, 38, "from the window's top", accuracy: 5)
@@ -400,7 +402,7 @@ final class ThingsLayoutTests: XCTestCase {
         check(panel.frame.height - (try inPanel(more).maxY), 8, "below the last row")
         XCTAssertEqual(panel.contentView?.layer?.cornerRadius, 18)
         box.clear.performClick(nil)
-        settle()
+        try settle()
         XCTAssertEqual(find.fieldForTesting.stringValue, "", "✕ empties the field")
         XCTAssertGreaterThan(table.numberOfRows, 5, "all the lists again")
         XCTAssertGreaterThan(panel.frame.height, 300, "the panel is as tall as its rows")

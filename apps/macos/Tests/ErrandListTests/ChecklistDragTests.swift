@@ -178,8 +178,8 @@ final class ChecklistDragTests: XCTestCase {
         card.beginChecklistDrag(card.checklistRows[0].id, at: point(card, row: 0))
         card.endChecklistDrag(at: point(card, row: 0, down: 2 * h))
         XCTAssertEqual(views[0].dragOffset, 2 * h, accuracy: 0.01, "lands in the gap first")
-        XCTAssertTrue(RunLoopWait.until(timeout: 2) { moves().count == 1 }, "the reorder runs after the landing animation")
-        RunLoopWait.until(timeout: 0.3) { false }
+        try RunLoopWait.until("the reorder runs after the landing animation", timeout: 2) { moves().count == 1 }
+        RunLoopWait.spin(for: 0.3)
         XCTAssertEqual(moves().count, 1, "exactly once")
         XCTAssertEqual(try store.checklist(of: a).map(\.title), ["鞋", "伞", "衣服"])
         XCTAssertEqual(views.map(\.dragOffset), [0, 0, 0])
@@ -214,7 +214,7 @@ final class ChecklistDragTests: XCTestCase {
             card.moveChecklistDrag(to: point(card, row: 0, down: 2 * h))
             XCTAssertEqual(views[1].dragOffset, -h)
             card.cancelChecklistDrag()
-            XCTAssertTrue(RunLoopWait.until(timeout: 2) { !card.isDraggingChecklist }, "reduce motion \(reduce)")
+            try RunLoopWait.until("the drag ends (reduce motion \(reduce))", timeout: 2) { !card.isDraggingChecklist }
             XCTAssertEqual(views.map(\.dragOffset), [0, 0, 0])
             XCTAssertFalse(views.contains(where: \.isLifted))
             // 在卡片外面松手
@@ -222,9 +222,9 @@ final class ChecklistDragTests: XCTestCase {
             card.moveChecklistDrag(to: point(card, row: 0, down: 2 * h))
             let outside = card.checklistStack.convert(NSPoint(x: card.card.frame.minX - 40, y: card.card.frame.midY), from: card)
             card.endChecklistDrag(at: outside)
-            XCTAssertTrue(RunLoopWait.until(timeout: 2) { !card.isDraggingChecklist })
+            try RunLoopWait.until("the drag ends", timeout: 2) { !card.isDraggingChecklist }
             XCTAssertEqual(views.map(\.dragOffset), [0, 0, 0])
-            RunLoopWait.until(timeout: 0.3) { false }
+            RunLoopWait.spin(for: 0.3)
             XCTAssertTrue(moves().isEmpty, "no command (reduce motion \(reduce))")
             XCTAssertEqual(store.history.undoCommandID, before)
             XCTAssertEqual(try store.checklist(of: a).map(\.title), ["衣服", "鞋", "伞"])

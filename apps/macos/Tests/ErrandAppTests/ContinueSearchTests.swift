@@ -47,8 +47,9 @@ final class ContinueSearchTests: XCTestCase {
         let find = panel.controller
         let editor = try XCTUnwrap(panel.fieldForTesting.currentEditor() as? NSTextView, "field is focused", file: file, line: line)
         editor.insertText(query, replacementRange: editor.selectedRange())
-        XCTAssertTrue(RunLoopWait.until { find.model.pendingSearch == nil && find.model.query == query },
-                      "quick find got its results", file: file, line: line)
+        try RunLoopWait.until("quick find got its results", file: file, line: line) {
+            find.model.pendingSearch == nil && find.model.query == query
+        }
         // 键盘能走到最后一行「继续搜索」。
         for _ in 0..<find.model.items.count { editor.doCommand(by: #selector(NSResponder.moveDown(_:))) }
         guard case .continueSearch(let q)? = find.model.selected?.destination else {
@@ -101,7 +102,7 @@ final class ContinueSearchTests: XCTestCase {
         let panel = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
         let editor = try XCTUnwrap(panel.fieldForTesting.currentEditor() as? NSTextView)
         editor.insertText("菲总", replacementRange: editor.selectedRange())
-        XCTAssertTrue(RunLoopWait.until { panel.controller.model.pendingSearch == nil })
+        try RunLoopWait.until("quick find finishes its pending search") { panel.controller.model.pendingSearch == nil }
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         let table = panel.tableForTesting
         XCTAssertEqual(table.numberOfRows, 1, "only Continue Search: no title matches the checklist text")

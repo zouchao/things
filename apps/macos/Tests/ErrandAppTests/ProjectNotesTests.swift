@@ -35,11 +35,6 @@ final class ProjectNotesTests: XCTestCase {
         return main
     }
 
-    private func spin(until done: () throws -> Bool) rethrows {
-        let deadline = Date().addingTimeInterval(3)
-        while try !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
-    }
-
     private func frame(_ view: NSView, in root: NSView) -> NSRect { view.convert(view.bounds, to: root) }
 
     func testAProjectShowsItsNotesStyledUnderTheTitle() throws {
@@ -98,7 +93,9 @@ final class ProjectNotesTests: XCTestCase {
         editor.insertText("- 订机票", replacementRange: editor.selectedRange())
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         editor.insertText("订酒店", replacementRange: editor.selectedRange())
-        try spin { try store.task(p).notes == "- 订机票\n- 订酒店" }
+        try RunLoopWait.until("the checklist lands in the project notes") {
+            try store.task(p).notes == "- 订机票\n- 订酒店"
+        }
         XCTAssertEqual(try store.task(p).notes, "- 订机票\n- 订酒店", "Return continued the list; stored as plain text")
         XCTAssertEqual(try store.task(p).title, "罗马度假")
         XCTAssertTrue(InputMethodState.isTextEditing(window.firstResponder), "⌘K etc. go to the note, not the list")
@@ -118,7 +115,7 @@ final class ProjectNotesTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         XCTAssertEqual(try store.task(p).notes, "")
         editor.insertText("护照", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try spin { try store.task(p).notes == "护照" }
+        try RunLoopWait.until("the notes are saved") { try store.task(p).notes == "护照" }
         XCTAssertEqual(try store.task(p).notes, "护照")
     }
 
@@ -135,7 +132,7 @@ final class ProjectNotesTests: XCTestCase {
         _ = window.makeFirstResponder(main.list.tableForFocus)
         XCTAssertEqual(try store.task(p).notes, "带伞", "leaving the notes commits without waiting")
         try store.edit(p, title: nil, notes: "带伞和**墨镜**")
-        spin(until: { editor.string == "带伞和**墨镜**" })
+        try RunLoopWait.until("the editor shows the markdown") { editor.string == "带伞和**墨镜**" }
         XCTAssertEqual(editor.string, "带伞和**墨镜**", "a change from elsewhere (undo, CLI) shows up")
     }
 
@@ -147,7 +144,9 @@ final class ProjectNotesTests: XCTestCase {
         let one = main.projectNotes.fittingHeight
         try store.edit(p, title: nil, notes: "一\n二\n三")
         let three = one + 2 * TaskListModel.notesLineHeight
-        spin(until: { main.projectNotes.fittingHeight == three })
+        try RunLoopWait.until("the notes view grows to three lines") {
+            main.projectNotes.fittingHeight == three
+        }
         XCTAssertEqual(main.projectNotes.fittingHeight, three, accuracy: 0.5, "two more lines")
     }
 
