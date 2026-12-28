@@ -440,7 +440,7 @@ final class ListNotesTests: XCTestCase {
         // 已完成的项目里的笔记不进日志：打开它的项目，不去日志。
         try store.setStatus([p], .completed)
         try store.archiveCompleted()
-        let logged = try XCTUnwrap(try store.searchPage("门禁", tag: nil).results.first { $0.id == n })
+        let logged = try XCTUnwrap(try store.searchPage("门禁", tags: []).results.first { $0.id == n })
         XCTAssertTrue(logged.isLogged)
         main.show(.today)
         main.openForTesting(logged)

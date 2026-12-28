@@ -463,7 +463,7 @@ final class ItemIntentTests: IntentTestCase {
         _ = try await intent.perform()
         XCTAssertEqual(presenter.lists.count, 1)
         XCTAssertEqual(presenter.lists[0].0, .project(project))
-        XCTAssertEqual(presenter.lists[0].1, try store.tags().first { $0.title == "工作" }?.id)
+        XCTAssertEqual(presenter.lists[0].1, [try XCTUnwrap(store.tags().first { $0.title == "工作" }?.id)])
     }
 
     func testOpenListAcceptsABuiltInName() async throws {

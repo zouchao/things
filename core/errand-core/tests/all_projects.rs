@@ -197,7 +197,7 @@ fn url_scheme_can_show_all_and_logged_projects() {
 fn logged_page(core: &Core, tag: Option<&str>) -> ListPage {
     core.list_page(&ListQuery {
         key: PageKey::LoggedProjects,
-        tag: tag.map(str::to_owned),
+        tags: tag.map(str::to_owned).into_iter().collect(),
         hide_later: false,
     })
     .unwrap()

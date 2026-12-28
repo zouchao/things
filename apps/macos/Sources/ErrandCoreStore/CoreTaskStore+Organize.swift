@@ -152,7 +152,7 @@ public extension CoreTaskStore {
     func page(_ view: ViewID, filter: ListFilter) throws -> ListPage {
         // 「重复」列表（I4）不是核心的视图键：标签筛选不适用，直接用它自己的查询。
         if view == .repeating || view == .allProjects { return ListPage(result: try query(view), tags: [], hiddenLater: 0) }
-        let p = try Self.wrap { try core.listPage(key: view.description, tag: filter.tag, hideLater: filter.hideLater) }
+        let p = try Self.wrap { try core.listPage(key: view.description, tags: filter.tags, hideLater: filter.hideLater) }
         let today = self.today
         let result = ViewResult(view: view, title: try title(of: view), sections: p.sections.map { Self.section($0, today: today) })
         return ListPage(result: result, tags: p.tags, hiddenLater: Int(p.hiddenLater))
@@ -173,9 +173,9 @@ public extension CoreTaskStore {
         try Self.wrap { try core.search(query: query, scope: "full") }.map(Self.result)
     }
 
-    /// 继续搜索的结果页（K4）：筛选条里的标签（含从领域、项目继承的）和按 `tag` 筛过的结果。
-    func searchPage(_ query: String, tag: String?) throws -> (tags: [String], results: [SearchResult]) {
-        let page = try Self.wrap { try core.searchPage(query: query, scope: "full", tag: tag) }
+    /// 继续搜索的结果页（K4）：筛选条里的标签（含从领域、项目继承的）和按 `tags` 交集筛过的结果（N44）。
+    func searchPage(_ query: String, tags: [String]) throws -> (tags: [String], results: [SearchResult]) {
+        let page = try Self.wrap { try core.searchPage(query: query, scope: "full", tags: tags) }
         return (page.tags, page.hits.map(Self.result))
     }
 

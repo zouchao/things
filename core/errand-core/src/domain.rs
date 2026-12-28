@@ -453,6 +453,9 @@ pub enum PageKey {
     Notes,
     /// 「已归档项目」（N34，Things 的 Logged Projects）：已关闭的项目，按关闭的月份分组。
     LoggedProjects,
+    /// 特殊列表（N44，Things 的 Show Items 传多项：「shown together in a special list」）：
+    /// 成员就是这些 ID，按给定顺序。不是查询算出来的，所以垃圾箱、日志里的项照样在里面。
+    Items(Vec<String>),
 }
 
 /// 快速查找里输入的日期（N34）：哪一天，打开哪个视图（`today`、`tomorrow`、`day:YYYY-MM-DD`）。
@@ -466,8 +469,9 @@ pub struct DayPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListQuery {
     pub key: PageKey,
-    /// 只显示带这个标签（或它的子标签）的行。
-    pub tag: Option<String>,
+    /// 只显示同时带这些标签的行（N44，Things：⌘-点按加选，「contain all the tags you've selected」）。
+    /// 每个标签都算上它的子标签；空数组＝不筛选。
+    pub tags: Vec<String>,
     /// 只在项目和领域里生效：隐藏开始日期在未来或标记为某天的任务。
     pub hide_later: bool,
 }

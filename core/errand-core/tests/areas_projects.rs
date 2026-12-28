@@ -740,7 +740,7 @@ fn duplicating_a_heading_copies_its_open_items_and_sits_right_below() {
     let copied = core
         .list_page(&ListQuery {
             key: PageKey::View(ViewKey::List(ListKey::Heading(copy.clone()))),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();

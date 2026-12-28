@@ -211,8 +211,9 @@ public extension TaskListController {
             }
         }
         if !listTags.isEmpty { document.details.append(.tags(listTags)) }
-        if let tag = header.selectedTag, let name = tagTitles[tag] {
-            document.details.append(.filter(L10n.format("card.tags_spoken", name)))
+        let filterNames = header.selectedTags.compactMap { tagTitles[$0] }
+        if !filterNames.isEmpty {
+            document.details.append(.filter(L10n.format("card.tags_spoken", filterNames.joined(separator: " + "))))
         }
         return document
     }

@@ -193,7 +193,7 @@ final class AllProjectsTests: XCTestCase {
         let ids = try logged([("教程视频", LocalDay(year: 2026, month: 8, day: 13)), ("辅导代数", LocalDay(year: 2026, month: 4, day: 1))], in: store)
         let sam = try store.createTag("Sam", on: [ids[1]])
         XCTAssertEqual(try store.page(.loggedProjects, filter: ListFilter()).tags, [sam])
-        let page = try store.page(.loggedProjects, filter: ListFilter(tag: sam))
+        let page = try store.page(.loggedProjects, filter: ListFilter(tags: [sam]))
         XCTAssertEqual(page.result.sections.map(\.kind), [.month(LocalDay(year: 2026, month: 4, day: 1))])
         XCTAssertEqual(page.result.rows.map(\.id), [ids[1]])
     }

@@ -150,7 +150,7 @@ public struct TaskListModel: Sendable {
         static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay) -> LocalDay? {
             switch view {
             case .repeating: return row.nextAppear
-            case .project, .area, .heading, .anytime, .tag, .notes:
+            case .project, .area, .heading, .anytime, .tag, .notes, .items:
                 guard case .on(let start, _) = row.when, start > today else { return nil }
                 return start
             default: return nil

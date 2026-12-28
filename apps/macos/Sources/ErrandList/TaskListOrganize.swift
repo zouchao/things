@@ -22,7 +22,8 @@ public struct ListHeader: Equatable, Sendable {
 
     /// 这一页出现过的标签（加筛选前），按标签窗口的顺序。
     public var tags: [TagInfo] = []
-    public var selectedTag: String?
+    /// 筛选中的标签（N44 可以有几个，交集）；空数组是「全部」。
+    public var selectedTags: [String] = []
     /// 项目、领域里以后的项（⇧⌘E）：开关是列表里的一行（L3），这里只记状态。
     public var isHidingLater = false
     public var laterCount = 0
@@ -46,15 +47,17 @@ extension TaskListController {
             return (try store.query(view), [:])
         }
         let hide = hidesLater(in: view)
-        let page = try organizer.page(view, filter: ListFilter(tag: tagFilter, hideLater: hide))
         let all = (try? organizer.tags()) ?? []
+        // 删掉的标签退出筛选（N44）：留着它交集就永远命中不了，条上也没有它可点。
+        tagFilters.removeAll { id in !all.contains { $0.id == id } }
+        let page = try organizer.page(view, filter: ListFilter(tags: tagFilters, hideLater: hide))
         var next = ListHeader()
         next.tags = all.filter { page.tags.contains($0.id) }
         // 筛选中的标签即使在过滤后的页里不再出现，也留在筛选条上，好让用户退出。
-        if let tagFilter, !next.tags.contains(where: { $0.id == tagFilter }), let tag = all.first(where: { $0.id == tagFilter }) {
-            next.tags.append(tag)
+        for id in tagFilters where !next.tags.contains(where: { $0.id == id }) {
+            if let tag = all.first(where: { $0.id == id }) { next.tags.append(tag) }
         }
-        next.selectedTag = tagFilter
+        next.selectedTags = tagFilters
         next.isHidingLater = hide
         next.laterCount = view.hasLaterItems ? page.hiddenLater : 0
         if case .project(let p) = view {
@@ -81,7 +84,7 @@ extension TaskListController {
         if case .project(let project) = view { return [project] }
         let isOpen = view == currentView
         let hide = isOpen ? hidesLater(in: view) : view.hasLaterItems && ((try? organizer?.hideLater()) ?? false)
-        let filter = ListFilter(tag: isOpen ? tagFilter : nil, hideLater: hide)
+        let filter = ListFilter(tags: isOpen ? tagFilters : [], hideLater: hide)
         return try organizer?.page(view, filter: filter).result.rows.map(\.id) ?? []
     }
 
@@ -118,12 +121,28 @@ extension TaskListController {
         refresh()
     }
 
-    /// 顶部标签筛选；nil 退出筛选（Esc / ⌃Esc）。
+    /// 顶部标签筛选：只按这一个；nil 退出筛选（Esc / ⌃Esc）。
     public func setTagFilter(_ tag: String?) {
-        guard tag != tagFilter else { return }
-        tagFilter = tag
+        setTagFilters(tag.map { [$0] } ?? [])
+    }
+
+    /// 顶部标签筛选（N44）：几个标签是交集，空数组退出筛选。
+    public func setTagFilters(_ tags: [String]) {
+        let next = tags.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        guard next != tagFilters else { return }
+        tagFilters = next
         resetPages()
         refresh()
+    }
+
+    /// 筛选条上的一次点按（N44，Things：普通点按只按这一个，⌘-点按加选 / 取消这一个）。
+    public func pickTagFilter(_ pick: TagFilterPick) {
+        switch pick {
+        case .all: setTagFilters([])
+        case .tag(let id, additive: false): setTagFilters([id])
+        case .tag(let id, additive: true):
+            setTagFilters(tagFilters.contains(id) ? tagFilters.filter { $0 != id } : tagFilters + [id])
+        }
     }
 
     // MARK: 分组标题

@@ -284,7 +284,7 @@ fn a_tag_filter_leaves_no_empty_section_in_the_logbook() {
     let page = |tag: Option<&String>| {
         core.list_page(&ListQuery {
             key: PageKey::View(ViewKey::System(View::Logbook)),
-            tag: tag.cloned(),
+            tags: tag.cloned().into_iter().collect(),
             hide_later: false,
         })
         .unwrap()

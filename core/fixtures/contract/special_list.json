@@ -1,0 +1,23 @@
+{
+  "name": "special_list",
+  "description": "N44：Show Items 传多项时的特殊列表（Things 文章 9596775「If you pass multiple items, they will be shown together in a special list.」；站点没有图、没有名字，页面本身是 Errand 自己的设计）。list_page 的 ids 就是成员，按给定顺序，混任务和项目；空集合是空页；不存在的 ID 跳过、重复的只留一次；进了垃圾箱、已完成的照样列出来；顶部照样有标签筛选条（交集）。D = 2026-12-18。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "tag.create", "title": "甲" }, "save_created_as": "a" },
+    { "do": { "command": "tag.create", "title": "乙" }, "save_created_as": "b" },
+    { "do": { "command": "project.create", "title": "罗马度假" }, "save_created_as": "rome" },
+    { "do": { "command": "todo.create", "title": "订机票", "list": "$rome" }, "save_created_as": "flight" },
+    { "do": { "command": "todo.create", "title": "买牛奶" }, "save_created_as": "milk" },
+    { "do": { "command": "todo.create", "title": "写说明", "when": "today" }, "save_created_as": "note" },
+    { "do": { "command": "tags.edit", "ids": ["$flight", "$note"], "add": ["$a"], "remove": [] } },
+    { "do": { "command": "tags.edit", "ids": ["$note"], "add": ["$b"], "remove": [] } },
+    { "list_page": { "ids": ["$note", "$rome", "$milk"] }, "expect_titles": ["写说明", "罗马度假", "买牛奶"], "expect_tags": ["$a", "$b"] },
+    { "list_page": { "ids": [] }, "expect_titles": [], "expect_tags": [] },
+    { "list_page": { "ids": ["$milk", "no-such-id", "$flight", "$milk"] }, "expect_titles": ["买牛奶", "订机票"] },
+    { "list_page": { "ids": ["$note", "$flight"], "tags": ["$a", "$b"] }, "expect_titles": ["写说明"] },
+    { "do": { "command": "todo.delete", "ids": ["$milk"] } },
+    { "list_page": { "ids": ["$milk", "$flight"] }, "expect_titles": ["买牛奶", "订机票"] },
+    { "do": { "command": "todo.complete", "ids": ["$flight"] } },
+    { "list_page": { "ids": ["$flight"] }, "expect_titles": ["订机票"] }
+  ]
+}

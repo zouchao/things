@@ -15,7 +15,7 @@ public enum WidgetContentBuilder {
     @MainActor
     public static func build(_ selection: WidgetSelection, size: WidgetSize, store: WidgetStore) throws -> WidgetContent {
         let today = store.today
-        let page = try store.page(selection.view, filter: ListFilter(tag: selection.tag))
+        let page = try store.page(selection.view, filter: ListFilter(tags: selection.tag.map { [$0] } ?? []))
         var rows: [WidgetContent.Row] = []
         var total = 0
         var due = 0

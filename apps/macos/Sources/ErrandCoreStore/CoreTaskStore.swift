@@ -67,7 +67,7 @@ public final class CoreTaskStore: TaskStore {
 
     public func query(_ view: ViewID) throws -> ViewResult {
         switch view {
-        case .tag, .deadlines, .tomorrow, .day, .notes, .loggedProjects: return try page(view, filter: ListFilter()).result
+        case .tag, .deadlines, .tomorrow, .day, .notes, .loggedProjects, .items: return try page(view, filter: ListFilter()).result
         default: break
         }
         if view == .repeating {
@@ -115,7 +115,7 @@ public final class CoreTaskStore: TaskStore {
 
     func createTarget(_ view: ViewID) throws -> String {
         switch view {
-        case .logbook, .trash, .tag, .notes: throw StoreError.invalid("cannot create in \(view)")
+        case .logbook, .trash, .tag, .notes, .items: throw StoreError.invalid("cannot create in \(view)")
         default: view.day(today: today).map { "day:\($0)" } ?? view.description
         }
     }
