@@ -39,19 +39,16 @@ final class AppIntentPresenter: IntentPresenting {
                                    deadline: draft.deadline,
                                    tags: draft.tags.map { QuickAddTag(id: $0, title: titles[$0] ?? "") },
                                    checklist: draft.checklist)
-        quickAdd.show(prefill: filled, destination: Self.target(draft.list, store: app.store))
+        quickAdd.show(prefill: filled, destination: Self.target(draft))
     }
 
     /// 预填的目的清单：项目、领域、分组标题；nil 是收件箱。
-    private static func target(_ list: String?, store: CoreTaskStore?) -> MoveTarget? {
-        guard let list, let store else { return nil }
+    private static func target(_ draft: IntentQuickEntry) -> MoveTarget? {
+        guard let list = draft.list else { return nil }
         switch ViewID(key: list) {
         case .project(let id): return .project(id)
         case .area(let id): return .area(id)
-        case .heading(let id):
-            let project = (try? store.task(id))?.container
-            if case .project(let p)? = project { return .heading(id: id, project: p) }
-            return nil
+        case .heading(let id): return draft.listProject.map { .heading(id: id, project: $0) }
         default: return nil
         }
     }

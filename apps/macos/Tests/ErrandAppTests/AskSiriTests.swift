@@ -76,7 +76,6 @@ final class AskSiriTests: XCTestCase {
         XCTAssertEqual(donated.count, 1)
         XCTAssertEqual(donated[0].map(\.id), [id])
         XCTAssertEqual(donated[0].map(\.title), ["订车"])
-        XCTAssertEqual(SiriDonation.lastDonation, [id])
     }
 
     func testAskSiriIsDisabledWithoutAWiredAction() throws {

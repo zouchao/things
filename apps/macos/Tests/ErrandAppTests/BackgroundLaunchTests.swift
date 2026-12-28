@@ -117,6 +117,34 @@ final class BackgroundLaunchTests: XCTestCase {
         XCTAssertEqual(t.app.main?.currentView, .inbox)
     }
 
+    func testABackgroundRunDoesNotWipeTheSavedWindowLayout() throws {
+        let dir = try directory()
+        let first = TestApp(directory: dir, defaults: scratchDefaults(), restoresWindows: true)
+        apps.append(first)
+        first.app.launchPresentationDelay = 0
+        first.launch()
+        first.app.saveWindowLayoutNow()
+        first.app.shutdown()
+
+        // 系统为了跑动作把应用拉起来：窗口一直没摆出来，退出时不能把布局存成空。
+        let second = TestApp(directory: dir, defaults: scratchDefaults(), restoresWindows: true)
+        apps.append(second)
+        second.app.launchPresentationDelay = 0
+        let runner = ErrandIntentRuntime(store: try CoreTaskStore.open(at: try directory().appendingPathComponent("errand.sqlite")))
+        runtimes.append(runner)
+        runner.begin()
+        second.launch()
+        XCTAssertEqual(second.app.main?.window?.isVisible, false)
+        XCTAssertTrue(second.app.launchPresentationWasSkipped)
+        second.app.shutdown()
+        runner.end()
+        IntentActivity.reset()
+
+        let check = try CoreTaskStore.open(at: dir.appendingPathComponent("errand.sqlite"))
+        defer { check.close() }
+        XCTAssertEqual(try check.windowLayout().count, 1, "后台跑一次动作不该把用户的窗口布局清掉")
+    }
+
     func testQuittingDuringTheGraceStillSavesTheWindowLayout() throws {
         let dir = try directory()
         let first = TestApp(directory: dir, defaults: scratchDefaults(), restoresWindows: true)

@@ -39,9 +39,12 @@ public struct IntentQuickEntry: Equatable, Sendable {
     public var checklist: [String]
     /// 目的清单（项目、领域、分组标题）的 ID；nil 是收件箱。
     public var list: String?
+    /// `list` 是分组标题时它所在的项目（面板的目的地按钮要项目才认）。
+    public var listProject: String?
 
     public init(title: String = "", notes: String = "", when: When? = nil, reminder: String? = nil,
-                deadline: LocalDay? = nil, tags: [String] = [], checklist: [String] = [], list: String? = nil) {
+                deadline: LocalDay? = nil, tags: [String] = [], checklist: [String] = [], list: String? = nil,
+                listProject: String? = nil) {
         self.title = title
         self.notes = notes
         self.when = when
@@ -50,6 +53,7 @@ public struct IntentQuickEntry: Equatable, Sendable {
         self.tags = tags
         self.checklist = checklist
         self.list = list
+        self.listProject = listProject
     }
 }
 
@@ -94,11 +98,6 @@ public final class ErrandIntentRuntime {
 
     public let library: IntentLibrary
     public weak var presenter: (any IntentPresenting)?
-    /// 正在跑的动作数（本进程）。
-    public var running: Int { IntentActivity.running }
-    /// 本次进程里跑过动作。
-    public var hasRunIntent: Bool { IntentActivity.hasRun }
-
     public init(store: CoreTaskStore, presenter: (any IntentPresenting)? = nil) {
         library = IntentLibrary(store: store)
         self.presenter = presenter
@@ -144,14 +143,10 @@ public enum SiriDonation {
         Task { _ = try? await intent.donate() }
     }
 
-    /// 捐了哪几项（测试和排查用）。
-    public private(set) static var lastDonation: [String] = []
-
     public static func askSiri(about ids: [String]) {
         guard let library = ErrandIntentRuntime.shared?.library else { return }
         let items = ids.compactMap { try? library.item($0) }
         guard !items.isEmpty else { return }
-        lastDonation = items.map(\.id)
         donate(items)
     }
 }

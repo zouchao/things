@@ -419,6 +419,11 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         pendingLayoutSave?.cancel()
         pendingLayoutSave = nil
         guard restoresWindows, let store else { return }
+        // N41：后台跑动作那次启动窗口一直没摆出来，退出时别把用户上次的布局存成空。
+        guard !launchPresentationWasSkipped || windows.contains(where: { $0.window?.isVisible == true }) else {
+            Self.log("window layout kept: this launch only ran a shortcut")
+            return
+        }
         do {
             try store.saveWindowLayout(openWindowsBackToFront.compactMap(\.savedWindow))
             windowLayoutSaves += 1

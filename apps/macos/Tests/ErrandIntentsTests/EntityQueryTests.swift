@@ -63,7 +63,6 @@ final class EntityQueryTests: IntentTestCase {
         XCTAssertEqual(item.tags, ["工作"])
         XCTAssertEqual(item.start, .onDate)
         XCTAssertEqual(item.parentID, project)
-        XCTAssertEqual(item.homeView, .project(project))
         XCTAssertNotNil(item.creationDate)
         XCTAssertEqual(item.deadline.map { Calendar.current.component(.day, from: $0) }, 30)
         XCTAssertEqual(item.reminderDate.map { Calendar.current.component(.hour, from: $0) }, 9)

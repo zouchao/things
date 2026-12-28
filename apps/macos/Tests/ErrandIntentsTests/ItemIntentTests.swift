@@ -156,6 +156,37 @@ final class ItemIntentTests: IntentTestCase {
         XCTAssertEqual(try store.task(id).container, .project(project))
     }
 
+    func testEditChecklistPrependPutsTheNewRowsFirst() async throws {
+        let id = try todo("订车")
+        try store.addChecklist(to: id, titles: ["报价", "合同"], after: nil)
+        let intent = EditItemsIntent()
+        intent.items = [ErrandItem(id: id, title: "订车", kind: .todo)]
+        intent.detail = .checklist; intent.operation = .prepend; intent.value = "打电话\n问价"
+        _ = try value(await intent.perform())
+        XCTAssertEqual(try store.checklist(of: id).map(\.title), ["打电话", "问价", "报价", "合同"])
+    }
+
+    func testEditChecklistSetReplacesTheRows() async throws {
+        let id = try todo("订车")
+        try store.addChecklist(to: id, titles: ["报价"], after: nil)
+        let intent = EditItemsIntent()
+        intent.items = [ErrandItem(id: id, title: "订车", kind: .todo)]
+        intent.detail = .checklist; intent.operation = .set; intent.value = "- [x] 已问价\n- [ ] 定下来"
+        _ = try value(await intent.perform())
+        let rows = try store.checklist(of: id)
+        XCTAssertEqual(rows.map(\.title), ["已问价", "定下来"])
+        XCTAssertEqual(rows.map(\.isDone), [true, false])
+    }
+
+    func testFindSurvivesAProjectInTheTrash() async throws {
+        let project = try store.createProject("搬家", area: nil, when: .anytime)
+        try todo("订车", list: project)
+        try todo("买牛奶")
+        try store.delete([project])
+        let found = try value(await FindItemsIntent().perform())
+        XCTAssertTrue(found.contains { $0.title == "买牛奶" }, "别的项目进了垃圾箱，查找不该整个失败")
+    }
+
     func testDuplicateReturnsTheCopiesAndUndoesInOneStep() async throws {
         let a = try todo("甲")
         let b = try todo("乙")

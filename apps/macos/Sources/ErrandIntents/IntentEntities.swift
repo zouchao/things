@@ -142,19 +142,6 @@ public struct ErrandItem: AppEntity, Identifiable, Sendable {
 
     static func kindName(_ kind: ErrandItemKind) -> String { L10n["intent.kind.\(kind.rawValue)"] }
 
-    /// 所属容器对应的列表键（`project:<id>` / `area:<id>`）；Parent ID 属性给的是裸 ID，
-    /// 分不清项目还是领域，定位时用它。不是快捷指令属性。
-    public var parentViewKey: String?
-
-    /// 所属列表（Show Items 单项时用；Things：「shown inside its parent list」）。
-    public var homeView: ViewID? {
-        switch kind {
-        case .project: .project(id)
-        case .area: .area(id)
-        case .heading: parentID.map { ViewID.project($0) }
-        case .todo: parentViewKey.flatMap { ViewID(key: $0) } ?? (isInbox ? .inbox : nil)
-        }
-    }
 }
 
 /// 一个列表：内置列表、领域、项目、标签。ID 就是界面的 ViewID 键（`today`、`project:<id>`、`tag:<id>`）。
@@ -165,13 +152,10 @@ public struct ErrandList: AppEntity, Identifiable, Sendable {
 
     public let id: String
     public var title: String
-    /// 内置列表（收件箱、今天…）还是用户建的清单。
-    public var isBuiltIn: Bool
 
-    public init(id: String, title: String, isBuiltIn: Bool = false) {
+    public init(id: String, title: String) {
         self.id = id
         self.title = title
-        self.isBuiltIn = isBuiltIn
     }
 
     public var view: ViewID? { ViewID(key: id) }

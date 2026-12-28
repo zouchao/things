@@ -232,14 +232,12 @@ public final class IntentLibrary {
             case .someday: start = .someday
             case .on(let day, _): start = .onDate; startDate = date(of: day)
             }
-            let parentID: String?
-            let parentKey: String?
-            switch row?.container ?? .none {
-            case .none: parentID = nil; parentKey = nil
-            case .project(let p): parentID = p; parentKey = "project:\(p)"
-            case .area(let a): parentID = a; parentKey = "area:\(a)"
+            let parentID: String? = switch row?.container ?? .none {
+            case .none: nil
+            case .project(let p): p
+            case .area(let a): a
             }
-            var item = ErrandItem(
+            return ErrandItem(
                 id: id, title: row?.title ?? info.title, kind: info.isProject ? .project : .todo,
                 notes: row?.notes ?? "", checklist: checklist.map(\.title).joined(separator: "\n"),
                 tags: (row?.tagIDs ?? []).compactMap { titles[$0] },
@@ -250,15 +248,11 @@ public final class IntentLibrary {
                 isInbox: isInbox, isLogged: row?.isLogged ?? (info.loggedAt != nil),
                 parentID: parentID, headingID: row?.headingID,
                 creationDate: info.createdAt, modificationDate: info.updatedAt, completionDate: info.closedAt)
-            item.parentViewKey = parentKey
-            return item
         }
         if let heading = try headingIndex()[id] {
-            var item = ErrandItem(id: id, title: heading.title, kind: .heading,
-                                  status: heading.isArchived ? .completed : .open,
-                                  isLogged: heading.isArchived, parentID: heading.projectID)
-            item.parentViewKey = "project:\(heading.projectID)"
-            return item
+            return ErrandItem(id: id, title: heading.title, kind: .heading,
+                              status: heading.isArchived ? .completed : .open,
+                              isLogged: heading.isArchived, parentID: heading.projectID)
         }
         if let area = try areas().first(where: { $0.id == id }) {
             let titles = try tagTitles()
@@ -313,7 +307,7 @@ public final class IntentLibrary {
     ]
 
     public func lists() throws -> [ErrandList] {
-        var out = Self.builtInLists.map { ErrandList(id: $0.0.description, title: L10n[$0.1], isBuiltIn: true) }
+        var out = Self.builtInLists.map { ErrandList(id: $0.0.description, title: L10n[$0.1]) }
         let sidebar = try store.sidebar()
         out += sidebar.areas.map { ErrandList(id: "area:\($0.id)", title: $0.title) }
         for project in try projects().values.sorted(by: { $0.title < $1.title }) {
@@ -363,8 +357,9 @@ public final class IntentLibrary {
     // MARK: 新建
 
     /// 目的清单 + Start → 交给核心的 list 和 when。内置列表没有「归属」，换成对应的排期。
-    func destination(_ input: CreateToDoInput) throws -> (list: String?, when: When?) {
+    func destination(_ input: CreateToDoInput) throws -> (list: String?, when: When?, project: String?) {
         var listID: String?
+        var project: String?
         var implied: When?
         if let key = input.list {
             switch try resolveList(key) {
@@ -386,8 +381,9 @@ public final class IntentLibrary {
                 throw IntentFailure("heading_project_mismatch")
             }
             listID = headingID
+            project = heading.projectID
         }
-        return (listID, try schedule(start: input.start, startDate: input.startDate, evening: input.evening) ?? implied)
+        return (listID, try schedule(start: input.start, startDate: input.startDate, evening: input.evening) ?? implied, project)
     }
 
     /// Start / Start Date / Evening → When。On Date 没给日期就是今天；Evening 只在今天成立（Things）。
@@ -453,7 +449,7 @@ public final class IntentLibrary {
                                 reminder: reminderText(input.reminderTime),
                                 deadline: input.deadline.map { day(of: $0) }, tags: tags,
                                 checklist: input.checklist.map { Self.checklistLine($0).title }.filter { !$0.isEmpty },
-                                list: target.list)
+                                list: target.list, listProject: target.project)
     }
 
     public func createProject(_ input: CreateProjectInput) throws -> ErrandItem {
@@ -491,7 +487,6 @@ public final class IntentLibrary {
         } else {
             candidates = try allItems()
         }
-        let today = store.today
         let wantedTag = try input.tag.flatMap { try tagID(named: $0) }
         let tagTitles = try tagTitles()
         var out = candidates.filter { item in
@@ -511,7 +506,6 @@ public final class IntentLibrary {
                 let names = item.tags
                 guard names.contains(tagTitles[tag] ?? "") else { return false }
             }
-            _ = today
             return true
         }
         let limit = min(max(input.limit ?? Self.findLimit, 0), Self.findLimit)
@@ -586,11 +580,18 @@ public final class IntentLibrary {
         case .checklist:
             for id in ids {
                 let lines = Self.splitList(text).map(Self.checklistLine)
+                let before = try store.checklist(of: id)
                 if operation == .set {
-                    for existing in try store.checklist(of: id) { try store.deleteChecklist(existing.id) }
+                    for existing in before { try store.deleteChecklist(existing.id) }
                 }
                 let titles = lines.map(\.title).filter { !$0.isEmpty }
-                if !titles.isEmpty { try store.addChecklist(to: id, titles: titles, after: nil) }
+                guard !titles.isEmpty else { continue }
+                try store.addChecklist(to: id, titles: titles, after: nil)
+                // 核心的「加清单」只能加在末尾：插到开头要再把新行挪到原来的第一行前面。
+                if operation == .prepend, let first = before.first {
+                    let added = try store.checklist(of: id).filter { item in !before.contains { $0.id == item.id } }
+                    for item in added { try store.moveChecklist(item.id, after: nil, before: first.id) }
+                }
                 for item in try store.checklist(of: id) where lines.first { $0.title == item.title }?.done == true && !item.isDone {
                     try store.toggleChecklist(item.id)
                 }
@@ -644,10 +645,10 @@ public final class IntentLibrary {
         for id in projects { copies.append(try store.duplicateProject(id)) }
         if !plain.isEmpty {
             // 一条命令、一步撤销（和 ⌘D 一样）；核心只返回第一份副本的 ID，其余按前后差集找。
-            let before = Set((try? allItems())?.map(\.id) ?? [])
+            // 前一份快照读失败就整条失败：差集算错会把别的项当成副本返回。
+            let before = Set(try allItems().map(\.id))
             try store.duplicate(plain)
-            let after = try allItems()
-            copies += after.map(\.id).filter { !before.contains($0) }
+            copies += try allItems().map(\.id).filter { !before.contains($0) }
         }
         return try copies.map { try item($0) }
     }

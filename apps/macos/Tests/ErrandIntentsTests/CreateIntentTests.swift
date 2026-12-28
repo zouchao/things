@@ -152,6 +152,6 @@ final class CreateIntentTests: IntentTestCase {
         XCTAssertEqual(presenter.quickEntries[0].title, "订车")
         XCTAssertEqual(presenter.quickEntries[0].notes, "周六")
         XCTAssertEqual(presenter.quickEntries[0].when, .someday)
-        XCTAssertTrue(try rows(.inbox).isEmpty, "快速添加只是预填，不入库")
+        XCTAssertTrue(try runtime.library.allItems().isEmpty, "快速添加只是预填，一项都不该入库")
     }
 }
