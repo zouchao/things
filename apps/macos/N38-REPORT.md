@@ -105,9 +105,9 @@
 | 点别的应用关弹窗（N21） | 真的发「别的应用到前台」的系统通知，弹窗全关；说的是 Errand 自己时不关。这次之前只直接调函数 | 在真的屏幕上点一下别的应用（全局鼠标监视器）。锁屏时事件送不到窗口，我用两个小程序试过 |
 | 拖到横线下第一个位置（N22） | 指针坐标交给表格自己的拖放入口，从下往上一路拖。落在横线上半、下半、第一行上半截，都到第一个 | 眼睛看插入线画在横线下面 |
 | 全屏（N24） | 去掉标题栏，窗口开到 1512 × 982：收件箱离上沿 10pt，侧边栏一整块底色，没有白边 | 真的进全屏。这一项会占用户的屏幕，本来就不该在后台做 |
-| 2x 屏（N24） | 这台机器现在是 2x，所有测量和截图都是 2x | 对着 2x 屏截真实窗口，锁屏时 `screencapture` 失败 |
+| 2x 屏（N24） | 内建屏 2x 时，所有测量和探针截图都是 2x | 后来机器接了 1x 外接屏，真实窗口是在 1x 上截的（上一节）；两种缩放下数值一致 |
 
-打包好的 app 在后台用临时库启动过，能开窗口；锁屏时系统不让截图、读界面元素，所以没有拿到它的画面。试用进程和登记都清掉了，没有建提醒。
+解锁后截到了真实 app 的窗口并量过（上一节）。**在真的屏幕上点别的应用、真的拖动，我没有做**：那需要把窗口带到前台或占用你的鼠标键盘，规则不允许。这三项靠上面的测试覆盖。
 
 ## 路上发现并修掉的
 
@@ -138,21 +138,62 @@ When 和快速添加的测试是先写、看着失败（39 处）再实现的。
 
 ## 跑了什么
 
-- `cargo test --no-fail-fast`：通过 664，失败 0，忽略 4。clippy、fmt 干净。
-- `scripts/csharp-binding-smoke.sh`：53 个通过。`scripts/app-smoke.sh`：`app smoke: ok`。
-- `scripts/swift-test.sh` 两次，结果相同：通过 1250，跳过 68，失败 0。
-  - 跳过的里 56 个是截图用的。
-  - **另外 12 个要亮着、没锁的屏幕，这次没有跑**：`CardLayoutTests` 5 个，`ChecklistInteractionTests` 3 个，`GetInfoTests.testTheKeysReachTheDialog`，`NewTaskUserPathTests` 1 个，`PopoverAnchorTests.testOnScreenTheDatePanelTouchesTheSelectedRow`，`QuickEntryLayoutTests.testPressingTheStripTracksUntilTheMouseIsReleased`。
-  - 我临时去掉跳过条件、关掉动画跑过这 12 个（没有提交）：8 个通过，4 个失败。main `bb0041a` 用同样的办法跑，失败的也是这 4 个里的同样断言，所以是锁屏造成的。这只是旁证，**屏幕解锁后要正式再跑一次**。
-- **偏好相关的测试结果暂时不可信**：这台机器的 cfprefsd 从 00:14 起写不进偏好（别的任务的压力测试引起，我没有动它）。上面的结果是在这个状态下跑的，恢复后要整套重跑。
+偏好写入 08:19 由协调者重启 cfprefsd 后恢复（我自己也验证过）。下面的结果都是恢复之后、屏幕解锁时跑的，之前那些不确定的结果作废。
+
+合并 main（到 `25215aa`：N35 打印、N36 角标、N37 拷贝、N39 日志、N40 测试偏好内存化）之后：
+
+- `cargo test --no-fail-fast`：通过 684，失败 0，忽略 4。clippy `-D warnings`、`fmt --check` 干净。
+- `scripts/csharp-binding-smoke.sh`：55 个通过。`scripts/app-smoke.sh`：`app smoke: ok`。
+- `scripts/swift-test.sh` 两遍，结果相同：**通过 1350，跳过 59，失败 0**。跳过的 59 个全是截图探针，**需要亮屏的显示测试一个都没跳过**。
+- 之前列的 12 个显示测试，解锁后正式跑过：合并前两轮全绿（各 1262 通过），合并后两轮也全绿。
+
+中途遇到过的两件事，都查清了：
+
+- 解锁后 `testTheOpenCard`、`testTheChecklistInTheCard` 失败：屏幕亮着时打开的卡片要大约 0.2 秒长到位，测试没等就量了。界面最后的尺寸是对的。改成等行高停稳再量（`b41bc7e`）。
+- 有一轮 `SidebarControllerTests.testModifierClicksOnTheDisclosureReachTheModel` 偶发失败：main 的 N40 已经修掉（测试偏好改成内存），合并后不再出现。
+
+### 真实 app 里量了一遍
+
+打包好的 app 用临时库在后台开（`open -n -g`，没有抢前台），`screencapture -l` 截它的窗口。这时机器接的是 1x 外接屏，所以 1 像素 = 1pt，直接量：
+
+| 项 | 真实 app | 期望 |
+|---|---|---|
+| 收件箱 → 今天 | 37.5 | 38 |
+| 今天 → 计划 → 随时 → 某天 | 23.5 / 22.5 / 23.5 | 23 |
+| 某天 → 日志（组间距） | 38 | 38 |
+| 日志 → 第一个项目（横线那一行） | 53.5 | 54 |
+| 两个任务行 | 28 | 28 |
+| 复选框离内容区左边 | 56 | 56 |
+| 底栏 | 40 | 40 |
+
+图：`docs/things-reference/errand-remeasure-realapp-light.png`。用完的试用进程按自己的路径结束、从 LaunchServices 注销、临时目录删掉，没有建提醒。
 
 ## 截图
 
-`docs/things-reference/errand-remeasure-{today,anytime,upcoming,card,checklist,when,quickfind,quickentry}-{before,after}-{light,dark}.png`，共 32 张。
+`docs/things-reference/errand-remeasure-{today,anytime,upcoming,card,checklist,when,quickfind,quickentry}-{before,after}-{light,dark}.png`，共 32 张；另有真实 app 的 `errand-remeasure-realapp-light.png` 和重拍的 `errand-logbook-{lognow,moreitems}-{light,dark}.png`。
 
 在 Errand.app 的外观里画成图，不是截屏，所以弹窗没有阴影和毛玻璃。生成方法：`ERRAND_REMEASURE_SHOTS=<目录> swift test --filter RemeasureShotProbe`。
+
+## 合并 main 之后
+
+main 到 `25215aa`。冲突在 `ChecklistViews`、`TaskListModel`、`TaskRowView`、`QuickAddPanel` 和参照 README，都按「main 的行为 + 我的度量」合：
+
+- 清单的 ✓ 保留 main 按直径缩放的写法（打印用），坐标用我量的小圆。
+- 日志的关闭日期、按天分组（`.closedOn`）、`Log Now`、打印、角标都保留 main 的。
+- 「取消」「保存」改用 main 的 `FilledButton`，尺寸用我量的 78 × 24；`FooterButton` 删掉。
+- 分组标题的空隙用我的一套常量，`.closedOn` 按日期标题算，`.eveningGroup` 和普通分组一样。
+
+N39 报告要的两处，按真实值改了：
+
+| 项 | N39 的值 | 现在 | 依据 |
+|---|---|---|---|
+| `TaskListModel.logNowHeight` | 66（N39 估计合并后约 47） | **35** | 按钮离行顶 8、高 24；日志第一组是日期标题（39 + 40）。要让按钮下沿到那条线 82pt（Things），行高就是 35 |
+| `LogNowView` 按钮左边距 | `12 + ListMetrics.leadingInset` | `ListMetrics.leading`（56） | 和分组标题的字左边对齐 |
+
+`LogbookPagingTests.testLogNowLooksLikeThings` 通过。四张截图重拍了：`errand-logbook-{lognow,moreitems}-{light,dark}.png`。
 
 ## 给后面的人
 
 - 和 N34b、N35、N37 可能碰到同一处的：`MainWindowController.swift`、两份 Localization json（删了 `jump_start.placeholder` 和 `quickfind.section.*`）。
 - 别的分支如果有写死行高 32 / 44、侧边栏 22 的测试，合并后会失败，改用 `TaskListModel`、`SidebarController` 里的常量。
+- 日志的 `Log Now` 那一行现在 35pt（见上）。
