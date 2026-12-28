@@ -1,6 +1,6 @@
 # N44：Show Items 的多项特殊列表；Open List 的多标签筛选（N41 留下的两条）
 
-基线 main `7bf0a4e`，分支 `w-n44`，提交 `a7dfbe4..303e33f`（六个功能提交 + 报告提交 `303e33f`）。
+基线 main `7bf0a4e`，分支 `w-n44`，从 `a7dfbe4` 起的九个提交（基线 `7bf0a4e`）。
 和 N43 并行：共享热点（核心 `commands.rs`/`ops.rs`/视图、FFI `lib.rs`、契约样例、Localization、`ErrandIntents`、
 `MainWindowController.swift`、筛选条）上的改动都尽量小、就地；没有动 N43 负责的新命令和 Find Items 查询。
 
@@ -150,7 +150,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | `core/fixtures/contract/multi_tag.json` | 19 步 | 三端重放：`tag` 与 `tags` 等价、交集、顺序无关、重复、子标签、标签页 |
 | `core/fixtures/contract/special_list.json` | 16 步 | 三端重放：`ids` 的顺序、混 kinds、空集、跳过与折叠、交集、删掉和完成后仍在 |
 | `ErrandListTests/SpecialListTests` | 13 | 视图键往返；顺序；混 kinds 的行外观（饼图、笔记纸、所属副标题、备注）；空页；只读；标题中英文；交集筛选；垃圾箱 / 已完成；标签改名后刷新；不能新建；卡片照常能开能改；`query` 走列表页；链接 |
-| `ErrandAppTests/MultiTagFilterTests` | 14 | 几个实心胶囊；普通 / ⌘-点按；窄条保留全部选中项；··· 的 ⌘ 项；接到列表的交集；⌘ 取消到「全部」；普通点按替换；Esc 与 ⌃⌥快捷键；换列表清空；删标签退出筛选；特殊列表的共享菜单与链接；只读且不恢复 |
+| `ErrandAppTests/MultiTagFilterTests` | 15 | 几个实心胶囊；普通 / ⌘-点按；窄条保留全部选中项；··· 的 ⌘ 项；接到列表的交集；⌘ 取消到「全部」；普通点按替换；Esc 与 ⌃⌥快捷键；换列表清空；删标签退出筛选；搜索结果页也是交集；特殊列表的共享菜单与链接；只读且不恢复 |
 | `ErrandIntentsTests/SpecialListIntentTests` | 7 | 多项开特殊列表；单项仍定位；0 项报错；分组标题 / 领域跳过；Open List 带上全部标签；一个 / 零个标签不变；不认识的标签报错且不显示 |
 
 ### 回改检验（改坏 → 对应测试失败 → 改回）
@@ -164,6 +164,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | Open List 只用第一个标签 | `testOpenListPassesEveryTagItWasGiven` 失败 |
 | ⌘-点按不加选（当成普通点按） | `MultiTagFilterTests` 2 个用例、6 条断言失败 |
 | 窄条不钉住选中的标签 | `testEverySelectedTagStaysOnANarrowBar` 和旧的 `testASelectedTagThatWouldOverflowStaysVisible` 都失败 |
+| 搜索结果页 ⌘-点按不加选 | `testTheSearchResultsPageFiltersByAllItsTagsToo` 失败（2 条） |
 | 删掉的标签不退出筛选 | `testDeletingASelectedTagDropsItFromTheFilter` 失败（2 条） |
 | `query(.items)` 不走列表页 | `testTheStoreQueriesTheSpecialListLikeAnyOtherPage` 失败（unknown view） |
 | `createTarget` 不挡特殊列表 | `testCreatingInTheSpecialListIsRefused` 失败（错误文案不对） |
@@ -179,7 +180,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | `cd core && cargo test --no-fail-fast` | 全绿，711 个测试 ok（含两个新契约样例） |
 | `cargo clippy --all-targets -- -D warnings` | 干净 |
 | `cargo fmt --all -- --check` | 干净 |
-| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1480 通过 / 0 失败 / 62 跳过** |
+| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1481 通过 / 0 失败 / 62 跳过** |
 | `scripts/csharp-binding-smoke.sh` | 全绿，57 个测试（含 `multi_tag.json`、`special_list.json` 的重放） |
 | `scripts/app-smoke.sh` | ok（写入 / 重开 / 快照恢复 / 后台启动 / 第二个实例交接 / 两个库并行 / 窗口恢复） |
 | `python3 scripts/unused-l10n-keys.py --check` | 干净 |

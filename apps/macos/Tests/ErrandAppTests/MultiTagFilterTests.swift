@@ -189,6 +189,20 @@ final class MultiTagFilterTests: XCTestCase {
         XCTAssertEqual(main.list.modelForTesting.taskRows.map(\.title), ["都有", "只有乙"])
     }
 
+    /// 继续搜索的结果页用的是同一个筛选条（K4、N9）：⌘-点按在那里也是加选、也是交集。
+    func testTheSearchResultsPageFiltersByAllItsTagsToo() throws {
+        let (store, _, _) = try library()
+        let main = window(store)
+        main.showSearchResults("有")
+        let page = try XCTUnwrap(main.popoverControllerForTesting as? SearchResultsController)
+        XCTAssertEqual(page.model.rows.count, 4, "四个标题里都有「有」")
+        let bar = page.tagBar
+        try XCTUnwrap(bar.pills.first { $0.title == "甲" }).click(additive: false)
+        try XCTUnwrap(bar.pills.first { $0.title == "乙" }).click(additive: true)
+        XCTAssertEqual(page.model.rows.map(\.result.title), ["都有"])
+        XCTAssertEqual(page.model.selectedTags.count, 2)
+    }
+
     // MARK: 特殊列表
 
     func testShowItemsWithSeveralItemsOpensTheSpecialListAndOneStillReveals() throws {
