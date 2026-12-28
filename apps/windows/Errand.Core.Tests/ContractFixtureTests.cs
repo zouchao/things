@@ -208,6 +208,8 @@ public class ContractFixtureTests
                             Assert.True(ok, $"{at}: report {field.Name}");
                         }
                 }
+                else if (step.TryGetProperty("find", out var findInput))
+                    Same(Resolve(step.GetProperty("expect_ids")), core.FindItems(FindQuery(findInput)), $"{at}: find");
                 else
                     Assert.Fail($"{at}: unknown step");
                 CheckChanges(step, recorder.Snapshot().Skip(before).Select(c => c.Change).ToArray(), failed, at);
@@ -320,6 +322,22 @@ public class ContractFixtureTests
                 Same(Resolve(lists), change.Lists, $"{at}: change lists");
         }
 
+        /// N43 的 Find Items：字段同 `FfiFindQuery`，`*_from` / `*_to` 是区间两端。
+        private FfiFindQuery FindQuery(JsonElement a)
+        {
+            string? Opt(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? Resolve(v.GetString()!) : null;
+            bool? Flag(string key) => a.TryGetProperty(key, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : null;
+            long? Stamp(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
+            return new FfiFindQuery(
+                Opt("kind"), Opt("title"), Opt("notes"), Opt("parent_id"), Flag("is_inbox"),
+                Opt("start"), Opt("start_date"), Flag("evening"), Opt("reminder_from"), Opt("reminder_to"),
+                Opt("deadline"), Opt("tag"), Opt("all_matching_tags"), Opt("status"),
+                Stamp("completion_from"), Stamp("completion_to"), Flag("is_logged"),
+                Stamp("creation_from"), Stamp("creation_to"), Stamp("modification_from"), Stamp("modification_to"),
+                Opt("id"), Opt("sort"),
+                a.TryGetProperty("limit", out var limit) ? (uint)limit.GetInt32() : 500u);
+        }
+
         /// 按稳定命令 ID 分派到 `Execute`。
         private FfiOutcome Perform(ErrandCore core, JsonElement a, string at)
         {
@@ -380,6 +398,9 @@ public class ContractFixtureTests
                 case "todo.convert_to_note": command = new FfiCommand.ConvertToNote(Ids()); break;
                 case "note.convert_to_todo": command = new FfiCommand.ConvertToTodo(Ids()); break;
                 case "todo.duplicate": command = new FfiCommand.Duplicate(Ids()); break;
+                case "todo.delete_forever": command = new FfiCommand.DeleteForever(Ids()); break;
+                case "todo.set_completion_date": command = new FfiCommand.SetCompletionDate(Ids(), a.GetProperty("at").GetInt64(), Text("day")); break;
+                case "todo.set_creation_date": command = new FfiCommand.SetCreationDate(Ids(), a.GetProperty("at").GetInt64()); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;
                 case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;

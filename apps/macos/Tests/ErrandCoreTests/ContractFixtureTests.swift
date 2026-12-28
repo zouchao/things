@@ -189,6 +189,9 @@ private final class Replayer {
                 for (field, want) in step["expect_report"] as? [String: Any] ?? [:] {
                     XCTAssertTrue(same(got[field], want), "\(at): report \(field) \(String(describing: got[field])), expected \(want)")
                 }
+            } else if let input = step["find"] as? [String: Any] {
+                let got = try core.findItems(query: findQuery(input))
+                XCTAssertEqual(got, strings(step["expect_ids"]), "\(at): find")
             } else {
                 XCTFail("\(at): unknown step")
             }
@@ -398,6 +401,11 @@ private final class Replayer {
         case "todo.convert_to_note": command = .convertToNote(ids: ids)
         case "note.convert_to_todo": command = .convertToTodo(ids: ids)
         case "todo.duplicate": command = .duplicate(ids: ids)
+        case "todo.delete_forever": command = .deleteForever(ids: ids)
+        case "todo.set_completion_date":
+            command = .setCompletionDate(ids: ids, at: (a["at"] as! NSNumber).int64Value, day: text("day"))
+        case "todo.set_creation_date":
+            command = .setCreationDate(ids: ids, at: (a["at"] as! NSNumber).int64Value)
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
         case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))
         case "todo.delete": command = .delete(ids: ids)
@@ -432,6 +440,21 @@ private final class Replayer {
         if let text = a["text"] as? String { return .text(text: text) }
         if let step = a["step"] as? String { return .step(step: step) }
         return .when(when: a["when"] as? String ?? "", date: nil)
+    }
+
+    /// N43 的 Find Items：字段同 `FfiFindQuery`，`*_from` / `*_to` 是区间两端。
+    private func findQuery(_ a: [String: Any]) -> FfiFindQuery {
+        func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
+        func stamp(_ key: String) -> Int64? { (a[key] as? NSNumber)?.int64Value }
+        return FfiFindQuery(
+            kind: opt("kind"), title: opt("title"), notes: opt("notes"), parentId: opt("parent_id"),
+            isInbox: a["is_inbox"] as? Bool, start: opt("start"), startDate: opt("start_date"),
+            evening: a["evening"] as? Bool, reminderFrom: opt("reminder_from"), reminderTo: opt("reminder_to"),
+            deadline: opt("deadline"), tag: opt("tag"), allMatchingTags: opt("all_matching_tags"),
+            status: opt("status"), completionFrom: stamp("completion_from"), completionTo: stamp("completion_to"),
+            isLogged: a["is_logged"] as? Bool, creationFrom: stamp("creation_from"), creationTo: stamp("creation_to"),
+            modificationFrom: stamp("modification_from"), modificationTo: stamp("modification_to"),
+            id: opt("id"), sort: opt("sort"), limit: (a["limit"] as? NSNumber)?.uint32Value ?? 500)
     }
 
     private func strings(_ tokens: Any?) -> [String] {
