@@ -94,11 +94,6 @@ final class ProjectHeaderEditingTests: XCTestCase {
                                                 clickCount: 1, pressure: 1))
     }
 
-    private func spin(until done: () -> Bool) {
-        let end = Date().addingTimeInterval(3)
-        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
-    }
-
     // MARK: 标签行里打字
 
     func testClickingTheTagsRowTypesInPlaceInsteadOfOpeningThePanel() throws {
@@ -128,7 +123,7 @@ final class ProjectHeaderEditingTests: XCTestCase {
         XCTAssertEqual(try editor(f).string, "", "ready for the next tag")
         try f.store.undo()
         XCTAssertEqual(try titles(f), ["视频"], "one undo step")
-        spin { f.fields.tagRow.titles == ["视频"] }
+        try RunLoopWait.until("the tag pill shows") { f.fields.tagRow.titles == ["视频"] }
         XCTAssertEqual(f.fields.tagRow.titles, ["视频"])
     }
 
@@ -215,11 +210,13 @@ final class ProjectHeaderEditingTests: XCTestCase {
         f.fields.tagRow.performClick(nil)
         type("旅", in: try editor(f))
         try f.store.editTags([f.project], add: [f.tags["旅行"]!], remove: [])
-        spin { f.fields.tagRow.titles.count == 2 }
+        try RunLoopWait.until("both pills show") { f.fields.tagRow.titles.count == 2 }
         XCTAssertEqual(f.fields.tagRow.titles, ["视频", "旅行"])
         XCTAssertEqual(try editor(f).string, "旅")
         XCTAssertEqual(f.fields.tagPanel.titles, ["旅行社", "新建标签“旅”"], "the dropdown follows")
-        spin { other.headerFields.tagRow.titles.count == 2 }
+        try RunLoopWait.until("the other window shows both pills") {
+            other.headerFields.tagRow.titles.count == 2
+        }
         XCTAssertEqual(other.headerFields.tagRow.titles, ["视频", "旅行"])
         XCTAssertFalse(other.headerFields.tagField.isEditing)
     }
@@ -298,12 +295,14 @@ final class ProjectHeaderEditingTests: XCTestCase {
         row.removeButton.performClick(nil)
         XCTAssertNil(f.main.isPopoverOpenForTesting, "the × does not open the picker")
         XCTAssertNil(try f.store.task(f.project).deadline)
-        spin { row.isHidden && other.headerFields.deadlineRow.isHidden }
+        try RunLoopWait.until("both windows hide the deadline row") {
+            row.isHidden && other.headerFields.deadlineRow.isHidden
+        }
         XCTAssertTrue(row.isHidden)
         XCTAssertTrue(other.headerFields.deadlineRow.isHidden, "the other window follows")
         try f.store.undo()
         XCTAssertEqual(try f.store.task(f.project).deadline, d.adding(days: 3), "one undo step")
-        spin { !row.isHidden }
+        try RunLoopWait.until("the deadline row comes back") { !row.isHidden }
         XCTAssertFalse(row.isHidden)
         XCTAssertTrue(row.removeButton.isHidden, "a row that comes back is not hovered")
     }
@@ -329,7 +328,9 @@ final class ProjectHeaderEditingTests: XCTestCase {
         XCTAssertFalse(row.attributedTitle.containsAttachments)
         let other = try window(f.store, .project(f.project))
         try f.store.setReminder([f.project], time: "09:00")
-        spin { row.reminder != nil && other.headerFields.whenRow.reminder != nil }
+        try RunLoopWait.until("both windows show the reminder") {
+            row.reminder != nil && other.headerFields.whenRow.reminder != nil
+        }
         XCTAssertEqual(row.text, "今天")
         XCTAssertEqual(row.reminder, "09:00")
         XCTAssertEqual(other.headerFields.whenRow.reminder, "09:00")
@@ -337,7 +338,7 @@ final class ProjectHeaderEditingTests: XCTestCase {
         XCTAssertTrue(row.attributedTitle.string.hasSuffix(" 09:00"))
         XCTAssertEqual(row.accessibilityLabel(), "更改计划日期 今天，提醒 09:00")
         try f.store.undo()
-        spin { row.reminder == nil }
+        try RunLoopWait.until("the reminder is cleared") { row.reminder == nil }
         XCTAssertNil(row.reminder)
         XCTAssertFalse(row.attributedTitle.containsAttachments)
     }
@@ -359,7 +360,9 @@ final class ProjectHeaderEditingTests: XCTestCase {
     func testProjectHeadingsAreBlueOverAGreyLine() throws {
         let f = try fixture()
         _ = try f.store.createHeading("准备", in: f.project)
-        spin { f.main.list.modelForApp.rows.contains { $0.headingID != nil } }
+        try RunLoopWait.until("the row moves under the heading") {
+            f.main.list.modelForApp.rows.contains { $0.headingID != nil }
+        }
         let table = try XCTUnwrap(f.main.list.tableForFocus as? NSTableView)
         let index = try XCTUnwrap(f.main.list.modelForApp.rows.firstIndex { $0.headingID != nil })
         let heading = try XCTUnwrap(table.view(atColumn: 0, row: index, makeIfNecessary: true) as? HeadingHeaderView)

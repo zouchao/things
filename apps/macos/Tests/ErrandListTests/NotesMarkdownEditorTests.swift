@@ -58,11 +58,6 @@ final class NotesMarkdownEditorTests: XCTestCase {
         return try XCTUnwrap(f.controller.tableForTesting.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
     }
 
-    private func spin(until done: () throws -> Bool) rethrows {
-        let deadline = Date().addingTimeInterval(3)
-        while try !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
-    }
-
     private func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                                        windowNumber: 0, context: nil, characters: chars,
@@ -84,7 +79,7 @@ final class NotesMarkdownEditorTests: XCTestCase {
         let storage = try XCTUnwrap(notes.textStorage)
         let font = try XCTUnwrap(storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)
         XCTAssertGreaterThan(font.pointSize, Theme.Font.meta.pointSize, "a heading grows as soon as it is typed")
-        try spin { try f.store.task(f.id).notes == "# 行程" }
+        try RunLoopWait.until("the heading is saved") { try f.store.task(f.id).notes == "# 行程" }
         XCTAssertEqual(try f.store.task(f.id).notes, "# 行程", "stored as plain Markdown")
     }
 
@@ -107,7 +102,7 @@ final class NotesMarkdownEditorTests: XCTestCase {
         XCTAssertTrue(notes.hasMarkedText(), "composition survives: styling does not touch the marked range")
         XCTAssertEqual(try f.store.task(f.id).notes, "")
         notes.insertText("**备注**", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try spin { try f.store.task(f.id).notes == "**备注**" }
+        try RunLoopWait.until("the bold notes are saved") { try f.store.task(f.id).notes == "**备注**" }
         XCTAssertEqual(try f.store.task(f.id).notes, "**备注**")
     }
 

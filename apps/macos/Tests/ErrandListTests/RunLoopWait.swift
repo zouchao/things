@@ -21,8 +21,13 @@ enum RunLoopWait {
 
     /// 转主线程的 run loop，直到条件成立；到截止时间还不成立就抛 TimedOut。
     /// `what` 写清在等什么：超时信息里带上它和调用位置，一眼看得出是哪一步没等到。
+    ///
+    /// 上限 10 秒是防挂死的天花板，不是性能指标（整轮另有 SWIFT_TEST_TIMEOUT 兜底）。
+    /// 以前超时不报错，所以上限短也无所谓；现在超时就失败，上限必须留足机器忙时的余量，
+    /// 否则只是把「静默通过」换成「大声偶发」。实测 3 秒在满载时不够（ImeTypingTests 的存盘等待）。
+    /// 真的要断言「必须很快」的地方自己传短的 timeout。
     @discardableResult
-    static func until(_ what: String, timeout: TimeInterval = 2,
+    static func until(_ what: String, timeout: TimeInterval = 10,
                       file: StaticString = #filePath, line: UInt = #line,
                       _ done: () throws -> Bool) throws -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

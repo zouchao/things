@@ -60,16 +60,6 @@ final class ImeTypingTests: XCTestCase {
                                        charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
     }
 
-    private func spin(_ seconds: TimeInterval = 0.25) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-    }
-
-    /// 等到条件成立（最多 3 秒）：停输保存是异步任务，忙的时候比 draftSaveDelay 晚到。
-    private func spin(until done: () throws -> Bool) rethrows {
-        let deadline = Date().addingTimeInterval(3)
-        while try !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
-    }
-
     private func storedTitles(_ f: Fixture) throws -> [String] {
         try f.store.query(.today).sections.flatMap(\.rows).map(\.title)
     }
@@ -120,7 +110,7 @@ final class ImeTypingTests: XCTestCase {
         let f = try fixture()
         let editor = try newTask(f)
         compose("mai", in: editor)
-        spin()
+        RunLoopWait.spin(for: 0.25)
 
         XCTAssertEqual(try storedTitles(f), ["读苏轼传"], "uncommitted pinyin is not stored")
         let now = try titleEditor(f)
@@ -130,7 +120,7 @@ final class ImeTypingTests: XCTestCase {
         XCTAssertEqual(now.markedRange(), NSRange(location: 0, length: 3), "the pinyin is still marked, not committed as letters")
 
         commit("买", in: now)
-        try spin(until: { try storedTitles(f).contains("买") })
+        try RunLoopWait.until("the typed title is saved") { try storedTitles(f).contains("买") }
         XCTAssertEqual(try storedTitles(f).sorted(), ["买", "读苏轼传"].sorted(), "the committed text is stored")
         let after = try titleEditor(f)
         XCTAssertEqual(after.string, "买")
@@ -143,11 +133,11 @@ final class ImeTypingTests: XCTestCase {
         let f = try fixture()
         let editor = try newTask(f)
         commit("买", in: editor)
-        try spin(until: { try storedTitles(f).contains("买") })
+        try RunLoopWait.until("the typed title is saved") { try storedTitles(f).contains("买") }
         XCTAssertTrue(try storedTitles(f).contains("买"))
         let next = try titleEditor(f)
         compose("niu", in: next)
-        spin()
+        RunLoopWait.spin(for: 0.25)
         let stored = try storedTitles(f)
         XCTAssertTrue(stored.contains("买"), "the stored title has no pinyin: \(stored)")
         XCTAssertFalse(stored.contains { $0.contains("niu") })
@@ -162,8 +152,8 @@ final class ImeTypingTests: XCTestCase {
         let editor = try newTask(f)
         commit("买", in: editor)
         compose("niu", in: editor)  // 停输保存还没到时
-        try spin(until: { try storedTitles(f).contains("买") })
-        spin()
+        try RunLoopWait.until("the typed title is saved") { try storedTitles(f).contains("买") }
+        RunLoopWait.spin(for: 0.25)
         let stored = try storedTitles(f)
         XCTAssertTrue(stored.contains("买"), "\(stored)")
         XCTAssertFalse(stored.contains { $0.contains("niu") }, "\(stored)")
@@ -172,7 +162,7 @@ final class ImeTypingTests: XCTestCase {
         XCTAssertEqual(now.string, "买niu")
         XCTAssertEqual(now.markedRange(), NSRange(location: 1, length: 3))
         commit("牛", in: now)
-        try spin(until: { try storedTitles(f).contains("买牛") })
+        try RunLoopWait.until("the composed title is saved") { try storedTitles(f).contains("买牛") }
         XCTAssertTrue(try storedTitles(f).contains("买牛"))
         rowsMatchTable(f)
     }
@@ -197,7 +187,9 @@ final class ImeTypingTests: XCTestCase {
 
         // 组字结束后补上那次重载：别处新建的那一行出现，表格和模型一致。
         commit("你", in: now)
-        try spin(until: { try f.store.task(first).title == "读苏轼传你" })
+        try RunLoopWait.until("the committed text reaches the title") {
+            try f.store.task(first).title == "读苏轼传你"
+        }
         XCTAssertTrue(f.controller.modelForTesting.taskRows.contains { $0.title == "别处新建" }, "the deferred reload ran")
         XCTAssertEqual(try f.store.task(first).title, "读苏轼传你")
         XCTAssertEqual(try titleEditor(f).string, "读苏轼传你")
@@ -210,7 +202,7 @@ final class ImeTypingTests: XCTestCase {
         let editor = try newTask(f)
         compose("m", in: editor)
         compose("mai", in: editor)
-        spin()
+        RunLoopWait.spin(for: 0.25)
         let now = try titleEditor(f)
         commit("买", in: now)
         try titleEditor(f).doCommand(by: #selector(NSResponder.insertNewline(_:)))
@@ -253,11 +245,11 @@ final class ImeTypingTests: XCTestCase {
         let before = f.controller.modelForTesting.rows.count
         let editor = try newTask(f)
         compose("mai", in: editor)
-        spin()
+        RunLoopWait.spin(for: 0.25)
         let now = try titleEditor(f)
         now.unmarkText()
         now.insertText("", replacementRange: NSRange(location: 0, length: (now.string as NSString).length))
-        spin()
+        RunLoopWait.spin(for: 0.25)
         try titleEditor(f).doCommand(by: #selector(NSResponder.insertNewline(_:)))
         XCTAssertNil(f.controller.modelForTesting.expandedID)
         XCTAssertEqual(f.controller.modelForTesting.rows.count, before, "the empty new row is gone")
@@ -271,11 +263,11 @@ final class ImeTypingTests: XCTestCase {
         let before = f.controller.modelForTesting.rows.count
         let editor = try newTask(f)
         compose("mai", in: editor)
-        spin()
+        RunLoopWait.spin(for: 0.25)
         let now = try titleEditor(f)
         now.unmarkText()
         now.insertText("", replacementRange: NSRange(location: 0, length: (now.string as NSString).length))
-        spin()
+        RunLoopWait.spin(for: 0.25)
         try titleEditor(f).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         XCTAssertNil(f.controller.modelForTesting.expandedID)
         XCTAssertEqual(f.controller.modelForTesting.rows.count, before, "the empty new row is gone")
@@ -363,11 +355,11 @@ final class ImeTypingTests: XCTestCase {
         let cell = try XCTUnwrap(f.table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TaskCellView)
         f.window.makeFirstResponder(cell.notesView)
         compose("beizhu", in: cell.notesView)
-        spin()
+        RunLoopWait.spin(for: 0.25)
         XCTAssertEqual(try f.store.task(first).notes, "", "uncommitted pinyin in notes is not stored")
         XCTAssertTrue(cell.notesView.hasMarkedText())
         commit("备注", in: cell.notesView)
-        try spin(until: { try f.store.task(first).notes == "备注" })
+        try RunLoopWait.until("the notes are saved") { try f.store.task(first).notes == "备注" }
         XCTAssertEqual(try f.store.task(first).notes, "备注")
     }
 }

@@ -133,11 +133,6 @@ final class LifecycleTests: XCTestCase {
         super.tearDown()
     }
 
-    private func spin(until done: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
-    }
-
     private func settle(until done: () -> Bool) async {
         for _ in 0..<500 {
             if done() { return }
@@ -236,7 +231,9 @@ final class LifecycleTests: XCTestCase {
         XCTAssertNil(second.app.store, "the second instance never opens the library")
         XCTAssertNil(second.app.reminders, "and never touches the notification center")
         XCTAssertEqual(second.terminations, 1)
-        spin { first.app.main?.window?.isVisible == true }
+        try RunLoopWait.until("the first window appears") {
+            first.app.main?.window?.isVisible == true
+        }
         XCTAssertTrue(first.app.main?.window?.isVisible ?? false, "the running instance shows its window")
         XCTAssertEqual(first.activations, 1, "and activates")
     }

@@ -39,11 +39,6 @@ final class ProjectHeaderTests: XCTestCase {
         return main
     }
 
-    private func spin(until done: () throws -> Bool) rethrows {
-        let deadline = Date().addingTimeInterval(3)
-        while try !done(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
-    }
-
     private func frame(_ view: NSView, in root: NSView) -> NSRect { view.convert(view.bounds, to: root) }
 
     /// 「拍视频」项目：今天开始、今天截止、打了「视频」标签。
@@ -193,16 +188,16 @@ final class ProjectHeaderTests: XCTestCase {
         XCTAssertTrue(deadlinePicker.hasClearRow)
         deadlinePicker.pickClearForTesting()
         XCTAssertNil(try store.task(p).deadline, "Clear in the picker removes the deadline (Things)")
-        spin(until: { fields.deadlineRow.isHidden })
+        try RunLoopWait.until("the deadline row hides") { fields.deadlineRow.isHidden }
         XCTAssertTrue(fields.deadlineRow.isHidden)
         fields.whenRow.performClick(nil)
         let whenPicker = try XCTUnwrap(main.popoverControllerForTesting as? DatePickerController)
         whenPicker.pickClearForTesting()
         XCTAssertEqual(try store.task(p).when, .anytime)
-        spin(until: { fields.whenRow.isHidden })
+        try RunLoopWait.until("the when row hides") { fields.whenRow.isHidden }
         XCTAssertTrue(fields.whenRow.isHidden, "Clear moves it to Anytime: the row goes")
         try store.undo()
-        spin(until: { !fields.whenRow.isHidden })
+        try RunLoopWait.until("the when row comes back") { !fields.whenRow.isHidden }
         XCTAssertFalse(fields.whenRow.isHidden, "undo brings it back")
     }
 
@@ -215,14 +210,16 @@ final class ProjectHeaderTests: XCTestCase {
         other.show(.project(p))
         XCTAssertTrue(main.headerFields.deadlineRow.isHidden)
         try store.setDeadline([p], d.adding(days: 3))
-        spin(until: { !main.headerFields.deadlineRow.isHidden })
+        try RunLoopWait.until("the deadline row comes back") { !main.headerFields.deadlineRow.isHidden }
         XCTAssertEqual(main.headerFields.deadlineRow.detail, "还剩 3 天", "the other window's deadline shows here")
         let tag = try store.createTag("视频")
         try store.editTags([p], add: [tag], remove: [])
-        spin(until: { main.headerFields.tagRow.titles == ["视频"] })
+        try RunLoopWait.until("the tag pill shows in the header") {
+            main.headerFields.tagRow.titles == ["视频"]
+        }
         XCTAssertEqual(main.headerFields.tagRow.titles, ["视频"])
         try store.setWhen([p], .someday)
-        spin(until: { main.headerFields.whenRow.text == "某天" })
+        try RunLoopWait.until("the when row reads Anytime") { main.headerFields.whenRow.text == "某天" }
         XCTAssertEqual(main.headerFields.whenRow.text, "某天")
     }
 
