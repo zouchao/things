@@ -101,14 +101,16 @@ final class WidgetLibraryTests: XCTestCase {
 
     // MARK: 共享目录
 
-    func testSharedDirectoryComesFromTheAppGroup() {
-        let library = WidgetLibrary.shared(groupIdentifier: "TEST.app.errand.widgets", environment: [:])
-        XCTAssertTrue(library.directory.path.hasSuffix("/TEST.app.errand.widgets/Widgets"), library.directory.path)
+    func testSharedDirectoryIsUnderTheAppsOwnDataDirectory() {
+        let library = WidgetLibrary.shared(environment: [:])
+        XCTAssertTrue(library.directory.path.hasSuffix("/Library/Application Support/Errand/Widgets"), library.directory.path)
+        XCTAssertFalse(library.directory.path.contains("/Containers/"), "沙盒里也要指向真的 home，不是容器")
+        XCTAssertEqual(WidgetLibrary.shared(homePath: "/Library/Application Support/Other/Widgets/", environment: [:])
+            .directory.path.hasSuffix("/Library/Application Support/Other/Widgets"), true)
     }
 
     func testTrialRunsCanPointTheSharedDirectorySomewhereElse() {
-        let library = WidgetLibrary.shared(groupIdentifier: "TEST.app.errand.widgets",
-                                           environment: ["ERRAND_WIDGET_DIR": "/tmp/errand-trial-widgets"])
+        let library = WidgetLibrary.shared(environment: ["ERRAND_WIDGET_DIR": "/tmp/errand-trial-widgets"])
         XCTAssertEqual(library.directory.path, "/tmp/errand-trial-widgets")
     }
 

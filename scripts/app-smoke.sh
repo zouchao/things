@@ -19,6 +19,8 @@ trap 'pkill -f "$WORK/Errand.app/Contents/MacOS/Errand" 2>/dev/null || true; "$L
 ditto "$APP_SRC" "$WORK/Errand.app"
 BIN="$WORK/Errand.app/Contents/MacOS/Errand"
 export ERRAND_DATA_DIR="$WORK/data"
+# N42：小组件的共享容器也指到临时目录，试用不往用户真的 ~/Library/Group Containers 里写。
+export ERRAND_WIDGET_DIR="$WORK/widgets"
 
 echo "==> codesign -dv"
 codesign -dv "$WORK/Errand.app" 2>&1
@@ -31,7 +33,7 @@ echo "==> smoke: verify (relaunch, then restore a snapshot)"
 
 echo "==> launch the bundle without bringing it forward"
 # open -g：不激活应用；-n：新实例；--env 只给这个进程换数据目录
-open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-gui" --args --no-window-state
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-gui" --env ERRAND_WIDGET_DIR="$WORK/widgets" --args --no-window-state
 for _ in $(seq 1 50); do
   pgrep -fl "$BIN" && break
   sleep 0.2
@@ -43,6 +45,10 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 test -f "$WORK/data-gui/errand.sqlite" || { echo "library was not created"; exit 1; }
+# N42：应用启动后把库复制一份给桌面小组件（扩展沙盒化，读不到应用的库目录）。
+for _ in $(seq 1 50); do [[ -f "$WORK/widgets/errand.sqlite" ]] && break; sleep 0.2; done
+test -f "$WORK/widgets/errand.sqlite" || { echo "no widget copy in the shared directory"; exit 1; }
+echo "widget copy published: $(stat -f%z "$WORK/widgets/errand.sqlite") bytes"
 echo "library created at $WORK/data-gui/errand.sqlite"
 ls "$WORK/data-gui/errand.sqlite.backups" | sed 's/^/  backup: /'
 pgrep -fl "$BIN" >/dev/null || { echo "Errand exited after launch"; exit 1; }
@@ -53,7 +59,7 @@ echo "still running after launch: $FIRST"
 # 第一个还在；换一个目录的可以并排运行（requirements §2.3a）。两次都用 -g，不抢前台。
 echo "==> second instance on the same library hands off and exits"
 test -f "$WORK/data-gui/errand.lock" || { echo "no errand.lock in the data directory"; exit 1; }
-open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-gui" --args --no-window-state
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-gui" --env ERRAND_WIDGET_DIR="$WORK/widgets" --args --no-window-state
 for _ in $(seq 1 50); do
   [[ "$(pgrep -f "$BIN" | wc -l | tr -d ' ')" == 1 ]] && sleep 0.5 && break
   sleep 0.2
@@ -62,7 +68,7 @@ sleep 1
 [[ "$(pgrep -f "$BIN")" == "$FIRST" ]] || { echo "expected only the first instance, got: $(pgrep -f "$BIN" | tr '\n' ' ')"; exit 1; }
 echo "second instance exited; first still running: $FIRST"
 echo "==> another library runs side by side"
-open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-other" --args --no-window-state
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-other" --env ERRAND_WIDGET_DIR="$WORK/widgets" --args --no-window-state
 for _ in $(seq 1 50); do
   test -f "$WORK/data-other/errand.sqlite" && break
   sleep 0.2
@@ -76,13 +82,13 @@ pkill -f "$BIN"
 # --no-window-state 不碰共用的偏好（第一个窗口的尺寸），--restore-windows 只读写这个临时库的布局。
 echo "==> windows come back after a relaunch (layout lives in the trial library)"
 for _ in $(seq 1 25); do pgrep -f "$BIN" >/dev/null || break; sleep 0.2; done
-open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" --stderr "$WORK/restore-1.log" \
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" --env ERRAND_WIDGET_DIR="$WORK/widgets" --stderr "$WORK/restore-1.log" \
   --args --no-window-state --restore-windows
 for _ in $(seq 1 50); do test -S "$WORK/data-restore/errand.sock" && break; sleep 0.2; done
 sleep 1
 pkill -TERM -f "$BIN"
 for _ in $(seq 1 25); do pgrep -f "$BIN" >/dev/null || break; sleep 0.2; done
-open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" \
+open -g -n "$WORK/Errand.app" --env ERRAND_DATA_DIR="$WORK/data-restore" --env ERRAND_WIDGET_DIR="$WORK/widgets" \
   --stderr "$WORK/restore-2.log" --args --no-window-state --restore-windows
 for _ in $(seq 1 50); do grep -q "restored" "$WORK/restore-2.log" 2>/dev/null && break; sleep 0.2; done
 grep "restored 1 window(s)" "$WORK/restore-2.log" || { echo "the window was not restored"; cat "$WORK/restore-2.log"; exit 1; }

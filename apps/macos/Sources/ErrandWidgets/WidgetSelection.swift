@@ -60,6 +60,20 @@ public enum WidgetSize: String, CaseIterable, Sendable {
     case small, medium, large
 
     public var rowLimit: Int { self == .large ? 8 : 4 }
+
+    /// 按天分组的列表（计划、有截止日期）在小尺寸里行首有日期、标题占两行，
+    /// Things 的截图里这样只放得下三行（things-widgets-mac-desktop.jpg 的 Upcoming）。
+    public func rowLimit(dayGrouped: Bool) -> Int {
+        self == .small && dayGrouped ? 3 : rowLimit
+    }
+
+    /// 小尺寸整块只有 155 点宽，字号比中、大小一号（Things 的小组件也是）。
+    public var titleFont: Double { self == .small ? 13 : 14 }
+    public var rowFont: Double { self == .small ? 10.5 : 13 }
+    public var metaFont: Double { self == .small ? 9.5 : 11 }
+    /// 小尺寸留给字的宽度更少，内边距也小一点。
+    public var padding: Double { self == .small ? 12 : 14 }
+    public var rowSpacing: Double { self == .small ? 6 : 7 }
     public var showsSubtitles: Bool { self == .large }
     public var showsCounts: Bool { self == .large }
     /// 小尺寸永远没有 ＋（文章 2803567）；Mac 截图里中尺寸也没有。

@@ -29,12 +29,12 @@ public struct ErrandWidgetView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
+        .padding(content.size.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .bottomTrailing) {
             if content.size.showsPlusButton, plus != .hidden, content.state == .ready {
                 Link(destination: plus.destination(content.selection)) { plusGlyph }
-                    .padding(14)
+                    .padding(content.size.padding)
             }
         }
         .widgetBackground()
@@ -44,7 +44,7 @@ public struct ErrandWidgetView: View {
         HStack(spacing: 6) {
             headerIcon
             Text(content.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: content.size.titleFont, weight: .semibold))
                 .foregroundStyle(Color(nsColor: Theme.fg))
                 .lineLimit(1)
             Spacer(minLength: 4)
@@ -88,29 +88,29 @@ public struct ErrandWidgetView: View {
     }
 
     private func row(_ row: WidgetContent.Row) -> some View {
-        HStack(alignment: .center, spacing: 7) {
+        HStack(alignment: .center, spacing: content.size.rowSpacing) {
             leading(row)
             if row.badge != .none { Image(nsImage: WidgetGlyph.badge(row.badge, size: 12)) }
             if let day = row.dayPrefix {
                 Text(day)
-                    .font(.system(size: 11))
+                    .font(.system(size: content.size.metaFont))
                     .foregroundStyle(Color(nsColor: Theme.fg2))
                     .fixedSize()
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
-                    .font(.system(size: 13))
+                    .font(.system(size: content.size.rowFont))
                     .foregroundStyle(Color(nsColor: row.isCompleted ? Theme.textCompleted : Theme.fg))
                     .strikethrough(row.isCompleted, color: Color(nsColor: Theme.textCompleted))
-                    .lineLimit(1)
+                    .lineLimit(row.dayPrefix == nil ? 1 : 2)
                 if let subtitle = row.subtitle {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: content.size.metaFont))
                         .foregroundStyle(Color(nsColor: Theme.fg2))
                         .lineLimit(1)
                 }
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: content.size == .small ? 0 : 4)
             if let checklist = row.checklist {
                 Text(checklist)
                     .font(.system(size: 10))
@@ -120,7 +120,7 @@ public struct ErrandWidgetView: View {
                 HStack(spacing: 3) {
                     Image(nsImage: WidgetGlyph.flag(size: 9, urgent: deadline.urgent))
                     Text(deadline.text)
-                        .font(.system(size: 11))
+                        .font(.system(size: content.size.metaFont))
                         .foregroundStyle(Color(nsColor: deadline.urgent ? Theme.deadlineText : Theme.fg2))
                 }
                 .fixedSize()

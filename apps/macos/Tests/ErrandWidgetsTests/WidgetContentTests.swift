@@ -193,7 +193,7 @@ final class WidgetContentTests: XCTestCase {
 
         let rows = try build(WidgetSelection(view: .today), .large, store).rows
         XCTAssertEqual(rows.first?.deadline, WidgetDeadline(text: "今天", urgent: true))
-        XCTAssertEqual(rows.last?.deadline, WidgetDeadline(text: "还剩 4 天", urgent: false))
+        XCTAssertEqual(rows.last?.deadline, WidgetDeadline(text: "剩 4 天", urgent: false))
     }
 
     func testChecklistProgressIsOnTheRow() throws {
@@ -225,7 +225,7 @@ final class WidgetContentTests: XCTestCase {
         try store.setDeadline([id], today.adding(days: 4))
         let content = try build(WidgetSelection(view: .today), .large, store)
         XCTAssertEqual(content.title, "Today")
-        XCTAssertEqual(content.rows.first?.deadline, WidgetDeadline(text: "4 days left", urgent: false))
+        XCTAssertEqual(content.rows.first?.deadline, WidgetDeadline(text: "4d left", urgent: false))
     }
 
     // MARK: 选择本身
@@ -244,5 +244,25 @@ final class WidgetContentTests: XCTestCase {
         XCTAssertEqual(WidgetSize.large.rowLimit, 8)
         XCTAssertTrue(WidgetSize.large.showsSubtitles)
         XCTAssertFalse(WidgetSize.medium.showsSubtitles)
+        // 计划的小尺寸：行首有星期、标题两行，Things 只放三行。
+        XCTAssertEqual(WidgetSize.small.rowLimit(dayGrouped: true), 3)
+        XCTAssertEqual(WidgetSize.medium.rowLimit(dayGrouped: true), 4)
+        XCTAssertEqual(WidgetSize.large.rowLimit(dayGrouped: true), 8)
+    }
+
+    func testSmallUpcomingShowsThreeRowsAndTheTotalIsStillTheWholeList() throws {
+        let store = try store()
+        var previous: String?
+        var ids: [String] = []
+        for n in 1...6 {
+            let id = try store.create(title: "计划 \(n)", notes: "", in: .anytime, after: previous)
+            previous = id
+            ids.append(id)
+        }
+        for (n, id) in ids.enumerated() { try store.setWhen([id], .on(today.adding(days: n + 1), evening: false)) }
+        let content = try build(WidgetSelection(view: .upcoming), .small, store)
+        XCTAssertEqual(content.rows.count, 3)
+        XCTAssertEqual(content.totalCount, 6)
+        XCTAssertEqual(content.rows.map(\.dayPrefix), ["周六", "周日", "周一"])
     }
 }

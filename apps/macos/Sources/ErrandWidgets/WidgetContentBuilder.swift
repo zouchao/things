@@ -19,11 +19,12 @@ public enum WidgetContentBuilder {
         var rows: [WidgetContent.Row] = []
         var total = 0
         var due = 0
+        let limit = size.rowLimit(dayGrouped: selection.view == .upcoming || selection.view == .deadlines)
         for section in page.result.sections {
             for row in section.rows {
                 total += 1
                 if let deadline = row.deadline, deadline <= today, row.status == .open { due += 1 }
-                guard rows.count < size.rowLimit else { continue }
+                guard rows.count < limit else { continue }
                 rows.append(self.row(row, section: section.kind, view: selection.view, size: size, today: today))
             }
         }
@@ -42,15 +43,26 @@ public enum WidgetContentBuilder {
             subtitle: size.showsSubtitles ? row.containerTitle : nil,
             badge: badge(row, view: view),
             dayPrefix: dayPrefix(section, today: today),
-            deadline: row.deadline.map {
-                let d = RowFormat.deadlineCountdown($0, today: today)
-                return WidgetDeadline(text: d.text, urgent: d.isDue)
-            },
+            deadline: row.deadline.map { deadline($0, today: today) },
             isProject: row.isProject,
             progress: row.projectProgress?.fraction,
             openCount: row.projectProgress?.open,
             checklist: row.checklist.map { "\($0.done)/\($0.total)" },
             isCompleted: row.status != .open)
+    }
+
+    /// 小组件右边的截止日：和列表同一个口径（今天到期、已过期是红的），但写得更短
+    /// （Things 的小组件写「today」「1d left」「4d left」，不写整句）。
+    static func deadline(_ day: LocalDay, today: LocalDay) -> WidgetDeadline {
+        let days = today.days(until: day)
+        let text: String
+        switch days {
+        case ..<0: text = L10n.format("widget.days_overdue", -days)
+        case 0: text = L10n["sidebar.deadline_today"]
+        case 1: text = L10n["widget.day_left"]
+        default: text = L10n.format("widget.days_left", days)
+        }
+        return WidgetDeadline(text: text, urgent: days <= 0)
     }
 
     /// 今晚的月亮在哪儿都画（Things 的今天小组件里也有）；黄星只在非今天的列表里。

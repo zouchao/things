@@ -90,6 +90,7 @@ final class WidgetShotProbe: XCTestCase {
     }
 
     /// 和 Things 那张桌面截图同样的数据（中文那版换成中文名字）。
+    @MainActor
     private final class Sample {
         let store: CoreTaskStore
         let family: String
@@ -104,8 +105,13 @@ final class WidgetShotProbe: XCTestCase {
             let party = try store.createProject(chinese ? "给 Eve 办生日会" : "Throw Birthday Party for Eve", area: family)
             let marathon = try store.createProject(chinese ? "跑马拉松" : "Run a Marathon", area: nil)
             _ = presentation
-            for n in 1...3 { _ = try store.create(title: "Step \(n)", notes: "", in: .project(trip), after: nil) }
-            _ = try store.create(title: "Step 1", notes: "", in: .project(party), after: nil)
+            // 进度饼要看得出份额（Things 的中尺寸截图里两个项目都填了大半）。
+            var done: [String] = []
+            for n in 1...3 { done.append(try store.create(title: "Trip step \(n)", notes: "", in: .project(trip), after: nil)) }
+            _ = try store.create(title: "Trip step 4", notes: "", in: .project(trip), after: nil)
+            for n in 1...2 { done.append(try store.create(title: "Party step \(n)", notes: "", in: .project(party), after: nil)) }
+            for n in 1...2 { _ = try store.create(title: "Party todo \(n)", notes: "", in: .project(party), after: nil) }
+            try store.setStatus(done, .completed)
             try store.setDeadline([party], today.adding(days: 4))
 
             let rows: [(String, String, Bool)] = chinese
@@ -121,8 +127,9 @@ final class WidgetShotProbe: XCTestCase {
                    ("Buy paint for guest room", "Family", false),
                    ("Borrow Maria's travel guide", "Plan Summer Trip to Sauble Beach", true),
                    ("Read article about nutrition", "Run a Marathon", true)]
-            var previous: String?
+            var lastInContainer: [String: String] = [:]
             var ids: [String] = []
+            var eveningIDs: [String] = []
             for (title, container, evening) in rows {
                 let target: ViewID
                 switch container {
@@ -132,11 +139,13 @@ final class WidgetShotProbe: XCTestCase {
                 case chinese ? "家里" : "Family": target = .area(family)
                 default: target = .project(marathon)
                 }
-                let id = try store.create(title: title, notes: "", in: target, after: previous)
-                try store.setWhen([id], .on(today, evening: evening))
-                previous = id
+                let id = try store.create(title: title, notes: "", in: target, after: lastInContainer[target.description])
+                lastInContainer[target.description] = id
                 ids.append(id)
+                if evening { eveningIDs.append(id) }
             }
+            try store.setWhen(ids.filter { !eveningIDs.contains($0) }, .on(today, evening: false))
+            try store.setWhen(eveningIDs, .on(today, evening: true))
             try store.setDeadline([ids[2]], today)
             try store.setDeadline([ids[5]], today.adding(days: 1))
 
@@ -157,10 +166,15 @@ final class WidgetShotProbe: XCTestCase {
                         (1, chinese ? "订晚餐的位子" : "Make reservation for dinner"),
                         (2, chinese ? "买周五的电影票" : "Buy movie tickets for Friday")]
             var previousPlan: String?
+            var planIDs: [(String, Int)] = []
             for (offset, title) in plan {
                 let id = try store.create(title: title, notes: "", in: .anytime, after: previousPlan)
-                try store.setWhen([id], .on(today.adding(days: offset), evening: false))
                 previousPlan = id
+                planIDs.append((id, offset))
+            }
+            for offset in Set(planIDs.map(\.1)) {
+                try store.setWhen(planIDs.filter { $0.1 == offset }.map(\.0),
+                                  .on(today.adding(days: offset), evening: false))
             }
             // 领域里的两条散任务（Things 的 Family 中尺寸下面两行）。
             let tutor = try store.create(title: chinese ? "给 Sally 找数学家教" : "Find a new math tutor for Sally",

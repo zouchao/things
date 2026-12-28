@@ -6,7 +6,7 @@
 #   CONFIG=debug scripts/build-errand-app.sh
 #   OUT=~/Desktop scripts/build-errand-app.sh   # 另放一份到指定目录
 #   WIDGETS=0 scripts/build-errand-app.sh       # 不组装桌面小组件扩展（N42）
-#   TEAM_ID=ABCDE12345 scripts/build-errand-app.sh  # 正式签名时的团队 ID，决定 app group 的名字
+#   WIDGET_PATH=/Library/... scripts/build-errand-app.sh  # 小组件副本放哪（相对 home）
 #
 # 数据在 ~/Library/Application Support/Errand/（design.md §5）；ERRAND_DATA_DIR 可以改到别处。
 # 注意：`ERRAND_DATA_DIR=… open Errand.app` 不生效——open 经 launchd 启动应用，不继承终端的
@@ -21,12 +21,12 @@ CONFIG="${CONFIG:-release}"
 NAME=Errand
 BUNDLE_ID=app.errand.dev
 APP="$PKG/build/$NAME.app"
-# N42：桌面小组件。扩展是 Contents/PlugIns/ErrandWidgets.appex，和 application-groups 共享一个容器。
-# ad-hoc 签名没有团队 ID，系统不校验组名前缀（实测可用）；有 Developer ID 时组名必须带团队 ID。
+# N42：桌面小组件。扩展是 Contents/PlugIns/ErrandWidgets.appex，沙盒化，凭 home 相对的只读例外
+# 读应用数据目录下 Widgets/ 里的库副本（app group 容器这条路走不通，见 apps/macos/N42-REPORT.md）。
 WIDGETS="${WIDGETS:-1}"
 WIDGET_NAME=ErrandWidgets
 WIDGET_ID="$BUNDLE_ID.widgets"
-APP_GROUP="${APP_GROUP:-${TEAM_ID:+$TEAM_ID.}app.errand.widgets}"
+WIDGET_PATH="${WIDGET_PATH:-/Library/Application Support/Errand/Widgets/}"
 APPEX="$APP/Contents/PlugIns/$WIDGET_NAME.appex"
 # Spotlight 会在后台索引新出现的 .app 并把它登记进 LaunchServices，启动台就多一个 Errand。
 # 构建目录不需要被索引：放一个 .metadata_never_index。
@@ -81,8 +81,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>$BUILD</string>
     <key>ErrandCommit</key>
     <string>$COMMIT</string>
-    <key>ErrandAppGroup</key>
-    <string>$APP_GROUP</string>
+    <key>ErrandWidgetPath</key>
+    <string>$WIDGET_PATH</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleIconFile</key>
@@ -163,8 +163,8 @@ if [[ "$WIDGETS" == 1 ]]; then
         <string>en</string>
         <string>zh-Hans</string>
     </array>
-    <key>ErrandAppGroup</key>
-    <string>$APP_GROUP</string>
+    <key>ErrandWidgetPath</key>
+    <string>$WIDGET_PATH</string>
     <!-- 配置式小组件（AppIntentConfiguration）和桌面小组件都要 macOS 14。 -->
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
@@ -178,10 +178,8 @@ if [[ "$WIDGETS" == 1 ]]; then
 PLIST
   plutil -lint -s "$APPEX/Contents/Info.plist"
   WIDGET_ENT="$(mktemp -t errand-widget-ent)"
-  APP_ENT="$(mktemp -t errand-app-ent)"
-  trap 'rm -f "$WIDGET_ENT" "$APP_ENT"' EXIT
-  sed "s/__APP_GROUP__/$APP_GROUP/" "$PKG/Widgets/ErrandWidgets.entitlements" > "$WIDGET_ENT"
-  sed "s/__APP_GROUP__/$APP_GROUP/" "$PKG/Widgets/ErrandApp.entitlements" > "$APP_ENT"
+  trap 'rm -f "$WIDGET_ENT"' EXIT
+  sed "s|__WIDGET_PATH__|$WIDGET_PATH|" "$PKG/Widgets/ErrandWidgets.entitlements" > "$WIDGET_ENT"
 fi
 
 # ad-hoc 签名默认的指定要求是 cdhash，每次构建都不一样：通知系统会把每个构建当成不同的来源，旧构建预约的提醒
@@ -190,11 +188,9 @@ codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP"
 # --deep 会把扩展也重签一遍、抹掉它的权限，所以扩展在这之后单独签，最后再签一次应用把嵌套的封印上。
 if [[ "$WIDGETS" == 1 ]]; then
   codesign --force --sign - --identifier "$WIDGET_ID" --entitlements "$WIDGET_ENT" "$APPEX"
-  codesign --force --sign - --identifier "$BUNDLE_ID" --entitlements "$APP_ENT" \
-    "-r=designated => identifier \"$BUNDLE_ID\"" "$APP"
-else
-  codesign --force --sign - --identifier "$BUNDLE_ID" "-r=designated => identifier \"$BUNDLE_ID\"" "$APP"
 fi
+# 应用这一侧不加权限：它不沙盒化，副本写在自己的数据目录里，本来就写得了。
+codesign --force --sign - --identifier "$BUNDLE_ID" "-r=designated => identifier \"$BUNDLE_ID\"" "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -d -r- "$APP" 2>/dev/null | grep -qF "designated => identifier \"$BUNDLE_ID\"" \
   || { echo "the designated requirement must not depend on the build" >&2; exit 1; }

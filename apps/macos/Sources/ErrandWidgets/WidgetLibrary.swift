@@ -1,9 +1,12 @@
 // N42：小组件读的那份库放在哪儿、怎么读。
 //
-// 扩展进程必须沙盒化（不沙盒化 pkd 直接拒绝：plug-ins must be sandboxed），沙盒里的进程读不到
-// ~/Library/Application Support/Errand（实测 permission denied）。所以走 app group 共享容器：
-// 应用（不沙盒化）把库用 VACUUM INTO 完整复制一份进去，扩展只读那份副本（Core.open_read_only）。
-// 试用时 ERRAND_WIDGET_DIR 可以把共享目录指到临时目录，不碰用户真的那份。
+// 扩展进程必须沙盒化（不沙盒化 pkd 直接拒绝：plug-ins must be sandboxed）。沙盒里读不到
+// ~/Library/Application Support/Errand（实测 permission denied）；app group 共享容器也不行——
+// 不沙盒化的应用往 ~/Library/Group Containers/<组> 里写会被系统拒掉（实测 EPERM，见 N42 报告）。
+// 走得通的是这条：应用把库用 VACUUM INTO 完整复制一份到**自己数据目录下的 Widgets/**，
+// 扩展凭 `com.apple.security.temporary-exception.files.home-relative-path.read-only` 只读那个子目录
+// （ad-hoc 签名下实测可用）。副本是 delete 日志模式，只读打开不需要 -shm，所以只读权限就够。
+// 试用时 ERRAND_WIDGET_DIR 可以把共享目录指到别处，不碰用户真的那份。
 
 import ErrandCore
 import ErrandCoreStore
@@ -11,33 +14,35 @@ import ErrandStore
 import Foundation
 
 public struct WidgetLibrary: Sendable {
-    /// 共享容器里放小组件数据的子目录。
+    /// 放小组件副本的子目录。
     public let directory: URL
 
     public init(directory: URL) {
         self.directory = directory
     }
 
-    /// 没有 Developer ID 时也能用的组名：ad-hoc 签名没有团队 ID，系统不校验前缀（实测可用）。
-    /// 正式签名时构建脚本会把真正的 `<TeamID>.app.errand.widgets` 写进两边的 Info.plist。
-    public static let defaultGroupIdentifier = "app.errand.widgets"
+    /// 相对 home 的路径，和扩展权限里写的那条必须是同一个（构建脚本把同一个值写进两边的 Info.plist）。
+    public static let defaultHomePath = "/Library/Application Support/Errand/Widgets/"
 
-    /// 共享目录：`ERRAND_WIDGET_DIR` 优先（试用、测试），否则 app group 容器里的 `Widgets/`。
-    /// 组名从 Info.plist 的 `ErrandAppGroup` 读（应用和扩展两边由构建脚本写成同一个）。
-    public static func shared(groupIdentifier: String? = nil,
+    /// 共享目录：`ERRAND_WIDGET_DIR` 优先（试用、测试），否则 home 加上 `ErrandWidgetPath`。
+    public static func shared(homePath: String? = nil,
                               environment: [String: String] = ProcessInfo.processInfo.environment,
                               bundle: Bundle = .main) -> WidgetLibrary {
         if let custom = environment["ERRAND_WIDGET_DIR"], !custom.isEmpty {
             return WidgetLibrary(directory: URL(fileURLWithPath: custom, isDirectory: true))
         }
-        let group = groupIdentifier
-            ?? (bundle.object(forInfoDictionaryKey: "ErrandAppGroup") as? String)
-            ?? defaultGroupIdentifier
-        let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
-            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-                .appendingPathComponent("Library/Group Containers", isDirectory: true)
-                .appendingPathComponent(group, isDirectory: true)
-        return WidgetLibrary(directory: container.appendingPathComponent("Widgets", isDirectory: true))
+        let relative = homePath
+            ?? (bundle.object(forInfoDictionaryKey: "ErrandWidgetPath") as? String)
+            ?? defaultHomePath
+        // 沙盒里 NSHomeDirectory() 和 $HOME 都是容器，不是真的 home：权限例外按真的 home 算，这里也要用真的。
+        return WidgetLibrary(directory: URL(fileURLWithPath: Self.realHome, isDirectory: true)
+            .appendingPathComponent(String(relative.drop(while: { $0 == "/" })), isDirectory: true))
+    }
+
+    /// 真的 home（passwd 里的那个），不受沙盒容器改写影响。
+    static var realHome: String {
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { return String(cString: dir) }
+        return NSHomeDirectory()
     }
 
     public var libraryURL: URL { directory.appendingPathComponent("errand.sqlite") }

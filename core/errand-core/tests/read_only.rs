@@ -177,6 +177,14 @@ fn write_copy_makes_a_snapshot_a_read_only_core_can_open() {
     // 副本是完整的一刻：写者继续写，副本不动。
     create(&writer, "寄信");
 
+    // 副本是 rollback 日志模式，不是 WAL：只读打开不用建 -shm，扩展只拿到只读权限也读得了（N42）。
+    let raw = Connection::open(&copy).unwrap();
+    let mode: String = raw
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
+    drop(raw);
+
     let reader = read_only(&copy).expect("read-only open of the copy");
     assert_eq!(titles(&reader), vec!["买牛奶"]);
     assert_eq!(titles(&writer), vec!["买牛奶", "寄信"]);
