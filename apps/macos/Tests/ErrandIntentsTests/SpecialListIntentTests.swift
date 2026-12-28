@@ -59,6 +59,25 @@ final class SpecialListIntentTests: IntentTestCase {
         XCTAssertEqual(try rows(.items(ids)).map(\.title), ["订车"])
     }
 
+    /// N43 的 Find Items（带排序）接 N44 的 Show Items：特殊列表照 Find 给的顺序列，不按库里的顺序重排。
+    /// 两件事在核心里互不影响：find_items 只算 ID 列表，PageKey::Items 只按给定顺序取行。
+    func testFindItemsSortedThenShowItemsKeepsThatOrder() async throws {
+        try todo("买牛奶")
+        try todo("订机票")
+        try todo("回邮件")
+        let find = FindItemsIntent()
+        find.sortBy = .title
+        let found = try value(await find.perform())
+        XCTAssertEqual(found.map(\.title), ["买牛奶", "回邮件", "订机票"], "N43 的按标题排序")
+
+        let show = ShowItemsIntent()
+        show.items = found
+        _ = try await show.perform()
+        let ids = try XCTUnwrap(presenter.specialLists.first)
+        XCTAssertEqual(ids, found.map(\.id))
+        XCTAssertEqual(try rows(.items(ids)).map(\.title), ["买牛奶", "回邮件", "订机票"])
+    }
+
     func testOpenListPassesEveryTagItWasGiven() async throws {
         let work = try store.createTag("工作")
         let urgent = try store.createTag("紧急")

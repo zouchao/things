@@ -1,8 +1,10 @@
 # N44：Show Items 的多项特殊列表；Open List 的多标签筛选（N41 留下的两条）
 
-基线 main `7bf0a4e`，分支 `w-n44`，从 `a7dfbe4` 起的九个提交（基线 `7bf0a4e`）。
-和 N43 并行：共享热点（核心 `commands.rs`/`ops.rs`/视图、FFI `lib.rs`、契约样例、Localization、`ErrandIntents`、
+分支 `w-n44`，从 `a7dfbe4` 起的九个功能提交（基线 main `7bf0a4e`），之后是 **N44b 收尾**：
+把 main `f3b1930`（N43 已合入）合进本分支，合并提交 `f05c5b9`，再一个收尾提交。
+和 N43 并行时共享热点（核心 `commands.rs`/`ops.rs`/视图、FFI `lib.rs`、契约样例、Localization、`ErrandIntents`、
 `MainWindowController.swift`、筛选条）上的改动都尽量小、就地；没有动 N43 负责的新命令和 Find Items 查询。
+合并后两边的东西都在，见下面「N44b：合并 main」。
 
 ## 先查 Things 怎么做的
 
@@ -151,7 +153,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | `core/fixtures/contract/special_list.json` | 16 步 | 三端重放：`ids` 的顺序、混 kinds、空集、跳过与折叠、交集、删掉和完成后仍在 |
 | `ErrandListTests/SpecialListTests` | 13 | 视图键往返；顺序；混 kinds 的行外观（饼图、笔记纸、所属副标题、备注）；空页；只读；标题中英文；交集筛选；垃圾箱 / 已完成；标签改名后刷新；不能新建；卡片照常能开能改；`query` 走列表页；链接 |
 | `ErrandAppTests/MultiTagFilterTests` | 15 | 几个实心胶囊；普通 / ⌘-点按；窄条保留全部选中项；··· 的 ⌘ 项；接到列表的交集；⌘ 取消到「全部」；普通点按替换；Esc 与 ⌃⌥快捷键；换列表清空；删标签退出筛选；搜索结果页也是交集；特殊列表的共享菜单与链接；只读且不恢复 |
-| `ErrandIntentsTests/SpecialListIntentTests` | 7 | 多项开特殊列表；单项仍定位；0 项报错；分组标题 / 领域跳过；Open List 带上全部标签；一个 / 零个标签不变；不认识的标签报错且不显示 |
+| `ErrandIntentsTests/SpecialListIntentTests` | 8 | 多项开特殊列表；单项仍定位；0 项报错；分组标题 / 领域跳过；N43 的 Find（带排序）接 Show Items 后顺序不变；Open List 带上全部标签；一个 / 零个标签不变；不认识的标签报错且不显示 |
 
 ### 回改检验（改坏 → 对应测试失败 → 改回）
 
@@ -164,6 +166,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | Open List 只用第一个标签 | `testOpenListPassesEveryTagItWasGiven` 失败 |
 | ⌘-点按不加选（当成普通点按） | `MultiTagFilterTests` 2 个用例、6 条断言失败 |
 | 窄条不钉住选中的标签 | `testEverySelectedTagStaysOnANarrowBar` 和旧的 `testASelectedTagThatWouldOverflowStaysVisible` 都失败 |
+| 特殊列表不按给定顺序（合并后重跑 Find→Show） | `testFindItemsSortedThenShowItemsKeepsThatOrder` 失败（回到库里的顺序） |
 | 搜索结果页 ⌘-点按不加选 | `testTheSearchResultsPageFiltersByAllItsTagsToo` 失败（2 条） |
 | 删掉的标签不退出筛选 | `testDeletingASelectedTagDropsItFromTheFilter` 失败（2 条） |
 | `query(.items)` 不走列表页 | `testTheStoreQueriesTheSpecialListLikeAnyOtherPage` 失败（unknown view） |
@@ -177,16 +180,36 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 
 | 命令 | 结果 |
 |---|---|
-| `cd core && cargo test --no-fail-fast` | 全绿，711 个测试 ok（含两个新契约样例） |
+合并 main 之后重跑的一轮（数字是合并后的，括号里是合并前 N44 自己那一轮）：
+
+| 命令 | 结果 |
+|---|---|
+| `cd core && cargo test --no-fail-fast` | 全绿，**735** 个测试 ok（711）——含 `multi_tag.json`、`special_list.json`、N43 的 `shortcuts_gaps.json` |
 | `cargo clippy --all-targets -- -D warnings` | 干净 |
 | `cargo fmt --all -- --check` | 干净 |
-| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1481 通过 / 0 失败 / 62 跳过** |
-| `scripts/csharp-binding-smoke.sh` | 全绿，57 个测试（含 `multi_tag.json`、`special_list.json` 的重放） |
-| `scripts/app-smoke.sh` | ok（写入 / 重开 / 快照恢复 / 后台启动 / 第二个实例交接 / 两个库并行 / 窗口恢复） |
+| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1496 通过 / 0 失败 / 63 跳过**（1481 / 0 / 62） |
+| `scripts/csharp-binding-smoke.sh` | 全绿，**58** 个测试（57），三个样例都重放通过 |
+| `scripts/app-smoke.sh` | ok（写入 / 重开 / 快照恢复 / 后台启动 / 第二个实例交接 / 两个库并行 / 窗口恢复）；打包时 AppIntents 元数据 **13 个动作、2 个实体、6 个快捷指令**，中英文各 128 条 |
 | `python3 scripts/unused-l10n-keys.py --check` | 干净 |
 
-跳过的 62 个**全是截图探针**（61 个 `probe only: set ERRAND_*_SHOTS=<dir>`，1 个 `JumpStartScreenshot`
-要 `ERRAND_SCREENSHOT_DIR`）。没有别的显示测试被跳过。
+跳过的 63 个**全是截图探针**（62 个 `probe only: set ERRAND_*_SHOTS=<dir>`，1 个 `JumpStartScreenshot`
+要 `ERRAND_SCREENSHOT_DIR`）。**屏幕是解锁的，显示测试真的跑了**：`AppLookTests` 七个用例两遍都通过，
+每个都在 AppLookHost 里真跑（`testTheMainWindow` 23.7 s、`testCardsAndPopovers` 21.8 s…），没有跳过。
+
+### 碰到一次显示测试的偶发失败（不是这次改出来的）
+
+合并后第一次跑完整套件时，`AppLookTests/testCardsAndPopovers` 失败一次：里面的
+`CardLayoutTests.testExpandCollapseAndExpandAgainKeepCellsTheSizeOfTheirRows` 报
+「after collapsing: row 1」单元格还是 315pt，行已经收回 28pt。
+
+- **不是 N44 / N43 改的**：`CardLayoutTests.swift` 和 `RunLoopWait.swift` 从改名那次提交（`c6f5ce3`）起一个字没动。
+- **原因在测试的等待逻辑**：`RunLoopWait.rowsSettled` 只等**行视图**的高度追上 `rect(ofRow:)` 并稳定两轮，
+  没有等**单元格**；而且 `until(timeout: 2)` 超时后是直接返回、不报错。整套跑的时候机器忙，
+  2 秒里行先稳定、单元格还没改完，断言就看到了旧高度。
+- **复现情况**：单独跑 `AppLookTests/testCardsAndPopovers` 四次全过；随后两次完整套件也全过
+  （1496 / 0 / 63，`AppLookTests` 七个都真跑）。所以是负载下的偶发。
+- **没有改它**：这是别的任务留下的测试基础设施，改它超出 N44b 的范围。要根治的话，
+  让 `rowsSettled` 连单元格一起等（或者超时就算失败）就够了。
 
 ## 截图
 
@@ -217,3 +240,39 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
   条上没有「按住 ⌘ 拖一片」之类的操作，Things 也没有。
 - 特殊列表**没有侧边栏入口、没有 Quick Find 名字**，所以关掉以后只能再跑一次动作或链接回到同一组。
   Things 是不是也这样，没有资料。
+
+## N44b：合并 main（N43）
+
+main 到了 `f3b1930`（N43：`todo.delete_forever` / `set_completion_date` / `set_creation_date`、
+只读 `find_items` 的八种排序和日期区间、`Duplicate` 认分组标题、契约样例 `shortcuts_gaps.json`、
+`ErrandIntents` 接线、Localization 新键）。合并提交 `f05c5b9`。
+
+19 个文件两边都改过，**只有一处真冲突**，另有一处自动合并后编译不过：
+
+| 文件 | 怎么处理 |
+|---|---|
+| `docs/things-reference/README.md` | 唯一的文本冲突：N41 的「Errand's own / different」那一条。取 N43 那一份（它把 Delete Immediately、Duplicate 分组标题、Find 的排序和区间都做了，相应的「做不了」半句已经删掉，还加了「Start Date and Deadline match a single day, not a range」），只把其中 Show Items 那半句换成 N44 的「opens the special list (N44, below)」。N43 新增的 N43 条目和截图说明整段保留。 |
+| `core/errand-core/tests/areas_projects.rs` | 自动合并成功但编译不过：N43 新写的分组标题复制测试里用了 `ListQuery { tag: None }`，而 N44 把这个字段改成了 `tags: Vec<String>`。改成 `tags: Vec::new()`，语义完全一样（不筛选）。 |
+
+其余 17 个文件 git 自动合并的结果就是对的，逐处核对过：
+
+- **核心**：`PageKey::Items`（`organize.rs` 的成员集合分支、`lib.rs` 的 `items:` 解析）和 N43 的
+  `find_items` / `FindQuery` 各在各的地方，互不调用；`ListQuery.tags` 的交集筛选和 N43 的排序 / 区间筛选是两条独立的路。
+- **契约样例**：三个文件都在（`multi_tag.json`、`special_list.json`、`shortcuts_gaps.json`）。
+  三端重放里 `list_page` 步骤同时认 `key` / `ids`（N44）和 `tag` / `tags`，N43 的 `find` 步骤原样保留，
+  Rust / Swift / C# 三份重放都跑过这三个样例。
+- **文案**：`Localization/{en,zh-Hans}.json` 各 **851** 个键（基线 828 + N43 的 22 + N44 的 `view.items`），
+  没有重复键，`unused-l10n-keys --check` 干净。
+- **`ErrandIntents`**：N43 接的 Delete Immediately（真的 `deleteForever`）、Duplicate 分组标题、
+  Find 的排序 / 区间 / All Matching Tags、Edit 的两个日期，和 N44 接的 Show Items 多项 / Open List 多标签**并存**。
+  `IntentPresenting` 是 `presentList(_:tags:)` + `presentItem` + `presentItems`；
+  `RecordingPresenter` 同时记 `lists`（带标签数组）、`revealed`、`specialLists`。
+- **`ErrandStore/Model.swift`、`CoreTaskStore.swift`、`AppCommandHandler.swift`**：N43 的新命令和
+  N44 的 `ViewID.items` / `ListFilter.tags` / 只读判断都在，穷尽 switch 都补了 `.items`。
+
+**新增一个交叉测试**（合并才做得了的）：`testFindItemsSortedThenShowItemsKeepsThatOrder` ——
+N43 的 Find Items 按标题排序，结果交给 N44 的 Show Items，特殊列表照 Find 给的顺序列，不按库里的顺序重排。
+回改检验：把成员页改成用 `load_ids` 的返回顺序，这条测试失败（回到「买牛奶 / 订机票 / 回邮件」）。
+
+**截图**：合并后重拍了一遍 14 张，12 张和合并前**逐字节相同**；只有 ··· 菜单那两张的像素不同
+（菜单项的高亮跟着指针位置变），内容一致，用新的那两张替换了。N43 的 `errand-shortcut-help-*` 四张随合并进来，没动。
