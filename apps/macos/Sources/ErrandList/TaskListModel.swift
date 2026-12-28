@@ -373,16 +373,36 @@ public struct TaskListModel: Sendable {
             rows.insert(contentsOf: CalendarRows.rows(calendar.events[day] ?? [], on: day, section: section,
                                                       block: true, calendar), at: 0)
         case .upcoming:
-            var placed: [Row] = []
-            for row in rows {
-                placed.append(row)
-                guard row.kind == .header, case .day(let day) = row.section else { continue }
-                placed += CalendarRows.rows(calendar.events[day] ?? [], on: day, section: row.section,
-                                            block: false, calendar)
-            }
-            rows = placed
+            rows = placeUpcomingEvents(calendar, today: today)
         default: break
         }
+    }
+
+    /// 计划里每一天的标题下面摆事件。核心只给有任务的那一天；只有日历事件的那一天也要出现
+    /// （Things 的计划是看一周的日程，文章 4001304：「the next seven days listed separately」）。
+    /// 日子组在最前面，月份组接在后面，顺序不变。
+    private func placeUpcomingEvents(_ calendar: CalendarPresentation, today: LocalDay) -> [Row] {
+        func day(of row: Row) -> LocalDay? {
+            if row.kind == .header, case .day(let d) = row.section { d } else { nil }
+        }
+        let isDay: (Row) -> Bool = { if case .day = $0.section { true } else { false } }
+        let firstOther = rows.firstIndex { !isDay($0) } ?? rows.count
+        let head = Array(rows[..<firstOther]), tail = Array(rows[firstOther...])
+        let listed = head.compactMap(day(of:))
+        let days = Set(listed).union(calendar.events.keys.filter { $0 > today }).sorted()
+        var out: [Row] = []
+        var index = 0
+        for d in days {
+            if let at = head.firstIndex(where: { day(of: $0) == d }) {
+                out += head[index...at]
+                index = at + 1
+            } else {
+                out.append(.header(.day(d), today: today, view: .upcoming))
+            }
+            out += CalendarRows.rows(calendar.events[d] ?? [], on: d, section: .day(d), block: false, calendar)
+        }
+        out += head[index...]
+        return out + tail
     }
 
     /// ⇧⌘E 的开关（L3）：显示时放在第一个以后的项前面（核心把以后的项排在现在的项后面），

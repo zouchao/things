@@ -51,6 +51,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let calendarBlocked = NSTextField(wrappingLabelWithString: "")
     let calendarList = NSStackView()
     let calendarEmpty = NSTextField(wrappingLabelWithString: "")
+    private let calendarHeader = NSTextField(labelWithString: "")
     private let calendarScroll = NSScrollView()
     let remindersEnabled = NSButton()
     let remindersSound = NSButton()
@@ -459,19 +460,25 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                              calendarPermission, calendarAuthorize, calendarOpenSystem])
         calendarBlocked.textColor = .secondaryLabelColor
         calendarBlocked.isHidden = true
-        let header = NSTextField(labelWithString: localizer["settings.calendar.calendars"])
-        header.font = .systemFont(ofSize: 13, weight: .semibold)
+        calendarHeader.stringValue = localizer["settings.calendar.calendars"]
+        calendarHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         calendarList.orientation = .vertical
         calendarList.alignment = .leading
         calendarList.spacing = 6
         calendarList.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        calendarList.translatesAutoresizingMaskIntoConstraints = false
         calendarScroll.documentView = calendarList
+        NSLayoutConstraint.activate([
+            calendarList.leadingAnchor.constraint(equalTo: calendarScroll.contentView.leadingAnchor),
+            calendarList.topAnchor.constraint(equalTo: calendarScroll.contentView.topAnchor),
+            calendarList.widthAnchor.constraint(equalTo: calendarScroll.contentView.widthAnchor),
+        ])
         calendarScroll.hasVerticalScroller = true
         calendarScroll.borderType = .bezelBorder
         calendarScroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
         calendarEmpty.textColor = .secondaryLabelColor
         let reload = NSButton(title: localizer["settings.calendar.reload"], target: self, action: #selector(calendarReload))
-        let views: [NSView] = [calendarEnabled, note, permission, calendarBlocked, header, calendarScroll, calendarEmpty, reload]
+        let views: [NSView] = [calendarEnabled, note, permission, calendarBlocked, calendarHeader, calendarScroll, calendarEmpty, reload]
         let stack = pane(views)
         calendarScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
         for v in [note, calendarBlocked, calendarEmpty] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
@@ -510,7 +517,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             rows.append(calendarRow(info, on: calendar.preferences.isSelected(info.id)))
         }
         calendarList.setViews(rows, in: .leading)
-        calendarScroll.isHidden = calendars.isEmpty
+        // 读不到日历（还没授权、被拒、受限）时不列日历，也不说「去添加账户」：上面已经说明了权限。
+        let readable = calendar.access.allowsReading
+        calendarHeader.isHidden = !readable
+        calendarScroll.isHidden = !readable || calendars.isEmpty
+        calendarEmpty.isHidden = !readable
         if calendars.isEmpty {
             calendarEmpty.stringValue = localizer["settings.calendar.no_calendars"]
         } else if !calendars.contains(where: { calendar.preferences.isSelected($0.id) }) {

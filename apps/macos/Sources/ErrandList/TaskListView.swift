@@ -383,7 +383,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         let days: [LocalDay]
         switch view {
         case .today: days = [today]
-        case .upcoming: days = result.sections.compactMap { if case .day(let d) = $0.kind { d } else { nil } }
+        // 计划按天显示的是明天起的七天（核心 UPCOMING_DAYS）：只有事件、没有任务的那一天也要问。
+        case .upcoming: days = (1...7).map { today.adding(days: $0) }
         default: days = [view.day(today: today) ?? today]
         }
         var presentation = CalendarPresentation()

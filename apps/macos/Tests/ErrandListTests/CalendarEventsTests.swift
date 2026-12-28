@@ -182,6 +182,31 @@ final class CalendarEventsTests: XCTestCase {
         XCTAssertEqual(m.height(ofRowAt: 1), TaskListModel.eventRowHeight + TaskListModel.eventGroupGap)
     }
 
+    func testUpcomingAddsADayThatHasOnlyEvents() {
+        let tomorrow = d.adding(days: 1), after = d.adding(days: 2)
+        // 核心只给有任务的那一天（d+2）；明天只有日历事件，也要出现（Things 的计划按天看一周）。
+        let result = ViewResult(view: .upcoming, title: "计划", sections: [
+            TaskSection(kind: .day(after), rows: [TaskRow(id: "U", title: "交提案")]),
+        ])
+        let m = TaskListModel(result: result, today: d,
+                              calendar: presentation([timed("e1", "面试", tomorrow, 10)], on: [tomorrow, after]))
+        XCTAssertEqual(m.rows.map(\.id), ["header:day:\(tomorrow)", "event:e1:\(tomorrow)",
+                                          "header:day:\(after)", "U"])
+        XCTAssertEqual(m.rows[0].title, RowFormat.title(of: .day(tomorrow), today: d))
+    }
+
+    func testUpcomingKeepsMonthGroupsAfterTheDays() {
+        let tomorrow = d.adding(days: 1)
+        let month = d.adding(months: 2).firstOfMonth
+        let result = ViewResult(view: .upcoming, title: "计划", sections: [
+            TaskSection(kind: .month(month), rows: [TaskRow(id: "M", title: "以后的事")]),
+        ])
+        let m = TaskListModel(result: result, today: d,
+                              calendar: presentation([timed("e1", "面试", tomorrow, 10)], on: [tomorrow]))
+        XCTAssertEqual(m.rows.map(\.id), ["header:day:\(tomorrow)", "event:e1:\(tomorrow)",
+                                          "header:month:\(month)", "M"])
+    }
+
     func testUpcomingDayWithOnlyEventsStillShowsItsHeader() {
         let tomorrow = d.adding(days: 1)
         let result = ViewResult(view: .upcoming, title: "计划", sections: [TaskSection(kind: .day(tomorrow), rows: [])])
