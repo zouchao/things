@@ -80,6 +80,19 @@ final class CalendarListControllerTests: XCTestCase {
         XCTAssertTrue(table.view(atColumn: 0, row: 0, makeIfNecessary: true) is CalendarEventView)
     }
 
+    /// 特殊列表（N44 的「显示的项」）不是某一天的页：成员就是给定的那几个 ID，只读。
+    /// 它不显示日历事件，也不去问日历要——所以打开它不会带出权限询问。
+    func testTheShownItemsPageHasNoEventsAndNeverAsksTheCalendar() throws {
+        let f = try fixture(events: [event("晨会", d, hour: 9)])
+        XCTAssertEqual(f.calendar.listOpens, 1, "先打开的今天问过一次")
+        let items = ViewID.items(f.ids)
+        XCTAssertFalse(TaskListController.showsEvents(items))
+        f.controller.show(items)
+        XCTAssertEqual(f.controller.modelForTesting.rows.filter { $0.kind == .event }.count, 0)
+        XCTAssertEqual(f.controller.modelForTesting.taskRows.map(\.title), ["买牛奶", "写周报"])
+        XCTAssertEqual(f.calendar.listOpens, 1, "特殊列表不问日历")
+    }
+
     func testSelectAllTakesOnlyTheToDos() throws {
         let f = try fixture(events: [event("晨会", d, hour: 9), event("周会", d, hour: 11)])
         XCTAssertTrue(f.controller.perform(commandID: "select.all"))

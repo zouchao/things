@@ -129,6 +129,61 @@ final class CalendarLookTests: XCTestCase {
         XCTAssertTrue(tableIsBelowTheBar(), "筛选以后事件块还在筛选条下面")
     }
 
+    /// N44 的多胶囊筛选条：⌘-点按选中三个标签以后，事件块还整块在条下面。
+    /// 条不换行（放不下收进 ···，选中的那几个留在条上），高度还是 24；这里量的是真的画出来的
+    /// 每个胶囊和表格：谁都不许压到表格上，窄窗口里也一样。筛选是交集，事件不跟着筛掉。
+    func testTheEventBlockStaysBelowSeveralSelectedPills() throws {
+        let controller = try main()
+        defer { controller.window?.close() }
+        let store = controller.store
+        let ids = try store.query(.today).rows.map(\.id)
+        for name in ["跑腿", "重要", "家里"] {
+            let tag = try store.createTag(name)
+            try store.editTags(ids, add: [tag], remove: [])
+        }
+        controller.show(.today)
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let bar = controller.headerBar
+        let tagBar = bar.tagBar
+        let table = controller.list.tableForTesting
+        func rect(_ view: NSView) -> NSRect { view.convert(view.bounds, to: content) }
+        // 内容视图不是翻转的，y 往上长；两种坐标系都说得通。
+        func isAbove(_ a: NSRect, _ b: NSRect) -> Bool {
+            content.isFlipped ? a.maxY <= b.minY + 0.5 : a.minY >= b.maxY - 0.5
+        }
+        func check(_ what: String) {
+            XCTAssertEqual(tagBar.bounds.height, TagFilterBar.height, "条不换行，高度不变（\(what)）")
+            XCTAssertEqual(tagBar.pills.filter(\.isSelectedPill).count, 3, "三个胶囊都是实心（\(what)）")
+            XCTAssertTrue(isAbove(rect(bar), rect(table)), "整个头部在表格上面（\(what)）")
+            let first = table.convert(table.rect(ofRow: 0), to: content)
+            XCTAssertTrue(isAbove(rect(tagBar), first), "第一行事件在条下面（\(what)）")
+            for pill in tagBar.pills where !pill.isHidden {
+                let r = rect(pill)
+                XCTAssertFalse(r.intersects(rect(table)), "胶囊「\(pill.title)」没有压到表格（\(what)）")
+                XCTAssertTrue(isAbove(r, rect(table)), "胶囊「\(pill.title)」在表格上面（\(what)）")
+            }
+            let rows = controller.list.modelForTesting.rows
+            XCTAssertEqual(rows.first?.kind, .event, "第一行还是事件（\(what)）")
+            XCTAssertEqual(rows.filter { $0.kind == .event }.count, 3, "事件不跟着标签筛掉（\(what)）")
+            XCTAssertEqual(rows.filter { $0.kind == .task }.count, 1, "三个标签是交集（\(what)）")
+        }
+        // 普通点按选第一个，⌘-点按加选第二、第三个。
+        tagBar.pills[1].click(additive: false)
+        tagBar.pills[2].click(additive: true)
+        tagBar.pills[3].click(additive: true)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(controller.list.header.selectedTags.count, 3)
+        check("宽窗口")
+        // 窄到放不下：选中的三个均留在条上，剩下的进 ···。
+        window.setFrame(NSRect(x: 100, y: 100, width: 420, height: 600), display: true)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertFalse(tagBar.moreButton.isHidden, "放不下了，··· 在")
+        XCTAssertEqual(tagBar.pills.dropFirst().filter { !$0.isHidden }.count, 3, "选中的都留在条上")
+        check("窄窗口")
+    }
+
     func testUpcomingEventsHaveNoBlock() throws {
         let controller = try main()
         defer { controller.window?.close() }

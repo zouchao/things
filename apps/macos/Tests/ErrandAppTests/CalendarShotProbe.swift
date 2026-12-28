@@ -1,6 +1,7 @@
 // 截图探针（不是测试）：设置 ERRAND_CALENDAR_SHOTS=<目录> 才跑。在和 Errand.app 外观一样的宿主里拍
 // （AppLookHost，N24）；窗口放在最后面（orderBack），不抢前台。N45，浅色、深色各一张：
 // today（今天最上面的灰底块）、upcoming（计划里每天最上面）、tomorrow（明天）、tomorrow-tags（明天带标签筛选条）、
+// tomorrow-multitag（明天，三个标签都选中的多胶囊条）、
 // settings（设置 › 日历事件）、
 // denied（系统拒绝了日历权限）。事件全是假的，不读用户的日历。
 
@@ -144,6 +145,15 @@ final class CalendarShotProbe: XCTestCase {
             try store.editTags(tagged, add: [errand, office], remove: [])
             main.show(.tomorrow)
             try capture(window, to: "\(dir)/errand-calendar-tomorrow-tags-\(name).png")
+            // N44 的多胶囊筛选条：⌘-点按选中三个标签，事件块还整块在条下面（N45c）。
+            let week = try store.createTag("本周")
+            try store.editTags(tagged, add: [week], remove: [])
+            main.show(.tomorrow)
+            let pills = main.headerBar.tagBar.pills
+            pills[1].click(additive: false)
+            pills[2].click(additive: true)
+            pills[3].click(additive: true)
+            try capture(window, to: "\(dir)/errand-calendar-tomorrow-multitag-\(name).png")
             window.close()
 
             for (access, file) in [(CalendarAccess.granted, "settings"), (.denied, "denied")] {
