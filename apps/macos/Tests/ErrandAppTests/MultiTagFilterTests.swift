@@ -98,9 +98,12 @@ final class MultiTagFilterTests: XCTestCase {
         let menu = b.overflowMenu()
         let plain = menu.items.filter { !$0.isAlternate }
         XCTAssertEqual(plain.map(\.title), b.hiddenTags.map(\.title))
+        // 普通项不带修饰键，⌘ 的那一项才带：两边一样时 NSMenu 根本弹不出来（截图探针发现过）。
+        XCTAssertTrue(plain.allSatisfy { $0.keyEquivalentModifierMask == [] })
         let alternate = menu.items.filter(\.isAlternate)
         XCTAssertEqual(alternate.count, plain.count)
         XCTAssertTrue(alternate.allSatisfy { $0.keyEquivalentModifierMask == .command })
+        XCTAssertTrue(zip(plain, alternate).allSatisfy { $0.title == $1.title }, "each pair is one tag")
         menu.performActionForItem(at: menu.items.count - 1)
         XCTAssertEqual(picks, [.tag(try! XCTUnwrap(b.hiddenTags.last).id, additive: true)])
     }

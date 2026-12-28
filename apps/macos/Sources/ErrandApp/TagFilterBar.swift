@@ -238,6 +238,8 @@ final class TagFilterBar: NSView {
             item.target = self
             item.representedObject = tag.id
             item.state = selected.contains(tag.id) ? .on : .off
+            // 普通项不带修饰键：默认的 ⌘ 会和下面那一项一样，菜单就弹不出来了。
+            item.keyEquivalentModifierMask = []
             menu.addItem(item)
             let additive = NSMenuItem(title: tag.title, action: #selector(addHidden(_:)), keyEquivalent: "")
             additive.target = self
