@@ -7,6 +7,7 @@
 // 用屏幕外的普通窗口，不抢焦点。
 
 import AppKit
+import ErrandTestSupport
 import XCTest
 @testable import ErrandList
 

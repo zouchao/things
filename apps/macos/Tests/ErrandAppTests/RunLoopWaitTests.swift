@@ -3,6 +3,7 @@
 // 这里用一张真表格把「单元格比行晚到位」摆出来：新的等待要等到单元格，等不到要就地失败。
 
 import AppKit
+import ErrandTestSupport
 import XCTest
 
 @MainActor
