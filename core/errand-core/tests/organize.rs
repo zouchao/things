@@ -1063,14 +1063,30 @@ fn deleting_forever_tombstones_only_the_named_items_and_their_subtrees() {
     let loose = anytime(&core, "散的");
     let kept = anytime(&core, "留着");
     let seen = record(&core);
-    let out = run(&core, Command::DeleteForever { ids: vec![p.clone(), loose.clone()] });
-    assert_eq!(out.change().ids, vec![p.clone(), loose.clone(), child.clone()]);
+    let out = run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![p.clone(), loose.clone()],
+        },
+    );
+    assert_eq!(
+        out.change().ids,
+        vec![p.clone(), loose.clone(), child.clone()]
+    );
     for id in [&p, &child, &loose] {
         assert_eq!(core.item(id).unwrap_err().code(), ErrorCode::NotFound);
     }
     assert_eq!(views_of(&core, &kept), vec![View::Anytime]);
-    // 项目里的分组标题也一起打墓碑（和清空垃圾箱一样）。
-    assert!(core.headings(&p).unwrap().is_empty());
+    // 项目里的分组标题也一起打墓碑（和清空垃圾箱一样）：改名已经找不到它。
+    assert_eq!(
+        core.execute(Command::RenameHeading {
+            id: h.clone(),
+            title: "新名字".into()
+        })
+        .unwrap_err()
+        .code(),
+        ErrorCode::NotFound
+    );
     assert!(seen.lock().unwrap()[0].views.contains(&View::Anytime));
 }
 
@@ -1081,7 +1097,12 @@ fn deleting_a_heading_forever_takes_the_items_under_it() {
     let h = heading(&core, &p, "打包");
     let inside = new_in(&core, "订纸箱", CreateTarget::Heading(h.clone()));
     let outside = new_in(&core, "订车", CreateTarget::Project(p.clone()));
-    run(&core, Command::DeleteForever { ids: vec![h.clone()] });
+    run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![h.clone()],
+        },
+    );
     for id in [&h, &inside] {
         assert_eq!(core.item(id).unwrap_err().code(), ErrorCode::NotFound);
     }
@@ -1093,17 +1114,35 @@ fn deleting_a_heading_forever_takes_the_items_under_it() {
 fn deleting_forever_ignores_areas_and_needs_no_confirmation_of_its_own() {
     let (core, _) = core();
     let a = area(&core, "家务");
-    let p = run(&core, Command::CreateProject {
-        title: "项目".into(), notes: String::new(), area: Some(a.clone()),
-    }).created_id().unwrap();
+    let p = run(
+        &core,
+        Command::CreateProject {
+            title: "项目".into(),
+            notes: String::new(),
+            area: Some(a.clone()),
+        },
+    )
+    .created_id()
+    .unwrap();
     // 领域忽略（Things：「Areas are ignored」）：整组只有领域时什么都不改，也不进撤销栈。
-    let out = run(&core, Command::DeleteForever { ids: vec![a.clone()] });
+    let before = core.history();
+    let out = run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![a.clone()],
+        },
+    );
     assert!(out.unchanged());
-    assert!(!core.history().can_undo());
+    assert_eq!(core.history(), before, "什么都不改的命令不进撤销栈");
     assert_eq!(core.item(&p).unwrap().title, "项目");
     // 领域和任务混在一起：只删任务。
     let t = anytime(&core, "任务");
-    run(&core, Command::DeleteForever { ids: vec![a.clone(), t.clone()] });
+    run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![a.clone(), t.clone()],
+        },
+    );
     assert_eq!(core.item(&t).unwrap_err().code(), ErrorCode::NotFound);
     assert_eq!(core.item(&p).unwrap().title, "项目");
 }
@@ -1113,7 +1152,12 @@ fn deleting_forever_is_one_undo_step_like_emptying_the_trash() {
     let (core, _) = core();
     let a = anytime(&core, "甲");
     let b = inbox_todo(&core, "乙");
-    run(&core, Command::DeleteForever { ids: vec![a.clone(), b.clone()] });
+    run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![a.clone(), b.clone()],
+        },
+    );
     assert_eq!(core.history().undo_label(), Some("todo.delete_forever"));
     undo(&core);
     assert_eq!(views_of(&core, &a), vec![View::Anytime]);
@@ -1133,12 +1177,24 @@ fn deleting_forever_works_on_trashed_items_and_rejects_unknown_ids() {
     let t = anytime(&core, "回收的");
     let kept = anytime(&core, "留着");
     delete(&core, &[&t]);
-    run(&core, Command::DeleteForever { ids: vec![t.clone()] });
-    assert!(core.view(&ViewKey::System(View::Trash)).unwrap().rows().next().is_none());
+    run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![t.clone()],
+        },
+    );
+    assert!(core
+        .view(&ViewKey::System(View::Trash))
+        .unwrap()
+        .rows()
+        .next()
+        .is_none());
     assert_eq!(
-        core.execute(Command::DeleteForever { ids: vec![kept.clone(), "nope".into()] })
-            .unwrap_err()
-            .code(),
+        core.execute(Command::DeleteForever {
+            ids: vec![kept.clone(), "nope".into()]
+        })
+        .unwrap_err()
+        .code(),
         ErrorCode::NotFound
     );
     // 整组回滚：留着的那一项还在。

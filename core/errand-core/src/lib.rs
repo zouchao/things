@@ -40,6 +40,7 @@ pub use domain::{
     SearchPage, TagRow, TagState,
 };
 pub use error::{CoreError, ErrorCode};
+pub use find::{FindKind, FindQuery, FindSort, FindStart, ReminderRange, StampRange, FIND_LIMIT};
 pub use migrations::{SCHEMA_VERSION, SYNCED_TABLES};
 pub use organize::checklist_lines_from_paste;
 pub use repeat::{
@@ -50,7 +51,6 @@ pub use search::{
     highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, TextRange,
     NORMALIZATION_VERSION,
 };
-pub use find::{FindKind, FindQuery, FindSort, FindStart, ReminderRange, StampRange, FIND_LIMIT};
 pub use undo::{History, UNDO_LIMIT};
 pub use window_state::{WindowState, DEVICE_LOCAL_TABLES, FALLBACK_VIEW};
 

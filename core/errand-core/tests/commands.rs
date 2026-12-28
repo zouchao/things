@@ -595,7 +595,10 @@ fn the_shortcuts_gap_commands_are_registered_and_enabled() {
         assert!(spec.batch && spec.requires_selection, "{id}");
         assert!(spec.is_enabled(), "{id}");
     }
-    assert_eq!(commands::find("todo.delete_forever").unwrap().requirement, "T21");
+    assert_eq!(
+        commands::find("todo.delete_forever").unwrap().requirement,
+        "T21"
+    );
 }
 
 fn catalog_json() -> Value {

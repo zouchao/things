@@ -525,6 +525,12 @@ fn select(
     Ok(rows)
 }
 
+/// 库里所有没有打墓碑的行（N43 的 Find Items）：完整行，带标签、继承的标签和计数。
+/// 含垃圾箱里的、已入日志的、重复模板——Find 的范围就是整个库。
+pub(crate) fn all_rows(conn: &Connection, today: Day) -> Result<Vec<Loaded>, CoreError> {
+    select(conn, "i.deleted_at IS NULL", "", today, |_| true)
+}
+
 /// 推导成员用的瘦行（`SLIM`）：没有标签和计数，`?1` 是 `arg`。
 fn slim(conn: &Connection, filter: &str, arg: &str) -> Result<Vec<Loaded>, CoreError> {
     read_rows(conn, SLIM, filter, arg, |_| true)

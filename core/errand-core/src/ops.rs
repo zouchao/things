@@ -565,12 +565,30 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::SetCompletionDate { ids, at, day } => {
-            let _ = (ids, at, day);
-            Err(invalid("not implemented".into()))
+            let d = parse_day(day)?.to_string();
+            reject_areas(ctx.conn, ids)?;
+            for id in ids {
+                let item = ctx.item(id)?;
+                if item.row.status == ItemStatus::Open {
+                    return Err(invalid(format!(
+                        "`{id}` is not completed; complete it before setting its completion date"
+                    )));
+                }
+                // 关闭日跟着时间戳走：日志按它分组（§2.3）。是否已入日志不变。
+                ctx.set(
+                    id,
+                    &[("closed_at", Value::Integer(*at)), ("closed_day", text(&d))],
+                )?;
+            }
+            Ok(None)
         }
         Command::SetCreationDate { ids, at } => {
-            let _ = (ids, at);
-            Err(invalid("not implemented".into()))
+            reject_areas(ctx.conn, ids)?;
+            for id in ids {
+                ctx.item(id)?;
+                ctx.set(id, &[("created_at", Value::Integer(*at))])?;
+            }
+            Ok(None)
         }
         Command::Restore { ids, to } => {
             if let Some(to) = to {

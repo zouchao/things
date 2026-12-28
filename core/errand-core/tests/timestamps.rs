@@ -5,7 +5,9 @@
 
 mod support;
 
-use errand_core::{Command, Core, CreateTarget, ErrorCode, ItemStatus, LogMode, SectionKind, View, ViewKey};
+use errand_core::{
+    Command, Core, CreateTarget, ErrorCode, ItemStatus, LogMode, SectionKind, View, ViewKey,
+};
 use support::*;
 
 /// 2026-12-01 12:00 UTC 附近的固定毫秒值；本地日由命令的 `day` 给。
@@ -47,21 +49,39 @@ fn setting_the_completion_date_moves_the_item_to_that_days_logbook_group() {
     core.set_log_mode(LogMode::Immediate).unwrap();
     let t = inbox_todo(&core, "报告");
     complete(&core, &[&t]);
-    assert_eq!(logbook_sections(&core), vec![SectionKind::ClosedOn(D.into())]);
+    assert_eq!(
+        logbook_sections(&core),
+        vec![SectionKind::ClosedOn(D.into())]
+    );
 
     set_completion(&core, &[&t], AT, "2026-12-01");
     let info = core.item_info(&t).unwrap();
     assert_eq!(info.closed_at, Some(AT));
     assert!(info.logged_at.is_some(), "已入日志的还是已入日志");
-    assert_eq!(core.item(&t).unwrap().closed_day.as_deref(), Some("2026-12-01"));
+    assert_eq!(
+        core.item(&t).unwrap().closed_day.as_deref(),
+        Some("2026-12-01")
+    );
     // 12-01 早于昨天：按月分组（和平时关闭在 12-01 的项一样）。
-    assert_eq!(logbook_sections(&core), vec![SectionKind::Month("2026-12-01".into())]);
+    assert_eq!(
+        logbook_sections(&core),
+        vec![SectionKind::Month("2026-12-01".into())]
+    );
     // 改回今天：又回到「今天」那一组。
     set_completion(&core, &[&t], AT + 1, D);
-    assert_eq!(logbook_sections(&core), vec![SectionKind::ClosedOn(D.into())]);
-    assert_eq!(core.history().undo_label(), Some("todo.set_completion_date"));
+    assert_eq!(
+        logbook_sections(&core),
+        vec![SectionKind::ClosedOn(D.into())]
+    );
+    assert_eq!(
+        core.history().undo_label(),
+        Some("todo.set_completion_date")
+    );
     undo(&core);
-    assert_eq!(logbook_sections(&core), vec![SectionKind::Month("2026-12-01".into())]);
+    assert_eq!(
+        logbook_sections(&core),
+        vec![SectionKind::Month("2026-12-01".into())]
+    );
 }
 
 #[test]
@@ -131,9 +151,15 @@ fn setting_the_creation_date_changes_only_that_timestamp() {
         assert!(info.updated_at >= before.updated_at);
     }
     // 分组、归属、顺序都不变。
-    assert_eq!(core.item(&t).unwrap().project_id.as_deref(), Some(p.as_str()));
     assert_eq!(
-        core.view(&ViewKey::System(View::Anytime)).unwrap().rows().count(),
+        core.item(&t).unwrap().project_id.as_deref(),
+        Some(p.as_str())
+    );
+    assert_eq!(
+        core.view(&ViewKey::System(View::Anytime))
+            .unwrap()
+            .rows()
+            .count(),
         1
     );
     assert_eq!(core.history().undo_label(), Some("todo.set_creation_date"));

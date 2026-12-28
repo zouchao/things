@@ -11,7 +11,6 @@
 
 use rusqlite::params;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension};
 
 use crate::domain::{ListKey, OrderList, ViewKey};
 use crate::ops::{invalid, Ctx};
@@ -167,10 +166,15 @@ pub(crate) fn duplicate_project(ctx: &mut Ctx<'_>, id: &str) -> Result<String, C
 pub(crate) fn duplicate(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<Option<String>, CoreError> {
     let mut first = None;
     for id in ids {
-        if let Some(project) = heading_project(ctx.conn, id)? {
-            let copy = duplicate_heading(ctx, id, &project)?;
-            first.get_or_insert(copy);
-            continue;
+        // 分组标题不在 items 表里：先按标题查，查不到再当任务 / 项目（ID 不存在时那里报 not_found）。
+        match crate::ops::heading_project(ctx.conn, id) {
+            Ok(project) => {
+                let copy = duplicate_heading(ctx, id, &project)?;
+                first.get_or_insert(copy);
+                continue;
+            }
+            Err(CoreError::NotFound { .. }) => {}
+            Err(e) => return Err(e),
         }
         let item = ctx.item(id)?;
         let copy = if item.project() {
@@ -190,21 +194,46 @@ pub(crate) fn duplicate(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<Option<Stri
     Ok(first)
 }
 
-/// `id` 是未删除的分组标题时它所在的项目。
-fn heading_project(conn: &Connection, id: &str) -> Result<Option<String>, CoreError> {
-    Ok(conn
-        .query_row(
-            "SELECT project_id FROM headings WHERE id = ?1 AND deleted_at IS NULL",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()?)
-}
-
 /// 复制分组标题（N43）：新分组放在原分组下面，组里未关闭、未回收、不是模板的项跟着复制。
 fn duplicate_heading(ctx: &mut Ctx<'_>, id: &str, project: &str) -> Result<String, CoreError> {
-    let _ = (ctx, id, project);
-    Err(invalid("not implemented".into()))
+    let title: String = ctx.conn.query_row(
+        "SELECT title FROM headings WHERE id = ?1 AND deleted_at IS NULL",
+        [id],
+        |r| r.get(0),
+    )?;
+    let copy = uuid::Uuid::now_v7().to_string();
+    ctx.group.touch(ctx.conn, "headings", &copy)?;
+    ctx.conn.execute(
+        "INSERT INTO headings (id, project_id, title, sort_order, created_at, updated_at)
+         VALUES (?1, ?2, ?3,
+                 (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM headings WHERE project_id = ?2), ?4, ?4)",
+        params![copy, project, title, ctx.now],
+    )?;
+    ctx.lists.push(ListKey::Heading(copy.clone()));
+    ctx.lists.push(ListKey::Project(project.to_owned()));
+    // 组里未关闭、未回收、不是模板的项：清单（勾选清空）、备注、标签、日期跟着复制。
+    // 顺序照抄原来的排序值，所以组内相对顺序不变。
+    let children: Vec<String> = ctx
+        .conn
+        .prepare_cached(
+            "SELECT id FROM items WHERE heading_id = ?1 AND status = 'open' AND is_template = 0
+               AND deleted_at IS NULL AND trashed_at IS NULL ORDER BY sort_order, id",
+        )?
+        .query_map([id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for child in children {
+        copy_row(ctx, &child, Some((project, Some(copy.as_str()))))?;
+    }
+    // 放在原分组下面（只改分组顺序，和拖动分组标题同一条命令）。
+    crate::ops::apply(
+        ctx,
+        &crate::Command::ReorderHeading {
+            id: copy.clone(),
+            after: Some(id.to_owned()),
+            before: None,
+        },
+    )?;
+    Ok(copy)
 }
 
 /// 复制一行（任务或项目）：新 ID、打开状态，不是重复副本；清单（勾选清空）和标签一起复制。

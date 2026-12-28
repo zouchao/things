@@ -40,10 +40,31 @@ fn found(core: &Core, query: FindQuery) -> Vec<String> {
     core.find_items(&query).unwrap()
 }
 
+/// 结果里可能有分组标题和领域，它们不在 items 表里：按类型分别读标题。
+fn title(core: &Core, id: &str) -> String {
+    if let Ok(info) = core.item_info(id) {
+        return info.title;
+    }
+    let sidebar = core.sidebar().unwrap();
+    for project in &sidebar.projects {
+        for heading in core.headings(&project.id).unwrap() {
+            if heading.id == id {
+                return heading.title;
+            }
+        }
+    }
+    for area in &sidebar.areas {
+        if area.id == id {
+            return area.title.clone();
+        }
+    }
+    panic!("no title for {id}")
+}
+
 fn titles_of(core: &Core, query: FindQuery) -> Vec<String> {
     found(core, query)
         .iter()
-        .map(|id| core.item_info(id).unwrap().title)
+        .map(|id| title(core, id))
         .collect()
 }
 
@@ -80,7 +101,13 @@ fn filters_by_kind_title_notes_parent_and_id() {
         (FindKind::Area, vec!["家务"]),
     ] {
         assert_eq!(
-            titles_of(&core, FindQuery { kind: Some(kind), ..Default::default() }),
+            titles_of(
+                &core,
+                FindQuery {
+                    kind: Some(kind),
+                    ..Default::default()
+                }
+            ),
             want,
             "{}",
             kind.as_str()
@@ -88,32 +115,75 @@ fn filters_by_kind_title_notes_parent_and_id() {
     }
     // 标题是「含有这段文字」，大小写不论。
     assert_eq!(
-        titles_of(&core, FindQuery { title: Some("订".into()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                title: Some("订".into()),
+                ..Default::default()
+            }
+        ),
         vec!["订纸箱", "订车"]
     );
     // 备注只在任务、项目上有。
     assert_eq!(
-        titles_of(&core, FindQuery { notes: Some("三家".into()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                notes: Some("三家".into()),
+                ..Default::default()
+            }
+        ),
         vec!["订车"]
     );
     // 所属：任务的分组标题不算 Parent（Things 的 Parent 是项目或领域）。
     assert_eq!(
-        titles_of(&core, FindQuery { parent_id: Some(p.clone()), ..Default::default() }),
-        vec!["订纸箱", "打包"]
+        titles_of(
+            &core,
+            FindQuery {
+                parent_id: Some(p.clone()),
+                ..Default::default()
+            }
+        ),
+        vec!["打包", "订纸箱"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { parent_id: Some(a.clone()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                parent_id: Some(a.clone()),
+                ..Default::default()
+            }
+        ),
         vec!["搬家"]
     );
     // ID：只返回那一项。
     assert_eq!(
-        found(&core, FindQuery { id: Some(in_heading.clone()), ..Default::default() }),
+        found(
+            &core,
+            FindQuery {
+                id: Some(in_heading.clone()),
+                ..Default::default()
+            }
+        ),
         vec![in_heading.clone()]
     );
-    assert!(found(&core, FindQuery { id: Some("nope".into()), ..Default::default() }).is_empty());
+    assert!(found(
+        &core,
+        FindQuery {
+            id: Some("nope".into()),
+            ..Default::default()
+        }
+    )
+    .is_empty());
     // 收件箱。
     assert_eq!(
-        titles_of(&core, FindQuery { is_inbox: Some(true), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                is_inbox: Some(true),
+                ..Default::default()
+            }
+        ),
         vec!["订车"]
     );
 }
@@ -132,23 +202,54 @@ fn filters_by_start_start_date_deadline_and_status() {
     complete(&core, &[&someday]);
 
     assert_eq!(
-        titles_of(&core, FindQuery { start: Some(FindStart::OnDate), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                start: Some(FindStart::OnDate),
+                ..Default::default()
+            }
+        ),
         vec!["今天", "以后"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { start_date: Some("2026-12-30".into()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                start_date: Some("2026-12-30".into()),
+                ..Default::default()
+            }
+        ),
         vec!["以后"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { deadline: Some("2026-12-25".into()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                deadline: Some("2026-12-25".into()),
+                ..Default::default()
+            }
+        ),
         vec!["随时"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { status: Some(ItemStatus::Completed), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                status: Some(ItemStatus::Completed),
+                ..Default::default()
+            }
+        ),
         vec!["某天"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { is_logged: Some(false), status: Some(ItemStatus::Open), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                is_logged: Some(false),
+                status: Some(ItemStatus::Open),
+                ..Default::default()
+            }
+        ),
         vec!["今天", "以后", "随时"]
     );
 }
@@ -161,28 +262,52 @@ fn evening_means_this_evening_not_just_the_flag() {
     let plain = inbox_todo(&core, "平常");
     run(
         &core,
-        Command::SetWhen { ids: vec![tonight.clone()], when: WhenInput::Evening },
+        Command::SetWhen {
+            ids: vec![tonight.clone()],
+            when: WhenInput::Evening,
+        },
     );
     // 今晚挪到明天：今晚的标记留着，但「今晚」这一组只在当天成立
     // （Things：Not Evening「includes all items that are not even in Today」）。
     run(
         &core,
-        Command::SetWhen { ids: vec![tomorrow_night.clone()], when: WhenInput::Evening },
+        Command::SetWhen {
+            ids: vec![tomorrow_night.clone()],
+            when: WhenInput::Evening,
+        },
     );
     run(
         &core,
-        Command::ShiftWhen { ids: vec![tomorrow_night.clone()], step: DayStep::NextDay },
+        Command::ShiftWhen {
+            ids: vec![tomorrow_night.clone()],
+            step: DayStep::NextDay,
+        },
     );
-    assert_eq!(core.item(&tomorrow_night).unwrap().when, When::On {
-        date: "2026-12-19".into(),
-        evening: true,
-    });
+    assert_eq!(
+        core.item(&tomorrow_night).unwrap().when,
+        When::On {
+            date: "2026-12-19".into(),
+            evening: true,
+        }
+    );
 
     assert_eq!(
-        titles_of(&core, FindQuery { evening: Some(true), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                evening: Some(true),
+                ..Default::default()
+            }
+        ),
         vec!["今晚"]
     );
-    let not = titles_of(&core, FindQuery { evening: Some(false), ..Default::default() });
+    let not = titles_of(
+        &core,
+        FindQuery {
+            evening: Some(false),
+            ..Default::default()
+        },
+    );
     assert_eq!(not, vec!["明晚", "平常"]);
     let _ = plain;
 }
@@ -190,17 +315,31 @@ fn evening_means_this_evening_not_just_the_flag() {
 #[test]
 fn tag_and_all_matching_tags_differ_on_inheritance() {
     let (core, _) = core();
-    let work = run(&core, Command::CreateTag { title: "工作".into(), parent: None })
-        .created_id()
-        .unwrap();
+    let work = run(
+        &core,
+        Command::CreateTag {
+            title: "工作".into(),
+            parent: None,
+        },
+    )
+    .created_id()
+    .unwrap();
     let a = area(&core, "公司");
     run(
         &core,
-        Command::SetTags { ids: vec![a.clone()], add: vec![work.clone()], remove: vec![] },
+        Command::SetTags {
+            ids: vec![a.clone()],
+            add: vec![work.clone()],
+            remove: vec![],
+        },
     );
     let p = run(
         &core,
-        Command::CreateProject { title: "项目".into(), notes: String::new(), area: Some(a.clone()) },
+        Command::CreateProject {
+            title: "项目".into(),
+            notes: String::new(),
+            area: Some(a.clone()),
+        },
     )
     .created_id()
     .unwrap();
@@ -208,18 +347,31 @@ fn tag_and_all_matching_tags_differ_on_inheritance() {
     let direct = inbox_todo(&core, "直接打的");
     run(
         &core,
-        Command::SetTags { ids: vec![direct.clone()], add: vec![work.clone()], remove: vec![] },
+        Command::SetTags {
+            ids: vec![direct.clone()],
+            add: vec![work.clone()],
+            remove: vec![],
+        },
     );
 
     // 直接打上的：只有那一个任务。
     assert_eq!(
-        titles_of(&core, FindQuery { tag: Some(work.clone()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                tag: Some(work.clone()),
+                ..Default::default()
+            }
+        ),
         vec!["直接打的", "公司"]
     );
     // 含继承：领域自己、领域里的项目、项目里的任务都算。
     let all = titles_of(
         &core,
-        FindQuery { all_matching_tags: Some(work.clone()), ..Default::default() },
+        FindQuery {
+            all_matching_tags: Some(work.clone()),
+            ..Default::default()
+        },
     );
     assert_eq!(all, vec!["项目", "子任务", "直接打的", "公司"]);
     let _ = child;
@@ -239,7 +391,10 @@ fn creation_modification_and_completion_ranges_are_inclusive() {
         creation_date: Some(StampRange { from, to }),
         ..Default::default()
     };
-    assert_eq!(titles_of(&core, range(Some(T2), Some(T3))), vec!["乙", "丙"]);
+    assert_eq!(
+        titles_of(&core, range(Some(T2), Some(T3))),
+        vec!["乙", "丙"]
+    );
     assert_eq!(titles_of(&core, range(Some(T2), Some(T2))), vec!["乙"]);
     assert_eq!(titles_of(&core, range(None, Some(T1))), vec!["甲"]);
     assert_eq!(titles_of(&core, range(Some(T3), None)), vec!["丙"]);
@@ -250,16 +405,57 @@ fn creation_modification_and_completion_ranges_are_inclusive() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64;
-    let modified = |r: StampRange| FindQuery { modification_date: Some(r), ..Default::default() };
-    assert_eq!(titles_of(&core, modified(StampRange { from: None, to: Some(now + 60_000) })).len(), 3);
-    assert!(titles_of(&core, modified(StampRange { from: Some(now + 60_000), to: None })).is_empty());
+    let modified = |r: StampRange| FindQuery {
+        modification_date: Some(r),
+        ..Default::default()
+    };
+    assert_eq!(
+        titles_of(
+            &core,
+            modified(StampRange {
+                from: None,
+                to: Some(now + 60_000)
+            })
+        )
+        .len(),
+        3
+    );
+    assert!(titles_of(
+        &core,
+        modified(StampRange {
+            from: Some(now + 60_000),
+            to: None
+        })
+    )
+    .is_empty());
 
     // 完成时间：未关闭的项没有完成时间，任何区间都不命中。
     completed_at(&core, &a, T1, "2026-12-01");
     completed_at(&core, &b, T3, "2026-12-03");
-    let done = |r: StampRange| FindQuery { completion_date: Some(r), ..Default::default() };
-    assert_eq!(titles_of(&core, done(StampRange { from: Some(T1), to: Some(T2) })), vec!["甲"]);
-    assert_eq!(titles_of(&core, done(StampRange { from: Some(T2), to: None })), vec!["乙"]);
+    let done = |r: StampRange| FindQuery {
+        completion_date: Some(r),
+        ..Default::default()
+    };
+    assert_eq!(
+        titles_of(
+            &core,
+            done(StampRange {
+                from: Some(T1),
+                to: Some(T2)
+            })
+        ),
+        vec!["甲"]
+    );
+    assert_eq!(
+        titles_of(
+            &core,
+            done(StampRange {
+                from: Some(T2),
+                to: None
+            })
+        ),
+        vec!["乙"]
+    );
     let _ = c;
 }
 
@@ -289,7 +485,10 @@ fn reminder_range_compares_local_wall_clock() {
         vec!["早上"]
     );
     assert_eq!(
-        titles_of(&core, ask(Some("2026-12-18T09:00"), Some("2026-12-18T09:00"))),
+        titles_of(
+            &core,
+            ask(Some("2026-12-18T09:00"), Some("2026-12-18T09:00"))
+        ),
         vec!["早上"]
     );
     // 没有提醒的项在任何提醒区间里都不命中。
@@ -317,7 +516,13 @@ fn sorts_by_each_of_the_eight_methods() {
     completed_at(&core, &b, T2, "2026-12-10");
 
     let sorted = |s: FindSort| {
-        titles_of(&core, FindQuery { sort: Some(s), ..Default::default() })
+        titles_of(
+            &core,
+            FindQuery {
+                sort: Some(s),
+                ..Default::default()
+            },
+        )
     };
     // 规范化只折叠大小写和全角，中文原样：按码位排（丙 U+4E19 < 乙 U+4E59 < 甲 U+7532）。
     assert_eq!(sorted(FindSort::Title), vec!["丙", "乙", "甲"]);
@@ -346,11 +551,23 @@ fn title_sort_ignores_case_and_width() {
     inbox_todo(&core, "Apple");
     inbox_todo(&core, "ＣＨＥＲＲＹ");
     assert_eq!(
-        titles_of(&core, FindQuery { sort: Some(FindSort::Title), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                sort: Some(FindSort::Title),
+                ..Default::default()
+            }
+        ),
         vec!["Apple", "banana", "ＣＨＥＲＲＹ"]
     );
     assert_eq!(
-        titles_of(&core, FindQuery { title: Some("cherry".into()), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                title: Some("cherry".into()),
+                ..Default::default()
+            }
+        ),
         vec!["ＣＨＥＲＲＹ"]
     );
 }
@@ -363,11 +580,35 @@ fn limit_is_capped_at_five_hundred_and_zero_returns_nothing() {
     }
     assert_eq!(found(&core, FindQuery::default()).len(), FIND_LIMIT);
     assert_eq!(
-        found(&core, FindQuery { limit: FIND_LIMIT + 100, ..Default::default() }).len(),
+        found(
+            &core,
+            FindQuery {
+                limit: FIND_LIMIT + 100,
+                ..Default::default()
+            }
+        )
+        .len(),
         FIND_LIMIT
     );
-    assert_eq!(found(&core, FindQuery { limit: 3, ..Default::default() }).len(), 3);
-    assert!(found(&core, FindQuery { limit: 0, ..Default::default() }).is_empty());
+    assert_eq!(
+        found(
+            &core,
+            FindQuery {
+                limit: 3,
+                ..Default::default()
+            }
+        )
+        .len(),
+        3
+    );
+    assert!(found(
+        &core,
+        FindQuery {
+            limit: 0,
+            ..Default::default()
+        }
+    )
+    .is_empty());
 }
 
 #[test]
@@ -394,17 +635,32 @@ fn the_range_covers_trashed_logged_and_repeating_items_and_moves() {
     );
     let all = titles_of(&core, FindQuery::default());
     for want in ["垃圾箱里的", "日志里的", "每周"] {
-        assert!(all.contains(&want.to_string()), "{want} missing from {all:?}");
+        assert!(
+            all.contains(&want.to_string()),
+            "{want} missing from {all:?}"
+        );
     }
     assert_eq!(
-        titles_of(&core, FindQuery { is_logged: Some(true), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                is_logged: Some(true),
+                ..Default::default()
+            }
+        ),
         vec!["日志里的"]
     );
     // 移动到项目里：Parent 跟着变。
     let p = project(&core, "项目");
     move_to(&core, &[&trashed], ListTarget::Project(p.clone()));
     assert_eq!(
-        titles_of(&core, FindQuery { parent_id: Some(p), ..Default::default() }),
+        titles_of(
+            &core,
+            FindQuery {
+                parent_id: Some(p),
+                ..Default::default()
+            }
+        ),
         vec!["垃圾箱里的"]
     );
 }

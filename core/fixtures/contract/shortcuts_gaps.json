@@ -1,0 +1,147 @@
+{
+  "name": "shortcuts_gaps",
+  "description": "N43：快捷指令补齐的四件事。彻底删除这几项（Delete Items › Delete Immediately，领域忽略、项目连子树、分组标题连组里的项，一步撤销和清空垃圾箱一样）；复制分组标题（Duplicate Items）；改完成时间（日志按关闭日分组，所以换组）和创建时间；Find Items 的排序、日期区间、含继承的标签、今晚、ID，上限 500。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    {
+      "do": { "command": "area.create", "title": "家务" },
+      "save_created_as": "area"
+    },
+    {
+      "do": { "command": "project.create", "title": "搬家", "area": "$area" },
+      "save_created_as": "p"
+    },
+    {
+      "do": { "command": "heading.create", "project": "$p", "title": "打包" },
+      "save_created_as": "h"
+    },
+    {
+      "do": { "command": "todo.create", "title": "订纸箱", "target": "heading:$h" },
+      "save_created_as": "box"
+    },
+    {
+      "do": { "command": "todo.create", "title": "订车", "target": "anytime" },
+      "save_created_as": "car"
+    },
+    {
+      "do": { "command": "todo.create", "title": "买牛奶", "target": "inbox" },
+      "save_created_as": "milk"
+    },
+
+    { "find": { "kind": "heading" }, "expect_ids": ["$h"] },
+    { "find": { "kind": "area" }, "expect_ids": ["$area"] },
+    { "find": { "kind": "project" }, "expect_ids": ["$p"] },
+    { "find": { "title": "订" }, "expect_ids": ["$box", "$car"] },
+    { "find": { "id": "$milk" }, "expect_ids": ["$milk"] },
+    { "find": { "is_inbox": true }, "expect_ids": ["$milk"] },
+    { "find": { "parent_id": "$p" }, "expect_ids": ["$h", "$box"] },
+    { "find": { "title": "订", "limit": 1 }, "expect_ids": ["$box"] },
+    { "find": { "sort": "title" }, "expect_ids": ["$milk", "$area", "$h", "$p", "$box", "$car"] },
+
+    {
+      "do": { "command": "tag.create", "title": "工作" },
+      "save_created_as": "tag"
+    },
+    {
+      "do": { "command": "tags.edit", "ids": ["$area"], "add": ["$tag"], "remove": [] }
+    },
+    { "find": { "tag": "$tag" }, "expect_ids": ["$area"] },
+    { "find": { "all_matching_tags": "$tag" }, "expect_ids": ["$p", "$box", "$area"] },
+
+    {
+      "do": { "command": "when.evening", "ids": ["$milk"] }
+    },
+    { "find": { "evening": true }, "expect_ids": ["$milk"] },
+    {
+      "do": { "command": "reminder.set", "ids": ["$milk"], "time": "20:30" }
+    },
+    { "find": { "reminder_from": "2026-12-18T12:00" }, "expect_ids": ["$milk"] },
+    { "find": { "reminder_to": "2026-12-18T12:00" }, "expect_ids": [] },
+    {
+      "do": { "command": "when.next_day", "ids": ["$milk"] }
+    },
+    { "find": { "evening": true }, "expect_ids": [] },
+    { "find": { "start_date": "2026-12-19" }, "expect_ids": ["$milk"] },
+    { "find": { "reminder_from": "2026-12-19T20:30", "reminder_to": "2026-12-19T20:30" }, "expect_ids": ["$milk"] },
+
+    {
+      "do": { "command": "todo.set_creation_date", "ids": ["$box"], "at": 1000000 }
+    },
+    {
+      "do": { "command": "todo.set_creation_date", "ids": ["$car"], "at": 2000000 }
+    },
+    { "find": { "creation_from": 1000000, "creation_to": 1000000 }, "expect_ids": ["$box"] },
+    { "find": { "creation_to": 1500000 }, "expect_ids": ["$box"] },
+    { "find": { "creation_from": 2000000, "title": "订" }, "expect_ids": ["$car"] },
+    { "find": { "title": "订", "sort": "creation" }, "expect_ids": ["$box", "$car"] },
+    { "find": { "modification_from": 4000000000000 }, "expect_ids": [] },
+
+    {
+      "do": { "command": "todo.complete", "ids": ["$car"] }
+    },
+    {
+      "do": { "command": "todo.set_completion_date", "ids": ["$car"], "at": 1764590400000, "day": "2026-12-01" },
+      "expect_change": { "ids": ["$car"], "views": ["anytime"], "lists": [] }
+    },
+    { "item": "$car", "expect_item": { "status": "completed", "closed_day": "2026-12-01" } },
+    { "find": { "completion_from": 1764590400000, "completion_to": 1764590400000 }, "expect_ids": ["$car"] },
+    { "find": { "completion_to": 1000000 }, "expect_ids": [] },
+    { "find": { "status": "completed" }, "expect_ids": ["$car"] },
+    {
+      "do": { "command": "todo.set_completion_date", "ids": ["$milk"], "at": 1764590400000, "day": "2026-12-01" },
+      "expect_error": { "code": "invalid_argument", "retryable": false }
+    },
+
+    {
+      "do": { "command": "todo.duplicate", "ids": ["$h"] },
+      "save_created_as": "h2"
+    },
+    { "find": { "kind": "heading", "sort": "creation" }, "expect_ids": ["$h", "$h2"] },
+    {
+      "view": "project:$p",
+      "expect_sections": [
+        { "kind": "plain", "rows": [] },
+        { "kind": "heading", "rows": [{ "id": "$box", "title": "订纸箱" }] },
+        { "kind": "heading", "rows": [{ "title": "订纸箱" }] }
+      ]
+    },
+    {
+      "do": { "command": "edit.undo" }
+    },
+    { "find": { "kind": "heading" }, "expect_ids": ["$h"] },
+
+    {
+      "do": { "command": "todo.delete_forever", "ids": ["$area"] },
+      "expect_no_change": true
+    },
+    { "find": { "kind": "area" }, "expect_ids": ["$area"] },
+    {
+      "do": { "command": "todo.delete_forever", "ids": ["$h"] },
+      "expect_change": { "ids": ["$h", "$box"], "views": ["anytime"], "lists": ["project:$p", "heading:$h"] }
+    },
+    { "find": { "id": "$box" }, "expect_ids": [] },
+    { "find": { "kind": "heading" }, "expect_ids": [] },
+    {
+      "do": { "command": "edit.undo" }
+    },
+    { "find": { "id": "$box" }, "expect_ids": ["$box"] },
+    {
+      "do": { "command": "todo.delete_forever", "ids": ["$p", "$area"] },
+      "expect_change": { "ids": ["$p", "$area", "$box"], "views": ["anytime"], "lists": ["area:$area", "project:$p", "heading:$h"] }
+    },
+    { "find": { "kind": "project" }, "expect_ids": [] },
+    { "find": { "kind": "area" }, "expect_ids": ["$area"] },
+    { "find": { "id": "$box" }, "expect_ids": [] },
+    {
+      "do": { "command": "todo.delete_forever", "ids": ["$car", "nope"] },
+      "expect_error": { "code": "not_found", "retryable": false }
+    },
+    { "find": { "id": "$car" }, "expect_ids": ["$car"] },
+    { "expect_history": { "can_undo": true, "can_redo": false, "undo_label": "todo.delete_forever", "redo_label": null } },
+    {
+      "do": { "command": "edit.undo" }
+    },
+    { "find": { "id": "$box" }, "expect_ids": ["$box"] },
+    { "find": { "kind": "project" }, "expect_ids": ["$p"] }
+  ]
+}
