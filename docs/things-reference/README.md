@@ -359,4 +359,4 @@ Official pictures downloaded for this personal clone: `things-widgets-mac-deskto
 - Calendar events are deliberately absent; widgets update only while the main app has been launched ("In order to see current data in the widget, make sure that Things is running").
 - For anything more complex Things points at a **Shortcuts widget**, not at more widget kinds.
 
-Errand (N42): `apps/macos/N42-REPORT.md`, `errand-widget-{small,medium,large}-{light,dark}.png`.
+Errand (N42): `apps/macos/N42-REPORT.md`; `errand-widget-{large,large-zh,medium,small,upcoming-small,empty,unavailable}-{light,dark}.png` (`ERRAND_WIDGET_SHOTS=<dir> swift test --filter WidgetShotProbe`, drawn offscreen in the app's look at 2x).
