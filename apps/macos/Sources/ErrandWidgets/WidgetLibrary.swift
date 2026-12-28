@@ -45,6 +45,17 @@ public struct WidgetLibrary: Sendable {
         return NSHomeDirectory()
     }
 
+    /// 应用侧的共享目录：跟着**这个应用实际用的数据目录**走（`ERRAND_DATA_DIR` 指到临时目录时，
+    /// 副本也留在那个临时目录里，不往用户真的目录写）。`ERRAND_WIDGET_DIR` 仍然优先。
+    /// 默认情况下它和扩展侧 `shared()` 算出来的是同一个地方。
+    public static func forApp(dataDirectory: URL,
+                              environment: [String: String] = ProcessInfo.processInfo.environment) -> WidgetLibrary {
+        if let custom = environment["ERRAND_WIDGET_DIR"], !custom.isEmpty {
+            return WidgetLibrary(directory: URL(fileURLWithPath: custom, isDirectory: true))
+        }
+        return WidgetLibrary(directory: dataDirectory.appendingPathComponent("Widgets", isDirectory: true))
+    }
+
     public var libraryURL: URL { directory.appendingPathComponent("errand.sqlite") }
 
     /// 应用侧：把当前库完整地写一份进共享目录。原库照常读写。

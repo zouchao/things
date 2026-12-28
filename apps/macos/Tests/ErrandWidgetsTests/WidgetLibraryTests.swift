@@ -3,6 +3,7 @@
 // 这里测共享目录怎么定、副本怎么读、读不到时画什么，以及过了零点的时间线。
 
 import ErrandCommands
+import ErrandApp
 import ErrandCoreStore
 import ErrandList
 import ErrandStore
@@ -107,6 +108,19 @@ final class WidgetLibraryTests: XCTestCase {
         XCTAssertFalse(library.directory.path.contains("/Containers/"), "沙盒里也要指向真的 home，不是容器")
         XCTAssertEqual(WidgetLibrary.shared(homePath: "/Library/Application Support/Other/Widgets/", environment: [:])
             .directory.path.hasSuffix("/Library/Application Support/Other/Widgets"), true)
+    }
+
+    func testTheAppPutsTheCopyInsideTheDataDirectoryItActuallyUses() {
+        let trial = URL(fileURLWithPath: "/tmp/errand-trial-data")
+        XCTAssertEqual(WidgetLibrary.forApp(dataDirectory: trial, environment: [:]).directory.path,
+                       "/tmp/errand-trial-data/Widgets")
+        XCTAssertEqual(WidgetLibrary.forApp(dataDirectory: trial,
+                                            environment: ["ERRAND_WIDGET_DIR": "/tmp/elsewhere"]).directory.path,
+                       "/tmp/elsewhere")
+        // 默认数据目录时，两边算出来的是同一个地方。
+        let real = AppPaths.standard(environment: [:]).directory
+        XCTAssertEqual(WidgetLibrary.forApp(dataDirectory: real, environment: [:]).directory.path,
+                       WidgetLibrary.shared(environment: [:]).directory.path)
     }
 
     func testTrialRunsCanPointTheSharedDirectorySomewhereElse() {

@@ -48,7 +48,8 @@ public struct ErrandWidgetView: View {
                 .foregroundStyle(Color(nsColor: Theme.fg))
                 .lineLimit(1)
             Spacer(minLength: 4)
-            if content.size.showsCounts {
+            // 读不到库时不画计数：那个 0 是「不知道」，不是「没有」。
+            if content.size.showsCounts, content.state != .unavailable {
                 if content.dueTodayCount > 0 { dueBadge }
                 Text("\(content.totalCount)")
                     .font(.system(size: 13))

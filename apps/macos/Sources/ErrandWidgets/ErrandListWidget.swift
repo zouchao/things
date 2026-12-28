@@ -67,5 +67,5 @@ public struct ErrandListWidget: Widget {
     }
 
     /// 应用 reloadTimelines(ofKind:) 用的名字。
-    public static let kind = "app.errand.widget.list"
+    public static let kind = WidgetKind.list
 }

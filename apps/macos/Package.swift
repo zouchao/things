@@ -77,7 +77,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ErrandWidgetsTests",
-            dependencies: ["ErrandWidgets", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandCommands"],
+            dependencies: ["ErrandWidgets", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandCommands", "ErrandApp"],
             path: "Tests/ErrandWidgetsTests"
         ),
         .testTarget(

@@ -272,7 +272,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         startStatusItem(store: store)
         badge = AppBadgeController(store: store, preference: badgePreference, show: services.setBadge)
         // N42：把库发布给桌面小组件（扩展沙盒化，读不到应用的库目录），每次提交后重画。
-        widgetShare = WidgetShareController(store: store, report: { Self.log($0) })
+        widgetShare = WidgetShareController(store: store, library: .forApp(dataDirectory: paths.directory),
+                                          report: { Self.log($0) })
         wire(main)
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
