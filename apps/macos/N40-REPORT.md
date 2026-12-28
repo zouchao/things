@@ -1,6 +1,6 @@
 # N40：侧边栏折叠测试偶发失败
 
-状态：修复已提交（c15c44b）；用户账户的 cfprefsd 有故障，等用户决定怎么恢复，之后还要补验证（见「还没做」）。
+状态：完成。压测期间弄坏的 cfprefsd 已由协调者在用户同意后重启（12-28 08:19），完整验证都是恢复后跑的。
 
 ## 原因
 
@@ -61,12 +61,20 @@ UserDefaults，再马上读回来重建行。测试用的是 `scratchDefaults()`
 
 ## 验证
 
-- 修复后 `SidebarControllerTests` 循环 400 次（4 路并行，每次一个新进程），400 次通过，0 次失败。
-- `scripts/swift-test.sh` 修复后跑了 1 遍，全绿，581 个里跳过 64 个。
-- `cargo test --no-fail-fast` 682 通过、0 失败、4 忽略；clippy `-D warnings` 和 `fmt --check` 通过。
-- 前两项都是在 cfprefsd 有故障时跑的。这些测试已不用套件，但 `WindowFrameTests` 等仍经过标准域。
+cfprefsd 恢复后：
+- `scripts/swift-test.sh` 两遍全绿：581 个里跳过 56 个，两遍跳过的相同，都是要设环境变量才截图的探针；另外 124 + 410 个没有跳过。
+  两遍之后 cfprefsd 只开着 3 个 `~/Library/Preferences` 描述符，没有堆积。
+- `SidebarControllerTests` 单路循环 100 次（每次一个新进程，不建套件），全部通过。
+- 撤回检查：删掉内存版的 `object(forKey:)`，读写测试变红；在 `AppBadgeTests` 里加一处 `UserDefaults(suiteName:)`，源码检查变红；还原后变绿。
+- `scripts/csharp-binding-smoke.sh` 54 通过；`scripts/app-smoke.sh` 通过。
 
-## 还没做（等 cfprefsd 恢复）
+故障期间跑过、只作参考：同一组测试 400 次（4 路并行）全部通过，`scripts/swift-test.sh` 1 遍全绿（跳过 64 个）。
 
-- `scripts/swift-test.sh` 再跑两遍，列出跳过的显示测试。
-- `scripts/csharp-binding-smoke.sh`、`scripts/app-smoke.sh`。
+`cargo test --no-fail-fast` 682 通过、0 失败、4 忽略；clippy `-D warnings` 和 `fmt --check` 通过。
+
+循环通过不能单独证明修好了：原来的失败本来就很少见，修复前这组测试也没有再失败过。依据是测试已不经过会读旧的套件。
+
+## 要留意
+
+`app.errand.dev.plist` 在 09:37:19 被写过一次，那时用户的 Errand 和我的 `app-smoke.sh` 都在运行，没有查清是谁写的。
+内容里窗口尺寸、侧边栏等键都还在；冒烟用 `--no-window-state`，不记窗口尺寸，但和正式应用共用这个偏好域。
