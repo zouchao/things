@@ -1,6 +1,6 @@
 # N42 报告：桌面小组件（WidgetKit）
 
-分支 `w-n42`，从 main `47ffbe8` 开出。没有推送，也没有合进 main。提交范围 `47ffbe8..` 本报告所在的提交（共 7 个）。
+分支 `w-n42`，从 main `47ffbe8` 开出。没有推送，也没有合进 main。提交范围 `47ffbe8..` 本报告所在的提交（共 8 个）。
 
 | 提交 | 内容 |
 |---|---|
@@ -10,6 +10,7 @@
 | `01f1afd` | 副本跟着应用真正在用的数据目录走（`forApp`）；读不到库时不画计数；小组件类型常量只留一处；重拍两张 unavailable 截图 |
 | `4f6d1fd` | spike 加第 7 步（chronod 描述符缓存的对照）、第 4 步补一个带组权限的探针、第 6 步显式指默认共享路径 |
 | `48fb0f0` | `WidgetShareController` 的 `library` 改成必传（去掉 `= .shared()` 这个坑） |
+| 收尾 | spike 与 app-smoke 跑完连扩展容器、组容器一起清掉（本来没有的才删） |
 | 本报告 | `apps/macos/N42-REPORT.md`、README 的小组件一节、`docs/things-reference/README.md` |
 
 ## Things 怎么做（2026-12-28 用 curl 取）
@@ -265,9 +266,13 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
 
 试用期间用 `pluginkit -a` 登记过 `app.errand.dev.widgets`（真的 Errand 扩展）和 `app.errand.n42spike.widgets`（最小探针），
 都用 `pluginkit -r` 注销、`lsregister -u` 注销了临时宿主，临时目录删掉。
-探针建出来的容器（`~/Library/Containers/app.errand.n42probe`、`app.errand.n42spike*`、`app.errand.dev.widgets`）、
+探针建出来的容器（`~/Library/Containers/app.errand.n42probe`、`app.errand.n42spike*`、`app.errand.dev.spikeprobe`、`…spikeprogroup`）、
 组容器 `~/Library/Group Containers/app.errand.widgets`、试用目录 `~/Library/Application Support/N42SpikeTrial`
 和默认的 `~/Library/Application Support/Errand/Widgets` 都已删除。
+
+还有一个容易漏的：**只要启动带扩展的应用包，LaunchServices 就会给扩展建一个空容器**
+`~/Library/Containers/app.errand.dev.widgets`——不跑扩展也会建。spike 和 app-smoke 现在都记下「跑之前有没有」，
+本来没有的跑完删掉（组容器同理）。收尾核对过：这些目录一个不剩，`pluginkit -m -i app.errand.dev.widgets` 也没有输出。
 **用户的 `~/Library/Application Support/Errand/errand.sqlite` 全程没动过**（mtime 仍是任务开始前的 10:58），
 `~/Applications/Errand.app` 没碰，提醒也没往试用库里加。
 

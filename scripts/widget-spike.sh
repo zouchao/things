@@ -25,6 +25,11 @@ APPEX_SRC="$APP_SRC/Contents/PlugIns/ErrandWidgets.appex"
 WIDGET_PATH="$(/usr/libexec/PlistBuddy -c 'Print :ErrandWidgetPath' "$APPEX_SRC/Contents/Info.plist" 2>/dev/null)"
 SHARED="$HOME${WIDGET_PATH%/}"
 SHARED_BEFORE="$(ls -d "$SHARED" 2>/dev/null)"
+# 沙盒探针会建组容器；启动带扩展的应用包时 LaunchServices 会给扩展建容器。两个都记下「本来有没有」。
+GROUP_DIR="$HOME/Library/Group Containers/app.errand.widgets"
+GROUP_BEFORE="$(ls -d "$GROUP_DIR" 2>/dev/null)"
+EXTCONTAINER="$HOME/Library/Containers/$BUNDLE_ID.widgets"
+EXT_BEFORE="$(ls -d "$EXTCONTAINER" 2>/dev/null)"
 
 WORK="$(mktemp -d)"
 APP="$WORK/Errand.app"
@@ -33,7 +38,9 @@ cleanup() {
   pluginkit -r "$APPEX" >/dev/null 2>&1
   "$LSREGISTER" -u "$APP" >/dev/null 2>&1
   pkill -f "$APP/Contents/MacOS/Errand" 2>/dev/null
-  rm -rf "$WORK" "$HOME/Library/Containers/$BUNDLE_ID.widgets" "$HOME/Library/Containers/$BUNDLE_ID.spikeprobe" "$HOME/Library/Containers/$BUNDLE_ID.spikeprogroup"
+  rm -rf "$WORK" "$HOME/Library/Containers/$BUNDLE_ID.spikeprobe" "$HOME/Library/Containers/$BUNDLE_ID.spikeprogroup"
+  if [[ -z "$EXT_BEFORE" ]]; then rm -rf "$EXTCONTAINER"; fi
+  if [[ -z "$GROUP_BEFORE" ]]; then rm -rf "$GROUP_DIR"; fi
   rm -rf "$HOME/Library/Application Support/N42SpikeTrial"
   if [[ -z "$SHARED_BEFORE" ]]; then rm -rf "$SHARED"; fi
 }

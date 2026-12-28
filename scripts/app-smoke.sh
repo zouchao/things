@@ -13,9 +13,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_SRC="$ROOT/apps/macos/build/Errand.app"
 
 WORK="$(mktemp -d)"
+# 包里带着小组件扩展，启动时 LaunchServices 会给扩展建一个沙盒容器（空的）。本来没有的话，跑完删掉。
+EXT_CONTAINER="$HOME/Library/Containers/app.errand.dev.widgets"
+EXT_BEFORE="$(ls -d "$EXT_CONTAINER" 2>/dev/null || true)"
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 # open 会把临时副本登记进 LaunchServices；只删文件不注销，启动台和 Spotlight 里就会多出一个 Errand。
-trap 'pkill -f "$WORK/Errand.app/Contents/MacOS/Errand" 2>/dev/null || true; "$LSREGISTER" -u "$WORK/Errand.app" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'pkill -f "$WORK/Errand.app/Contents/MacOS/Errand" 2>/dev/null || true; "$LSREGISTER" -u "$WORK/Errand.app" 2>/dev/null || true; rm -rf "$WORK"; [[ -n "$EXT_BEFORE" ]] || rm -rf "$EXT_CONTAINER"' EXIT
 ditto "$APP_SRC" "$WORK/Errand.app"
 BIN="$WORK/Errand.app/Contents/MacOS/Errand"
 export ERRAND_DATA_DIR="$WORK/data"
