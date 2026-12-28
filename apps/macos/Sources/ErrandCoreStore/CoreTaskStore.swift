@@ -376,6 +376,8 @@ public final class CoreTaskStore: TaskStore {
         LogMode(rawValue: try Self.wrap { try core.logMode() }) ?? .nextDay
     }
 
+    public func hasUnlogged() throws -> Bool { try Self.wrap { try core.hasUnlogged() } }
+
     /// 设置 → 常规「在今天列表中分组」（K4）：偏好存在核心里，改了以后通知订阅者重查今天。
     public func setGroupToday(_ on: Bool) throws {
         try Self.wrap { try core.setGroupToday(on: on) }

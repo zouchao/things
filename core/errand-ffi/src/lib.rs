@@ -1519,6 +1519,11 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").set_log_mode(mode)?)
     }
 
+    /// 有没有已关闭、还等在列表里没入日志的项（N39）。
+    pub fn has_unlogged(&self) -> Result<bool, FfiError> {
+        Ok(self.core.lock().expect("core lock").has_unlogged()?)
+    }
+
     pub fn log_mode(&self) -> Result<String, FfiError> {
         Ok(self
             .core

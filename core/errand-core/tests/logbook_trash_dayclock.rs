@@ -792,3 +792,46 @@ fn sidebar_counts_everything_in_the_trash_through_empty_restore_undo_and_redo() 
     run(&core, Command::Redo);
     assert_eq!(trash_items(&core), 1, "redo brings it back");
 }
+
+/// N39：日志上面的「立即移入日志」按钮只在有关闭的项还等在列表里时出现。
+#[test]
+fn has_unlogged_says_whether_closed_items_still_wait_in_their_lists() {
+    let (core, clock) = core();
+    core.notify_system_event(SystemEvent::Launch).unwrap();
+    assert!(!core.has_unlogged().unwrap(), "empty library");
+    let a = anytime(&core, "a");
+    assert!(!core.has_unlogged().unwrap(), "open items do not wait");
+
+    complete(&core, &[&a]);
+    assert!(core.has_unlogged().unwrap(), "daily: waits until midnight");
+    run(&core, Command::LogCompleted);
+    assert!(!core.has_unlogged().unwrap(), "logged");
+    undo(&core);
+    assert!(core.has_unlogged().unwrap(), "undo puts it back");
+    clock.set("2026-12-19");
+    core.notify_system_event(SystemEvent::Tick).unwrap();
+    assert!(!core.has_unlogged().unwrap(), "logged at midnight");
+
+    core.set_log_mode(LogMode::Manual).unwrap();
+    let b = anytime(&core, "b");
+    cancel(&core, &[&b]);
+    assert!(
+        core.has_unlogged().unwrap(),
+        "canceled items wait too, a manual one across days"
+    );
+    delete(&core, &[&b]);
+    assert!(
+        !core.has_unlogged().unwrap(),
+        "in the Trash it waits in no list"
+    );
+
+    let p = project(&core, "P");
+    let c = new_in(&core, "c", CreateTarget::Project(p.clone()));
+    complete(&core, &[&c]);
+    assert!(core.has_unlogged().unwrap());
+    delete(&core, &[&p]);
+    assert!(
+        !core.has_unlogged().unwrap(),
+        "nor inside a project in the Trash"
+    );
+}

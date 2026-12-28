@@ -406,6 +406,7 @@ fn log_mode_and_day_clock_tick_notify() {
         vec![],
     )
     .unwrap();
+    assert!(core.has_unlogged().unwrap());
     let launch = core.notify_system_event("launch".into()).unwrap();
     assert_eq!(launch.today, "2026-12-18");
     assert_eq!(core.today(), "2026-12-18");
@@ -416,6 +417,7 @@ fn log_mode_and_day_clock_tick_notify() {
     assert!(report.day_changed);
     assert_eq!(report.previous_day.as_deref(), Some("2026-12-18"));
     assert_eq!(report.archived, vec![a.clone()]);
+    assert!(!core.has_unlogged().unwrap());
     assert!(
         recorder.count() > before,
         "day change reaches foreign listeners"

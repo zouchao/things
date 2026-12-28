@@ -194,7 +194,7 @@ public extension TaskListController {
                 guard let task = tasks[row.id] else { return [] }
                 let item = PrintDocument.Block.item(.init(task, row: row, today: store.today, checklist: checklist))
                 return row.id == firstLogged ? [.header(.init(style: .list(.logbook, L10n["view.logbook"]))), item] : [item]
-            case .more, .notice, .toggle: return []
+            case .more, .notice, .toggle, .logNow: return []
             }
         }
         if case .project(let id) = view {

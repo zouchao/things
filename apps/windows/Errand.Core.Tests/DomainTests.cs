@@ -128,6 +128,19 @@ public class DomainTests
         Assert.Equal(["plain"], core.ListPage($"area:{area}", null, true).Sections.Select(s => s.Kind));
     }
 
+    /// N39：日志上面的「移入日志」按钮只在有关闭的项还等在列表里时出现。
+    [Fact]
+    public void HasUnloggedWhileClosedItemsWait()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var t = Create(core, "t", "anytime");
+        Assert.False(core.HasUnlogged());
+        core.Execute(new FfiCommand.Complete([t]), []);
+        Assert.True(core.HasUnlogged());
+        core.Execute(new FfiCommand.LogCompleted(), []);
+        Assert.False(core.HasUnlogged());
+    }
+
     [Fact]
     public void ChangeCarriesLists()
     {
