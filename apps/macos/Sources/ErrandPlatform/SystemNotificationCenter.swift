@@ -92,8 +92,10 @@ public final class SystemNotificationCenter: NSObject, NotificationCenterClient,
 }
 
 /// 设置 › 提醒：通知开关与声音（ui-design §5.10）。是本机偏好，不进库、不同步。
+@MainActor
 public enum ReminderPreferences {
-    private static var defaults: UserDefaults { .standard }
+    /// 测试换成内存里的，不碰标准域。
+    public static var defaults: UserDefaults = .standard
 
     /// 关闭时不预约任何通知（已有的预约在下次对账时取消），状态按未覆盖显示。
     public static var enabled: Bool {

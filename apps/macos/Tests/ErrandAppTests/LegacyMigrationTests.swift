@@ -162,12 +162,8 @@ final class LegacyMigrationTests: XCTestCase {
 
     // MARK: - 偏好
 
-    private func suite() -> (UserDefaults, String) {
-        scratchSuite()
-    }
-
     func testPreferencesAreCopiedOnceWithTheirNamesRenamed() throws {
-        let (target, _) = suite()
+        let target = scratchDefaults()
         let legacy: [String: Any] = [
             "NSWindow Frame DaybookMain": "10 20 900 600 0 0 1440 900 ",
             "NSSplitView Subview Frames DaybookMain.split": ["0, 0, 200, 600, NO, NO"],
@@ -196,7 +192,7 @@ final class LegacyMigrationTests: XCTestCase {
     }
 
     func testNoOldPreferencesStillSetsTheMarker() {
-        let (target, _) = suite()
+        let target = scratchDefaults()
         XCTAssertFalse(LegacyMigration.copyPreferences(from: nil, into: target))
         XCTAssertTrue(target.bool(forKey: LegacyMigration.preferencesMarker))
         XCTAssertFalse(LegacyMigration.copyPreferences(from: ["reminders.sound": false], into: target), "only once")
@@ -206,9 +202,9 @@ final class LegacyMigrationTests: XCTestCase {
     /// 启动时的整套：读旧偏好域（这里是临时域）、搬库；有环境变量时两样都不做。
     func testLaunchRunsBothStepsUnlessOverridden() throws {
         try write("old", "daybook.sqlite", in: old)
-        let (target, _) = suite()
-        let (legacy, legacyName) = suite()
-        legacy.set(false, forKey: "reminders.sound")
+        let target = scratchDefaults()
+        let legacyName = "errand.test.legacy"
+        target.setPersistentDomain(["reminders.sound": false], forName: legacyName)
 
         let skipped = try LegacyMigration.atLaunch(environment: ["ERRAND_DATA_DIR": "/tmp/x"], support: support,
                                                    defaults: target, legacyDomain: legacyName)
@@ -221,6 +217,6 @@ final class LegacyMigrationTests: XCTestCase {
         XCTAssertEqual(outcome, .migrated)
         XCTAssertEqual(target.object(forKey: "reminders.sound") as? Bool, false)
         XCTAssertEqual(try read("errand.sqlite", in: new), "old")
-        XCTAssertEqual(legacy.object(forKey: "reminders.sound") as? Bool, false, "the old domain is left as it was")
+        XCTAssertEqual(target.persistentDomain(forName: legacyName) as? [String: Bool], ["reminders.sound": false], "the old domain is left as it was")
     }
 }

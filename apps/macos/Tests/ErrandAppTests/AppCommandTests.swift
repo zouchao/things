@@ -178,7 +178,8 @@ final class AppCommandTests: XCTestCase {
         }
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         XCTAssertEqual(main.window?.title, "Errand")
     }
 }

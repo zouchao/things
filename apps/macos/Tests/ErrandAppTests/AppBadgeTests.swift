@@ -1,5 +1,5 @@
 // N36 · 应用图标（Dock）上的数字，和 Things 一样：设置 › 通用的「角标数量」有四项（None、Deadlines Only、Today、
-// Today + Inbox），跟着每次变更、撤销和跨日走，退出后没有。测试用替身代替 Dock，用自己的 UserDefaults 套件。
+// Today + Inbox），跟着每次变更、撤销和跨日走，退出后没有。测试用替身代替 Dock，偏好只在内存里。
 
 import AppKit
 import ErrandCommands
@@ -126,13 +126,12 @@ final class AppBadgeTests: XCTestCase {
     // MARK: 设置
 
     func testThePreferenceDefaultsToNoneAndPersists() throws {
-        let suite = scratchSuite()
-        XCTAssertEqual(AppBadgePreference(defaults: suite.defaults).mode, .off)
-        AppBadgePreference(defaults: suite.defaults).mode = .todayAndInbox
-        let again = try XCTUnwrap(UserDefaults(suiteName: suite.name))
-        XCTAssertEqual(AppBadgePreference(defaults: again).mode, .todayAndInbox)
-        again.set("something else", forKey: AppBadgePreference.key)
-        XCTAssertEqual(AppBadgePreference(defaults: again).mode, .off, "an unknown value means no badge")
+        let defaults = scratchDefaults()
+        XCTAssertEqual(AppBadgePreference(defaults: defaults).mode, .off)
+        AppBadgePreference(defaults: defaults).mode = .todayAndInbox
+        XCTAssertEqual(AppBadgePreference(defaults: defaults).mode, .todayAndInbox)
+        defaults.set("something else", forKey: AppBadgePreference.key)
+        XCTAssertEqual(AppBadgePreference(defaults: defaults).mode, .off, "an unknown value means no badge")
     }
 
     func testTheSettingsPopUpHasThingsFourOptions() throws {
