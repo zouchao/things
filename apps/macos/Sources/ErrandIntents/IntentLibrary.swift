@@ -231,7 +231,7 @@ public final class IntentLibrary {
     }
 
     func rows(_ view: ViewID) throws -> [TaskRow] {
-        try store.page(view, filter: ListFilter(tag: nil, hideLater: false)).result.sections.flatMap(\.rows)
+        try store.page(view, filter: ListFilter()).result.sections.flatMap(\.rows)
     }
 
     public func item(_ id: String) throws -> ErrandItem {

@@ -31,7 +31,7 @@ fn project_in(core: &errand_core::Core, title: &str, area: Option<&String>) -> S
 fn page(core: &errand_core::Core, list: ListKey, hide: bool) -> errand_core::ListPage {
     core.list_page(&ListQuery {
         key: PageKey::View(ViewKey::List(list)),
-        tag: None,
+        tags: Vec::new(),
         hide_later: hide,
     })
     .unwrap()

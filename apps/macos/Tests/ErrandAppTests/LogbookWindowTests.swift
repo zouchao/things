@@ -104,10 +104,10 @@ final class LogbookWindowTests: XCTestCase {
         main.list.setTagFilter(tag)
         main.reveal(ids[page + 30])
         XCTAssertEqual(main.list.selection, [ids[page + 30]])
-        XCTAssertEqual(main.list.header.selectedTag, tag)
+        XCTAssertEqual(main.list.header.selectedTags, [tag])
         main.reveal(ids[page * 2 + 20])
         XCTAssertEqual(main.list.selection, [ids[page * 2 + 20]])
-        XCTAssertNil(main.list.header.selectedTag)
+        XCTAssertTrue(main.list.header.selectedTags.isEmpty)
     }
 
     func testASearchResultOpensAnItemInTheHiddenPart() throws {

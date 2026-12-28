@@ -61,8 +61,10 @@ public struct IntentQuickEntry: Equatable, Sendable {
 /// 实现在 ErrandApp（活动窗口）；测试用替身。没有界面时（后台跑且动作不需要窗口）为 nil。
 @MainActor
 public protocol IntentPresenting: AnyObject {
-    func presentList(_ view: ViewID, tag: String?)
+    func presentList(_ view: ViewID, tags: [String])
     func presentItem(_ id: TaskID)
+    /// 几项一起显示（N44，Things 的 Show Items 传多项）：特殊列表，按给定顺序。
+    func presentItems(_ ids: [TaskID])
     var selectedItems: [TaskID] { get }
     func presentQuickEntry(_ draft: IntentQuickEntry)
 }

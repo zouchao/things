@@ -1404,23 +1404,23 @@ impl ErrandCore {
         Ok(hits.into_iter().map(Into::into).collect())
     }
 
-    /// 继续搜索的结果页（K4）：`tag` 是顶部的标签筛选（含继承的标签）。
+    /// 继续搜索的结果页（K4）：`tags` 是顶部的标签筛选（含继承的标签），几个标签是交集（N44）。
     pub fn search_page(
         &self,
         query: String,
         scope: String,
-        tag: Option<String>,
+        tags: Vec<String>,
     ) -> Result<FfiSearchPage, FfiError> {
         let scope = match scope.as_str() {
             "quick_find" => SearchScope::QuickFind,
             "full" => SearchScope::Full,
             other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
         };
-        let page =
-            self.core
-                .lock()
-                .expect("core lock")
-                .search_page(&query, scope, tag.as_deref())?;
+        let page = self
+            .core
+            .lock()
+            .expect("core lock")
+            .search_page(&query, scope, &tags)?;
         Ok(FfiSearchPage {
             tags: page.tags,
             hits: page.hits.into_iter().map(Into::into).collect(),
@@ -1483,12 +1483,13 @@ impl ErrandCore {
     }
 
     /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）、`deadlines`、`tomorrow`、
-    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`、`logged_projects`（按月分组，N34）。`tag` 是顶部的标签筛选，
-    /// `hide_later` 只在项目和领域里生效。
+    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`、`logged_projects`（按月分组，N34）、
+    /// `items:<id>,<id>`（特殊列表，N44：成员就是这几项，按这个顺序）。
+    /// `tags` 是顶部的标签筛选，几个标签是交集（Things：⌘-点按加选）；`hide_later` 只在项目和领域里生效。
     pub fn list_page(
         &self,
         key: String,
-        tag: Option<String>,
+        tags: Vec<String>,
         hide_later: bool,
     ) -> Result<FfiListPage, FfiError> {
         let key = match key.strip_prefix("tag:") {
@@ -1501,13 +1502,21 @@ impl ErrandCore {
                 "logged_projects" => PageKey::LoggedProjects,
                 _ => match key.strip_prefix("day:") {
                     Some(day) => PageKey::On(day.into()),
-                    None => PageKey::View(view_key(&key)?),
+                    None => match key.strip_prefix("items:") {
+                        Some(ids) => PageKey::Items(
+                            ids.split(',')
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                                .collect(),
+                        ),
+                        None => PageKey::View(view_key(&key)?),
+                    },
                 },
             },
         };
         let page = self.core.lock().expect("core lock").list_page(&ListQuery {
             key,
-            tag,
+            tags,
             hide_later,
         })?;
         Ok(FfiListPage {
@@ -1697,7 +1706,7 @@ impl ErrandCore {
     }
 
     /// 「有截止日期」（N17）：带截止日的任务和项目，`overdue` 组、逐日 `day`、按月 `month`、按年 `year`。
-    /// 标签筛选用 `list_page("deadlines", tag, false)`。
+    /// 标签筛选用 `list_page("deadlines", tags: tag.into_iter().collect(), false)`。
     pub fn deadlines(&self) -> Result<Vec<FfiSection>, FfiError> {
         let result = self.core.lock().expect("core lock").deadlines()?;
         Ok(result.sections.into_iter().map(Into::into).collect())

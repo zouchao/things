@@ -23,7 +23,7 @@ final class TagFilterBarTests: XCTestCase {
 
     private func bar(_ names: [String], selected: String? = nil, width: CGFloat = 600) -> TagFilterBar {
         let bar = TagFilterBar(allTitle: "全部", moreTitle: "更多标签")
-        bar.update(tags: tags(names), selected: selected)
+        bar.update(tags: tags(names), selected: selected.map { [$0] } ?? [])
         bar.frame = NSRect(x: 0, y: 0, width: width, height: TagFilterBar.height)
         bar.layoutSubtreeIfNeeded()
         return bar
@@ -82,7 +82,7 @@ final class TagFilterBarTests: XCTestCase {
         XCTAssertEqual(b.hiddenTags.map(\.title), Array(names.dropFirst(shown.count - 1)), "the rest, in order")
         XCTAssertLessThanOrEqual(b.moreButton.frame.maxX, 230 + 0.5, "··· stays inside the bar")
         let menu = b.overflowMenu()
-        XCTAssertEqual(menu.items.map(\.title), b.hiddenTags.map(\.title))
+        XCTAssertEqual(menu.items.filter { !$0.isAlternate }.map(\.title), b.hiddenTags.map(\.title))
         XCTAssertEqual(b.moreButton.accessibilityRole(), .button)
         XCTAssertEqual(b.moreButton.title, "更多标签")
 
@@ -99,14 +99,15 @@ final class TagFilterBarTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView?.addSubview(b)
         defer { window.close() }
-        var chosen: [String?] = []
-        b.onSelect = { chosen.append($0) }
+        var chosen: [TagFilterPick] = []
+        b.onPick = { chosen.append($0) }
         let last = try XCTUnwrap(b.hiddenTags.last)
         let menu = b.overflowMenu()
-        menu.performActionForItem(at: menu.items.count - 1)
-        XCTAssertEqual(chosen, [last.id])
+        // 每个标签一对（普通 + 按住 ⌘ 的加选），普通的那一项在前。
+        menu.performActionForItem(at: menu.items.count - 2)
+        XCTAssertEqual(chosen, [.tag(last.id, additive: false)])
         b.pills[0].performClick(nil)
-        XCTAssertEqual(chosen, [last.id, nil], "All clears the filter")
+        XCTAssertEqual(chosen, [.tag(last.id, additive: false), .all], "All clears the filter")
     }
 
     func testASelectedTagThatWouldOverflowStaysVisible() throws {
@@ -147,7 +148,7 @@ final class TagFilterBarTests: XCTestCase {
         XCTAssertEqual(main.headerBar.tagBar.pills.map(\.isSelectedPill), [false, true, false])
 
         main.handler.perform("tags.clear_filter")  // Esc
-        XCTAssertNil(main.list.header.selectedTag)
+        XCTAssertTrue(main.list.header.selectedTags.isEmpty)
         XCTAssertEqual(main.headerBar.tagBar.pills.map(\.isSelectedPill), [true, false, false])
         XCTAssertEqual(main.list.modelForTesting.taskRows.count, 3)
 

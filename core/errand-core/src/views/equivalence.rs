@@ -381,7 +381,7 @@ fn snapshot(lib: &Lib) -> Vec<String> {
                 "page {key:?} {hide_later} {:?}",
                 core.list_page(&ListQuery {
                     key: PageKey::View(key.clone()),
-                    tag: lib.tags.first().cloned(),
+                    tags: lib.tags.first().cloned().into_iter().collect(),
                     hide_later,
                 })
             ));
@@ -393,7 +393,7 @@ fn snapshot(lib: &Lib) -> Vec<String> {
                 "tag {tag} {selected:?} {:?}",
                 core.list_page(&ListQuery {
                     key: PageKey::Tag(tag.clone()),
-                    tag: selected.cloned(),
+                    tags: selected.cloned().into_iter().collect(),
                     hide_later: false,
                 })
             ));
@@ -442,11 +442,15 @@ fn snapshot(lib: &Lib) -> Vec<String> {
     for q in ["report", "备注", "任务"] {
         out.push(format!(
             "search {q} {:?}",
-            core.search_page(q, SearchScope::Full, None)
+            core.search_page(q, SearchScope::Full, &[])
         ));
         out.push(format!(
             "search {q} tag {:?}",
-            core.search_page(q, SearchScope::Full, lib.tags.first().map(String::as_str))
+            core.search_page(
+                q,
+                SearchScope::Full,
+                &lib.tags.first().cloned().into_iter().collect::<Vec<_>>()
+            )
         ));
     }
     for id in &lib.items {
@@ -640,7 +644,7 @@ fn a_reopened_task_in_a_logged_area_project_keeps_the_area_tag_in_the_tag_bar() 
         .core
         .list_page(&ListQuery {
             key: PageKey::Tag(lib.tags[0].clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -951,7 +955,7 @@ fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
     let page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(tags[0].1.clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -1168,7 +1172,7 @@ fn a_tag_page_reads_only_the_tagged_rows() {
     let page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(tags[0].clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();

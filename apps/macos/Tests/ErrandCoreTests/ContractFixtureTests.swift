@@ -87,8 +87,8 @@ private final class Replayer {
                 // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
                 let sections = switch key {
                 case "deadlines": try core.deadlines()
-                case "tomorrow", "notes", "logged_projects": try core.listPage(key: key, tag: nil, hideLater: false).sections
-                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tag: nil, hideLater: false).sections
+                case "tomorrow", "notes", "logged_projects": try core.listPage(key: key, tags: [], hideLater: false).sections
+                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tags: [], hideLater: false).sections
                 default: try core.view(key: resolve(key))
                 }
                 if let filter = step["expect_rows_where"] as? [String: Any] {
@@ -169,8 +169,11 @@ private final class Replayer {
                 let got = try core.sidebar().areas.first { $0.id == resolve(area) }?.tagIds
                 XCTAssertEqual(got, strings(step["expect_tag_ids"]), "\(at): area tags")
             } else if let input = step["list_page"] as? [String: Any] {
-                let page = try core.listPage(key: resolve(input["key"] as! String), tag: (input["tag"] as? String).map(resolve),
-                                             hideLater: false)
+                // N44：`ids` 是特殊列表的成员（按给定顺序）；`tags` 是几个标签的交集，`tag` 是一个。
+                let key = (input["ids"] as? [String]).map { "items:" + $0.map(resolve).joined(separator: ",") }
+                    ?? resolve(input["key"] as! String)
+                let tags = (input["tags"] as? [String])?.map(resolve) ?? (input["tag"] as? String).map { [resolve($0)] } ?? []
+                let page = try core.listPage(key: key, tags: tags, hideLater: false)
                 if let want = step["expect_titles"] as? [String] {
                     XCTAssertEqual(page.sections.flatMap(\.rows).map(\.title), want, "\(at): page rows")
                 }

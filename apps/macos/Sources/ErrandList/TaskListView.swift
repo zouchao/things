@@ -172,7 +172,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onConfirmRemaining: ((Int) -> RemainingChoice??)?
     /// 当前列表的头部状态（C3，见 TaskListOrganize.swift）。
     public internal(set) var header = ListHeader()
-    var tagFilter: String?
+    /// 筛选中的标签（N44 可以有几个，交集）；空数组是「全部」。
+    var tagFilters: [String] = []
     /// 链接、快速查找定位到以后的项时，只在打开的这个列表里展开（N30）；全局的「隐藏以后的项」不动，换列表就收起。
     var showsLaterHere = false
     var headingInfo: [HeadingInfo] = []
@@ -294,7 +295,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.collapse()
         model.select([])
         syncCardChecklist()
-        if currentView != view { tagFilter = nil; showsLaterHere = false; pages = 1 }
+        if currentView != view { tagFilters = []; showsLaterHere = false; pages = 1 }
         currentView = view
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
@@ -356,7 +357,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
         // 「有截止日期」（N17）、某一天的页、「笔记」和「已归档项目」（N34）也是：改动的可能是一个还不在这页上的项；
         // 跨年时「已归档项目」的月份标题要补上年份。
-        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes, .loggedProjects: true; default: false } }()
+        let filtered = !tagFilters.isEmpty || { switch currentView { case .tag, .deadlines, .day, .notes, .loggedProjects: true; default: false } }()
         guard let currentView, filtered || change.views.contains(currentView)
             || !change.ids.isDisjoint(with: tasks.keys)
             // 别的列表里完成、重开了一项：日志里的行没变，上面的按钮可能该出现或消失（N39）。

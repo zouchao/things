@@ -39,7 +39,7 @@ final class OrganizeStoreTests: XCTestCase {
         XCTAssertEqual(try store.tags().map(\.title), ["工作", "邮件"])
         XCTAssertEqual(try store.tags().last?.parentID, work)
 
-        let page = try store.page(.project(p), filter: ListFilter(tag: work, hideLater: false))
+        let page = try store.page(.project(p), filter: ListFilter(tags: [work]))
         XCTAssertEqual(page.result.rows.map(\.id), [a], "parent filter includes child tags")
         XCTAssertEqual(page.tags, [mail], "filter bar lists the tags shown on this page")
         let all = try store.page(.tag(work), filter: ListFilter())
@@ -97,7 +97,7 @@ final class OrganizeStoreTests: XCTestCase {
         XCTAssertFalse(try store.hideLater())
         try store.setHideLater(true)
         XCTAssertTrue(try store.hideLater())
-        let page = try store.page(.project(p), filter: ListFilter(tag: nil, hideLater: true))
+        let page = try store.page(.project(p), filter: ListFilter(hideLater: true))
         XCTAssertEqual(page.result.rows.map(\.id), [now])
         XCTAssertEqual(page.hiddenLater, 1)
     }

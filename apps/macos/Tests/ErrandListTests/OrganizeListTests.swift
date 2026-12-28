@@ -54,7 +54,7 @@ final class OrganizeListTests: XCTestCase {
         XCTAssertEqual(c.header.tags.map(\.title), ["工作"], "the bar lists tags on this page")
         c.setTagFilter(work)
         XCTAssertEqual(titles(c), ["A"])
-        XCTAssertEqual(c.header.selectedTag, work)
+        XCTAssertEqual(c.header.selectedTags, [work])
         c.setTagFilter(nil)
         XCTAssertEqual(titles(c), ["A", "B"])
     }

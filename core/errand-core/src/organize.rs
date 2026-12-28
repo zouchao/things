@@ -1451,6 +1451,26 @@ pub(crate) fn list_page(
         PageKey::On(day) => views::day_rows(conn, views::parse_day(day)?, today)?,
         PageKey::Notes => views::notes(conn, today)?,
         PageKey::LoggedProjects => views::logged_projects(conn, today)?,
+        // 特殊列表（N44）：成员是显式给的，按给定顺序；重复的 ID 只留第一次，不存在的跳过。
+        // 不是成员查询，所以垃圾箱、日志里的项照样在（调用方点名要它们）。
+        PageKey::Items(ids) => {
+            let mut seen = std::collections::BTreeSet::new();
+            let wanted: Vec<String> = ids
+                .iter()
+                .filter(|id| seen.insert((*id).clone()))
+                .cloned()
+                .collect();
+            let loaded = views::load_ids(conn, &wanted, today)?;
+            let rows = wanted
+                .iter()
+                .filter_map(|id| loaded.iter().find(|l| &l.row.id == id))
+                .map(|l| l.row.clone())
+                .collect();
+            vec![Section {
+                kind: SectionKind::Plain,
+                rows,
+            }]
+        }
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;
@@ -1485,11 +1505,16 @@ pub(crate) fn list_page(
         .filter(|t| shown.contains(&t.id))
         .map(|t| t.id.clone())
         .collect();
-    let selected = query
-        .tag
-        .as_ref()
-        .map(|t| family(&all_tags, t))
-        .unwrap_or_default();
+    // 交集（N44，Things：「items that contain all the tags you've selected」）：每个标签展开成
+    // 「它和它的子标签」一组，行要每一组里都命中一个。不认识的标签那一组是空的，谁也命中不了。
+    let selected: Vec<Vec<String>> = query.tags.iter().map(|t| family(&all_tags, t)).collect();
+    let matches_filter = |row: &crate::ItemRow| {
+        let mine: Vec<&str> = all_tags_of(row).collect();
+        (filter_tags.is_empty() || filter_tags.iter().any(|t| mine.contains(&t.as_str())))
+            && selected
+                .iter()
+                .all(|group| group.iter().any(|t| mine.contains(&t.as_str())))
+    };
     let today_s = today.to_string();
     let container = matches!(
         query.key,
@@ -1497,12 +1522,7 @@ pub(crate) fn list_page(
     );
     let mut hidden_later = 0;
     for section in &mut sections {
-        section.rows.retain(|r| {
-            let tagged = |want: &[String]| {
-                want.is_empty() || all_tags_of(r).any(|t| want.contains(&t.to_owned()))
-            };
-            tagged(&filter_tags) && tagged(&selected)
-        });
+        section.rows.retain(&matches_filter);
         if container {
             hidden_later += section
                 .rows
@@ -1523,7 +1543,7 @@ pub(crate) fn list_page(
         }
         .into_iter()
         .map(|l| l.row)
-        .filter(|r| selected.is_empty() || all_tags_of(r).any(|t| selected.contains(&t.to_owned())))
+        .filter(|r| matches_filter(r))
         .collect();
         if !logged.is_empty() {
             sections.push(Section {
@@ -1532,6 +1552,7 @@ pub(crate) fn list_page(
             });
         }
     }
+    // 特殊列表（N44）和标签页一样只有一个普通组：空了也留着，界面才有地方显示「空」。
     // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
     // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
     // 「有截止日期」（N17）、「已归档项目」（N34）、日志（N34c）只有有行的组。
@@ -1564,11 +1585,12 @@ fn all_tags_of(row: &crate::ItemRow) -> impl Iterator<Item = &str> {
         .map(String::as_str)
 }
 
-/// 继续搜索的结果页（K4）：任务和项目的标签（含继承的）组成筛选条；带 `tag` 时只留带这个标签（或它的子标签）的任务、项目。
+/// 继续搜索的结果页（K4）：任务和项目的标签（含继承的）组成筛选条；`tags` 非空时只留同时带这些标签
+/// （每个都算上它的子标签）的任务、项目（N44，和列表的筛选条一样是交集）。
 pub(crate) fn search_page(
     conn: &Connection,
     hits: Vec<crate::SearchHit>,
-    tag: Option<&str>,
+    filter: &[String],
     today: Day,
 ) -> Result<SearchPage, CoreError> {
     let all_tags = tags(conn)?;
@@ -1590,16 +1612,20 @@ pub(crate) fn search_page(
         .filter(|t| shown.contains(&t.id))
         .map(|t| t.id.clone())
         .collect();
-    let hits = match tag {
-        None => hits,
-        Some(tag) => {
-            live_tag(conn, tag)?;
-            let want = family(&all_tags, tag);
-            hits.into_iter()
-                .filter(|h| tags_of(&h.id).iter().any(|t| want.contains(t)))
-                .collect()
-        }
-    };
+    let mut wanted = Vec::new();
+    for tag in filter {
+        live_tag(conn, tag)?;
+        wanted.push(family(&all_tags, tag));
+    }
+    let hits = hits
+        .into_iter()
+        .filter(|h| {
+            let mine = tags_of(&h.id);
+            wanted
+                .iter()
+                .all(|group| mine.iter().any(|t| group.contains(t)))
+        })
+        .collect();
     Ok(SearchPage {
         tags: page_tags,
         hits,

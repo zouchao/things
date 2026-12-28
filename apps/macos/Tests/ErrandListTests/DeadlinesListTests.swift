@@ -99,7 +99,7 @@ final class DeadlinesListTests: XCTestCase {
         let video = try w.store.createTag("Video", on: [w.due])
         let page = try w.store.page(.deadlines, filter: ListFilter())
         XCTAssertEqual(page.tags, [video])
-        let filtered = try w.store.page(.deadlines, filter: ListFilter(tag: video))
+        let filtered = try w.store.page(.deadlines, filter: ListFilter(tags: [video]))
         XCTAssertEqual(filtered.result.rows.map(\.id), [w.due])
         let c = controller(w.store)
         XCTAssertEqual(c.header.tags.map(\.id), [video], "the bar above the list lists the tags in use")

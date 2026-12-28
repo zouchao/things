@@ -69,6 +69,8 @@ pub(crate) enum UrlRequest {
     Add(EntryInput),
     ShowItem(String),
     ShowView(String),
+    /// `show?ids=a,b,c`（N44）：几项一起放进特殊列表，和快捷指令的 Show Items 传多项一样。
+    ShowItems(Vec<String>),
     /// `rename-area` / `delete-area`（L2）：`area` 是领域 ID 或名称，原样交给 `resolve_area`。
     RenameArea {
         area: String,
@@ -473,7 +475,7 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
     }
     let allowed: &[&str] = match action {
         "add" => &["title", "notes", "when", "deadline", "list", "tags"],
-        "show" => &["id", "view"],
+        "show" => &["id", "view", "ids"],
         "rename-area" => &["area", "title"],
         "delete-area" => &["area"],
         "reorder-area" => &["area", "after", "before"],
@@ -497,10 +499,21 @@ pub(crate) fn parse_url(url: &str) -> Result<UrlRequest, CoreError> {
             .map(|(_, v)| v.clone())
     };
     if action == "show" {
-        return match (get("id"), get("view")) {
-            (Some(id), None) => Ok(UrlRequest::ShowItem(id)),
-            (None, Some(view)) => Ok(UrlRequest::ShowView(view)),
-            _ => Err(invalid("show needs exactly one of id or view")),
+        return match (get("id"), get("view"), get("ids")) {
+            (Some(id), None, None) => Ok(UrlRequest::ShowItem(id)),
+            (None, Some(view), None) => Ok(UrlRequest::ShowView(view)),
+            (None, None, Some(ids)) => {
+                let ids: Vec<String> = ids
+                    .split(',')
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if ids.is_empty() {
+                    return Err(invalid("show needs at least one id in ids"));
+                }
+                Ok(UrlRequest::ShowItems(ids))
+            }
+            _ => Err(invalid("show needs exactly one of id, view or ids")),
         };
     }
     if action == "windows" {
@@ -630,8 +643,13 @@ pub(crate) fn show_link(id: &str) -> String {
 }
 
 /// 一个列表的链接（N30）：领域、标签是它的 ID，日期页是那个日期，内置列表用 Things 的名字（`all-projects`）。
+/// 特殊列表（N44）是 `show?ids=`：它的成员不是一个 ID。
 pub(crate) fn list_link(view: &str) -> String {
     match view.split_once(':') {
+        Some(("items", ids)) => format!(
+            "errand://show?ids={}",
+            ids.split(',').map(encode).collect::<Vec<_>>().join(",")
+        ),
         Some((_, id)) => show_link(id),
         None => show_link(&view.replace('_', "-")),
     }

@@ -53,6 +53,8 @@ public enum DeepLink {
         case .project(let id), .area(let id), .tag(let id), .heading(let id): show(taskID: id)
         // 某一天的页（N34）就是那个日期。
         case .day(let day): show(taskID: day.description)
+        // 特殊列表（N44）：成员不是一个 ID，用 ids=。
+        case .items(let ids): showItems(ids)
         default: show(taskID: view.description.replacingOccurrences(of: "_", with: "-"))
         }
     }
@@ -62,6 +64,15 @@ public enum DeepLink {
         components.scheme = "errand"
         components.host = "show"
         components.queryItems = [URLQueryItem(name: "id", value: taskID)]
+        return components.url!
+    }
+
+    /// 特殊列表的链接（N44）：`errand://show?ids=a,b`。
+    public static func showItems(_ ids: [String]) -> URL {
+        var components = URLComponents()
+        components.scheme = "errand"
+        components.host = "show"
+        components.queryItems = [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
         return components.url!
     }
 

@@ -108,3 +108,29 @@ Mac 上是小、中、大三种尺寸（`docs/things-reference/things-widgets-ma
 - **小组件里不能直接勾掉任务**（Things 可以）：扩展沙盒化，写不了应用的库。现在点一下是打开应用定位到那一项，
   相当于 Things 把「交互」关掉时的行为。要做成可交互，得把应用的命令通道也搬进扩展够得着的地方。
 - 超大尺寸（`.systemExtraLarge`，Things 在 iPad 上的 Up Next / 双栏列表）、进度环、锁屏小组件都没做。
+
+## 特殊列表与多标签筛选（N44）
+
+**Things 有什么**（支持文章 [9596775](https://culturedcode.com/things/support/articles/9596775/)、[2803581](https://culturedcode.com/things/support/articles/2803581/)、[2785159](https://culturedcode.com/things/support/articles/2785159/)，2026-12-28 用 curl 取）：
+
+- 快捷指令的 **Show Items** 传一项时「shown inside its parent list」，传多项时「shown together in a **special list**」。
+  整站 282 页和 Mac 发布说明里，这一句就是全部——没有图、没有名字、没说能不能编辑。
+- 列表顶部的筛选条可以**选几个标签**：「hold down ⌘ Cmd as you click more tags – you will then see any items in the list
+  that contain **all** the tags you've selected」。是**交集**，不是并集；「全部」清空，⌃Esc 也退出筛选。
+
+**Errand 做了什么**：
+
+- 核心：`ListQuery.tags`（原来是单个 `tag`）按交集筛，每个标签照旧算上它的子标签、继承的标签也算；
+  `PageKey::Items(ids)` 是「成员就是这几项」的一页，按给定顺序，不重排。继续搜索的结果页同样支持多个标签。
+- 筛选条：选中的都是实心胶囊；普通点按只按这一个（和以前一样），⌘-点按加选 / 取消这一个；
+  窄窗口里选中的那几个都留在条上，··· 菜单里按住 ⌘ 的那一项是加选。
+- 特殊列表：`ViewID.items`，标题「显示的项 / Shown Items」，只读（不能新建、不能手动排序），
+  和标签页一样有标签筛选条和 ··· › 共享。`errand://show?ids=a,b` 打开它；单个 `id` 照旧定位到那一项所在的列表。
+  它是临时的：重启后窗口回到「今天」。
+- 截图：`docs/things-reference/errand-speciallist-{1-mixed,2-filtered,3-empty}-{light,dark}.png`、
+  `errand-multitag-{1-one,2-two,3-overflow,4-menu}-{light,dark}.png`
+  （`ERRAND_N44_SHOTS=<目录> scripts/swift-test.sh --filter SpecialListShotProbe`）。
+
+**哪些是 Errand 自己定的**（Things 没有资料，细节见 [apps/macos/N44-REPORT.md](apps/macos/N44-REPORT.md)）：
+ special list 的名字、没有标题图标、只读、按给定顺序、分组标题和领域不显示（Errand 里它们不是行）、
+ 删掉的标签退出筛选、··· 菜单里 ⌘ 的那一项。

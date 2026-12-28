@@ -75,6 +75,8 @@ public enum RowFormat {
             DateSuggestionText.longDate(day, key: day < today.adding(months: 12) ? "day_page.title" : "day_page.title_with_year",
                                         weekday: "repeat.weekday.\(["SU", "MO", "TU", "WE", "TH", "FR", "SA"][day.weekday - 1])", in: localizer)
         case .tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes: localizer["jump.\(view)"]
+        // 特殊列表（N44）：Things 只说「a special list」，没给名字，这个名字是 Errand 自己的。
+        case .items: localizer["view.items"]
         default: localizer["view.\(view.description.split(separator: ":")[0])"]
         }
     }

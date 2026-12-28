@@ -512,7 +512,7 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
     let all = core
         .list_page(&ListQuery {
             key: key.clone(),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -520,7 +520,7 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
     let page = core
         .list_page(&ListQuery {
             key: key.clone(),
-            tag: Some(work.clone()),
+            tags: vec![work.clone()],
             hide_later: false,
         })
         .unwrap();
@@ -534,7 +534,7 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
     let page = core
         .list_page(&ListQuery {
             key,
-            tag: Some(mail.clone()),
+            tags: vec![mail.clone()],
             hide_later: false,
         })
         .unwrap();
@@ -548,7 +548,7 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
     let tagged = core
         .list_page(&ListQuery {
             key: PageKey::Tag(work.clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -560,7 +560,7 @@ fn projects_take_tags_and_list_filter_by_tag_includes_child_tags() {
     let home_page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(home.clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -1217,7 +1217,7 @@ fn hide_later_items_in_projects_and_areas_with_a_count() {
     let page = |hide: bool| {
         core.list_page(&ListQuery {
             key: PageKey::View(ViewKey::List(ListKey::Project(p.clone()))),
-            tag: None,
+            tags: Vec::new(),
             hide_later: hide,
         })
         .unwrap()
@@ -1241,7 +1241,7 @@ fn hide_later_items_in_projects_and_areas_with_a_count() {
     let anytime_page = core
         .list_page(&ListQuery {
             key: PageKey::View(ViewKey::System(View::Someday)),
-            tag: None,
+            tags: Vec::new(),
             hide_later: true,
         })
         .unwrap();
