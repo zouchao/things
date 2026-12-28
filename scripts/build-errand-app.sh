@@ -107,6 +107,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <true/>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
+    <!-- N45 日历事件：macOS 14 起要「完全访问」的说明，13 上读老的键。只读，Errand 不改事件。 -->
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Errand shows your calendar events beside your to-dos in Today and Upcoming. It only reads them. / Errand 在「今天」和「计划」里把日历事件显示在待办旁边，只读取，不修改。</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Errand shows your calendar events beside your to-dos in Today and Upcoming. It only reads them. / Errand 在「今天」和「计划」里把日历事件显示在待办旁边，只读取，不修改。</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Quick Entry with Autofill reads the current page title and address from your browser. / 快速添加并自动填充会读取浏览器当前网页的标题和网址。</string>
     <key>CFBundleURLTypes</key>

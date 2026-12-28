@@ -2,12 +2,15 @@
 // 浅色 / 深色随系统外观自动切换（NSColor 动态提供者）。
 
 import AppKit
+import ErrandStore
 
 public enum Theme {
     public static let bg = token("bg", light: 0xFFFFFF, dark: 0x1E1F22)
     public static let sidebar = token("sidebar", light: 0xF4F5F7, dark: 0x26272B)
     public static let fg = token("fg", light: 0x1F2329, dark: 0xE6E7EA)
     public static let fg2 = token("fg-2", light: 0x585F6C, dark: 0xB5BAC5)
+    /// 日历事件那一段的浅灰底（N45，list-today.jpg 量到 #F6F7F8）；深色比正文底稍亮一点。
+    public static let eventBlock = token("event-block", light: 0xF6F7F8, dark: 0x26272B)
     /// 占位文字（空备注的「备注」、空标题）：比次要文字（fg-2，备注正文用）再淡一级，三档分得开。
     public static let textPlaceholder = token("text-placeholder", light: 0x9AA0AA, dark: 0x7A808C)
     public static let textCompleted = token("text-completed", light: 0x585F6C, dark: 0xB5BAC5)
@@ -92,6 +95,16 @@ public enum Theme {
         NSColor(name: NSColor.Name("errand.\(name)")) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return rgb(isDark ? dark : light)
+        }
+    }
+
+    /// 日历自己的颜色（N45）：事件行左边的时间和全天的小竖条。深色里往白里调三成，
+    /// 否则日历的深色（深红、深蓝）在深底上看不清。Things 深色下也提亮，具体算法未知，这一步是 Errand 自己的。
+    public static func calendarInk(_ color: CalendarColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let raw = NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1)
+            guard appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else { return raw }
+            return raw.blended(withFraction: 0.3, of: .white) ?? raw
         }
     }
 

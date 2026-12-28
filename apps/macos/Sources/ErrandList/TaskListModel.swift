@@ -48,7 +48,8 @@ public struct TaskListModel: Sendable {
         /// `more`：随时里折起来的长分组末尾的「显示另外 N 项」（Things 的 Show 18 more），点它展开。
         /// `notice`：移出当前列表的项原来的位置上一条「1 项已移出收件箱 [好]」（I2，Things）。
         /// `toggle`：列表里的「显示 / 隐藏…」开关（L3）：以后的项（⇧⌘E）、项目里已归档的项、某天里活动项目的项。
-        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle, logNow }
+        /// `event`：日历事件（N45，Things 的 Calendar Events）。只读：不能选、不能拖、不算数。
+        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle, logNow, event }
 
         public let id: String
         public var title: String
@@ -88,6 +89,17 @@ public struct TaskListModel: Sendable {
         public var closedDate: String?
         /// 日志、已归档项目里的行：标题是正文色。项目页里已归档的项（project-completed-mac-dark.png）是灰的。
         public var inLogbook = false
+        /// 日历事件（N45）：点它打开 Apple 日历。别的行是 nil。
+        public var event: CalendarEvent?
+        /// 事件行左边的时间（日历的颜色）；全天和跨天的后面几天为 nil，那里画小竖条。
+        public var eventTime: String?
+        public var eventColor: CalendarColor?
+        /// 事件行在浅灰底块里的位置；计划里的事件没有块。
+        public var eventBlock: EventBlock?
+        /// 这一段事件的最后一行：下面留一段空再接任务。
+        public var eventEndsGroup = false
+        /// 读屏念的事件（时间、标题、日历名）。
+        public var eventSpoken: String?
 
         public init(id: String, title: String) {
             self.id = id
@@ -222,6 +234,14 @@ public struct TaskListModel: Sendable {
         var savedNotes: String
     }
 
+    /// 日历事件一行（N45，quickfind-lists-311.png：四行 64，上下各留 8）。
+    public static let eventRowHeight: CGFloat = 16
+    /// 浅灰底块上下各留的空。
+    public static let eventBlockPadding: CGFloat = 8
+    /// 灰底块下面到第一个任务（list-today.jpg）。
+    public static let eventBlockGap: CGFloat = 28
+    /// 计划里最后一行事件到第一个任务（list-upcoming.jpg）。
+    public static let eventGroupGap: CGFloat = 8
     /// 折叠行高（ui-design.md §4.3；这里的高度都照 Things 的截图量，N38）。
     public static let rowHeight: CGFloat = 28
     /// 标题下面有所属项目 / 领域那一行灰字时的行高。
@@ -293,7 +313,8 @@ public struct TaskListModel: Sendable {
     /// 也记着打开了的开关（`ListToggle.logged` 等，某天的活动项目反过来：记着收起了的）。
     /// `limit`：只显示前这么多项，后面的换成「显示更多」一行（日志，N39）；`offersLogNow`：最上面放移入日志的按钮。
     public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = [],
-                later: LaterItems? = nil, limit: Int? = nil, offersLogNow: Bool = false) {
+                later: LaterItems? = nil, limit: Int? = nil, offersLogNow: Bool = false,
+                calendar: CalendarPresentation = CalendarPresentation()) {
         view = result.view
         var room = limit ?? .max
         var sections = result.sections
@@ -338,6 +359,50 @@ public struct TaskListModel: Sendable {
             if total > limit { rows.append(.moreItems(hidden: total - limit)) }
         }
         if offersLogNow { rows.insert(.logNow, at: 0) }
+        placeEvents(calendar, today: today)
+    }
+
+    /// 日历事件（N45）：今天、明天、某一天的页在最上面摆一整块；计划里摆在每一天标题下面、任务上面。
+    /// 别的列表不显示事件（Things 只在今天和计划里显示，明天照计划的某一天）。
+    private mutating func placeEvents(_ calendar: CalendarPresentation, today: LocalDay) {
+        guard let view else { return }
+        switch view {
+        case .today, .tomorrow, .day:
+            let day = view == .today ? today : (view.day(today: today) ?? today)
+            let section = rows.first?.section ?? .plain
+            rows.insert(contentsOf: CalendarRows.rows(calendar.events[day] ?? [], on: day, section: section,
+                                                      block: true, calendar), at: 0)
+        case .upcoming:
+            rows = placeUpcomingEvents(calendar, today: today)
+        default: break
+        }
+    }
+
+    /// 计划里每一天的标题下面摆事件。核心只给有任务的那一天；只有日历事件的那一天也要出现
+    /// （Things 的计划是看一周的日程，文章 4001304：「the next seven days listed separately」）。
+    /// 日子组在最前面，月份组接在后面，顺序不变。
+    private func placeUpcomingEvents(_ calendar: CalendarPresentation, today: LocalDay) -> [Row] {
+        func day(of row: Row) -> LocalDay? {
+            if row.kind == .header, case .day(let d) = row.section { d } else { nil }
+        }
+        let isDay: (Row) -> Bool = { if case .day = $0.section { true } else { false } }
+        let firstOther = rows.firstIndex { !isDay($0) } ?? rows.count
+        let head = Array(rows[..<firstOther]), tail = Array(rows[firstOther...])
+        let listed = head.compactMap(day(of:))
+        let days = Set(listed).union(calendar.events.keys.filter { $0 > today }).sorted()
+        var out: [Row] = []
+        var index = 0
+        for d in days {
+            if let at = head.firstIndex(where: { day(of: $0) == d }) {
+                out += head[index...at]
+                index = at + 1
+            } else {
+                out.append(.header(.day(d), today: today, view: .upcoming))
+            }
+            out += CalendarRows.rows(calendar.events[d] ?? [], on: d, section: .day(d), block: false, calendar)
+        }
+        out += head[index...]
+        return out + tail
     }
 
     /// ⇧⌘E 的开关（L3）：显示时放在第一个以后的项前面（核心把以后的项排在现在的项后面），
@@ -469,6 +534,7 @@ public struct TaskListModel: Sendable {
     public var notice: Row? { rows.first { $0.kind == .notice } }
 
     public func height(ofRowAt index: Int) -> CGFloat {
+        if rows[index].kind == .event { return eventHeight(ofRowAt: index) }
         if rows[index].kind == .notice { return Self.noticeHeight }
         if rows[index].kind == .more { return Self.moreHeight }
         if rows[index].kind == .toggle { return Self.moreHeight + (index > 0 ? Self.toggleGap : 0) }
@@ -491,6 +557,18 @@ public struct TaskListModel: Sendable {
         let tags = expandedTagLines == 0 ? 0
             : CGFloat(expandedTagLines) * Self.tagRowHeight + CGFloat(expandedTagLines - 1) * Self.tagLineSpacing + Self.dateRowSpacing
         return Self.expandedHeight + notes + dates + tags + (expandedChecklistRows.map { CGFloat($0) * Self.checklistRowHeight } ?? 0)
+    }
+
+    /// 事件行：一行 16，灰底块两头各加 8 的内边距，最后一行下面再加到任务的空。
+    private func eventHeight(ofRowAt index: Int) -> CGFloat {
+        let row = rows[index]
+        var height = Self.eventRowHeight
+        if let block = row.eventBlock {
+            if block == .first || block == .single { height += Self.eventBlockPadding }
+            if block == .last || block == .single { height += Self.eventBlockPadding }
+        }
+        if row.eventEndsGroup { height += row.eventBlock == nil ? Self.eventGroupGap : Self.eventBlockGap }
+        return height
     }
 
     /// 行下面多空的一段（算在行高里）：领域页里最后一个项目和第一个任务之间。

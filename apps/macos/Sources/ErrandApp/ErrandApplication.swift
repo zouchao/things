@@ -39,6 +39,8 @@ public struct AppServices {
     public var loginItem: LoginItemControlling = SystemLoginItem()
     /// 参数是非默认库的路径（默认库为 nil），见 ReminderService。
     public var reminders: (URL?) -> ReminderService = { ReminderService(customLibrary: $0) }
+    /// N45：日历事件。参数同上（非默认库的偏好另存一个域）。
+    public var calendars: (URL?) -> CalendarService = { CalendarService(customLibrary: $0) }
     /// 装主菜单和按键监视器（测试里不装：主菜单是进程全局的）。
     public var installsMenu = true
     public var activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
@@ -70,6 +72,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     private var ipc: IPCServerHandle?
     /// C4：通知中心与提醒对账。代理在 applicationWillFinishLaunching 里装上（design.md §4.6）。
     public private(set) var reminders: ReminderService?
+    /// N45：日历事件（只读的系统数据，不入库）。冒烟测试不构造它：不读日历、不弹权限框。
+    public private(set) var calendar: CalendarService?
     /// C5：数据目录的锁（同一库一个实例）与菜单栏图标。
     private var lock: LibraryLock?
     private var statusItem: StatusItemHosting?
@@ -174,6 +178,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             let standard = AppPaths.standard(environment: [:]).library.standardizedFileURL.resolvingSymlinksInPath()
             let library = paths.library.standardizedFileURL.resolvingSymlinksInPath()
             reminders = services.reminders(library == standard ? nil : library)
+            calendar = services.calendars(library == standard ? nil : library)
         }
     }
 
@@ -488,6 +493,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         window.handler.showQuickAdd = { [weak quickAdd] in quickAdd?.show() }
         window.handler.showAutofill = { [weak quickAdd] in quickAdd?.showAutofill() }
         window.reminders = reminders
+        window.list.calendar = calendar
         window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         if let status = reminders?.status { window.showReminderStatus(status) }
         window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
@@ -642,6 +648,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
                 reminders?.trigger(event == .timeZoneChanged ? .timeZone : event == .wake ? .wake
                     : report.dayChanged ? .dayChanged : .launch)
             }
+            // 过了零点、唤醒、时区变化：日历事件也要换到新的一天（N45）。
+            if report.dayChanged || event == .wake || event == .timeZoneChanged { calendar?.dayChanged() }
             if event != .tick || report.dayChanged {
                 Self.log("day clock \(event.rawValue): today=\(report.today) changed=\(report.dayChanged) "
                     + "archived=\(report.archived.count) snapshot=\(report.snapshot?.path ?? "-")"
@@ -661,7 +669,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference,
-                                                    badgePreference: badgePreference)
+                                                    badgePreference: badgePreference, calendar: calendar)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }

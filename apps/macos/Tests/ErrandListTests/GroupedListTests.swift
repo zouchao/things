@@ -56,6 +56,7 @@ final class GroupedListTests: XCTestCase {
             case .notice: "!\($0.title)"
             case .toggle: "~\($0.title)"
             case .logNow: "[\($0.title)]"
+            case .event: "@\($0.title)"
             case .task: $0.title
             }
         }

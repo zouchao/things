@@ -26,6 +26,8 @@ final class TaskTableRowView: NSTableRowView {
     }
 
     var isCard = false { didSet { needsDisplay = true } }
+    /// 日历事件行（N45）：只读，悬停不画底色（灰底块是它自己的）。
+    var isEvent = false
     /// 行高里算在行下面的空（TaskListModel.spaceBelow）：底色不画到那里。
     var spaceBelow: CGFloat = 0 { didSet { needsDisplay = true } }
     private var hovering = false { didSet { needsDisplay = true } }
@@ -48,13 +50,13 @@ final class TaskTableRowView: NSTableRowView {
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        guard hovering, !isSelected, !isCard else { return }
+        guard hovering, !isSelected, !isCard, !isEvent else { return }
         Theme.line.withAlphaComponent(0.3).setFill()
         NSBezierPath(roundedRect: highlightRect, xRadius: 6, yRadius: 6).fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard !isCard else { return }
+        guard !isCard, !isEvent else { return }
         Theme.select.setFill()
         NSBezierPath(roundedRect: highlightRect, xRadius: 6, yRadius: 6).fill()
     }
