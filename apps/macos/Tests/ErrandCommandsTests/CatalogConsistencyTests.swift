@@ -141,6 +141,32 @@ final class CatalogConsistencyTests: XCTestCase {
         XCTAssertEqual(sections.first?.title, localizer["group.create"])
     }
 
+    /// N43：三条只从快捷指令进来的命令在帮助面板里怎么读——编辑组里有名字、没有键位，
+    /// 菜单栏里不出现（Things 的菜单和键位表都没有它们）。
+    @MainActor
+    func testTheShortcutsOnlyCommandsReadInTheHelpPanelWithoutAKey() throws {
+        let ids = ["todo.delete_forever", "todo.set_completion_date", "todo.set_creation_date"]
+        for (language, titles) in [
+            ("zh-Hans", ["彻底删除", "设置完成时间", "设置创建时间"]),
+            ("en", ["Delete Immediately", "Set Completion Date", "Set Creation Date"]),
+        ] {
+            let localizer = Localizer(languages: [language])
+            let sections = ShortcutHelp(catalog: catalog, keymap: keymap).sections(localizer: localizer)
+            let edit = try XCTUnwrap(sections.first { $0.group == "edit" })
+            for (id, title) in zip(ids, titles) {
+                let row = try XCTUnwrap(edit.rows.first { $0.commandID == id }, id)
+                XCTAssertEqual(row.title, title, id)
+                XCTAssertEqual(row.keys, [], "\(id) 没有默认键位")
+            }
+        }
+        let menu = CommandMenuBuilder(catalog: catalog, keymap: keymap, localizer: .init(languages: ["en"]))
+            .buildMainMenu(appName: "Errand")
+        let inMenu = Set(menuItems(menu).compactMap { $0.identifier?.rawValue })
+        for id in ids {
+            XCTAssertFalse(inMenu.contains(id), "\(id) 不该进菜单")
+        }
+    }
+
     func testTooltipShowsTitleAndSameKey() {
         let zh = Localizer(languages: ["zh-CN"])
         let help = ShortcutHelp(catalog: catalog, keymap: keymap)

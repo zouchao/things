@@ -404,7 +404,7 @@ final class ItemIntentTests: IntentTestCase {
         _ = try await intent.perform()
         XCTAssertThrowsError(try store.task(car))
         XCTAssertThrowsError(try store.task(box), "项目里的项跟着一起彻底删除")
-        XCTAssertTrue(try store.headings(in: project).isEmpty)
+        XCTAssertThrowsError(try store.renameHeading(heading, to: "新名字"), "项目里的分组标题也一起没了")
         XCTAssertTrue(try rows(.trash).isEmpty, "不进垃圾箱")
         // 和清空垃圾箱一样：核心留一步撤销。
         XCTAssertEqual(store.history.undoCommandID, "todo.delete_forever")
