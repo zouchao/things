@@ -64,7 +64,7 @@ fn project_in(core: &errand_core::Core, title: &str, area: &str) -> String {
 fn page(core: &errand_core::Core, key: PageKey, tag: Option<&String>) -> Vec<String> {
     core.list_page(&ListQuery {
         key,
-        tag: tag.cloned(),
+        tags: tag.cloned().into_iter().collect(),
         hide_later: false,
     })
     .unwrap()
@@ -370,12 +370,12 @@ fn search_results_filter_by_inherited_tags() {
     let c = club();
     anytime(&c.core, "写作业");
     // Things：在快速查找输入「写」、继续搜索，再按标签筛选。
-    let all = c.core.search_page("写", SearchScope::Full, None).unwrap();
+    let all = c.core.search_page("写", SearchScope::Full, &[]).unwrap();
     assert_eq!(all.tags, vec![c.club.clone()]);
     assert_eq!(all.hits.len(), 2);
     let only = c
         .core
-        .search_page("写", SearchScope::Full, Some(&c.club))
+        .search_page("写", SearchScope::Full, std::slice::from_ref(&c.club))
         .unwrap();
     let titles: Vec<&str> = only.hits.iter().map(|h| h.title.as_str()).collect();
     assert_eq!(titles, vec!["写照片说明"]);

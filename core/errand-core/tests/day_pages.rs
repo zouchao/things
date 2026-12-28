@@ -18,7 +18,7 @@ use support::*;
 fn page(core: &Core, key: PageKey, tag: Option<&str>) -> ListPage {
     core.list_page(&ListQuery {
         key,
-        tag: tag.map(Into::into),
+        tags: tag.map(Into::into).into_iter().collect(),
         hide_later: false,
     })
     .unwrap()

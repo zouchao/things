@@ -297,7 +297,7 @@ fn the_page_has_a_tag_filter_like_other_lists() {
     let page = |t: Option<&str>| {
         core.list_page(&ListQuery {
             key: PageKey::Deadlines,
-            tag: t.map(Into::into),
+            tags: t.map(Into::into).into_iter().collect(),
             hide_later: false,
         })
         .unwrap()

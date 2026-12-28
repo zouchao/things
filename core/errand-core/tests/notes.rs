@@ -560,7 +560,7 @@ fn the_search_page_filters_notes_by_tag() {
     .created_id()
     .unwrap();
     let page = core
-        .search_page("门禁密码", SearchScope::Full, Some(&tag))
+        .search_page("门禁密码", SearchScope::Full, std::slice::from_ref(&tag))
         .unwrap();
     assert_eq!(page.tags, [tag]);
     assert_eq!(page.hits.len(), 1);

@@ -91,7 +91,7 @@ public class DomainTests
         var sections = core.Deadlines();
         Assert.Equal([("overdue", null), ("month", "2027-02-01")], sections.Select(s => (s.Kind, s.Date)));
         Assert.Equal("project", sections[1].Rows.Single().Kind);
-        var page = core.ListPage("deadlines", null, false);
+        var page = core.ListPage("deadlines", new List<string>(), false);
         Assert.Equal(2, page.Sections.Length);
     }
 
@@ -103,7 +103,7 @@ public class DomainTests
         var t = Create(core, "t", "day:2026-12-19");
         var y = Create(core, "y", "day:2027-01-01");
         string[] Rows(string key) =>
-            core.ListPage(key, null, false).Sections.SelectMany(s => s.Rows).Select(r => r.Id).ToArray();
+            core.ListPage(key, new List<string>(), false).Sections.SelectMany(s => s.Rows).Select(r => r.Id).ToArray();
         Assert.Equal([t], Rows("tomorrow"));
         Assert.Equal([y], Rows("day:2027-01-01"));
         Assert.Empty(Rows("notes"));
@@ -122,10 +122,10 @@ public class DomainTests
         var idea = Create(core, "idea", $"area:{area}");
         core.Execute(new FfiCommand.SetWhen([soon], "on", "2027-03-18"), []);
         core.Execute(new FfiCommand.SetWhen([idea], "someday", null), []);
-        var page = core.ListPage($"area:{area}", null, false);
+        var page = core.ListPage($"area:{area}", new List<string>(), false);
         Assert.Equal([("plain", now), ("upcoming", soon), ("someday", idea)],
                      page.Sections.Select(s => (s.Kind, s.Rows.Single().Id)));
-        Assert.Equal(["plain"], core.ListPage($"area:{area}", null, true).Sections.Select(s => s.Kind));
+        Assert.Equal(["plain"], core.ListPage($"area:{area}", new List<string>(), true).Sections.Select(s => s.Kind));
     }
 
     /// N39：日志上面的「移入日志」按钮只在有关闭的项还等在列表里时出现。

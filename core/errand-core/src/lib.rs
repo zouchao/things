@@ -960,6 +960,15 @@ impl Core {
             UrlRequest::Copy { .. } => Err(CoreError::Invalid {
                 reason: "copy only answers the `errand` command line".into(),
             }),
+            UrlRequest::ShowItems(ids) => {
+                // 只读：每一项都要存在（和单项的 show?id= 一样），然后交给界面层开特殊列表。
+                for id in &ids {
+                    self.item(id)?;
+                }
+                Ok(UrlOutcome::ShowView {
+                    view: format!("items:{}", ids.join(",")),
+                })
+            }
             UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view, self.today()?)? {
                 Some(view) => Ok(UrlOutcome::ShowView { view }),
                 None => Err(CoreError::Invalid {
@@ -1020,6 +1029,9 @@ impl Core {
             }
             _ => {
                 let key = match view.split_once(':') {
+                    Some(("items", ids)) => {
+                        PageKey::Items(ids.split(',').map(str::to_owned).collect())
+                    }
                     Some(("area", id)) => PageKey::View(ViewKey::List(ListKey::Area(id.into()))),
                     Some(("tag", id)) => PageKey::Tag(id.into()),
                     Some((_, day)) => PageKey::On(day.into()),
@@ -1347,8 +1359,8 @@ impl Core {
         store::group_today(self.store.conn())
     }
 
-    /// 继续搜索的结果页（T20、K4）：结果里出现过的标签（含继承的，筛选条），按 `tag` 筛选后的结果。
-    /// Things：在快速查找输入、继续搜索，再按标签筛选。
+    /// 继续搜索的结果页（T20、K4）：结果里出现过的标签（含继承的，筛选条），按 `tags` 交集筛选后的结果。
+    /// Things：在快速查找输入、继续搜索，再按标签筛选（⌘-点按可以选几个，N44）。
     pub fn search_page(
         &self,
         query: &str,
@@ -1356,7 +1368,7 @@ impl Core {
         tags: &[String],
     ) -> Result<SearchPage, CoreError> {
         let hits = self.store.search(query, scope)?;
-        organize::search_page(self.store.conn(), hits, tags.first().map(String::as_str), self.today()?)
+        organize::search_page(self.store.conn(), hits, tags, self.today()?)
     }
 
     /// 存窗口布局（N2）：整体替换，`windows` 从后到前、key 窗口在最后。本机的界面状态：

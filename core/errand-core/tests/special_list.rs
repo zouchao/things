@@ -30,7 +30,12 @@ fn titles(page: &errand_core::ListPage) -> Vec<String> {
 
 fn note(core: &Core, title: &str) -> String {
     let id = anytime(core, title);
-    run(core, Command::ConvertToNote { ids: vec![id.clone()] });
+    run(
+        core,
+        Command::ConvertToNote {
+            ids: vec![id.clone()],
+        },
+    );
     id
 }
 
@@ -41,9 +46,17 @@ fn lists_exactly_the_given_items_in_the_given_order() {
     let b = anytime(&core, "乙");
     let c = new_in(&core, "丙", CreateTarget::Someday);
     let page = items(&core, &[&c, &a, &b]);
-    assert_eq!(titles(&page), ["丙", "甲", "乙"], "the order the caller gave, not list order");
+    assert_eq!(
+        titles(&page),
+        ["丙", "甲", "乙"],
+        "the order the caller gave, not list order"
+    );
     assert_eq!(page.sections.len(), 1);
-    assert_eq!(page.sections[0].kind, SectionKind::Plain, "one flat group, like the tag page");
+    assert_eq!(
+        page.sections[0].kind,
+        SectionKind::Plain,
+        "one flat group, like the tag page"
+    );
     assert!(
         !page.rows().any(|r| r.title == "丁"),
         "nothing else leaks in"
@@ -79,7 +92,11 @@ fn unknown_ids_are_skipped_and_repeats_collapse() {
     let b = inbox_todo(&core, "乙");
     let gone = "no-such-id".to_string();
     let page = items(&core, &[&a, &gone, &b, &a]);
-    assert_eq!(titles(&page), ["甲", "乙"], "unknown skipped, the repeat kept once, first place wins");
+    assert_eq!(
+        titles(&page),
+        ["甲", "乙"],
+        "unknown skipped, the repeat kept once, first place wins"
+    );
 }
 
 #[test]
@@ -93,7 +110,11 @@ fn trashed_and_logged_members_still_show() {
     complete(&core, &[&c]);
     delete(&core, &[&a]);
     let page = items(&core, &[&a, &b, &c]);
-    assert_eq!(titles(&page), ["甲", "乙", "丙"], "an explicit set is not a membership query");
+    assert_eq!(
+        titles(&page),
+        ["甲", "乙", "丙"],
+        "an explicit set is not a membership query"
+    );
     let rows: Vec<_> = page.rows().collect();
     assert!(rows[0].trashed);
     assert!(rows[2].logged);
@@ -107,16 +128,26 @@ fn headings_and_areas_are_not_rows_and_are_left_out() {
     let h = heading(&core, &p, "出发前");
     let todo = new_in(&core, "订机票", CreateTarget::Project(p.clone()));
     let page = items(&core, &[&area, &h, &todo]);
-    assert_eq!(titles(&page), ["订机票"], "Errand has no area or heading rows");
+    assert_eq!(
+        titles(&page),
+        ["订机票"],
+        "Errand has no area or heading rows"
+    );
 }
 
 #[test]
 fn the_page_has_a_tag_filter_bar_and_filters_by_all_tags() {
     let (core, _) = core();
     let run_tag = |title: &str| {
-        run(&core, Command::CreateTag { title: title.into(), parent: None })
-            .created_id()
-            .unwrap()
+        run(
+            &core,
+            Command::CreateTag {
+                title: title.into(),
+                parent: None,
+            },
+        )
+        .created_id()
+        .unwrap()
     };
     let a = run_tag("甲");
     let b = run_tag("乙");
@@ -124,16 +155,35 @@ fn the_page_has_a_tag_filter_bar_and_filters_by_all_tags() {
     let one = inbox_todo(&core, "只有甲");
     run(
         &core,
-        Command::SetTags { ids: vec![both.clone(), one.clone()], add: vec![a.clone()], remove: vec![] },
+        Command::SetTags {
+            ids: vec![both.clone(), one.clone()],
+            add: vec![a.clone()],
+            remove: vec![],
+        },
     );
-    run(&core, Command::SetTags { ids: vec![both.clone()], add: vec![b.clone()], remove: vec![] });
+    run(
+        &core,
+        Command::SetTags {
+            ids: vec![both.clone()],
+            add: vec![b.clone()],
+            remove: vec![],
+        },
+    );
     let key = PageKey::Items(vec![both.clone(), one.clone()]);
     let all = core
-        .list_page(&ListQuery { key: key.clone(), tags: vec![], hide_later: false })
+        .list_page(&ListQuery {
+            key: key.clone(),
+            tags: vec![],
+            hide_later: false,
+        })
         .unwrap();
     assert_eq!(all.tags, vec![a.clone(), b.clone()]);
     let filtered = core
-        .list_page(&ListQuery { key, tags: vec![a, b], hide_later: false })
+        .list_page(&ListQuery {
+            key,
+            tags: vec![a, b],
+            hide_later: false,
+        })
         .unwrap();
     assert_eq!(titles(&filtered), ["都有"]);
 }
@@ -182,15 +232,26 @@ fn a_link_with_several_ids_opens_the_special_list() {
     let (core, _) = core();
     let a = inbox_todo(&core, "甲");
     let b = anytime(&core, "乙");
-    let outcome = core.open_url(&format!("errand://show?ids={a},{b}")).unwrap();
+    let outcome = core
+        .open_url(&format!("errand://show?ids={a},{b}"))
+        .unwrap();
     assert_eq!(
         outcome,
-        errand_core::quick_entry::UrlOutcome::ShowView { view: format!("items:{a},{b}") }
+        errand_core::quick_entry::UrlOutcome::ShowView {
+            view: format!("items:{a},{b}")
+        }
     );
-    assert!(core.open_url("errand://show?ids=").is_err(), "an empty set is not a list");
-    assert!(core.open_url("errand://show?ids=nope").is_err(), "unknown id");
     assert!(
-        core.open_url(&format!("errand://show?id={a}&ids={b}")).is_err(),
+        core.open_url("errand://show?ids=").is_err(),
+        "an empty set is not a list"
+    );
+    assert!(
+        core.open_url("errand://show?ids=nope").is_err(),
+        "unknown id"
+    );
+    assert!(
+        core.open_url(&format!("errand://show?id={a}&ids={b}"))
+            .is_err(),
         "id and ids are alternatives"
     );
 }
@@ -214,7 +275,10 @@ fn the_special_list_is_transient_and_a_window_restores_to_today() {
     }])
     .unwrap();
     let back = disk.window_layout().unwrap();
-    assert_eq!(back[0].view, "today", "a transient set does not survive a relaunch");
+    assert_eq!(
+        back[0].view, "today",
+        "a transient set does not survive a relaunch"
+    );
     drop(disk);
     let _ = std::fs::remove_file(&dir);
 }

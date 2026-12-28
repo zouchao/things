@@ -169,8 +169,11 @@ private final class Replayer {
                 let got = try core.sidebar().areas.first { $0.id == resolve(area) }?.tagIds
                 XCTAssertEqual(got, strings(step["expect_tag_ids"]), "\(at): area tags")
             } else if let input = step["list_page"] as? [String: Any] {
-                let page = try core.listPage(key: resolve(input["key"] as! String), tag: (input["tag"] as? String).map(resolve),
-                                             hideLater: false)
+                // N44：`ids` 是特殊列表的成员（按给定顺序）；`tags` 是几个标签的交集，`tag` 是一个。
+                let key = (input["ids"] as? [String]).map { "items:" + $0.map(resolve).joined(separator: ",") }
+                    ?? resolve(input["key"] as! String)
+                let tags = (input["tags"] as? [String])?.map(resolve) ?? (input["tag"] as? String).map { [resolve($0)] } ?? []
+                let page = try core.listPage(key: key, tags: tags, hideLater: false)
                 if let want = step["expect_titles"] as? [String] {
                     XCTAssertEqual(page.sections.flatMap(\.rows).map(\.title), want, "\(at): page rows")
                 }

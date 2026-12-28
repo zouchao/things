@@ -61,8 +61,8 @@ public class ContractFixtureTests
                     var sections = viewKey switch
                     {
                         "deadlines" => core.Deadlines(),
-                        "tomorrow" or "notes" or "logged_projects" => core.ListPage(viewKey, null, false).Sections,
-                        _ when viewKey.StartsWith("day:") => core.ListPage(viewKey, null, false).Sections,
+                        "tomorrow" or "notes" or "logged_projects" => core.ListPage(viewKey, new List<string>(), false).Sections,
+                        _ when viewKey.StartsWith("day:") => core.ListPage(viewKey, new List<string>(), false).Sections,
                         _ => core.View(viewKey),
                     };
                     if (step.TryGetProperty("expect_rows_where", out var filter))
@@ -177,8 +177,17 @@ public class ContractFixtureTests
                 }
                 else if (step.TryGetProperty("list_page", out var pageInput))
                 {
-                    var tag = pageInput.TryGetProperty("tag", out var t) ? Resolve(t.GetString()!) : null;
-                    var page = core.ListPage(Resolve(Str(pageInput, "key")), tag, false);
+                    // N44: `ids` is the special list's member set (in the given order);
+                    // `tags` is an AND filter, `tag` a single one.
+                    var key = pageInput.TryGetProperty("ids", out var members)
+                        ? "items:" + string.Join(",", members.EnumerateArray().Select(x => Resolve(x.GetString()!)))
+                        : Resolve(Str(pageInput, "key"));
+                    var tags = pageInput.TryGetProperty("tags", out var many)
+                        ? Resolve(many).ToList()
+                        : pageInput.TryGetProperty("tag", out var t)
+                            ? new List<string> { Resolve(t.GetString()!) }
+                            : new List<string>();
+                    var page = core.ListPage(key, tags, false);
                     if (step.TryGetProperty("expect_titles", out var titles))
                         Same(titles.EnumerateArray().Select(x => x.GetString()!).ToArray(),
                             page.Sections.SelectMany(x => x.Rows).Select(r => r.Title).ToArray(), $"{at}: page rows");

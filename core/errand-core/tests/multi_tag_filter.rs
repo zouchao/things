@@ -69,7 +69,10 @@ fn library() -> (Core, String, String, Vec<String>) {
 fn two_tags_keep_only_rows_that_have_both() {
     let (core, a, b, _) = library();
     let key = PageKey::View(ViewKey::System(View::Inbox));
-    assert_eq!(titles(&page(&core, key.clone(), &[])), ["都有", "只有甲", "只有乙", "都没有"]);
+    assert_eq!(
+        titles(&page(&core, key.clone(), &[])),
+        ["都有", "只有甲", "只有乙", "都没有"]
+    );
     assert_eq!(titles(&page(&core, key.clone(), &[&a])), ["都有", "只有甲"]);
     assert_eq!(titles(&page(&core, key.clone(), &[&b])), ["都有", "只有乙"]);
     assert_eq!(
@@ -181,15 +184,28 @@ fn a_tag_that_matches_nothing_empties_the_page() {
 fn the_tag_page_and_the_search_page_take_several_tags_too() {
     let (core, a, b, _) = library();
     let tagged = page(&core, PageKey::Tag(a.clone()), &[&b]);
-    assert_eq!(titles(&tagged), ["都有"], "the app-wide tag page filters by the second tag as well");
+    assert_eq!(
+        titles(&tagged),
+        ["都有"],
+        "the app-wide tag page filters by the second tag as well"
+    );
 
-    let hits = core.search_page("都有", errand_core::SearchScope::Full, &[]).unwrap();
+    let hits = core
+        .search_page("都有", errand_core::SearchScope::Full, &[])
+        .unwrap();
     assert_eq!(hits.hits.len(), 1);
     let both = core
-        .search_page("有", errand_core::SearchScope::Full, &[a.clone(), b.clone()])
+        .search_page(
+            "有",
+            errand_core::SearchScope::Full,
+            &[a.clone(), b.clone()],
+        )
         .unwrap();
     assert_eq!(
-        both.hits.iter().map(|h| h.title.clone()).collect::<Vec<_>>(),
+        both.hits
+            .iter()
+            .map(|h| h.title.clone())
+            .collect::<Vec<_>>(),
         ["都有"],
         "continue-search results filter by all the tags too"
     );

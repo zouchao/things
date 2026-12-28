@@ -33,7 +33,8 @@
 //! - `set_group_today`（K4）：「在今天列表中分组」开或关。
 //! - `sidebar_area`（K4）：侧边栏里这个领域的 `tag_ids`，和 `expect_tag_ids` 比较。
 //! - `sidebar_order`（N6）：侧边栏的显示顺序（ID 列表，整体比较）：不属于领域的项目，然后每个领域和它的项目。
-//! - `list_page`（K4）：`key`（视图键或 `tag:<id>`）、可选 `tag`（筛选）；`expect_titles` 按显示顺序比较行标题，
+//! - `list_page`（K4）：`key`（视图键或 `tag:<id>`），或 `ids`（N44 的特殊列表：成员就是这几项，按这个顺序）；
+//!   可选 `tag`（一个）或 `tags`（N44，几个标签是交集）；`expect_titles` 按显示顺序比较行标题，
 //!   `expect_tags` 比较筛选条里的标签。
 //! - `view` 的分组可比较 `container_evening`（K4，分组的今天里今晚之后的组）。
 //!
@@ -296,15 +297,24 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 return Err(at(format!("area tags {got:?}, expected {want:?}")));
             }
         } else if let Some(input) = step.get("list_page") {
-            let key = resolve(str_of(&input["key"]), &aliases);
-            let key = match key.strip_prefix("tag:") {
-                Some(id) => PageKey::Tag(id.into()),
-                None => PageKey::View(view_key(&key).map_err(at)?),
+            let key = match input.get("ids") {
+                Some(list) => PageKey::Items(ids_of(&serde_json::json!({ "ids": list }), &aliases)),
+                None => {
+                    let key = resolve(str_of(&input["key"]), &aliases);
+                    match key.strip_prefix("tag:") {
+                        Some(id) => PageKey::Tag(id.into()),
+                        None => PageKey::View(view_key(&key).map_err(at)?),
+                    }
+                }
+            };
+            let tags = match input.get("tags") {
+                Some(list) => ids_of(&serde_json::json!({ "ids": list }), &aliases),
+                None => opt_str(input, "tag", &aliases).into_iter().collect(),
             };
             let page = core
                 .list_page(&ListQuery {
                     key,
-                    tags: opt_str(input, "tag", &aliases).into_iter().collect(),
+                    tags,
                     hide_later: false,
                 })
                 .map_err(|e| at(e.to_string()))?;

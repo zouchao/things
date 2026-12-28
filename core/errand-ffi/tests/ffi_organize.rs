@@ -129,7 +129,7 @@ fn tags_states_and_list_page_filter() {
     assert_eq!(core.item(a.clone()).unwrap().tag_ids, vec![yi.clone()]);
 
     let page = core
-        .list_page(format!("project:{p}"), Some(jia.clone()), false)
+        .list_page(format!("project:{p}"), vec![jia.clone()], false)
         .unwrap();
     let ids: Vec<String> = page
         .sections
@@ -138,9 +138,9 @@ fn tags_states_and_list_page_filter() {
         .collect();
     assert_eq!(ids, vec![a.clone()], "parent tag filter includes its child");
     assert_eq!(page.tags, vec![yi.clone()]);
-    let tagged = core.list_page(format!("tag:{yi}"), None, false).unwrap();
+    let tagged = core.list_page(format!("tag:{yi}"), vec![], false).unwrap();
     assert_eq!(tagged.sections[0].rows.len(), 1);
-    assert!(core.list_page("tag:".into(), None, false).is_err());
+    assert!(core.list_page("tag:".into(), vec![], false).is_err());
 
     run(
         &core,
@@ -467,7 +467,7 @@ fn deadlines_through_the_binding() {
         ("year".into(), Some("2028-01-01".into()), vec![far]),
     ];
     assert_eq!(shape(core.deadlines().unwrap()), want);
-    let page = core.list_page("deadlines".into(), None, false).unwrap();
+    let page = core.list_page("deadlines".into(), vec![], false).unwrap();
     assert_eq!(shape(page.sections), want);
 }
 
@@ -489,7 +489,7 @@ fn day_pages_and_notes_through_the_binding() {
     )
     .unwrap();
     let rows = |key: &str| -> Vec<String> {
-        core.list_page(key.into(), None, false)
+        core.list_page(key.into(), vec![], false)
             .unwrap()
             .sections
             .into_iter()
@@ -511,7 +511,7 @@ fn day_pages_and_notes_through_the_binding() {
     assert_eq!(rows("day:2027-01-01"), [y]);
     assert_eq!(rows("notes"), [n]);
     for bad in ["day:", "day:2027-02-29"] {
-        assert!(core.list_page(bad.into(), None, false).is_err(), "{bad}");
+        assert!(core.list_page(bad.into(), vec![], false).is_err(), "{bad}");
     }
     let page = core.day_page("jan 1".into(), false).unwrap().unwrap();
     assert_eq!(
@@ -712,7 +712,7 @@ fn area_upcoming_and_someday_through_the_binding() {
     when(&soon, "on", Some("2027-03-18"));
     when(&idea, "someday", None);
     let shape = |hide: bool| -> Vec<(String, Vec<String>)> {
-        core.list_page(key.clone(), None, hide)
+        core.list_page(key.clone(), vec![], hide)
             .unwrap()
             .sections
             .into_iter()

@@ -1,0 +1,26 @@
+{
+  "name": "multi_tag",
+  "description": "N44：Open List 的 Filter by Tags 传多个标签（Things 文章 2803581「you will then see any items in the list that contain all the tags you've selected」，快捷键文章 2785159「Filter by multiple tags ⌘ Cmd + click tags」）。list_page 的 tags 是交集：每个标签都算上它的子标签，行要每一组里都命中一个；一个标签时和以前一样；筛选条还是筛选前那一页的标签。D = 2026-12-18。",
+  "clock": { "day": "2026-12-18", "time": "09:00" },
+  "steps": [
+    { "do": { "command": "tag.create", "title": "工作" }, "save_created_as": "work" },
+    { "do": { "command": "tag.create", "title": "邮件", "parent": "$work" }, "save_created_as": "mail" },
+    { "do": { "command": "tag.create", "title": "紧急" }, "save_created_as": "urgent" },
+    { "do": { "command": "todo.create", "title": "回邮件", "when": "today" }, "save_created_as": "answer" },
+    { "do": { "command": "todo.create", "title": "写周报", "when": "today" }, "save_created_as": "report" },
+    { "do": { "command": "todo.create", "title": "紧急邮件", "when": "today" }, "save_created_as": "both" },
+    { "do": { "command": "todo.create", "title": "都没有", "when": "today" }, "save_created_as": "none" },
+    { "do": { "command": "tags.edit", "ids": ["$answer"], "add": ["$mail"], "remove": [] } },
+    { "do": { "command": "tags.edit", "ids": ["$report"], "add": ["$work"], "remove": [] } },
+    { "do": { "command": "tags.edit", "ids": ["$both"], "add": ["$mail", "$urgent"], "remove": [] } },
+    { "list_page": { "key": "today" }, "expect_tags": ["$work", "$mail", "$urgent"], "expect_titles": ["回邮件", "写周报", "紧急邮件", "都没有"] },
+    { "list_page": { "key": "today", "tag": "$work" }, "expect_titles": ["回邮件", "写周报", "紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$work"] }, "expect_titles": ["回邮件", "写周报", "紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$work", "$urgent"] }, "expect_tags": ["$work", "$mail", "$urgent"], "expect_titles": ["紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$urgent", "$work"] }, "expect_titles": ["紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$work", "$work"] }, "expect_titles": ["回邮件", "写周报", "紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$mail", "$urgent"] }, "expect_titles": ["紧急邮件"] },
+    { "list_page": { "key": "today", "tags": ["$mail", "$report"] }, "expect_titles": [] },
+    { "list_page": { "key": "tag:$work", "tags": ["$urgent"] }, "expect_titles": ["紧急邮件"] }
+  ]
+}

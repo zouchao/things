@@ -381,7 +381,7 @@ fn snapshot(lib: &Lib) -> Vec<String> {
                 "page {key:?} {hide_later} {:?}",
                 core.list_page(&ListQuery {
                     key: PageKey::View(key.clone()),
-                    tag: lib.tags.first().cloned(),
+                    tags: lib.tags.first().cloned().into_iter().collect(),
                     hide_later,
                 })
             ));
@@ -393,7 +393,7 @@ fn snapshot(lib: &Lib) -> Vec<String> {
                 "tag {tag} {selected:?} {:?}",
                 core.list_page(&ListQuery {
                     key: PageKey::Tag(tag.clone()),
-                    tag: selected.cloned(),
+                    tags: selected.cloned().into_iter().collect(),
                     hide_later: false,
                 })
             ));
@@ -442,11 +442,15 @@ fn snapshot(lib: &Lib) -> Vec<String> {
     for q in ["report", "备注", "任务"] {
         out.push(format!(
             "search {q} {:?}",
-            core.search_page(q, SearchScope::Full, None)
+            core.search_page(q, SearchScope::Full, &[])
         ));
         out.push(format!(
             "search {q} tag {:?}",
-            core.search_page(q, SearchScope::Full, lib.tags.first().map(String::as_str))
+            core.search_page(
+                q,
+                SearchScope::Full,
+                &lib.tags.first().cloned().into_iter().collect::<Vec<_>>()
+            )
         ));
     }
     for id in &lib.items {
