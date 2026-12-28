@@ -76,5 +76,5 @@ cfprefsd 恢复后：
 
 ## 要留意
 
-`app.errand.dev.plist` 在 09:37:19 被写过一次，那时用户的 Errand 和我的 `app-smoke.sh` 都在运行，没有查清是谁写的。
-内容里窗口尺寸、侧边栏等键都还在；冒烟用 `--no-window-state`，不记窗口尺寸，但和正式应用共用这个偏好域。
+`app.errand.dev.plist` 在 09:37:19 被写过一次。不是我的 `app-smoke.sh`：它的应用 09:38:02 才构建签名好。
+当时用户自己的 Errand 开着，别的 worktree 也在跑脚本，没有查清是谁写的；窗口尺寸、侧边栏等键都还在。
