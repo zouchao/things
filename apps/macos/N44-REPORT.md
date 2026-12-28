@@ -1,6 +1,6 @@
 # N44：Show Items 的多项特殊列表；Open List 的多标签筛选（N41 留下的两条）
 
-基线 main `7bf0a4e`，分支 `w-n44`，提交 `a7dfbe4..<报告提交>`（六个功能提交 + 这一个报告提交）。
+基线 main `7bf0a4e`，分支 `w-n44`，提交 `a7dfbe4..303e33f`（六个功能提交 + 报告提交 `303e33f`）。
 和 N43 并行：共享热点（核心 `commands.rs`/`ops.rs`/视图、FFI `lib.rs`、契约样例、Localization、`ErrandIntents`、
 `MainWindowController.swift`、筛选条）上的改动都尽量小、就地；没有动 N43 负责的新命令和 Find Items 查询。
 
@@ -179,7 +179,7 @@ was visible in the filter bar but not directly applied to any of the to-dos」�
 | `cd core && cargo test --no-fail-fast` | 全绿，711 个测试 ok（含两个新契约样例） |
 | `cargo clippy --all-targets -- -D warnings` | 干净 |
 | `cargo fmt --all -- --check` | 干净 |
-| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1479 通过 / 0 失败 / 62 跳过** |
+| `scripts/swift-test.sh`（跑了**两遍**） | 两遍都 **1480 通过 / 0 失败 / 62 跳过** |
 | `scripts/csharp-binding-smoke.sh` | 全绿，57 个测试（含 `multi_tag.json`、`special_list.json` 的重放） |
 | `scripts/app-smoke.sh` | ok（写入 / 重开 / 快照恢复 / 后台启动 / 第二个实例交接 / 两个库并行 / 窗口恢复） |
 | `python3 scripts/unused-l10n-keys.py --check` | 干净 |
