@@ -102,7 +102,7 @@ final class CardTagFieldTests: XCTestCase {
     private func click(_ view: NSView, in f: Fixture) throws {
         // 展开的行高动画（0.18 秒）跑完，行视图才有卡片那么高；之前点下去会被行视图裁掉。
         // 锁屏时动画不跑，行视图停在折叠的高度：重载一次，表格直接按模型取行高（H1 的截图探针一样）。
-        RunLoopWait.rowsSettled(f.table, timeout: 0.4)
+        try? RunLoopWait.rowsSettled(f.table, timeout: 0.4)
         if let cell = view.enclosingTableCell, let rowView = cell.superview, rowView.frame.height < cell.frame.height - 0.5 {
             f.table.reloadData()
             f.window.layoutIfNeeded()
@@ -137,7 +137,7 @@ final class CardTagFieldTests: XCTestCase {
         f.controller.expandCard(f.plain)
         let cell = try card(f, f.plain)
         // 展开的行高动画（0.18 秒）走完再点：动画中途点，下拉列表摆好之后输入框还在往下走，下面量的位置就对不上。
-        RunLoopWait.rowsSettled(f.table)
+        try RunLoopWait.rowsSettled(f.table)
         XCTAssertTrue(cell.tagInput.isHidden, "not editing: no field")
         cell.addTagsButton.performClick(nil)
 

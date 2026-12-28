@@ -26,8 +26,8 @@ final class PopoverAnchorTests: XCTestCase {
 
     /// 收件箱里的任务没有日期，卡片右下角有日历图标；今天的卡片显示「★ 今天」芯片。
     /// 展开动画（0.18s）走完、布局稳定后再读位置。
-    private func settleExpansion() {
-        if let table = main?.list.tableForFocus as? NSTableView { RunLoopWait.rowsSettled(table) }
+    private func settleExpansion() throws {
+        if let table = main?.list.tableForFocus as? NSTableView { try RunLoopWait.rowsSettled(table) }
         NSApp.windows.forEach { $0.layoutIfNeeded() }
     }
 
@@ -143,7 +143,7 @@ final class PopoverAnchorTests: XCTestCase {
         let (main, _, ids, table) = try open(in: .inbox)
         main.list.expandCard(ids[1])
         main.window?.layoutIfNeeded()
-        settleExpansion()
+        try settleExpansion()
         try cell(ids[1], main, table).addWhenButton.performClick(nil)
         XCTAssertNil(main.isPopoverOpenForTesting)
         let card = try cell(ids[1], main, table)
@@ -165,7 +165,7 @@ final class PopoverAnchorTests: XCTestCase {
         try store.setWhen([ids[1]], .on(LocalDay(year: 2026, month: 12, day: 18), evening: false))
         main.list.expandCard(ids[1])
         main.window?.layoutIfNeeded()
-        settleExpansion()
+        try settleExpansion()
         let card = try cell(ids[1], main, table)
         XCTAssertFalse(card.whenRow.isHidden, "precondition: the card shows its date row")
         main.handler.perform("reminder.set")

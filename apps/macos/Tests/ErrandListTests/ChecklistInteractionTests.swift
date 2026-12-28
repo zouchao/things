@@ -50,7 +50,7 @@ final class ChecklistInteractionTests: XCTestCase {
         window.orderFront(nil)
         self.window = window
         c.expandCard(a)
-        RunLoopWait.rowsSettled(c.tableForTesting)
+        try RunLoopWait.rowsSettled(c.tableForTesting)
         return (c, store, a)
     }
 
@@ -91,7 +91,7 @@ final class ChecklistInteractionTests: XCTestCase {
         }
         window.postEvent(event(.leftMouseUp, to), atStart: false)
         window.sendEvent(event(.leftMouseDown, from))
-        RunLoopWait.until(timeout: 0.5) { false }
+        RunLoopWait.spin(for: 0.5)
     }
 
     /// 上一次拖动没被取走的事件（比如文字框的跟踪循环提前结束）不能留给下一次。
@@ -157,7 +157,7 @@ final class ChecklistInteractionTests: XCTestCase {
         XCTAssertEqual(midDrag?.alpha, 1, "the dragged item does not turn grey")
         XCTAssertEqual(midDrag?.lifted, true, "it is lifted while dragging")
         XCTAssertEqual(midDrag?.gap ?? 0, -TaskListModel.checklistRowHeight, "the last item moved up to open the gap")
-        RunLoopWait.until { store.history.undoCommandID == "checklist.reorder" }
+        try RunLoopWait.until("the reorder lands in history") { store.history.undoCommandID == "checklist.reorder" }
         XCTAssertFalse(c.draggingForTesting, "no table row drag")
         XCTAssertEqual(try store.checklist(of: a).map(\.title), ["鞋", "充电器", "衣服"])
         XCTAssertEqual(store.history.undoCommandID, "checklist.reorder", "one command")
@@ -177,7 +177,7 @@ final class ChecklistInteractionTests: XCTestCase {
         let to = NSPoint(x: from.x, y: windowPoint(last, NSPoint(x: 0, y: last.bounds.midY)).y)
         let before = store.history.undoCommandID
         drag(from: from, to: to, escape: true)
-        RunLoopWait.until(timeout: 1) { !cell.isDraggingChecklist }
+        try RunLoopWait.until("the cancelled drag ends", timeout: 1) { !cell.isDraggingChecklist }
         XCTAssertFalse(cell.isDraggingChecklist)
         XCTAssertEqual(store.history.undoCommandID, before, "no command")
         XCTAssertEqual(try store.checklist(of: a).map(\.title), ["衣服", "鞋", "充电器"])
@@ -265,7 +265,7 @@ final class ChecklistInteractionTests: XCTestCase {
 
         c.collapseCard()
         c.expandCard(a)
-        RunLoopWait.rowsSettled(c.tableForTesting)
+        try RunLoopWait.rowsSettled(c.tableForTesting)
         field = try cell(c, a).checklistRows[1].field
         XCTAssertEqual(color(of: field), Theme.textCompleted, "grey after reopening the card")
         XCTAssertEqual(color(of: try cell(c, a).checklistRows[0].field), Theme.fg, "the open item is not grey")
