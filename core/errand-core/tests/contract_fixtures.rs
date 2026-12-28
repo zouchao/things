@@ -20,6 +20,12 @@
 //!   `expect` 逐个比较 `when` / `day` / `time` / `label`（个数也要相同）；`expect_first` 只比较第一个列出的字段
 //!   （另可比较 `text`、`time_ignored`）。
 //! - `open_children`：关闭这些项会留下的未关闭子项合计（只读），`expect` 为数量。
+//! - `find`（N43）：Find Items 查询，字段同 `FindQuery`（`kind`、`title`、`notes`、`parent_id`、
+//!   `is_inbox`、`start`、`start_date`、`evening`、`reminder_from` / `reminder_to`（本地
+//!   `YYYY-MM-DDTHH:MM`）、`deadline`、`tag`、`all_matching_tags`、`status`、`is_logged`、
+//!   `completion_from` / `completion_to`、`creation_from` / `creation_to`、
+//!   `modification_from` / `modification_to`（毫秒）、`id`、`sort`、`limit`）；
+//!   `expect_ids` 按结果顺序逐个比较 ID。
 //! - `plan_reminders`（C4）：`now`（本地墙钟）、`capacity`、可选 `accept`（系统接受的新增上限，
 //!   0 表示权限被拒）。时区固定 UTC。重放器维护一个模拟的系统待触发集合作为 `pending`，
 //!   计划算出后按 先取消 → 更新 → 补 交给它。`expect_plan` 比较列出的字段：`add` / `update`
@@ -50,10 +56,11 @@ use errand_core::nlp_date::{CandidateLabel, CandidateMode, DateCandidate, Parsed
 use errand_core::quick_entry::EntryInput;
 use errand_core::reminder::{PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules};
 use errand_core::{
-    ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, DayStep, ItemRow, ItemStatus,
-    ListKey, ListQuery, ListTarget, LogMode, ManualClock, NewTodo, OrderList, Outcome, PageKey,
-    Remaining, RepeatMode, RepeatSpec, RescheduleTo, Section, SectionKind, Status, SystemEvent,
-    TodoRow, View, ViewKey, ViewResult, When, WhenInput,
+    ChangeSet, Command, ContainerKind, Core, CoreError, CreateTarget, DayStep, FindKind, FindQuery,
+    FindSort, FindStart, ItemRow, ItemStatus, ListKey, ListQuery, ListTarget, LogMode, ManualClock,
+    NewTodo, OrderList, Outcome, PageKey, Remaining, ReminderRange, RepeatMode, RepeatSpec,
+    RescheduleTo, Section, SectionKind, StampRange, Status, SystemEvent, TodoRow, View, ViewKey,
+    ViewResult, When, WhenInput, FIND_LIMIT,
 };
 use serde_json::Value;
 
@@ -363,6 +370,18 @@ fn replay(fixture: &Value) -> Result<(), String> {
                     }
                 }
             }
+        } else if let Some(input) = step.get("find") {
+            let query = find_query(input, &aliases).map_err(at)?;
+            let got = core.find_items(&query).map_err(|e| at(e.to_string()))?;
+            let want: Vec<String> = step["expect_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| resolve(str_of(v), &aliases))
+                .collect();
+            if got != want {
+                return Err(at(format!("find {got:?}, expected {want:?}")));
+            }
         } else {
             return Err(at("unknown step".into()));
         }
@@ -379,6 +398,65 @@ fn ids_of(action: &Value, aliases: &Aliases) -> Vec<String> {
         .iter()
         .map(|v| resolve(str_of(v), aliases))
         .collect()
+}
+
+/// N43 的 Find Items：筛选、排序、上限。`*_from` / `*_to` 是区间两端（都含）。
+fn find_query(action: &Value, aliases: &Aliases) -> Result<FindQuery, String> {
+    let get = |key: &str| opt_str(action, key, aliases);
+    let flag = |key: &str| action.get(key).and_then(Value::as_bool);
+    let stamp = |key: &str| action.get(key).and_then(Value::as_i64);
+    let range = |name: &str| {
+        let (from, to) = (stamp(&format!("{name}_from")), stamp(&format!("{name}_to")));
+        (from.is_some() || to.is_some()).then_some(StampRange { from, to })
+    };
+    let kind = match get("kind") {
+        None => None,
+        Some(k) => Some(FindKind::parse(&k).ok_or(format!("unknown find kind `{k}`"))?),
+    };
+    let start = match get("start") {
+        None => None,
+        Some(k) => Some(FindStart::parse(&k).ok_or(format!("unknown find start `{k}`"))?),
+    };
+    let sort = match get("sort") {
+        None => None,
+        Some(k) => Some(FindSort::parse(&k).ok_or(format!("unknown find sort `{k}`"))?),
+    };
+    let status = match get("status").as_deref() {
+        None => None,
+        Some("open") => Some(ItemStatus::Open),
+        Some("completed") => Some(ItemStatus::Completed),
+        Some("canceled") => Some(ItemStatus::Canceled),
+        Some(k) => return Err(format!("unknown status `{k}`")),
+    };
+    let reminder = {
+        let (from, to) = (get("reminder_from"), get("reminder_to"));
+        (from.is_some() || to.is_some()).then_some(ReminderRange { from, to })
+    };
+    Ok(FindQuery {
+        kind,
+        title: get("title"),
+        notes: get("notes"),
+        parent_id: get("parent_id"),
+        is_inbox: flag("is_inbox"),
+        start,
+        start_date: get("start_date"),
+        evening: flag("evening"),
+        reminder_date: reminder,
+        deadline: get("deadline"),
+        tag: get("tag"),
+        all_matching_tags: get("all_matching_tags"),
+        status,
+        completion_date: range("completion"),
+        is_logged: flag("is_logged"),
+        creation_date: range("creation"),
+        modification_date: range("modification"),
+        id: get("id"),
+        sort,
+        limit: action
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(FIND_LIMIT, |n| n as usize),
+    })
 }
 
 fn opt_str(action: &Value, key: &str, aliases: &Aliases) -> Option<String> {
@@ -568,6 +646,20 @@ fn build_command(action: &Value, aliases: &Aliases) -> Result<Command, String> {
         "todo.convert_to_note" => Command::ConvertToNote { ids: ids() },
         "note.convert_to_todo" => Command::ConvertToTodo { ids: ids() },
         "todo.duplicate" => Command::Duplicate { ids: ids() },
+        "todo.delete_forever" => Command::DeleteForever { ids: ids() },
+        "todo.set_completion_date" => Command::SetCompletionDate {
+            ids: ids(),
+            at: action["at"]
+                .as_i64()
+                .ok_or("set_completion_date needs `at`")?,
+            day: text("day"),
+        },
+        "todo.set_creation_date" => Command::SetCreationDate {
+            ids: ids(),
+            at: action["at"]
+                .as_i64()
+                .ok_or("set_creation_date needs `at`")?,
+        },
         "heading.move" => Command::MoveHeading {
             id: text("id"),
             project: text("project"),

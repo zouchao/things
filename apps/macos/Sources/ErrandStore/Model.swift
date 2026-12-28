@@ -246,6 +246,8 @@ public struct TaskRow: Hashable, Sendable {
     public var repeatBadge: RepeatBadge? = nil
     /// 标签，按标签窗口的顺序（T16）。
     public var tagIDs: [String]
+    /// 从所在领域、项目继承的标签（K4），不含 `tagIDs` 里已有的。快捷指令的 All Matching Tags 要它（N43）。
+    public var inheritedTagIDs: [String] = []
     /// 清单进度，任务行显示「2/5」（T15）；没有清单时为 nil。
     public var checklist: ChecklistProgress?
     /// 所属分组标题（项目里）。

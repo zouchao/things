@@ -767,3 +767,189 @@ fn notes_through_the_binding() {
     run(&core, FfiCommand::ConvertToTodo { ids });
     assert_eq!(core.item(first).unwrap().kind, "todo");
 }
+
+/// N43：快捷指令补齐的四件事从绑定层看：命令 ID、彻底删除、复制分组标题、两个时间命令、Find Items。
+#[test]
+fn the_shortcuts_gap_commands_and_find_items_through_the_binding() {
+    let core = core();
+    let p = run(
+        &core,
+        FfiCommand::CreateProject {
+            title: "搬家".into(),
+            notes: String::new(),
+            area: None,
+        },
+    )
+    .unwrap();
+    let h = run(
+        &core,
+        FfiCommand::CreateHeading {
+            project: p.clone(),
+            title: "打包".into(),
+        },
+    )
+    .unwrap();
+    let box_ = run(
+        &core,
+        FfiCommand::Create {
+            title: "订纸箱".into(),
+            notes: String::new(),
+            target: format!("heading:{h}"),
+            after: None,
+        },
+    )
+    .unwrap();
+    let car = todo(&core, "订车", "anytime");
+
+    for (command, id) in [
+        (
+            FfiCommand::DeleteForever {
+                ids: vec![car.clone()],
+            },
+            "todo.delete_forever",
+        ),
+        (
+            FfiCommand::SetCompletionDate {
+                ids: vec![car.clone()],
+                at: 1,
+                day: "2026-12-01".into(),
+            },
+            "todo.set_completion_date",
+        ),
+        (
+            FfiCommand::SetCreationDate {
+                ids: vec![car.clone()],
+                at: 1,
+            },
+            "todo.set_creation_date",
+        ),
+    ] {
+        assert_eq!(command_id(command).unwrap(), id);
+    }
+
+    // Find Items：类型、标题、所属、排序、上限。
+    let mut query = empty_find();
+    query.title = Some("订".into());
+    assert_eq!(
+        core.find_items(query.clone()).unwrap(),
+        vec![box_.clone(), car.clone()]
+    );
+    query.sort = Some("title".into());
+    assert_eq!(
+        core.find_items(query.clone()).unwrap(),
+        vec![box_.clone(), car.clone()]
+    );
+    query.limit = 1;
+    assert_eq!(core.find_items(query.clone()).unwrap(), vec![box_.clone()]);
+    let mut headings = empty_find();
+    headings.kind = Some("heading".into());
+    assert_eq!(core.find_items(headings).unwrap(), vec![h.clone()]);
+    let mut bad = empty_find();
+    bad.sort = Some("nope".into());
+    assert!(matches!(
+        core.find_items(bad),
+        Err(FfiError::Failed { code, .. }) if code == "invalid_argument"
+    ));
+
+    // 创建时间的区间。
+    run(
+        &core,
+        FfiCommand::SetCreationDate {
+            ids: vec![car.clone()],
+            at: 1_000_000,
+        },
+    );
+    assert_eq!(core.item_info(car.clone()).unwrap().created_at, 1_000_000);
+    let mut created = empty_find();
+    created.creation_to = Some(1_000_000);
+    assert_eq!(core.find_items(created).unwrap(), vec![car.clone()]);
+
+    // 完成时间：未关闭的项报错，关闭后改时间会换日志分组。
+    assert_eq!(
+        code(core.execute(
+            FfiCommand::SetCompletionDate {
+                ids: vec![car.clone()],
+                at: 1_764_590_400_000,
+                day: "2026-12-01".into(),
+            },
+            vec![]
+        )),
+        "invalid_argument"
+    );
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![car.clone()],
+        },
+    );
+    run(
+        &core,
+        FfiCommand::SetCompletionDate {
+            ids: vec![car.clone()],
+            at: 1_764_590_400_000,
+            day: "2026-12-01".into(),
+        },
+    );
+    assert_eq!(
+        core.item(car.clone()).unwrap().closed_day.as_deref(),
+        Some("2026-12-01")
+    );
+    let mut done = empty_find();
+    done.completion_from = Some(1_764_590_400_000);
+    assert_eq!(core.find_items(done).unwrap(), vec![car.clone()]);
+
+    // 复制分组标题：组里的项跟着复制，一步撤销。
+    let copy = run(
+        &core,
+        FfiCommand::Duplicate {
+            ids: vec![h.clone()],
+        },
+    )
+    .unwrap();
+    assert_eq!(core.headings(p.clone()).unwrap().len(), 2);
+    assert_eq!(core.headings(p.clone()).unwrap()[1].id, copy);
+    run(&core, FfiCommand::Undo);
+    assert_eq!(core.headings(p.clone()).unwrap().len(), 1);
+
+    // 彻底删除分组标题：组里的项一起没了；一步撤销全部回来。
+    run(
+        &core,
+        FfiCommand::DeleteForever {
+            ids: vec![h.clone()],
+        },
+    );
+    assert!(core.item(box_.clone()).is_err());
+    assert!(core.headings(p.clone()).unwrap().is_empty());
+    run(&core, FfiCommand::Undo);
+    assert_eq!(core.item(box_).unwrap().title, "订纸箱");
+}
+
+/// 不筛任何条件、上限 500 的查询：测试按需改几个字段。
+fn empty_find() -> errand_ffi::FfiFindQuery {
+    errand_ffi::FfiFindQuery {
+        kind: None,
+        title: None,
+        notes: None,
+        parent_id: None,
+        is_inbox: None,
+        start: None,
+        start_date: None,
+        evening: None,
+        reminder_from: None,
+        reminder_to: None,
+        deadline: None,
+        tag: None,
+        all_matching_tags: None,
+        status: None,
+        completion_from: None,
+        completion_to: None,
+        is_logged: None,
+        creation_from: None,
+        creation_to: None,
+        modification_from: None,
+        modification_to: None,
+        id: None,
+        sort: None,
+        limit: 500,
+    }
+}

@@ -69,10 +69,13 @@ class IntentTestCase: XCTestCase {
     /// 动作返回值（`perform().value` 是可选的）。
     func value<R: ReturnsValue>(_ result: R) throws -> R.Value { try XCTUnwrap(result.value) }
 
-    func date(_ day: LocalDay) -> Date {
+    func date(_ day: LocalDay) -> Date { date(day, hour: 0, minute: 0) }
+
+    /// 本地时刻（N43 的时间戳区间和提醒区间都按本地时间给）。
+    func date(_ day: LocalDay, hour: Int, minute: Int = 0) -> Date {
         var c = DateComponents()
         c.year = day.year; c.month = day.month; c.day = day.day
-        c.hour = 0; c.minute = 0
+        c.hour = hour; c.minute = minute
         return Calendar.current.date(from: c)!
     }
 }

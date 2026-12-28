@@ -26,6 +26,9 @@ use errand_core::{
     TextRange,
 };
 use errand_core::{
+    FindKind, FindQuery, FindSort, FindStart, ReminderRange, StampRange, FIND_LIMIT,
+};
+use errand_core::{
     Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec, RescheduleQuestion, RescheduleTo,
 };
 
@@ -657,9 +660,28 @@ pub enum FfiCommand {
     DuplicateProject {
         id: String,
     },
-    /// ⌘D（L2）：每项复制一份放在下面，带清单、备注、标签；返回第一份副本 ID。命令 ID `todo.duplicate`。
+    /// ⌘D（L2）：每项复制一份放在下面，带清单、备注、标签；分组标题（N43）连组里的项一起复制。
+    /// 返回第一份副本 ID。命令 ID `todo.duplicate`。
     Duplicate {
         ids: Vec<String>,
+    },
+    /// 彻底删除这几项（N43，Delete Items › Delete Immediately）：项目连子树、分组标题连组里的项，
+    /// 领域忽略。一步撤销（和 `EmptyTrash` 一样）。命令 ID `todo.delete_forever`。
+    DeleteForever {
+        ids: Vec<String>,
+    },
+    /// 改完成时间（N43，Edit Items › Completion Date）：`at` 是毫秒，`day` 是它对应的本地日历日
+    /// （时区只有平台层知道）。只改已关闭的项；日志按关闭日分组，所以这一项会换组。
+    /// 命令 ID `todo.set_completion_date`。
+    SetCompletionDate {
+        ids: Vec<String>,
+        at: i64,
+        day: String,
+    },
+    /// 改创建时间（N43，Edit Items › Creation Date）。命令 ID `todo.set_creation_date`。
+    SetCreationDate {
+        ids: Vec<String>,
+        at: i64,
     },
 }
 
@@ -1440,6 +1462,16 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").open_children(&ids)? as u64)
     }
 
+    /// Find Items（N43，Things 文章 9596775）：按筛选找项，返回 ID，顺序就是结果顺序。
+    /// 只读；界面上的搜索（`search`、`search_page`）不受影响。
+    pub fn find_items(&self, query: FfiFindQuery) -> Result<Vec<String>, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .find_items(&find_query(query)?)?)
+    }
+
     /// 「清空垃圾箱」确认框的数量，只读。
     pub fn empty_trash_preview(&self) -> Result<FfiDeletePreview, FfiError> {
         Ok(self
@@ -2153,6 +2185,101 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         },
         FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
         FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
+        FfiCommand::DeleteForever { ids } => Command::DeleteForever { ids },
+        FfiCommand::SetCompletionDate { ids, at, day } => {
+            Command::SetCompletionDate { ids, at, day }
+        }
+        FfiCommand::SetCreationDate { ids, at } => Command::SetCreationDate { ids, at },
+    })
+}
+
+/// Find Items 的筛选（N43）。空字段不筛；标签给 ID。区间两端都含，两端相同就是「等于这一刻」。
+/// 创建 / 修改 / 完成用毫秒；提醒用本地墙上时间 `YYYY-MM-DDTHH:MM`（核心里提醒是「开始日 + 时刻」，
+/// 没有绝对时间戳，换算由平台层做）。`sort`：`title` / `start` / `reminder` / `deadline` /
+/// `completion` / `creation` / `modification` / `random`；空是库里的手动顺序。`limit` 上限 500。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiFindQuery {
+    /// `todo` / `heading` / `project` / `area`。
+    pub kind: Option<String>,
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    pub parent_id: Option<String>,
+    pub is_inbox: Option<bool>,
+    /// `on_date` / `anytime` / `someday`。
+    pub start: Option<String>,
+    pub start_date: Option<String>,
+    pub evening: Option<bool>,
+    pub reminder_from: Option<String>,
+    pub reminder_to: Option<String>,
+    pub deadline: Option<String>,
+    pub tag: Option<String>,
+    pub all_matching_tags: Option<String>,
+    /// `open` / `completed` / `canceled`。
+    pub status: Option<String>,
+    pub completion_from: Option<i64>,
+    pub completion_to: Option<i64>,
+    pub is_logged: Option<bool>,
+    pub creation_from: Option<i64>,
+    pub creation_to: Option<i64>,
+    pub modification_from: Option<i64>,
+    pub modification_to: Option<i64>,
+    pub id: Option<String>,
+    pub sort: Option<String>,
+    pub limit: u32,
+}
+
+fn find_query(q: FfiFindQuery) -> Result<FindQuery, FfiError> {
+    let kind = q
+        .kind
+        .as_deref()
+        .map(|k| FindKind::parse(k).ok_or_else(|| unknown("find kind", k)))
+        .transpose()?;
+    let start = q
+        .start
+        .as_deref()
+        .map(|k| FindStart::parse(k).ok_or_else(|| unknown("find start", k)))
+        .transpose()?;
+    let sort = q
+        .sort
+        .as_deref()
+        .map(|k| FindSort::parse(k).ok_or_else(|| unknown("find sort", k)))
+        .transpose()?;
+    let status = match q.status.as_deref() {
+        None => None,
+        Some("open") => Some(ItemStatus::Open),
+        Some("completed") => Some(ItemStatus::Completed),
+        Some("canceled") => Some(ItemStatus::Canceled),
+        Some(other) => return Err(unknown("status", other)),
+    };
+    let range = |from: Option<i64>, to: Option<i64>| {
+        (from.is_some() || to.is_some()).then_some(StampRange { from, to })
+    };
+    Ok(FindQuery {
+        kind,
+        title: q.title,
+        notes: q.notes,
+        parent_id: q.parent_id,
+        is_inbox: q.is_inbox,
+        start,
+        start_date: q.start_date,
+        evening: q.evening,
+        reminder_date: (q.reminder_from.is_some() || q.reminder_to.is_some()).then_some(
+            ReminderRange {
+                from: q.reminder_from,
+                to: q.reminder_to,
+            },
+        ),
+        deadline: q.deadline,
+        tag: q.tag,
+        all_matching_tags: q.all_matching_tags,
+        status,
+        completion_date: range(q.completion_from, q.completion_to),
+        is_logged: q.is_logged,
+        creation_date: range(q.creation_from, q.creation_to),
+        modification_date: range(q.modification_from, q.modification_to),
+        id: q.id,
+        sort,
+        limit: (q.limit as usize).min(FIND_LIMIT),
     })
 }
 

@@ -183,6 +183,10 @@ public struct MacKeymap: Sendable {
         "edit.copy_json": "Share › Copy as JSON and Edit › Copy As › JSON (N30, Things); Things has no key for it",
         "edit.copy_link": "Share › Copy Link and Edit › Copy As › Link (N26, Things); Things has no key for it",
         "trash.empty": "the Empty Trash button in the Trash, after confirming; no key in §7",
+        // N43：只从快捷指令进来的三条（Things 的菜单和键位表里都没有对应项，文章 2785159）。
+        "todo.delete_forever": "Shortcuts' Delete Items with Delete Immediately on (N43); Things has no menu item or key for it",
+        "todo.set_completion_date": "Shortcuts' Edit Items › Completion Date (N43); no menu item or key in Things",
+        "todo.set_creation_date": "Shortcuts' Edit Items › Creation Date (N43); no menu item or key in Things",
         "tag.create": "the Tags window (⌃⌘T); no key in §7",
         "tag.rename": "the Tags window (⌃⌘T); no key in §7",
         "tag.set_parent": "the Tags window (⌃⌘T); no key in §7",
