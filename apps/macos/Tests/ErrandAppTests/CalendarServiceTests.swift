@@ -41,17 +41,11 @@ final class FakeCalendarStore: CalendarEventStore {
 final class CalendarServiceTests: XCTestCase {
     private let d = LocalDay(year: 2026, month: 12, day: 18)
     private var defaults: UserDefaults!
-    private var suite: String!
 
     override func setUp() {
         super.setUp()
-        suite = "app.errand.test.calendar.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)!
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        // 只在内存里（N40：不建 UserDefaults 套件）。
+        defaults = scratchDefaults()
     }
 
     private func at(_ day: LocalDay, _ hour: Int) -> Date {
@@ -151,6 +145,14 @@ final class CalendarServiceTests: XCTestCase {
         XCTAssertTrue(service.events(on: d).isEmpty)
     }
 
+    func testSwitchingOnWhileAlreadyDeniedFallsBackOffWithoutAsking() {
+        let (fake, service) = fixture()
+        fake.access = .denied
+        service.setEnabled(true)
+        XCTAssertFalse(service.isEnabled)
+        XCTAssertEqual(fake.requests, 0)
+    }
+
     func testRestrictedAccessShowsNothing() {
         let (fake, service) = fixture()
         fake.access = .restricted
@@ -236,17 +238,18 @@ final class CalendarServiceTests: XCTestCase {
         XCTAssertEqual(fake.requests, 0)
     }
 
-    func testTrialLibraryKeepsItsPreferencesOutOfTheUsersDomain() {
-        let a = CalendarPreferences.defaults(library: URL(fileURLWithPath: "/tmp/errand-n45-a"), bundleID: "app.errand.test")
-        let b = CalendarPreferences.defaults(library: URL(fileURLWithPath: "/tmp/errand-n45-b"), bundleID: "app.errand.test")
-        XCTAssertNotEqual(a, b)
-        XCTAssertNotEqual(a, UserDefaults.standard)
-        XCTAssertIdentical(CalendarPreferences.defaults(library: nil, bundleID: "app.errand.test"), UserDefaults.standard)
-        let prefs = CalendarPreferences(defaults: a)
-        prefs.enabled = true
-        XCTAssertFalse(CalendarPreferences(defaults: b).enabled)
-        let name = CalendarPreferences.suiteName(library: URL(fileURLWithPath: "/tmp/errand-n45-a"), bundleID: "app.errand.test")!
-        a.removePersistentDomain(forName: name)
+    func testTrialLibraryKeepsItsPreferencesAwayFromTheUsersOwn() {
+        let shared = scratchDefaults()
+        let mine = CalendarPreferences(defaults: shared)
+        let trial = CalendarPreferences(defaults: shared, library: URL(fileURLWithPath: "/tmp/errand-n45-a"))
+        let other = CalendarPreferences(defaults: shared, library: URL(fileURLWithPath: "/tmp/errand-n45-b"))
+        trial.enabled = true
+        trial.select("home", false, all: ["home", "work"])
+        XCTAssertFalse(mine.enabled, "试用库打开的开关不能留给正式应用")
+        XCTAssertFalse(other.enabled)
+        XCTAssertTrue(mine.isSelected("home"))
+        mine.enabled = true
+        XCTAssertTrue(trial.enabled)
     }
 
     private func settle() async {

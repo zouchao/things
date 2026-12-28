@@ -1,7 +1,8 @@
 // 设置（⌘,，ui-design §5.10）。「常规」的移入日志，「快速添加」的全局快捷键录制（C2），
 // 「集成」的允许外部添加（C2，design.md §9.1），「高级」的数据位置、备份与恢复；
 // 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）、开机时启动（C5）；
-// 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；日历事件随对应功能交付。
+// 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；
+// 「日历事件」（N45，Things → 设置 → Calendar Events）：总开关、勾选的日历、系统权限状态。
 
 import AppKit
 import ErrandCommands
@@ -41,6 +42,16 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private var recorder: Any?
     private var tabs: NSTabViewController?
     private let reminders: ReminderService?
+    /// N45：日历事件。nil 时这一页只说明功能（列表演示、没有事件库的测试）。
+    private let calendar: CalendarService?
+    let calendarEnabled = NSButton()
+    let calendarPermission = NSTextField(labelWithString: "")
+    let calendarAuthorize = NSButton()
+    let calendarOpenSystem = NSButton()
+    let calendarBlocked = NSTextField(wrappingLabelWithString: "")
+    let calendarList = NSStackView()
+    let calendarEmpty = NSTextField(wrappingLabelWithString: "")
+    private let calendarScroll = NSScrollView()
     let remindersEnabled = NSButton()
     let remindersSound = NSButton()
     let permissionLabel = NSTextField(labelWithString: "")
@@ -72,13 +83,19 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     func select(tab key: String) {
         guard let tabs, let i = tabs.tabViewItems.firstIndex(where: { $0.identifier as? String == key }) else { return }
         tabs.selectedTabViewItemIndex = i
+        if key == "settings.tab.calendar" {
+            calendar?.settingsOpened()
+            refreshCalendar()
+        }
     }
 
     public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil,
                 reminders: ReminderService? = nil, loginItem: LoginItemControlling? = nil,
                 statusItemPreference: StatusItemPreference = StatusItemPreference(),
-                badgePreference: AppBadgePreference = AppBadgePreference()) {
+                badgePreference: AppBadgePreference = AppBadgePreference(),
+                calendar: CalendarService? = nil) {
         self.reminders = reminders
+        self.calendar = calendar
         self.loginItem = loginItem
         self.statusItemPreference = statusItemPreference
         self.badgePreference = badgePreference
@@ -99,6 +116,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             tabs.addTabViewItem(item("settings.tab.quick_add", "keyboard", quickAddPane()))
         }
         tabs.addTabViewItem(item("settings.tab.reminders", "bell", remindersPane()))
+        tabs.addTabViewItem(item("settings.tab.calendar", "calendar", calendarPane()))
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
@@ -108,8 +126,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         // 用户可能刚在系统设置里改了：回到这个窗口时重读。
         keyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkBadge(request: false) }
+            MainActor.assumeIsolated {
+                self?.checkBadge(request: false)
+                // 用户可能刚在系统设置里改了日历权限：回到这个窗口时重读。
+                self?.refreshCalendar()
+            }
         }
+        calendar?.onStatus = { [weak self] in self?.refreshCalendar() }
     }
 
     @available(*, unavailable)
@@ -413,6 +436,137 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         NSWorkspace.shared.open(url)
     }
 
+    // MARK: 日历事件（N45，Things → 设置 → Calendar Events）
+
+    /// 总开关 + 勾选的日历（支持文章 2803583：「Check the box for Show Calendar Events in Today and Upcoming
+    /// lists」，再「Check the boxes for the calendars you'd like to see」）。账户分组和颜色点是 Errand 自己加的，
+    /// 文章里没有这一页的图。
+    private func calendarPane() -> NSView {
+        calendarEnabled.setButtonType(.switch)
+        calendarEnabled.title = localizer["settings.calendar.enabled"]
+        calendarEnabled.target = self
+        calendarEnabled.action = #selector(calendarEnabledChanged)
+        let note = NSTextField(wrappingLabelWithString: localizer["settings.calendar.note"])
+        note.textColor = .secondaryLabelColor
+        calendarPermission.setAccessibilityIdentifier("settings.calendar.permission")
+        calendarAuthorize.title = localizer["settings.calendar.authorize"]
+        calendarAuthorize.target = self
+        calendarAuthorize.action = #selector(calendarAuthorizePressed)
+        calendarOpenSystem.title = localizer["settings.calendar.open_system"]
+        calendarOpenSystem.target = self
+        calendarOpenSystem.action = #selector(openCalendarSettings)
+        let permission = NSStackView(views: [NSTextField(labelWithString: localizer["settings.calendar.permission"]),
+                                             calendarPermission, calendarAuthorize, calendarOpenSystem])
+        calendarBlocked.textColor = .secondaryLabelColor
+        calendarBlocked.isHidden = true
+        let header = NSTextField(labelWithString: localizer["settings.calendar.calendars"])
+        header.font = .systemFont(ofSize: 13, weight: .semibold)
+        calendarList.orientation = .vertical
+        calendarList.alignment = .leading
+        calendarList.spacing = 6
+        calendarList.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        calendarScroll.documentView = calendarList
+        calendarScroll.hasVerticalScroller = true
+        calendarScroll.borderType = .bezelBorder
+        calendarScroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        calendarEmpty.textColor = .secondaryLabelColor
+        let reload = NSButton(title: localizer["settings.calendar.reload"], target: self, action: #selector(calendarReload))
+        let views: [NSView] = [calendarEnabled, note, permission, calendarBlocked, header, calendarScroll, calendarEmpty, reload]
+        let stack = pane(views)
+        calendarScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
+        for v in [note, calendarBlocked, calendarEmpty] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        refreshCalendar()
+        return stack
+    }
+
+    /// 重画这一页：开关、权限、日历列表。打开这一页时如果功能开着而系统还没决定过，问一次权限。
+    func refreshCalendar() {
+        guard let calendar else { return }
+        calendarEnabled.state = calendar.isEnabled ? .on : .off
+        let permission: String = switch calendar.access {
+        case .granted: "granted"
+        case .notDetermined: "not_determined"
+        case .denied: "denied"
+        case .restricted: "restricted"
+        }
+        let key = calendar.isRequesting ? "waiting" : permission
+        calendarPermission.stringValue = localizer["settings.calendar.permission.\(key)"]
+        calendarPermission.textColor = calendar.access == .denied || calendar.access == .restricted ? .systemRed : .labelColor
+        calendarAuthorize.isHidden = calendar.access != .notDetermined || calendar.isRequesting
+        calendarOpenSystem.isHidden = calendar.access != .denied
+        calendarBlocked.isHidden = calendar.access != .denied && calendar.access != .restricted
+        calendarBlocked.stringValue = localizer[calendar.access == .restricted ? "settings.calendar.restricted" : "settings.calendar.denied"]
+        let calendars = calendar.calendars()
+        var rows: [NSView] = []
+        var source = ""
+        for info in calendars {
+            if info.sourceTitle != source {
+                source = info.sourceTitle
+                let title = NSTextField(labelWithString: source)
+                title.font = .systemFont(ofSize: 11, weight: .semibold)
+                title.textColor = .secondaryLabelColor
+                rows.append(title)
+            }
+            rows.append(calendarRow(info, on: calendar.preferences.isSelected(info.id)))
+        }
+        calendarList.setViews(rows, in: .leading)
+        calendarScroll.isHidden = calendars.isEmpty
+        if calendars.isEmpty {
+            calendarEmpty.stringValue = localizer["settings.calendar.no_calendars"]
+        } else if !calendars.contains(where: { calendar.preferences.isSelected($0.id) }) {
+            calendarEmpty.stringValue = localizer["settings.calendar.none_selected"]
+        } else {
+            calendarEmpty.stringValue = ""
+        }
+    }
+
+    /// 一个日历一行：颜色点 + 勾选框。
+    private func calendarRow(_ info: CalendarInfo, on: Bool) -> NSView {
+        let dot = ThemedBackgroundView(color: Theme.calendarInk(info.color))
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 4
+        dot.widthAnchor.constraint(equalToConstant: 8).isActive = true
+        dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        let box = NSButton()
+        box.setButtonType(.switch)
+        box.title = info.title
+        box.state = on ? .on : .off
+        box.target = self
+        box.action = #selector(calendarToggled(_:))
+        box.identifier = NSUserInterfaceItemIdentifier(info.id)
+        box.setAccessibilityLabel(info.title)
+        let row = NSStackView(views: [dot, box])
+        row.spacing = 6
+        return row
+    }
+
+    @objc private func calendarEnabledChanged() {
+        calendar?.setEnabled(calendarEnabled.state == .on)
+        refreshCalendar()
+    }
+
+    @objc private func calendarToggled(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        calendar?.select(id, sender.state == .on)
+        refreshCalendar()
+    }
+
+    @objc private func calendarAuthorizePressed() {
+        calendar?.setEnabled(true)
+        refreshCalendar()
+    }
+
+    @objc private func calendarReload() {
+        calendar?.reload()
+        refreshCalendar()
+    }
+
+    /// 用户自己点的按钮才打开系统设置（日历那一栏）。应用从不自己打开它。
+    @objc private func openCalendarSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!
+        NSWorkspace.shared.open(url)
+    }
+
     // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）
 
     private func integrationsPane() -> NSView {
@@ -493,6 +647,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     public override func showWindow(_ sender: Any?) {
         backups.reload()
         table.reloadData()
+        if let tabs, tabs.tabViewItems.indices.contains(tabs.selectedTabViewItemIndex),
+           tabs.tabViewItems[tabs.selectedTabViewItemIndex].identifier as? String == "settings.tab.calendar" {
+            calendar?.settingsOpened()
+        }
+        refreshCalendar()
         super.showWindow(sender)
     }
 

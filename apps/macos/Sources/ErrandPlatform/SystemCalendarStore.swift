@@ -111,39 +111,35 @@ public final class SystemCalendarStore: CalendarEventStore {
 }
 
 /// 设置 › 日历事件（N45）：总开关和勾选的日历。本机偏好，不进库、不同步。
+/// 试用库（ERRAND_DATA_DIR）的键加上按库路径算的前缀，和 ReminderNamespace 一样：
+/// 冒烟测试、并排试用和正式应用共用 bundle ID，不能把试用时打开的日历留给用户。
+/// 不另建 UserDefaults 套件（N40：套件由 cfprefsd 管，建多了会拖坏整个账户的偏好）。
 public struct CalendarPreferences {
     private let defaults: UserDefaults
+    private let prefix: String
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, library: URL? = nil) {
         self.defaults = defaults
-    }
-
-    /// 试用库（ERRAND_DATA_DIR）用自己的偏好域：冒烟测试和并排试用共用 bundle ID，
-    /// 不能把试用时打开的日历留给用户的正式应用。命名和 ReminderNamespace 一样按库路径算。
-    public static func defaults(library: URL?, bundleID: String) -> UserDefaults {
-        guard let name = suiteName(library: library, bundleID: bundleID) else { return .standard }
-        return UserDefaults(suiteName: name) ?? .standard
-    }
-
-    /// 非默认库的偏好域名；默认库为 nil（用标准域）。
-    public static func suiteName(library: URL?, bundleID: String) -> String? {
-        guard let library else { return nil }
+        guard let library else {
+            prefix = ""
+            return
+        }
         let path = library.standardizedFileURL.resolvingSymlinksInPath().path
         let digest = SHA256.hash(data: Data(path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-        return "\(bundleID).lib-\(digest)"
+        prefix = "lib-\(digest)/"
     }
 
     /// 默认关（Things 一样：要先在设置里打开）。
     public var enabled: Bool {
-        get { defaults.object(forKey: "calendar.enabled") as? Bool ?? false }
-        nonmutating set { defaults.set(newValue, forKey: "calendar.enabled") }
+        get { defaults.object(forKey: prefix + "calendar.enabled") as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: prefix + "calendar.enabled") }
     }
 
     /// 勾选的日历。nil = 还没勾过，按全选算：刚打开开关就该看到日程，不想要的再取消。
     /// 用户动过任何一个勾选框以后存的就是明确的集合，之后新加的日历默认不显示。
     public var selectedIDs: Set<String>? {
-        get { (defaults.array(forKey: "calendar.selected") as? [String]).map(Set.init) }
-        nonmutating set { defaults.set(newValue.map(Array.init), forKey: "calendar.selected") }
+        get { (defaults.array(forKey: prefix + "calendar.selected") as? [String]).map(Set.init) }
+        nonmutating set { defaults.set(newValue.map(Array.init), forKey: prefix + "calendar.selected") }
     }
 
     public func isSelected(_ id: String) -> Bool { selectedIDs?.contains(id) ?? true }

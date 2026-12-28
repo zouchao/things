@@ -1,0 +1,127 @@
+// N45 设置 › 日历事件：总开关、勾选的日历、系统权限状态。用假的事件库，不碰系统日历。
+
+import AppKit
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
+import XCTest
+@testable import ErrandApp
+@testable import ErrandList
+
+@MainActor
+final class CalendarSettingsTests: XCTestCase {
+    private var localizer: Localizer!
+
+    override func setUp() {
+        super.setUp()
+        _ = NSApplication.shared
+        localizer = Localizer(languages: ["zh-Hans"])
+        L10n.current = localizer
+    }
+
+    private func fixture(access: CalendarAccess = .granted,
+                         calendars: [CalendarInfo] = [
+                            CalendarInfo(id: "work", title: "工作", color: .fallback, sourceTitle: "iCloud"),
+                            CalendarInfo(id: "home", title: "个人", color: .fallback, sourceTitle: "iCloud"),
+                         ]) throws -> (SettingsWindowController, CalendarService, FakeCalendarStore) {
+        let fake = FakeCalendarStore()
+        fake.access = access
+        fake.items = calendars
+        let service = CalendarService(events: fake, preferences: CalendarPreferences(defaults: scratchDefaults()))
+        service.log = { _ in }
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
+        let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer, calendar: service)
+        settings.select(tab: "settings.tab.calendar")
+        return (settings, service, fake)
+    }
+
+    private func boxes(_ settings: SettingsWindowController) -> [NSButton] {
+        settings.calendarList.arrangedSubviews.compactMap { row in
+            (row as? NSStackView)?.arrangedSubviews.compactMap { $0 as? NSButton }.first
+        }
+    }
+
+    func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
+        let (settings, service, _) = try fixture()
+        XCTAssertEqual(settings.calendarEnabled.state, .off)
+        XCTAssertFalse(service.isEnabled)
+        settings.calendarEnabled.state = .on
+        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        XCTAssertTrue(service.isEnabled)
+    }
+
+    func testEveryCalendarIsListedAndCheckedAtFirst() throws {
+        let (settings, _, _) = try fixture()
+        let boxes = boxes(settings)
+        XCTAssertEqual(boxes.map(\.title), ["工作", "个人"])
+        XCTAssertTrue(boxes.allSatisfy { $0.state == .on })
+        XCTAssertEqual(settings.calendarEmpty.stringValue, "")
+    }
+
+    func testUncheckingACalendarPersistsAndStopsItsEvents() throws {
+        let (settings, service, fake) = try fixture()
+        fake.stored = [CalendarEvent(id: "e", title: "生日", start: Date(), end: Date().addingTimeInterval(3600),
+                                     calendarID: "home", calendarTitle: "个人")]
+        settings.calendarEnabled.state = .on
+        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        let home = try XCTUnwrap(boxes(settings).first { $0.title == "个人" })
+        home.state = .off
+        home.sendAction(home.action, to: home.target)
+        XCTAssertFalse(service.preferences.isSelected("home"))
+        XCTAssertTrue(service.events(on: LocalDay.today()).isEmpty)
+        // 重画以后还是取消的。
+        settings.refreshCalendar()
+        XCTAssertEqual(try XCTUnwrap(boxes(settings).first { $0.title == "个人" }).state, .off)
+    }
+
+    func testUncheckingEverythingSaysSo() throws {
+        let (settings, _, _) = try fixture()
+        for box in boxes(settings) {
+            box.state = .off
+            box.sendAction(box.action, to: box.target)
+        }
+        XCTAssertEqual(settings.calendarEmpty.stringValue, localizer["settings.calendar.none_selected"])
+    }
+
+    func testNoCalendarsSaysToAddAnAccount() throws {
+        let (settings, _, _) = try fixture(calendars: [])
+        XCTAssertEqual(settings.calendarEmpty.stringValue, localizer["settings.calendar.no_calendars"])
+        XCTAssertTrue(boxes(settings).isEmpty)
+    }
+
+    func testDeniedShowsTheExplanationAndTheSystemSettingsButton() throws {
+        let (settings, service, _) = try fixture(access: .denied)
+        XCTAssertEqual(settings.calendarPermission.stringValue, localizer["settings.calendar.permission.denied"])
+        XCTAssertFalse(settings.calendarOpenSystem.isHidden)
+        XCTAssertFalse(settings.calendarBlocked.isHidden)
+        XCTAssertEqual(settings.calendarBlocked.stringValue, localizer["settings.calendar.denied"])
+        XCTAssertTrue(settings.calendarAuthorize.isHidden)
+        // 已经拒绝：拨开关也不会再问系统，开关退回关着。
+        settings.calendarEnabled.state = .on
+        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        XCTAssertFalse(service.isEnabled)
+        XCTAssertEqual(settings.calendarEnabled.state, .off)
+    }
+
+    func testRestrictedExplainsTheManagementSettings() throws {
+        let (settings, _, _) = try fixture(access: .restricted)
+        XCTAssertEqual(settings.calendarBlocked.stringValue, localizer["settings.calendar.restricted"])
+        XCTAssertTrue(settings.calendarOpenSystem.isHidden)
+    }
+
+    func testUndecidedOffersGrantAccessAndTurningItOnAsksOnce() async throws {
+        let (settings, _, fake) = try fixture(access: .notDetermined)
+        XCTAssertFalse(settings.calendarAuthorize.isHidden)
+        XCTAssertEqual(settings.calendarPermission.stringValue, localizer["settings.calendar.permission.not_determined"])
+        settings.calendarEnabled.state = .on
+        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(fake.requests, 1)
+        settings.refreshCalendar()
+        XCTAssertEqual(settings.calendarPermission.stringValue, localizer["settings.calendar.permission.granted"])
+        XCTAssertTrue(settings.calendarAuthorize.isHidden)
+    }
+}

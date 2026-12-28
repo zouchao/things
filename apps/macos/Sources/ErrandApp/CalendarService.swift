@@ -32,9 +32,8 @@ public final class CalendarService: CalendarEventsProviding {
 
     /// 应用用这个：真实的 EKEventStore。`customLibrary` 是非默认库（ERRAND_DATA_DIR）：偏好另存一个域。
     public convenience init(customLibrary: URL? = nil, clock: @escaping () -> Date = Date.init) {
-        let defaults = CalendarPreferences.defaults(library: customLibrary,
-                                                    bundleID: Bundle.main.bundleIdentifier ?? "app.errand.dev")
-        self.init(events: SystemCalendarStore(), preferences: CalendarPreferences(defaults: defaults), clock: clock)
+        self.init(events: SystemCalendarStore(),
+                  preferences: CalendarPreferences(library: customLibrary), clock: clock)
     }
 
     /// 测试用：注入假的事件库和内存里的偏好。
@@ -99,7 +98,14 @@ public final class CalendarService: CalendarEventsProviding {
     /// 打开总开关。关着的时候不请求权限；打开时如果系统还没决定过，就问一次。
     public func setEnabled(_ on: Bool) {
         preferences.enabled = on
-        if on { requestIfNeeded() }
+        if on {
+            switch access {
+            // 已经拒绝或受限：不再问，开关退回关着，设置里说明去哪儿打开。
+            case .denied, .restricted: preferences.enabled = false
+            case .notDetermined: requestIfNeeded()
+            case .granted: break
+            }
+        }
         invalidate()
     }
 
