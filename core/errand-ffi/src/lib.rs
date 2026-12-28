@@ -1211,6 +1211,28 @@ impl ErrandCore {
         Ok(Self::wrap(core, clock))
     }
 
+    /// 只读打开一个已经存在的库（N42：桌面小组件读共享容器里的副本）。查询照常，写命令返回
+    /// `storage`；不新建、不迁移、不把结构对不上的库移开。`day` 同 `open`。
+    #[uniffi::constructor]
+    pub fn open_read_only(path: String, day: Option<String>) -> Result<Arc<Self>, FfiError> {
+        let clock = match day {
+            Some(day) => HandleClock::Manual(ManualClock::new(&day)),
+            None => HandleClock::System,
+        };
+        let core = Core::open_read_only(Path::new(&path), clock.clone())?;
+        Ok(Self::wrap(core, clock))
+    }
+
+    /// 把当前库完整地写一份到 `to`（N42：应用把副本放进小组件的共享容器，扩展只读它）。
+    /// 原库照常读写；已有的旧副本被换掉。
+    pub fn write_copy(&self, to: String) -> Result<(), FfiError> {
+        self.core
+            .lock()
+            .expect("core lock")
+            .write_copy(Path::new(&to))?;
+        Ok(())
+    }
+
     /// 订阅变更通知，返回订阅令牌；窗口销毁时用它取消订阅（design.md §2.1）。
     pub fn subscribe(&self, listener: Arc<dyn ChangeListener>) -> u64 {
         let token = self.next_token.fetch_add(1, Ordering::Relaxed);

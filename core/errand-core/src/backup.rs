@@ -285,6 +285,28 @@ pub(crate) fn prepare_candidate(snapshot: &Path, candidate: &Path) -> Result<(),
     }
 }
 
+/// 把当前库完整地写到 `to`（N42：应用把一份副本放进小组件的共享容器）。`VACUUM INTO` 在一个读事务里
+/// 逐页写出一个独立、干净的库，不用停写、也不碰原库的 WAL。先写到旁边的临时名，再换上去：
+/// 读的一方要么看到旧的、要么看到新的。目标已有的旧副本（含它的 -wal、-shm）先清掉。
+pub(crate) fn write_copy(conn: &Connection, to: &Path) -> Result<(), CoreError> {
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let staging = to.with_extension("sqlite.new");
+    remove_db_files(&staging)?;
+    conn.execute("VACUUM INTO ?1", [staging.to_string_lossy().as_ref()])?;
+    // 旧副本的 WAL 必须先去掉：留着它配新主库会读到错的页。
+    for suffix in ["-wal", "-shm"] {
+        match fs::remove_file(sibling(to, suffix)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    fs::rename(&staging, to)?;
+    Ok(())
+}
+
 /// 主库与 WAL/SHM 三个文件。
 pub(crate) fn db_files(db: &Path) -> [PathBuf; 3] {
     [db.to_owned(), sibling(db, "-wal"), sibling(db, "-shm")]

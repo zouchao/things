@@ -37,6 +37,17 @@ public final class CoreTaskStore: TaskStore {
         core.setAsideLibrary().map { URL(fileURLWithPath: $0) }
     }
 
+    /// 只读打开一个已经存在的库（N42：小组件读共享容器里的副本）。查询照常，写命令抛 `storage`；
+    /// 不新建、不迁移、不动文件。`today` 为 nil 时跟随系统时钟。
+    public static func openReadOnly(at url: URL, today: LocalDay?) throws -> CoreTaskStore {
+        try wrap { CoreTaskStore(core: try ErrandCore.openReadOnly(path: url.path, day: today?.description)) }
+    }
+
+    /// 把当前库完整地写一份到 `to`（N42：发布给小组件的副本）。原库照常读写。
+    public func writeCopy(to url: URL) throws {
+        try Self.wrap { try core.writeCopy(to: url.path) }
+    }
+
     /// 内存库，时钟停在 `today`：测试用；`advance(to:)` 推进。
     public static func inMemory(today: LocalDay) throws -> CoreTaskStore {
         try wrap { CoreTaskStore(core: try ErrandCore.openInMemory(day: today.description, time: "09:00")) }

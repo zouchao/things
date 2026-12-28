@@ -2,6 +2,11 @@
 # N41：把 AppIntents 的元数据放进 Errand.app，快捷指令和 Siri 才看得见这些动作。
 #
 #   scripts/build-appintents-metadata.sh <Errand.app> <debug|release>
+#   scripts/build-appintents-metadata.sh <ErrandWidgets.appex> <debug|release> ErrandWidgets 14.0
+#
+# 后两个参数是 N42 加的：小组件扩展也有 AppIntents（配置面板），它需要**自己那一份**
+# Metadata.appintents（对照 /Applications/浮引.app 和系统的 Reminders 小组件，appex 里都有一份）。
+# 换了模块就不写 intent.* 文案表——扩展的配置文案来自 apps/macos/Widgets/Strings，别覆盖它。
 #
 # SwiftPM 已经替每个源文件生成 *.swiftconstvalues（编译期的常量），但不跑 Xcode 的
 # appintentsmetadataprocessor；没有它产出的 Contents/Resources/Metadata.appintents，
@@ -10,11 +15,12 @@
 # 系统按 bundle 的本地化查表；Siri 短语两种语言都写在 phrases 里，不用短语表）。
 set -euo pipefail
 
-APP="${1:?usage: build-appintents-metadata.sh <Errand.app> <debug|release>}"
+APP="${1:?usage: build-appintents-metadata.sh <bundle> <debug|release> [module] [deployment-target]}"
 CONFIG="${2:-release}"
+MODULE="${3:-ErrandIntents}"
+TARGET="${4:-13.0}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG="$ROOT/apps/macos"
-MODULE=ErrandIntents
 
 if [[ "${ERRAND_SKIP_APPINTENTS:-0}" == 1 ]]; then
   echo "appintents: skipped (ERRAND_SKIP_APPINTENTS=1); Shortcuts will not see Errand's actions" >&2
@@ -55,11 +61,23 @@ fi
 "$PROCESSOR" --output "$APP/Contents/Resources" \
   --toolchain-dir "$TOOLCHAIN" --module-name "$MODULE" --sdk-root "$SDK" \
   --xcode-version "${XCODE_VERSION:-unknown}" --platform-family macOS \
-  --deployment-target 13.0 --target-triple "$(uname -m)-apple-macosx13.0" \
+  --deployment-target "$TARGET" --target-triple "$(uname -m)-apple-macosx$TARGET" \
   --source-file-list "$WORK/sources.txt" --swift-const-vals-list "$WORK/consts.txt" \
   --no-app-shortcuts-localization
 
 # 动作标题、参数名、枚举值的文案：Localization/*.json 里 intent.* 那些键。
+# 只有主应用这份要写；扩展的文案是 Widgets/Strings 里那几行，写进来会把它盖掉。
+if [[ "$MODULE" != ErrandIntents ]]; then
+  python3 -I - "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" "$MODULE" <<'PY'
+import json, subprocess, sys
+raw = subprocess.run(['plutil', '-convert', 'json', '-o', '-', sys.argv[1]],
+                     capture_output=True, check=True).stdout
+data = json.loads(raw)
+print('appintents(%s): %d actions, %d entities, %d enums'
+      % (sys.argv[2], len(data.get('actions', {})), len(data.get('entities', {})), len(data.get('enums', []))))
+PY
+  exit 0
+fi
 python3 -I - "$PKG/Sources/ErrandCommands/Localization" "$APP/Contents/Resources" <<'PY'
 import json, os, sys
 loc, resources = sys.argv[1], sys.argv[2]

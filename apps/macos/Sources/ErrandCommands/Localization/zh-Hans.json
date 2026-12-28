@@ -819,5 +819,12 @@
   "intent.type.list": "Errand 清单",
   "intent.type.start": "计划",
   "intent.type.status": "状态",
-  "menu.row.ask_siri": "问问 Siri"
+  "menu.row.ask_siri": "问问 Siri",
+  "widget.empty": "这里没有待办",
+  "widget.unavailable": "打开 Errand 更新小组件",
+  "widget.name": "Errand 列表",
+  "widget.description": "看一个列表里的待办：今天、计划、某个项目或领域，或者一个标签。",
+  "widget.day_left": "剩 1 天",
+  "widget.days_left": "剩 %d 天",
+  "widget.days_overdue": "已过 %d 天"
 }

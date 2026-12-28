@@ -47,7 +47,7 @@ let package = Package(
         .target(
             name: "ErrandApp",
             dependencies: ["ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandSidebar", "ErrandCommands",
-                           "ErrandQuickFind", "ErrandPlatform", "ErrandIntents"],
+                           "ErrandQuickFind", "ErrandPlatform", "ErrandIntents", "ErrandWidgets"],
             path: "Sources/ErrandApp"
         ),
         .executableTarget(name: "Errand", dependencies: ["ErrandApp"], path: "Sources/Errand"),
@@ -69,6 +69,23 @@ let package = Package(
             dependencies: ["ErrandCore", "ErrandPlatform"],
             path: "Sources/ErrandSpike"
         ),
+        // N42：桌面小组件。内容（选哪个列表、画几行、计数）是纯逻辑，视图是 SwiftUI；
+        // 扩展目标 ErrandWidgetExtension 只有 @main，由 scripts/build-errand-app.sh 组装成 .appex。
+        .target(
+            name: "ErrandWidgets",
+            dependencies: ["ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandCommands"],
+            path: "Sources/ErrandWidgets"
+        ),
+        .executableTarget(
+            name: "ErrandWidgetExtension",
+            dependencies: ["ErrandWidgets"],
+            path: "Sources/ErrandWidgetExtension"
+        ),
+        .testTarget(
+            name: "ErrandWidgetsTests",
+            dependencies: ["ErrandWidgets", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandCommands", "ErrandApp"],
+            path: "Tests/ErrandWidgetsTests"
+        ),
         .testTarget(
             name: "ErrandPlatformTests",
             dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList"],
@@ -89,7 +106,8 @@ let package = Package(
         .testTarget(
             name: "ErrandAppTests",
             dependencies: ["ErrandApp", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandSidebar",
-                           "ErrandCommands", "ErrandQuickFind", "ErrandCore", "ErrandPlatform", "ErrandIntents"],
+                           "ErrandCommands", "ErrandQuickFind", "ErrandCore", "ErrandPlatform", "ErrandIntents",
+                           "ErrandWidgets"],
             path: "Tests/ErrandAppTests"
         ),
         .testTarget(

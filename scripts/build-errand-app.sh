@@ -5,6 +5,8 @@
 #   scripts/build-errand-app.sh                 # release，产物 apps/macos/build/Errand.app
 #   CONFIG=debug scripts/build-errand-app.sh
 #   OUT=~/Desktop scripts/build-errand-app.sh   # 另放一份到指定目录
+#   WIDGETS=0 scripts/build-errand-app.sh       # 不组装桌面小组件扩展（N42）
+#   WIDGET_PATH=/Library/... scripts/build-errand-app.sh  # 小组件副本放哪（相对 home）
 #
 # 数据在 ~/Library/Application Support/Errand/（design.md §5）；ERRAND_DATA_DIR 可以改到别处。
 # 注意：`ERRAND_DATA_DIR=… open Errand.app` 不生效——open 经 launchd 启动应用，不继承终端的
@@ -19,6 +21,13 @@ CONFIG="${CONFIG:-release}"
 NAME=Errand
 BUNDLE_ID=app.errand.dev
 APP="$PKG/build/$NAME.app"
+# N42：桌面小组件。扩展是 Contents/PlugIns/ErrandWidgets.appex，沙盒化，凭 home 相对的只读例外
+# 读应用数据目录下 Widgets/ 里的库副本（app group 容器这条路走不通，见 apps/macos/N42-REPORT.md）。
+WIDGETS="${WIDGETS:-1}"
+WIDGET_NAME=ErrandWidgets
+WIDGET_ID="$BUNDLE_ID.widgets"
+WIDGET_PATH="${WIDGET_PATH:-/Library/Application Support/Errand/Widgets/}"
+APPEX="$APP/Contents/PlugIns/$WIDGET_NAME.appex"
 # Spotlight 会在后台索引新出现的 .app 并把它登记进 LaunchServices，启动台就多一个 Errand。
 # 构建目录不需要被索引：放一个 .metadata_never_index。
 mkdir -p "$PKG/build" && touch "$PKG/build/.metadata_never_index"
@@ -31,6 +40,7 @@ PROFILE="$CONFIG" "$ROOT/scripts/build-xcframework.sh"
 
 cd "$PKG"
 swift build -c "$CONFIG" --product "$NAME"
+if [[ "$WIDGETS" == 1 ]]; then swift build -c "$CONFIG" --product ErrandWidgetExtension; fi
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
 rm -rf "$APP"
@@ -74,6 +84,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>$BUILD</string>
     <key>ErrandCommit</key>
     <string>$COMMIT</string>
+    <key>ErrandWidgetPath</key>
+    <string>$WIDGET_PATH</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleIconFile</key>
@@ -115,9 +127,75 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint -s "$APP/Contents/Info.plist"
 
+# N42：组装小组件扩展。SwiftPM 的可执行文件就是扩展的二进制（Mach-O MH_EXECUTE，和 Xcode 出的一样），
+# 补上 bundle 外壳：Info.plist 写 NSExtension = com.apple.widgetkit-extension，资源（命令目录、本地化表、
+# Things 符号、配置面板的 Localizable.strings）放 Contents/Resources，Bundle.module 在那儿找得到。
+if [[ "$WIDGETS" == 1 ]]; then
+  mkdir -p "$APPEX/Contents/MacOS" "$APPEX/Contents/Resources"
+  cp "$BIN_DIR/ErrandWidgetExtension" "$APPEX/Contents/MacOS/$WIDGET_NAME"
+  for bundle in "$BIN_DIR"/*.bundle; do
+    [[ -e "$bundle" ]] || continue
+    cp -R "$bundle" "$APPEX/Contents/Resources/"
+  done
+  cp -R "$PKG/Widgets/Strings/"*.lproj "$APPEX/Contents/Resources/"
+  cat > "$APPEX/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>$WIDGET_ID</string>
+    <key>CFBundleName</key>
+    <string>$WIDGET_NAME</string>
+    <key>CFBundleDisplayName</key>
+    <string>$NAME</string>
+    <key>CFBundleExecutable</key>
+    <string>$WIDGET_NAME</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$BUILD</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
+    <key>ErrandWidgetPath</key>
+    <string>$WIDGET_PATH</string>
+    <!-- 配置式小组件（AppIntentConfiguration）和桌面小组件都要 macOS 14。 -->
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.widgetkit-extension</string>
+    </dict>
+</dict>
+</plist>
+PLIST
+  plutil -lint -s "$APPEX/Contents/Info.plist"
+  # N42b：扩展自己的 AppIntents 元数据（配置面板的列表/标签/＋）。和主应用那份各归各：
+  # 这里只写 $APPEX/Contents/Resources/Metadata.appintents，不动应用的，也不动扩展的文案表。
+  "$ROOT/scripts/build-appintents-metadata.sh" "$APPEX" "$CONFIG" ErrandWidgets 14.0
+  WIDGET_ENT="$(mktemp -t errand-widget-ent)"
+  trap 'rm -f "$WIDGET_ENT"' EXIT
+  sed "s|__WIDGET_PATH__|$WIDGET_PATH|" "$PKG/Widgets/ErrandWidgets.entitlements" > "$WIDGET_ENT"
+fi
+
 # ad-hoc 签名默认的指定要求是 cdhash，每次构建都不一样：通知系统会把每个构建当成不同的来源，旧构建预约的提醒
 # 新构建看不见也取消不了，却一直占着每个 bundle ID 100 条的名额（N25）。所以写明只认 bundle ID。
 codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP"
+# --deep 会把扩展也重签一遍、抹掉它的权限，所以扩展在这之后单独签，最后再签一次应用把嵌套的封印上。
+if [[ "$WIDGETS" == 1 ]]; then
+  codesign --force --sign - --identifier "$WIDGET_ID" --entitlements "$WIDGET_ENT" "$APPEX"
+fi
+# 应用这一侧不加权限：它不沙盒化，副本写在自己的数据目录里，本来就写得了。
 codesign --force --sign - --identifier "$BUNDLE_ID" "-r=designated => identifier \"$BUNDLE_ID\"" "$APP"
 codesign --verify --strict --deep "$APP"
 codesign -d -r- "$APP" 2>/dev/null | grep -qF "designated => identifier \"$BUNDLE_ID\"" \

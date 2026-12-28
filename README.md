@@ -48,3 +48,37 @@
 ## 原型怎么用
 
 用浏览器打开 `docs/prototype.html`。右上角可以切换 macOS / Windows 外观和浅色 / 深色主题，按 `?` 查看全部快捷键。原型的数据只存在页面内存里，刷新后会恢复成示例数据。
+
+## 桌面小组件（Widgets，N42）
+
+**Things 有什么**（支持文章 [2803567](https://culturedcode.com/things/support/articles/2803567/)、[5015936](https://culturedcode.com/things/support/articles/5015936/)，2026-12-28 取）：
+不是「今天一个小组件、计划一个小组件」，而是**一个可配置的列表小组件**——每一块都能单独选内容：内置列表（今天、计划…）、
+自己的项目或领域、Quick Find 列表（有截止日期、所有项目），或者一个标签；还能再叠一个标签筛选。
+Mac 上是小、中、大三种尺寸（`docs/things-reference/things-widgets-mac-desktop.jpg`）：小 4 行、中 4 行、大 8 行；
+只有大尺寸显示所属项目/领域、右上角的「今天到期数 + 总数」和右下角的蓝色 ＋。每块还能单独设 ＋ 按钮（藏起来 / 收件箱 / 当前列表）、
+外观和「能不能直接勾掉」。锁屏小组件（列表、进度环、新建）只有 iOS/iPadOS 有；日历事件不在小组件里；小组件的数据要主应用跑过才更新。
+
+**Errand 做了什么**：
+
+- `apps/macos/Sources/ErrandWidgets`：选择（列表 + 标签筛选）、内容（行数、副标题、计数、徽章、截止日）、
+  时间线（现在 + 下一个零点）、SwiftUI 视图、AppIntents 配置面板；图标和配色用的是应用同一套 Things 官方符号与颜色 token。
+- `apps/macos/Sources/ErrandWidgetExtension`：`@main WidgetBundle`。`scripts/build-errand-app.sh` 把它组装成
+  `Errand.app/Contents/PlugIns/ErrandWidgets.appex`（`NSExtension` = `com.apple.widgetkit-extension`，沙盒化，ad-hoc 签名，要 macOS 14）。
+- 数据：应用每次提交后把库用 `VACUUM INTO` 完整复制一份到 `~/Library/Application Support/Errand/Widgets/errand.sqlite`，
+  再 `WidgetCenter.reloadTimelines`；扩展用核心的只读打开（`Core::open_read_only`）读那份副本，不写一个字节。
+- 点开小组件或某一行 = `errand://show?…`，在应用里定位到那个列表或那一项。
+- 截图：`docs/things-reference/errand-widget-{small,medium,large,upcoming-small,empty,unavailable,large-zh}-{light,dark}.png`
+  （`ERRAND_WIDGET_SHOTS=<目录> swift test --filter WidgetShotProbe`）。
+
+**还差什么 / 被什么挡住**（细节和实测证据在 [apps/macos/N42-REPORT.md](apps/macos/N42-REPORT.md)）：
+
+- **系统会不会真的加载它，没有验证过**。PlugInKit 收下了这个扩展，应用跑起来后 chronod 也「Added extensions / Reload requested」，
+  但紧接着 `purging instead because we shouldn't cache it … isApple? false`，它在 chronod 的描述符缓存里**一条都没有**；
+  本机 9 个 Developer ID 签名、装在 `/Applications` 的第三方小组件（Citrix、Office、Teams、Edge、微信读书、浮引）每个都有。
+  签名（ad-hoc）和宿主位置（临时目录）这两个变量分不开——试用只能装在临时目录。要让系统真的把小组件画出来还得打开小组件画廊，
+  那会接管屏幕，本任务不做。`scripts/widget-spike.sh` 七步把能测的都测了并打印证据（含这个对照）。
+- **app group 这条路在本机走不通**：不沙盒化的应用往 `~/Library/Group Containers/<组>` 里写会被系统拒（EPERM）。
+  所以走的是「应用数据目录下的副本 + 扩展的 home 相对只读例外」。这类例外 App Store 不接受，Developer ID 分发可以（发布计划 D1 就是 Developer ID）。
+- **小组件里不能直接勾掉任务**（Things 可以）：扩展沙盒化，写不了应用的库。现在点一下是打开应用定位到那一项，
+  相当于 Things 把「交互」关掉时的行为。要做成可交互，得把应用的命令通道也搬进扩展够得着的地方。
+- 超大尺寸（`.systemExtraLarge`，Things 在 iPad 上的 Up Next / 双栏列表）、进度环、锁屏小组件都没做。

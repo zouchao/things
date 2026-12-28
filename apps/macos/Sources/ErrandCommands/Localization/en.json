@@ -819,5 +819,12 @@
   "intent.type.list": "Errand List",
   "intent.type.start": "Start",
   "intent.type.status": "Status",
-  "menu.row.ask_siri": "Ask Siri"
+  "menu.row.ask_siri": "Ask Siri",
+  "widget.empty": "Nothing here",
+  "widget.unavailable": "Open Errand to update this widget",
+  "widget.name": "Errand List",
+  "widget.description": "See the to-dos in a list: Today, Upcoming, a project or area, or a tag.",
+  "widget.day_left": "1d left",
+  "widget.days_left": "%dd left",
+  "widget.days_overdue": "%dd ago"
 }

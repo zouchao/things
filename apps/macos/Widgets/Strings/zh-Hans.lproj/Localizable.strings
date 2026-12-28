@@ -1,0 +1,10 @@
+/* N42：配置面板里的中文。键是代码里的英文字面量。 */
+"Choose a list" = "选一个列表";
+"Show a list from Errand." = "看 Errand 里一个列表的待办。";
+"List" = "列表";
+"Tag" = "标签";
+"Plus Button" = "＋ 按钮";
+"Hidden" = "不显示";
+"Inbox" = "收件箱";
+"Current list" = "当前列表";
+"No filter" = "不筛选";

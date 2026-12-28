@@ -26,6 +26,7 @@ import ErrandIntents
 import ErrandList
 import ErrandPlatform
 import ErrandStore
+import ErrandWidgets
 
 /// 会碰到系统的部分：测试换成替身（不碰真的菜单栏、登录项、通知中心、全局快捷键，不激活、不退出进程）。
 @MainActor
@@ -76,6 +77,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     private lazy var statusItemPreference = StatusItemPreference(defaults: services.defaults)
     /// N36：应用图标上的数字。
     private var badge: AppBadgeController?
+    private var widgetShare: WidgetShareController?
     private lazy var badgePreference = AppBadgePreference(defaults: services.defaults)
     /// 退出时依次做了哪些事；测试检查顺序（先停提醒，最后关库）。
     public private(set) var shutdownSteps: [String] = []
@@ -280,6 +282,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         startReminders(store: store)
         startStatusItem(store: store)
         badge = AppBadgeController(store: store, preference: badgePreference, show: services.setBadge)
+        // N42：把库发布给桌面小组件（扩展沙盒化，读不到应用的库目录），每次提交后重画。
+        widgetShare = WidgetShareController(store: store, library: .forApp(dataDirectory: paths.directory),
+                                          report: { Self.log($0) })
         wire(main)
 
         // N41：动作的运行时（快捷指令、Siri）。窗口经 AppIntentPresenter 交回活动窗口。
@@ -698,6 +703,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if let quickAdd { step("hotkeys") { quickAdd.stop() } }
         if let statusMenu { step("status_item") { statusMenu.stop(); statusItem?.remove(); statusItem = nil } }
         if let badge { step("badge") { badge.stop() } }
+        if let widgetShare { step("widgets") { widgetShare.stop() } }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         if let ipc { step("ipc") { ipc.stop() } }
