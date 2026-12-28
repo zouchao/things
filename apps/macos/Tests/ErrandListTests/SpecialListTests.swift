@@ -116,6 +116,34 @@ final class SpecialListTests: XCTestCase {
         XCTAssertEqual(titles(list), ["甲", "乙"], "an explicit set is not a membership query")
     }
 
+    func testRenamingATagRefreshesTheBarWithoutAnExplicitReload() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let tag = try store.createTag("甲")
+        let a = try store.create(title: "甲项", notes: "", in: .inbox, after: nil)
+        try store.editTags([a], add: [tag], remove: [])
+        let list = controller(store, .items([a]))
+        XCTAssertEqual(list.header.tags.map(\.title), ["甲"])
+        try store.renameTag(tag, to: "乙")
+        XCTAssertEqual(list.header.tags.map(\.title), ["乙"], "renaming a tag bumps its items, so the page reloads")
+    }
+
+    func testCreatingInTheSpecialListIsRefused() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        for make in [{ try store.create(title: "新的", notes: "", in: .items(["a"]), after: nil) },
+                     { try store.createNote(title: "新的", notes: "", in: .items(["a"]), after: nil) }] {
+            XCTAssertThrowsError(try make()) { error in
+                XCTAssertTrue("\(error)".contains("cannot create in"), "\(error)")
+            }
+        }
+    }
+
+    func testTheStoreQueriesTheSpecialListLikeAnyOtherPage() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let a = try store.create(title: "甲", notes: "", in: .inbox, after: nil)
+        let b = try store.create(title: "乙", notes: "", in: .anytime, after: nil)
+        XCTAssertEqual(try store.query(.items([b, a])).rows.map(\.title), ["乙", "甲"])
+    }
+
     func testALinkWithSeveralIdsOpensTheSpecialListAndOneIdStillReveals() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "甲", notes: "", in: .inbox, after: nil)

@@ -45,6 +45,20 @@ final class SpecialListIntentTests: IntentTestCase {
         XCTAssertTrue(presenter.revealed.isEmpty)
     }
 
+    /// 分组标题、领域在 Errand 里不是行（它们是分组标题和侧边栏的列表）：特殊列表只列它能列的那几项。
+    /// 这是 Errand 自己的取舍，Things 没说（见报告）。
+    func testHeadingsAndAreasAreLeftOutOfTheSpecialList() async throws {
+        let project = try store.createProject("搬家", area: nil, when: .anytime)
+        let area = try store.createArea("家庭")
+        let heading = try store.createHeading("出发前", in: project)
+        let a = try todo("订车", list: project)
+        let intent = ShowItemsIntent()
+        intent.items = [try item(area), try item(heading), try item(a)]
+        _ = try await intent.perform()
+        let ids = try XCTUnwrap(presenter.specialLists.first)
+        XCTAssertEqual(try rows(.items(ids)).map(\.title), ["订车"])
+    }
+
     func testOpenListPassesEveryTagItWasGiven() async throws {
         let work = try store.createTag("工作")
         let urgent = try store.createTag("紧急")
