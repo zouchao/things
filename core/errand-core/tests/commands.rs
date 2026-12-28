@@ -84,7 +84,10 @@ fn every_core_command() -> Vec<Command> {
             | Command::ReorderArea { .. }
             | Command::ReorderProject { .. }
             | Command::DuplicateProject { .. }
-            | Command::Duplicate { .. } => {}
+            | Command::Duplicate { .. }
+            | Command::DeleteForever { .. }
+            | Command::SetCompletionDate { .. }
+            | Command::SetCreationDate { .. } => {}
         }
     }
     let ids = Vec::new;
@@ -303,6 +306,13 @@ fn every_core_command() -> Vec<Command> {
         },
         Command::DuplicateProject { id: String::new() },
         Command::Duplicate { ids: ids() },
+        Command::DeleteForever { ids: ids() },
+        Command::SetCompletionDate {
+            ids: ids(),
+            at: 0,
+            day: String::new(),
+        },
+        Command::SetCreationDate { ids: ids(), at: 0 },
     ];
     for when in [
         WhenInput::Today,
@@ -357,6 +367,9 @@ fn batch_flag_matches_the_command_shape() {
                 | Command::SetReminder { .. }
                 | Command::ClearReminder { .. }
                 | Command::Duplicate { .. }
+                | Command::DeleteForever { .. }
+                | Command::SetCompletionDate { .. }
+                | Command::SetCreationDate { .. }
                 | Command::ConvertTodo { .. }
                 | Command::ConvertToNote { .. }
                 | Command::ConvertToTodo { .. }
@@ -565,6 +578,24 @@ fn print_is_a_window_command_that_needs_no_selection() {
     assert!(!spec.requires_selection && !spec.batch);
     assert_eq!(spec.requirement, "T32");
     assert!(spec.is_enabled());
+}
+
+/// N43：快捷指令补齐的三条命令。彻底删除是批量的破坏性命令（和 `todo.delete` 同组同作用域）；
+/// 改完成 / 创建时间也是批量的编辑命令。三条都当期启用，所以会出现在快捷键帮助面板里。
+#[test]
+fn the_shortcuts_gap_commands_are_registered_and_enabled() {
+    for id in [
+        "todo.delete_forever",
+        "todo.set_completion_date",
+        "todo.set_creation_date",
+    ] {
+        let spec = commands::find(id).unwrap_or_else(|| panic!("{id} missing"));
+        assert_eq!(spec.group.as_str(), "edit", "{id}");
+        assert_eq!(spec.scope, Scope::List, "{id}");
+        assert!(spec.batch && spec.requires_selection, "{id}");
+        assert!(spec.is_enabled(), "{id}");
+    }
+    assert_eq!(commands::find("todo.delete_forever").unwrap().requirement, "T21");
 }
 
 fn catalog_json() -> Value {

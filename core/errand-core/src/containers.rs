@@ -11,6 +11,7 @@
 
 use rusqlite::params;
 use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::domain::{ListKey, OrderList, ViewKey};
 use crate::ops::{invalid, Ctx};
@@ -166,6 +167,11 @@ pub(crate) fn duplicate_project(ctx: &mut Ctx<'_>, id: &str) -> Result<String, C
 pub(crate) fn duplicate(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<Option<String>, CoreError> {
     let mut first = None;
     for id in ids {
+        if let Some(project) = heading_project(ctx.conn, id)? {
+            let copy = duplicate_heading(ctx, id, &project)?;
+            first.get_or_insert(copy);
+            continue;
+        }
         let item = ctx.item(id)?;
         let copy = if item.project() {
             duplicate_project(ctx, id)?
@@ -182,6 +188,23 @@ pub(crate) fn duplicate(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<Option<Stri
         first.get_or_insert(copy);
     }
     Ok(first)
+}
+
+/// `id` 是未删除的分组标题时它所在的项目。
+fn heading_project(conn: &Connection, id: &str) -> Result<Option<String>, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT project_id FROM headings WHERE id = ?1 AND deleted_at IS NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// 复制分组标题（N43）：新分组放在原分组下面，组里未关闭、未回收、不是模板的项跟着复制。
+fn duplicate_heading(ctx: &mut Ctx<'_>, id: &str, project: &str) -> Result<String, CoreError> {
+    let _ = (ctx, id, project);
+    Err(invalid("not implemented".into()))
 }
 
 /// 复制一行（任务或项目）：新 ID、打开状态，不是重复副本；清单（勾选清空）和标签一起复制。

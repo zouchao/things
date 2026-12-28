@@ -11,8 +11,8 @@
 mod support;
 
 use errand_core::{
-    Command, CreateTarget, ErrorCode, ItemStatus, ListKey, ListTarget, LogMode, Remaining,
-    RepeatMode, RepeatSpec, SearchScope, SectionKind, View, ViewKey, When, WhenInput,
+    Command, CreateTarget, ErrorCode, ItemStatus, ListKey, ListQuery, ListTarget, LogMode, PageKey,
+    Remaining, RepeatMode, RepeatSpec, SearchScope, SectionKind, View, ViewKey, When, WhenInput,
 };
 use support::*;
 
@@ -698,6 +698,80 @@ fn duplicating_a_closed_to_do_or_a_repeat_copy_gives_an_open_plain_to_do() {
     .created_id()
     .unwrap();
     assert!(row(&core, &copy).repeat.is_none());
+}
+
+/// N43：Things 的 Duplicate Items 接分组标题。新分组放在原分组下面，组里未关闭的项跟着复制。
+#[test]
+fn duplicating_a_heading_copies_its_open_items_and_sits_right_below() {
+    let (core, _) = core();
+    let p = project(&core, "搬家");
+    let h1 = heading(&core, &p, "打包");
+    let a = new_in(&core, "订纸箱", CreateTarget::Heading(h1.clone()));
+    checklist(&core, &a, &["报价", "合同"]);
+    let line = core.checklist(&a).unwrap()[0].id.clone();
+    run(&core, Command::ToggleChecklist { id: line });
+    let t = tag(&core, "急");
+    add_tags(&core, &a, &[&t]);
+    let done = new_in(&core, "已经订了", CreateTarget::Heading(h1.clone()));
+    complete(&core, &[&done]);
+    let h2 = heading(&core, &p, "搬走");
+    let outside = new_in(&core, "订车", CreateTarget::Project(p.clone()));
+
+    let copy = run(&core, Command::Duplicate { ids: vec![h1.clone()] })
+        .created_id()
+        .expect("heading copy");
+    assert_ne!(copy, h1);
+    let headings = core.headings(&p).unwrap();
+    assert_eq!(
+        headings.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(),
+        vec!["打包", "打包", "搬走"],
+        "副本紧挨着原分组"
+    );
+    assert_eq!(headings[1].id, copy);
+    // 组里未关闭的项复制一份，清单（勾选清空）、标签都在；已关闭的不复制。
+    let copied = core
+        .list_page(&ListQuery {
+            key: PageKey::View(ViewKey::List(ListKey::Heading(copy.clone()))),
+            tag: None,
+            hide_later: false,
+        })
+        .unwrap();
+    let rows: Vec<_> = copied.sections.iter().flat_map(|s| s.rows.iter()).collect();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), vec!["订纸箱"]);
+    let copy_item = rows[0].id.clone();
+    assert_eq!(
+        core.checklist(&copy_item).unwrap().iter().map(|c| (c.title.as_str(), c.done)).collect::<Vec<_>>(),
+        vec![("报价", false), ("合同", false)]
+    );
+    assert_eq!(core.item(&copy_item).unwrap().tag_ids, vec![t.clone()]);
+    // 原分组、组外的项、另一个分组都不动。
+    assert_eq!(core.item(&a).unwrap().title, "订纸箱");
+    assert_eq!(core.item(&outside).unwrap().title, "订车");
+    assert_eq!(core.headings(&p).unwrap()[2].id, h2);
+    // 一步撤销：副本分组和里面的项一起消失。
+    assert_eq!(core.history().undo_label(), Some("todo.duplicate"));
+    undo(&core);
+    assert_eq!(core.headings(&p).unwrap().len(), 2);
+    assert_eq!(core.item(&copy_item).unwrap_err().code(), ErrorCode::NotFound);
+}
+
+/// 项目和分组标题混在一起复制（Things 的 Duplicate Items 一次几项）：一个撤销组。
+#[test]
+fn duplicating_a_project_and_a_heading_together_is_one_undo() {
+    let (core, _) = core();
+    let p = project(&core, "项目");
+    let h = heading(&core, &p, "分组");
+    new_in(&core, "组里的", CreateTarget::Heading(h.clone()));
+    let other = project(&core, "另一个");
+    run(&core, Command::Duplicate { ids: vec![other.clone(), h.clone()] });
+    assert_eq!(core.headings(&p).unwrap().len(), 2);
+    assert_eq!(core.history().undo_label(), Some("todo.duplicate"));
+    undo(&core);
+    assert_eq!(core.headings(&p).unwrap().len(), 1);
+    assert_eq!(
+        core.sidebar().unwrap().projects.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(),
+        vec!["项目", "另一个"]
+    );
 }
 
 #[test]

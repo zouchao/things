@@ -153,6 +153,9 @@ fn command_ids(command: &Command) -> Vec<String> {
         | Command::Reorder { ids, .. }
         | Command::Nudge { ids, .. }
         | Command::Delete { ids }
+        | Command::DeleteForever { ids }
+        | Command::SetCompletionDate { ids, .. }
+        | Command::SetCreationDate { ids, .. }
         | Command::Restore { ids, .. }
         | Command::JumpStart { ids, .. }
         | Command::SetReminder { ids, .. }
@@ -220,6 +223,7 @@ pub(crate) fn run(
     let watched = match command {
         Command::LogCompleted => pending_log(conn)?,
         Command::EmptyTrash => crate::organize::trash_contents(conn)?,
+        Command::DeleteForever { ids } => crate::organize::delete_forever_items(conn, ids)?,
         Command::DeleteArea { id } => crate::containers::area_members(conn, id)?,
         Command::ArchiveHeading { id, .. } | Command::RestoreHeading { id } => {
             crate::organize::heading_notes(conn, id)?
@@ -560,6 +564,14 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             }
             Ok(None)
         }
+        Command::SetCompletionDate { ids, at, day } => {
+            let _ = (ids, at, day);
+            Err(invalid("not implemented".into()))
+        }
+        Command::SetCreationDate { ids, at } => {
+            let _ = (ids, at);
+            Err(invalid("not implemented".into()))
+        }
         Command::Restore { ids, to } => {
             if let Some(to) = to {
                 check_destination(ctx, to)?;
@@ -675,7 +687,8 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         | Command::ConvertToNote { .. }
         | Command::ConvertToTodo { .. }
         | Command::Close { .. }
-        | Command::EmptyTrash => crate::organize::apply(ctx, command),
+        | Command::EmptyTrash
+        | Command::DeleteForever { .. } => crate::organize::apply(ctx, command),
         Command::RenameArea { id, title } => {
             crate::containers::rename_area(ctx, id, title)?;
             Ok(None)

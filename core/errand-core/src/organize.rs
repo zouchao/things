@@ -355,6 +355,10 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             }
             Ok(None)
         }
+        Command::DeleteForever { ids } => {
+            let _ = ids;
+            Err(invalid("not implemented".into()))
+        }
         _ => unreachable!("not an organize command: {}", command.id()),
     }
 }
@@ -1293,6 +1297,16 @@ fn children_of(conn: &Connection, projects: &[String]) -> Result<Vec<String>, Co
         )?
         .query_map([views::serde_json_array(projects)], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
+}
+
+/// 彻底删除这几项时会打墓碑的任务（N43）：列出的项，加上项目里的子项、分组标题下的项。
+/// 领域忽略（Things 的 Delete Items：「Areas are ignored」）。任一 ID 不存在返回 `not_found`。
+pub(crate) fn delete_forever_items(
+    conn: &Connection,
+    ids: &[String],
+) -> Result<Vec<String>, CoreError> {
+    let _ = (conn, ids);
+    Ok(Vec::new())
 }
 
 /// 「清空垃圾箱」确认框里的数量：回收的项、随项目一起删除的子项和分组标题。只读。

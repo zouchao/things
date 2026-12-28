@@ -164,8 +164,11 @@ static CATALOG: &[CommandSpec] = commands![
     "todo.reopen", Edit, List, true, true, "T05", M1;
     "todo.log_completed", Edit, Window, false, false, "T05", M1;
     "todo.delete", Edit, List, true, true, "T03", M1;
+    "todo.delete_forever", Edit, List, true, true, "T21", M2;
     "todo.restore", Edit, List, true, true, "T21", M1;
     "trash.empty", Edit, Window, false, false, "T21", M2;
+    "todo.set_completion_date", Edit, List, true, true, "T05", M2;
+    "todo.set_creation_date", Edit, List, true, true, "T03", M2;
     "edit.undo", Edit, Window, false, false, "T10", M1;
     "edit.redo", Edit, Window, false, false, "T10", M1;
     "checklist.edit", Edit, TextEditing, false, false, "T15", M2;
