@@ -1,6 +1,7 @@
 // 全局快捷键的录制与绑定（ui-design §7 表「快速添加（全局）：首次启用时录制」、规则 3）。
 
 import Carbon.HIToolbox
+import ErrandTestSupport
 import XCTest
 @testable import ErrandPlatform
 

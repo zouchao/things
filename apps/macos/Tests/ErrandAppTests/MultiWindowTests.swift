@@ -12,6 +12,7 @@ import ErrandCoreStore
 import ErrandList
 import ErrandQuickFind
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandSidebar

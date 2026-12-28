@@ -4,6 +4,7 @@ import ErrandCoreStore
 import ErrandStore
 import ErrandCommands
 import ErrandList
+import ErrandTestSupport
 import XCTest
 @testable import ErrandSidebar
 

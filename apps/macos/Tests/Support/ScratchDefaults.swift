@@ -2,12 +2,14 @@
 // 套件由 cfprefsd 管，整个用户账户共用一个进程：按名字建的会在 ~/Library/Preferences 留文件；
 // 用路径命名的写完马上读偶尔读到旧值；建得太多会拖坏 cfprefsd，用户所有应用的设置都存不下来。
 //
-// ErrandAppTests 和 ErrandPlatformTests 里的同名文件是指向这里的符号链接。
+// N47：以前这份文件在 ErrandSidebarTests，ErrandAppTests 和 ErrandPlatformTests 用符号链接指过来，
+// 同一份源码被编进三个测试目标。现在它住在 ErrandTestSupport（Tests/Support，不进产品），
+// 三个目标都依赖这个模块，链接和副本都没有了。
 
 import Foundation
 import XCTest
 
-extension XCTestCase {
+public extension XCTestCase {
     /// 每次调用都是一份新的空偏好。「重新启动后读回」用同一个对象再建一次读它的东西。
     func scratchDefaults() -> UserDefaults { MemoryDefaults() }
 }

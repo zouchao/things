@@ -8,6 +8,7 @@ import ErrandCoreStore
 import ErrandList
 import ErrandPlatform
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 
