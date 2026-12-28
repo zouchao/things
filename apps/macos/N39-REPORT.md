@@ -58,6 +58,6 @@
 - **撤回检查** 21 处（核心 4，Mac 17），每一处都有测试失败，放回来通过。
 - `cargo test --no-fail-fast`：684 个通过，0 失败，4 个忽略。clippy、fmt 干净。
 - C# 55 个通过，`app-smoke.sh` 通过，没有多余的文案键。
-- `scripts/swift-test.sh`：跑了一遍，1310 个通过，0 失败，70 个跳过。**这一遍不算数**：当时本机的偏好设置写不进去（cfprefsd，协调者通知），恢复后要重跑两遍。跳过的里面有 12 个是因为屏幕锁着。
+- `scripts/swift-test.sh` 两遍，偏好设置恢复、屏幕解锁以后跑的：每遍 1322 个通过，0 失败，58 个跳过，全部是截图探针。显示测试两遍都跑了。`app-smoke.sh` 之后又跑了一遍，通过。
 
 截图（浅色、深色，AppLookHost）：`docs/things-reference/errand-logbook-{lognow,moreitems}-*.png`。拍的时候屏幕锁着，`screencapture` 拍不到，所以是窗口自己画进图里的。用 `ERRAND_LOGBOOK_SHOTS=<目录> swift test --filter LogbookShotProbe` 重拍。
