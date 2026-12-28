@@ -1,0 +1,115 @@
+// N41：快捷指令动作运行时。AppIntents 的动作是 Sendable 结构体，由系统在任意时刻构造并调用 perform()，
+// 拿不到应用的实例；这里放一个主线程上的入口，应用启动时把数据源和窗口装进来。
+//
+// 应用没在运行时系统会把它拉起来跑动作：那次启动不能把窗口摆到用户面前（见 ErrandApplication 的
+// launchPresentationDelay）。动作开始时记一笔，启动窗口的那一步据此让路。
+
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandStore
+import Foundation
+
+/// 动作失败：文案跟界面同一张表（`intent.error.*`），Shortcuts 直接显示。
+public struct IntentFailure: LocalizedError, Equatable {
+    public let code: String
+    public let detail: String
+
+    public init(_ code: String, _ detail: String = "") {
+        self.code = code
+        self.detail = detail
+    }
+
+    public var errorDescription: String? {
+        let text = L10n["intent.error.\(code)"]
+        let base = text == "intent.error.\(code)" ? L10n["intent.error.unknown"] : text
+        return detail.isEmpty ? base : "\(base) \(detail)"
+    }
+}
+
+/// 快速添加面板的预填（Create To-Do with Quick Entry）。不依赖 ErrandPlatform：应用层把它变成 QuickAddDraft。
+public struct IntentQuickEntry: Equatable, Sendable {
+    public var title: String
+    public var notes: String
+    public var when: When?
+    public var reminder: String?
+    public var deadline: LocalDay?
+    /// 已有标签的 ID。
+    public var tags: [String]
+    public var checklist: [String]
+    /// 目的清单（项目、领域、分组标题）的 ID；nil 是收件箱。
+    public var list: String?
+
+    public init(title: String = "", notes: String = "", when: When? = nil, reminder: String? = nil,
+                deadline: LocalDay? = nil, tags: [String] = [], checklist: [String] = [], list: String? = nil) {
+        self.title = title
+        self.notes = notes
+        self.when = when
+        self.reminder = reminder
+        self.deadline = deadline
+        self.tags = tags
+        self.checklist = checklist
+        self.list = list
+    }
+}
+
+/// 需要界面才能完成的动作交给它（Open List、Show Items、Get Selected Items、Quick Entry）。
+/// 实现在 ErrandApp（活动窗口）；测试用替身。没有界面时（后台跑且动作不需要窗口）为 nil。
+@MainActor
+public protocol IntentPresenting: AnyObject {
+    func presentList(_ view: ViewID, tag: String?)
+    func presentItem(_ id: TaskID)
+    var selectedItems: [TaskID] { get }
+    func presentQuickEntry(_ draft: IntentQuickEntry)
+}
+
+@MainActor
+public final class ErrandIntentRuntime {
+    /// 应用启动时装配；测试直接换成临时库上的那一份。
+    public static var shared: ErrandIntentRuntime?
+
+    public let library: IntentLibrary
+    public weak var presenter: (any IntentPresenting)?
+    /// 正在跑的动作数。
+    public private(set) var running = 0
+    /// 本次进程里跑过动作：后台启动的判断用它（启动那一小段时间里动作可能还没开始）。
+    public private(set) var hasRunIntent = false
+
+    public init(store: CoreTaskStore, presenter: (any IntentPresenting)? = nil) {
+        library = IntentLibrary(store: store)
+        self.presenter = presenter
+    }
+
+    public func begin() {
+        running += 1
+        hasRunIntent = true
+    }
+
+    public func end() {
+        running = max(0, running - 1)
+    }
+
+    /// 这次启动是不是只为跑动作：窗口不要摆出来。
+    public var isBackgroundRun: Bool { running > 0 || hasRunIntent }
+
+    /// 等应用把运行时装好（系统为了跑动作冷启动应用时，perform 可能比 didFinishLaunching 早到）。
+    /// `poll` 是每次等待的间隔，测试给 0；超过 `timeout` 还没有就报错，不无限等。
+    public static func acquire(timeout: TimeInterval = 15, poll: TimeInterval = 0.05) async throws -> ErrandIntentRuntime {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if let ready = await MainActor.run(body: { shared }) { return ready }
+            if Date() >= deadline { throw IntentFailure("not_running") }
+            try? await Task.sleep(nanoseconds: UInt64(max(poll, 0.001) * 1_000_000_000))
+        }
+    }
+
+    /// 动作的公共外壳：等运行时、记一笔、切到主线程干活、结束再记一笔。
+    public static func run<T: Sendable>(_ work: @MainActor (ErrandIntentRuntime) throws -> T) async throws -> T {
+        let runtime = try await acquire()
+        return try await MainActor.run {
+            runtime.begin()
+            defer { runtime.end() }
+            return try work(runtime)
+        }
+    }
+}
