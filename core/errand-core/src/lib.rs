@@ -656,6 +656,11 @@ impl Core {
         })
     }
 
+    /// 把当前库完整地写一份到 `to`（N42：小组件的共享容器）。原库照常读写，副本是写下这一刻的样子。
+    pub fn write_copy(&self, to: &std::path::Path) -> Result<(), CoreError> {
+        backup::write_copy(self.store.conn(), to)
+    }
+
     /// 这次打开时，原来的库因结构和这个版本不兼容（正式版之前的旧库）被移到了哪里；
     /// 原位置已经是一个新的空库。平台层据此记日志或提示用户，旧文件不删。
     pub fn set_aside_library(&self) -> Option<&std::path::Path> {

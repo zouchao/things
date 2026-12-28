@@ -1223,6 +1223,16 @@ impl ErrandCore {
         Ok(Self::wrap(core, clock))
     }
 
+    /// 把当前库完整地写一份到 `to`（N42：应用把副本放进小组件的共享容器，扩展只读它）。
+    /// 原库照常读写；已有的旧副本被换掉。
+    pub fn write_copy(&self, to: String) -> Result<(), FfiError> {
+        self.core
+            .lock()
+            .expect("core lock")
+            .write_copy(Path::new(&to))?;
+        Ok(())
+    }
+
     /// 订阅变更通知，返回订阅令牌；窗口销毁时用它取消订阅（design.md §2.1）。
     pub fn subscribe(&self, listener: Arc<dyn ChangeListener>) -> u64 {
         let token = self.next_token.fetch_add(1, Ordering::Relaxed);

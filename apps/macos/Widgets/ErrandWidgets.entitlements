@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- N42：小组件扩展的权限。pkd 要求扩展必须沙盒化（不沙盒化直接拒绝：plug-ins must be sandboxed）。
+     沙盒里读不到 ~/Library/Application Support/Errand，所以数据走 app group 共享容器。
+     __APP_GROUP__ 由 scripts/build-errand-app.sh 换成和应用同一个组名。 -->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>__APP_GROUP__</string>
+    </array>
+</dict>
+</plist>

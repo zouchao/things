@@ -1,0 +1,12 @@
+/* N42：配置面板里的文案。AppIntents 的 @Parameter 标题必须是编译期字面量，所以这几句走
+   扩展自己的 Localizable.strings，键就是代码里的那个英文字面量。小组件正文的文案在
+   Sources/ErrandCommands/Localization/*.json（L10n）。 */
+"Choose a list" = "Choose a list";
+"Show a list from Errand." = "Show a list from Errand.";
+"List" = "List";
+"Tag" = "Tag";
+"Plus Button" = "Plus Button";
+"Hidden" = "Hidden";
+"Inbox" = "Inbox";
+"Current list" = "Current list";
+"No filter" = "No filter";

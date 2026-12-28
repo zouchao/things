@@ -709,5 +709,9 @@
   "project_header.day_left": "1 day left",
   "project_header.days_left": "%d days left",
   "project_header.day_ago": "1 day ago",
-  "project_header.days_ago": "%d days ago"
+  "project_header.days_ago": "%d days ago",
+  "widget.empty": "Nothing here",
+  "widget.unavailable": "Open Errand to update this widget",
+  "widget.name": "Errand List",
+  "widget.description": "See the to-dos in a list: Today, Upcoming, a project or area, or a tag."
 }

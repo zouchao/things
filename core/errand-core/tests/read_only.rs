@@ -163,3 +163,34 @@ fn read_only_open_refuses_a_library_from_a_newer_build() {
     assert!(matches!(err, CoreError::SchemaTooNew { .. }), "{err:?}");
     assert!(path.exists());
 }
+
+#[test]
+fn write_copy_makes_a_snapshot_a_read_only_core_can_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("errand.sqlite");
+    let writer = open(&path);
+    create(&writer, "买牛奶");
+
+    let copy = dir.path().join("shared").join("errand.sqlite");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    writer.write_copy(&copy).unwrap();
+    // 副本是完整的一刻：写者继续写，副本不动。
+    create(&writer, "寄信");
+
+    let reader = read_only(&copy).expect("read-only open of the copy");
+    assert_eq!(titles(&reader), vec!["买牛奶"]);
+    assert_eq!(titles(&writer), vec!["买牛奶", "寄信"]);
+}
+
+#[test]
+fn write_copy_replaces_an_older_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("errand.sqlite");
+    let writer = open(&path);
+    create(&writer, "第一条");
+    let copy = dir.path().join("errand.sqlite");
+    writer.write_copy(&copy).unwrap();
+    create(&writer, "第二条");
+    writer.write_copy(&copy).unwrap();
+    assert_eq!(titles(&read_only(&copy).unwrap()), vec!["第一条", "第二条"]);
+}
