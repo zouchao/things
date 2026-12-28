@@ -5,6 +5,7 @@
 import AppKit
 @testable import ErrandList
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandPlatform
 
@@ -364,9 +365,7 @@ final class QuickEntryLayoutTests: XCTestCase {
 
     /// 真的按下：跟踪到松开为止。按下、松开之间没有拖动，面板不动。
     func testPressingTheStripTracksUntilTheMouseIsReleased() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display: mouse tracking does not run otherwise")
+        try requireAwakeDisplay("mouse tracking does not run otherwise")
         let c = panel()
         let root = try XCTUnwrap(c.panel.contentView), at = NSPoint(x: 100, y: root.bounds.maxY - 3)
         let strip = try XCTUnwrap(root.hitTest(at) as? WindowDragStrip)

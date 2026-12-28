@@ -24,13 +24,6 @@ final class CardLayoutTests: XCTestCase {
         super.tearDown()
     }
 
-    private func requireAwakeDisplay() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        let locked = (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
-        try XCTSkipIf(locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display: window animations do not run otherwise")
-    }
-
     private func open() throws -> (MainWindowController, CoreTaskStore, TaskID, NSTableView) {
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         _ = try store.create(title: "读苏轼传", notes: "", in: .today, after: nil)

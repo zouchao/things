@@ -133,6 +133,7 @@ final class TagEditorTests: XCTestCase {
     /// H1：标签面板（H3 起卡片里点标签行是在卡片里编辑，面板留给菜单和多选）打上一个标签：
     /// 卡片不收起，马上多出这个胶囊，弹窗挂在标签行上。
     func testApplyingATagInTheEditorShowsItInTheOpenCardRightAway() throws {
+        try requireAwakeDisplay()   // 展开动画不跑，卡片里的标签胶囊量不到（N47）
         let (main, store, ids) = try open()
         let home = try store.createTag("家")
         let errand = try store.createTag("跑腿")

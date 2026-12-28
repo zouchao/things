@@ -18,6 +18,7 @@ final class CardSettleShotProbe: XCTestCase {
     func testCaptureCardSettling() throws {
         let dir = ProcessInfo.processInfo.environment["ERRAND_CARDSETTLE_SHOTS"] ?? ""
         try XCTSkipIf(dir.isEmpty, "probe only: set ERRAND_CARDSETTLE_SHOTS=<dir>")
+        try requireAwakeDisplay("the card's row-height animation does not run otherwise")
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
             _ = try store.create(title: "读苏轼传", notes: "", in: .today, after: nil)

@@ -92,7 +92,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ErrandPlatformTests",
-            dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList"],
+            dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList", "ErrandTestSupport"],
             path: "Tests/ErrandPlatformTests"
         ),
         .testTarget(name: "ErrandCommandsTests", dependencies: ["ErrandCommands"], path: "Tests/ErrandCommandsTests"),
