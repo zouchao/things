@@ -277,7 +277,7 @@ Quick Find 默认查导航别名、项目、领域、分组标题、标签和活
 - 计划视图的拖放目标是"日期"或"月份"，界面层调用 `reschedule(ids, date)` 命令，与 Jump Start 共用一个命令和一个撤销组。
 - 分组标题整组移动只改 `headings.sort_order`，组内任务的 `sort_order` 不变。
 - 归档分组写 `headings.archived_at`。项目视图默认不查询已归档分组下的任务；"已归档的分组"一栏只显示数量，展开时再加载。
-- 列表里的笔记（N31，`kind='note'`）：和任务在同样的视图里、同样排序，但不算任务——侧边栏的数量、今天角标、项目进度、「还剩几个任务」都不数它。项目移入日志或分组归档后，里面的笔记跟着收起来，自己不进日志。`todo.convert_to_note` 同一行原地变：清掉截止日期和提醒，清单按 `- [ ]` / `- [x]` 接在备注后面；`note.convert_to_todo` 变回未完成的任务，备注不拆。
+- 列表里的笔记（N31，`kind='note'`）：和任务在同样的视图里、同样排序，但不算任务——侧边栏的数量、应用图标上的数字、项目进度、「还剩几个任务」都不数它。项目移入日志或分组归档后，里面的笔记跟着收起来，自己不进日志。`todo.convert_to_note` 同一行原地变：清掉截止日期和提醒，清单按 `- [ ]` / `- [x]` 接在备注后面；`note.convert_to_todo` 变回未完成的任务，备注不拆。
 - 分组标题转换为项目：在同一事务内新建 `items(kind='project')`，把任务的 `project_id` 改到新项目并清空 `heading_id`，然后删除原分组。
 
 ### 4.10 多窗口（M2 交付窗口本身，N2 恢复窗口布局，N3 交付跨窗口拖动）
@@ -374,6 +374,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 | T28 | §9.3 TaskSource（Jira） |
 | T20b、T26b–d | §4.7 + ui-design.md §5.13–5.18 |
 | T29、T30、T31 | §4.10、§4.11、§9.4 |
+| T32 | ui-design.md §5.20 |
 
 ## 9. 集成与插件（V1 预留，V1.1 实现）
 
@@ -396,9 +397,11 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 |---|---|
 | URL scheme | `errand://add?title=写周报&when=friday&deadline=2027-01-08&list=工作&tags=写作` |
 |  | `errand://show?id=<id>` / `errand://show?view=today`；`id` 是任务、项目、领域、标签的 ID，或内置列表的名字（`inbox`、`today`、`tomorrow`、`all-projects`…，和 Things 一样；`notes` 和日期 `2027-01-01` 是 Errand 自己的，N34）。界面里的「拷贝链接」给出前一种（N26、N30） |
-| CLI | `errand add "写周报" --when fri --list 工作`、`errand list today --json` |
+| CLI | `errand add "写周报" --when fri --list 工作`、`errand show today`、`errand copy text today`、`errand copy json --id <id>` |
 
 - CLI 通过本地 Unix socket / Windows 命名管道连接应用；未运行时启动同一写入宿主，握手失败返回错误，不另开写者。
+- `errand copy <text|json|link>`（N37，只读）把一项、一个项目或整个列表写到标准输出，和界面里的「拷贝为」逐字节一样；请求是 `errand://copy?as=…&id=…`，`id` 同 `show?id=`，只有 socket 答它，从网页点开的链接不认。
+- socket 协议：一行请求，一行 JSON 回复，用 `kind` 区分种类；新的种类加新的 `kind`（`windows` 带布局，`text` 带一段文字），已有的字段不改。
 - 所有入口最终调用 CommandBus，因此拥有撤销与变更广播。
 - URL scheme 的写操作默认需要用户在设置中打开"允许外部添加"，防止网页任意注入任务。
 

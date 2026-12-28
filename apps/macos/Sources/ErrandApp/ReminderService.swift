@@ -110,6 +110,15 @@ public final class ReminderService {
         Task { [weak coordinator] in await coordinator?.requestPermission() }
     }
 
+    /// 图标上的数字（N36）系统会不会显示。`request`：用户刚选了要显示，已有通知权限但早先没要角标时补上；
+    /// 没决定过或拒绝了的不请求。
+    func badgeAllowed(request: Bool) async -> Bool {
+        if await center.badgeAllowed() { return true }
+        guard request, await center.permission().allowsBooking else { return false }
+        _ = await center.requestPermission()
+        return await center.badgeAllowed()
+    }
+
     public var status: ReminderStatus { coordinator?.status ?? ReminderStatus() }
 
     private static func result(_ p: ReminderPlanSummary, removeAll: [String]?) -> ReminderPlanResult {

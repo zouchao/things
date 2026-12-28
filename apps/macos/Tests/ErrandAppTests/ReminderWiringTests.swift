@@ -20,11 +20,16 @@ final class FakeCenter: NotificationCenterClient {
     var pending: [ScheduledNotification] = []
     var limit = 64
     var requested = 0
+    /// 系统让不让显示图标上的数字（N36）；授权请求里要了才给。
+    var badge = true
+    var grantsBadge = true
 
+    func badgeAllowed() async -> Bool { status == .notDetermined || badge }
     func permission() async -> NotificationPermission { status }
     func requestPermission() async -> Bool {
         requested += 1
         status = .authorized
+        badge = grantsBadge
         return true
     }
     func pendingNotifications() async -> [ScheduledNotification] { pending }
@@ -74,11 +79,13 @@ final class ReminderWiringTests: XCTestCase {
     override func setUp() {
         super.setUp()
         savedL10n = L10n.current
+        ReminderPreferences.defaults = scratchDefaults()
     }
 
     /// 有的测试换了界面语言：还原，后面的测试不受影响。
     override func tearDown() {
         L10n.current = savedL10n
+        ReminderPreferences.defaults = .standard
         super.tearDown()
     }
 
@@ -141,7 +148,8 @@ final class ReminderWiringTests: XCTestCase {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let center = FakeCenter()
         center.status = .notDetermined
         let s = service(store, center)
@@ -176,7 +184,8 @@ final class ReminderWiringTests: XCTestCase {
         let later = LocalDay(year: 2027, month: 1, day: 5)
         try store.setWhen([a], .on(later, evening: false))
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let picker = main.makeWhenPicker(for: [a], reminder: true)
         _ = picker.view
         picker.typeForTesting("9")
@@ -201,7 +210,8 @@ final class ReminderWiringTests: XCTestCase {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let picker = main.makeWhenPicker(for: [a], reminder: true)
         _ = picker.view
         picker.typeForTesting("3pm")
@@ -215,7 +225,8 @@ final class ReminderWiringTests: XCTestCase {
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .anytime, after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["en"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let picker = main.makeWhenPicker(for: [a])
         _ = picker.view
         XCTAssertFalse(picker.isAddingReminder)
@@ -291,7 +302,8 @@ final class ReminderWiringTests: XCTestCase {
         L10n.current = Localizer(languages: ["zh-Hans"])
         let store = try CoreTaskStore.inMemory(today: d)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         var status = ReminderStatus()
         status.permission = .denied
         status.desired = 2
@@ -357,8 +369,6 @@ final class ReminderWiringTests: XCTestCase {
 
     /// 设置里关掉通知：状态说明是自己关的，不当成系统没收下。
     func testTurningRemindersOffIsNotReportedAsAProblem() async throws {
-        let saved = UserDefaults.standard.object(forKey: "reminders.enabled")
-        defer { UserDefaults.standard.set(saved, forKey: "reminders.enabled") }
         ReminderPreferences.enabled = false
         let store = try CoreTaskStore.inMemory(today: d)
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
@@ -483,7 +493,8 @@ final class HoverDateMarginTests: XCTestCase {
         let a = try store.create(title: "A", notes: "", in: .today, after: nil)
         let b = try store.create(title: "B", notes: "", in: .project(p), after: nil)
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let window = try XCTUnwrap(main.window)
         window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         defer { window.close() }
@@ -521,7 +532,8 @@ final class ListLeadingAlignmentTests: XCTestCase {
         _ = try store.createTag("跑腿", on: [a])
         try store.edit(p, title: nil, notes: "去看 Antonia")
         let main = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
-                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard), frameAutosaveName: nil)
+                                        dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
+                                        defaults: scratchDefaults(), frameAutosaveName: nil)
         let window = try XCTUnwrap(main.window)
         window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 560), display: true)
         defer { window.close() }

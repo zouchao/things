@@ -1,7 +1,7 @@
 //! `errand` 命令行与应用之间的本地 socket（design.md §9.1、T25）。
 //!
 //! 应用（唯一的写入宿主）在数据目录里监听 `errand.sock`；CLI 只是客户端，把参数拼成和 URL scheme
-//! 完全一样的 `errand://` 链接发过去，由应用调用核心的 `Core::open_url`。所以 URL、CLI、快速添加
+//! 完全一样的 `errand://` 链接发过去，由应用调用核心的 `Core::answer_url`。所以 URL、CLI、快速添加
 //! 走的是同一条解析与命令路径，CLI 从不自己打开数据库：应用没运行时报错退出，不另开写者。
 //!
 //! 协议：一行请求（URL），一行 JSON 回复，然后关闭连接。
@@ -19,7 +19,7 @@ pub enum Request {
     Help,
 }
 
-/// 应用的回复。
+/// 应用的回复。新的种类加一个新的 `kind`，已有的字段不变。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     /// `kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
@@ -31,6 +31,10 @@ pub enum Reply {
     /// `errand windows`（N2）：应用存下的窗口布局，从后到前，key 窗口在最后。
     Windows {
         windows: Vec<errand_core::WindowState>,
+    },
+    /// `errand copy`（N37）：一段文字，可以有换行。
+    Text {
+        text: String,
     },
     Error {
         code: String,
@@ -65,6 +69,7 @@ impl Reply {
                 view: Some(view),
             },
             Ok(UrlOutcome::Windows { layout }) => Reply::Windows { windows: layout },
+            Ok(UrlOutcome::Text { text }) => Reply::Text { text },
             Err(e) => Reply::Error {
                 code: e.code().as_str().into(),
                 message: e.to_string(),
@@ -81,6 +86,7 @@ impl Reply {
                 let windows: Vec<Value> = windows.iter().map(window_json).collect();
                 json!({ "ok": true, "kind": "windows", "windows": windows })
             }
+            Reply::Text { text } => json!({ "ok": true, "kind": "text", "text": text }),
             Reply::Error { code, message } => {
                 json!({ "ok": false, "code": code, "message": message })
             }
@@ -99,6 +105,8 @@ impl Reply {
             Some(Reply::Windows {
                 windows: windows.iter().map(window_of).collect::<Option<_>>()?,
             })
+        } else if v.get("ok")?.as_bool()? && s("kind")? == "text" {
+            Some(Reply::Text { text: s("text")? })
         } else if v.get("ok")?.as_bool()? {
             Some(Reply::Ok {
                 kind: s("kind")?,

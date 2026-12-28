@@ -56,7 +56,7 @@ public final class CoreTaskStore: TaskStore {
 
     public func query(_ view: ViewID) throws -> ViewResult {
         switch view {
-        case .tag, .deadlines, .tomorrow, .day, .notes: return try page(view, filter: ListFilter()).result
+        case .tag, .deadlines, .tomorrow, .day, .notes, .loggedProjects: return try page(view, filter: ListFilter()).result
         default: break
         }
         if view == .repeating {
@@ -64,12 +64,10 @@ public final class CoreTaskStore: TaskStore {
             let sections = try Self.wrap { try core.repeatingList() }
             return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
-        if view == .allProjects || view == .loggedProjects {
+        if view == .allProjects {
             let today = self.today
-            var sections = try Self.wrap { try core.allProjects() }.map { Self.section($0, today: today) }
-            // 已归档项目（Logged Projects）只要最后那一组，标题不要：一个普通的列表。
-            if view == .loggedProjects { sections = sections.filter { $0.kind == .logged }.map { TaskSection(kind: .plain, rows: $0.rows) } }
-            return ViewResult(view: view, title: "", sections: sections)
+            let sections = try Self.wrap { try core.allProjects() }
+            return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
         let sections = try Self.wrap { try core.view(key: view.description) }
         let today = self.today
@@ -85,6 +83,7 @@ public final class CoreTaskStore: TaskStore {
             projects: s.projects.map(Self.project),
             areas: s.areas.map { AreaSummary(id: $0.id, title: $0.title, tagIDs: $0.tagIds) },
             todayDue: Int(s.todayDue),
+            inboxDue: Int(s.inboxDue),
             laterProjects: s.laterProjects.map(Self.project),
             trashCount: Int(s.trashItems))
     }
@@ -377,6 +376,8 @@ public final class CoreTaskStore: TaskStore {
         LogMode(rawValue: try Self.wrap { try core.logMode() }) ?? .nextDay
     }
 
+    public func hasUnlogged() throws -> Bool { try Self.wrap { try core.hasUnlogged() } }
+
     /// 设置 → 常规「在今天列表中分组」（K4）：偏好存在核心里，改了以后通知订阅者重查今天。
     public func setGroupToday(_ on: Bool) throws {
         try Self.wrap { try core.setGroupToday(on: on) }
@@ -564,7 +565,7 @@ public final class CoreTaskStore: TaskStore {
         if views.contains(.upcoming) { views.formUnion([.repeating, .tomorrow]) }
         // 「所有项目」也没有视图键（K3）：改动项目或它的任务（进度、未完成数）、领域的提交都带上那个项目或领域列表。
         if views.contains(where: { if case .project = $0 { true } else if case .area = $0 { true } else { false } }) {
-            views.formUnion([.allProjects, .loggedProjects])
+            views.insert(.allProjects)
         }
         let storeChange = StoreChange(revision: change.revision, ids: Set(change.ids), views: views)
         for (_, listener) in listeners { listener(storeChange) }
@@ -648,6 +649,7 @@ public final class CoreTaskStore: TaskStore {
         row.reminderTime = r.reminderTime
         row.nextAppear = r.nextAppear.flatMap(LocalDay.init)
         row.closedDay = r.closedDay.flatMap(LocalDay.init)
+        row.isLogged = r.logged
         if r.kind == "project" {
             row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
         }

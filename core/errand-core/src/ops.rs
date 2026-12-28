@@ -117,6 +117,19 @@ fn pending_log(conn: &Connection) -> Result<Vec<String>, CoreError> {
         .collect::<Result<_, _>>()?)
 }
 
+/// ⇧⌘Y 会不会让什么离开它的列表。垃圾箱里的项（和随项目进去的子项）不等在任何列表里，不算。
+/// `closed_at IS NOT NULL` 就是已关闭（表约束），写成这样才能用 `items_by_log`。
+pub(crate) fn has_unlogged(conn: &Connection) -> Result<bool, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS (
+               SELECT 1 FROM items i LEFT JOIN items p ON p.id = i.project_id
+               WHERE i.logged_at IS NULL AND i.closed_at IS NOT NULL
+                 AND i.deleted_at IS NULL AND i.trashed_at IS NULL AND p.trashed_at IS NULL)",
+        )?
+        .query_row([], |r| r.get(0))?)
+}
+
 /// 命令直接作用的已有项：命令前取它们（及项目的子项）的视图成员。
 /// 预测行（`模板@期次`）不是库里的项，不算；命令新建的副本在 `touched` 里。
 fn targets(command: &Command) -> Vec<String> {

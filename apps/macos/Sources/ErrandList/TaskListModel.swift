@@ -48,7 +48,7 @@ public struct TaskListModel: Sendable {
         /// `more`：随时里折起来的长分组末尾的「显示另外 N 项」（Things 的 Show 18 more），点它展开。
         /// `notice`：移出当前列表的项原来的位置上一条「1 项已移出收件箱 [好]」（I2，Things）。
         /// `toggle`：列表里的「显示 / 隐藏…」开关（L3）：以后的项（⇧⌘E）、项目里已归档的项、某天里活动项目的项。
-        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle }
+        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle, logNow }
 
         public let id: String
         public var title: String
@@ -84,6 +84,10 @@ public struct TaskListModel: Sendable {
         public var projectProgress: ProjectProgress?
         /// 标题前的灰色日期块（I4、J3，Things）：一周内写星期（「周四」），否则「9月2日」。见 `dateChip(_:view:today:)`。
         public var dateChip: String?
+        /// 已归档的项标题前的蓝字：完成或取消的那一天（N34c，Things）。有它的行标题不划线，除非是取消的。
+        public var closedDate: String?
+        /// 日志、已归档项目里的行：标题是正文色。项目页里已归档的项（project-completed-mac-dark.png）是灰的。
+        public var inLogbook = false
 
         public init(id: String, title: String) {
             self.id = id
@@ -106,7 +110,7 @@ public struct TaskListModel: Sendable {
             greyFlagAhead = view == .deadlines
             switch view {
             // 随时、某天、笔记按领域和项目分组（F1）：分组标题就是所属，行里不再重复。
-            case .project, .area, .anytime, .someday, .repeating, .allProjects, .loggedProjects, .notes: containerTitle = nil
+            case .project, .area, .anytime, .someday, .repeating, .allProjects, .notes: containerTitle = nil
             default: containerTitle = row.containerTitle
             }
             repeatStyle = row.repeatBadge.map(RepeatStyle.init)
@@ -118,18 +122,22 @@ public struct TaskListModel: Sendable {
                 isLater = row.status == .open && isSomeday
             }
             projectProgress = row.isProject ? row.projectProgress : nil
-            dateChip = Self.dateChip(row, view: view, today: today, section: section).map { RowFormat.dateChip($0, today: today) }
+            inLogbook = view == .logbook || view == .loggedProjects
+            // 完成了的项目一关闭就在「已归档项目」里，那时它自己可能还没归档。垃圾箱里没有日期。
+            if row.isLogged || view == .loggedProjects || section == .logged, view != .trash {
+                closedDate = row.closedDay.map { RowFormat.closedDate($0, today: today) }
+            } else {
+                dateChip = Self.dateChip(row, view: view, today: today).map { RowFormat.dateChip($0, today: today) }
+            }
         }
 
         /// 标题前灰色日期块上的那一天（J3，Things 的 sidebar-project-mac.png「Nov 13」）：
-        /// 重复列表是下一次出现日；日志是关闭日；项目、领域、随时、标签、笔记里是以后某天的开始日。
+        /// 重复列表是下一次出现日；项目、领域、随时、标签、笔记里是以后某天的开始日。
         /// 计划已按天分组，收件箱、今天、某天没有；今天、今晚的项照旧是 ⭐ / 🌙。
-        /// 项目页最后的已归档任务（L3，project-completed-mac-dark.png 的「today」）也是关闭日。
-        public static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay, section: TaskSection.Kind = .plain) -> LocalDay? {
-            if section == .logged, case .project = view { return row.closedDay }
+        /// 已归档的项没有，它们是蓝字的 `closedDate`。
+        static func dateChip(_ row: TaskRow, view: ViewID, today: LocalDay) -> LocalDay? {
             switch view {
             case .repeating: return row.nextAppear
-            case .logbook: return row.closedDay
             case .project, .area, .heading, .anytime, .tag, .notes:
                 guard case .on(let start, _) = row.when, start > today else { return nil }
                 return start
@@ -145,7 +153,8 @@ public struct TaskListModel: Sendable {
         }
 
         static func header(_ kind: TaskSection.Kind, today: LocalDay, view: ViewID? = nil) -> Row {
-            let title = view == .deadlines ? RowFormat.deadlinesTitle(of: kind, today: today) : RowFormat.title(of: kind, today: today)
+            let title = RowFormat.hasPlainTitles(view) ? RowFormat.plainTitle(of: kind, today: today)
+                : RowFormat.title(of: kind, today: today)
             var row = Row(id: "header:\(TaskSection(kind: kind, rows: []).id)", title: title)
             row.kind = .header
             row.section = kind
@@ -162,6 +171,24 @@ public struct TaskListModel: Sendable {
             row.kind = .more
             row.section = kind
             row.hiddenCount = hidden
+            return row
+        }
+
+        /// 日志最下面的「显示更多」（N39，Things 的 More items）：点了再显示一页。
+        static func moreItems(hidden: Int) -> Row {
+            var row = Row(id: moreItemsID, title: L10n["list.more_items"])
+            row.kind = .more
+            row.hiddenCount = hidden
+            return row
+        }
+
+        static let moreItemsID = "more:items"
+        public var isMoreItems: Bool { id == Self.moreItemsID }
+
+        /// 日志最上面的「已完成项移入日志」按钮（N39，Things 的 Log Now）。
+        static var logNow: Row {
+            var row = Row(id: "log_now", title: L10n["list.log_now"])
+            row.kind = .logNow
             return row
         }
 
@@ -206,6 +233,8 @@ public struct TaskListModel: Sendable {
     public static let expandedHeight: CGFloat = 140 + cardSpaceAbove + cardSpaceBelow
     /// 备注一行的高度（正文字号加行距）；备注最多长到 maxNotesLines 行，再多就在框里滚动。
     public static let notesLineHeight: CGFloat = 19
+    /// 日志最上面放按钮的那一行（N39）：按钮离行顶 8、高 24，下沿到第一组标题下面的线 82（Things，N38 重量）。
+    public static let logNowHeight: CGFloat = 35
     public static let maxNotesLines = 8
     /// 展开的卡片里备注框的高度（按当时的宽度排出来的行数，1…maxNotesLines 行）；nil 表示一行。
     public var expandedNotesHeight: CGFloat?
@@ -231,6 +260,8 @@ public struct TaskListModel: Sendable {
     public private(set) var selectedIDs: Set<String> = []
     /// 选中的项目分组标题（G2，Things 一样）：⌘N 在这个分组的最前面新建。和任务的选择互斥。
     public private(set) var selectedHeading: String?
+    /// 选中的是「显示更多」那一行（N39）：↓ 走得到它，回车、空格再显示一页。没有选中任何任务。
+    public private(set) var selectsMoreItems = false
     public private(set) var view: ViewID?
     /// 还没入库的新任务行（核心不存空白任务，UX01）：有了标题或备注才建。
     public private(set) var pending: (id: String, after: TaskID?)?
@@ -260,9 +291,11 @@ public struct TaskListModel: Sendable {
     /// 把数据源的查询结果铺成行：没有标题的普通组不画标题行。
     /// `expandedGroups` 是这次会话里点过「显示另外 N 项」的分组（`TaskSection.id`），
     /// 也记着打开了的开关（`ListToggle.logged` 等，某天的活动项目反过来：记着收起了的）。
+    /// `limit`：只显示前这么多项，后面的换成「显示更多」一行（日志，N39）；`offersLogNow`：最上面放移入日志的按钮。
     public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = [],
-                later: LaterItems? = nil) {
+                later: LaterItems? = nil, limit: Int? = nil, offersLogNow: Bool = false) {
         view = result.view
+        var room = limit ?? .max
         var sections = result.sections
         // 某天（L3）：标记后面是活动项目里的某天任务，默认展开（Things 3.7.4），收起时整段不要。
         var activeMarker: Row?
@@ -273,11 +306,13 @@ public struct TaskListModel: Sendable {
         }
         rows = sections.flatMap { section -> [Row] in
             if section.kind == .activeProjects { return activeMarker.map { [$0] } ?? [] }
-            var tasks = section.rows.map {
+            guard room > 0 else { return [] }
+            var tasks = section.rows.prefix(room).map {
                 var row = Row($0, view: result.view, today: today, section: section.kind)
                 row.tagTitles = $0.tagIDs.compactMap { tagTitles[$0] }
                 return row
             }
+            room -= tasks.count
             guard section.kind != .plain else { return tasks }
             // 项目页最后的已归档任务（L3，Things 的「Show logged items」）：先收起来，打开后开关在它们上面。
             if section.kind == .logged, case .project = result.view {
@@ -290,7 +325,7 @@ public struct TaskListModel: Sendable {
                 return [Row.more(section.kind, hidden: tasks.count)]
             }
             var header = Row.header(section.kind, today: today, view: result.view)
-            header.sectionCount = tasks.count
+            header.sectionCount = section.rows.count
             if Self.folds(section, in: result.view), !expandedGroups.contains(section.id) {
                 let hidden = tasks.count - Self.collapsedGroupLimit
                 tasks = Array(tasks.prefix(Self.collapsedGroupLimit)) + [Row.more(section.kind, hidden: hidden)]
@@ -298,6 +333,11 @@ public struct TaskListModel: Sendable {
             return [header] + tasks
         }
         if let later, later.count > 0 { placeLaterToggle(later) }
+        if let limit {
+            let total = sections.reduce(0) { $0 + $1.rows.count }
+            if total > limit { rows.append(.moreItems(hidden: total - limit)) }
+        }
+        if offersLogNow { rows.insert(.logNow, at: 0) }
     }
 
     /// ⇧⌘E 的开关（L3）：显示时放在第一个以后的项前面（核心把以后的项排在现在的项后面），
@@ -432,10 +472,11 @@ public struct TaskListModel: Sendable {
         if rows[index].kind == .notice { return Self.noticeHeight }
         if rows[index].kind == .more { return Self.moreHeight }
         if rows[index].kind == .toggle { return Self.moreHeight + (index > 0 ? Self.toggleGap : 0) }
+        if rows[index].kind == .logNow { return Self.logNowHeight }
         if rows[index].kind == .header {
             let afterTasks = index > 0 && rows[index - 1].kind != .header
             let (height, gap) = switch rows[index].section {
-            case .day, .month: (Self.dayHeaderHeight, Self.dayHeaderGap)
+            case .day, .month, .closedOn: (Self.dayHeaderHeight, Self.dayHeaderGap)
             case .evening: (Self.headerHeight, Self.eveningGap)
             default: (Self.headerHeight, Self.headerGap)
             }
@@ -466,6 +507,7 @@ public struct TaskListModel: Sendable {
     public mutating func select(_ ids: Set<String>) -> TaskEdit? {
         selectedIDs = ids.filter { id in rows.contains { $0.id == id && $0.kind == .task } }
         selectedHeading = ids.count == 1 ? ids.first.flatMap { id in rows.first { $0.id == id }?.headingID } : nil
+        selectsMoreItems = ids == [Row.moreItemsID] && rows.contains(where: \.isMoreItems)
         guard let expandedID, selectedIDs != [expandedID] else { return nil }
         return collapse()
     }
@@ -478,6 +520,7 @@ public struct TaskListModel: Sendable {
         expandedID = id
         draft = Draft(id: id, title: row.title, notes: row.notes, savedTitle: row.title, savedNotes: row.notes)
         selectedIDs = [id]
+        selectsMoreItems = false
         return edit
     }
 
@@ -625,6 +668,7 @@ public struct TaskListModel: Sendable {
         let ids = Set(taskRows.map(\.id))
         selectedIDs = selectedIDs.intersection(ids)
         if let h = selectedHeading, !rows.contains(where: { $0.headingID == h }) { selectedHeading = nil }
+        if selectsMoreItems { selectsMoreItems = rows.contains(where: \.isMoreItems) }
         guard let expandedID else { return nil }
         if ids.contains(expandedID) {
             // 正在编辑的行显示草稿内容，不被查询结果覆盖

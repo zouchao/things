@@ -252,7 +252,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         sidebar.onRenameArea = { [weak self] area in self?.renameArea(area) }
         sidebar.onDeleteArea = { [weak self] area in self?.deleteArea(area) }
         sidebar.onShowInfo = { [weak self] project in self?.showInfo(for: project) }
-        sidebar.onCopyLink = { [weak self] view in self?.handler.copyLinks([DeepLink.show(view)]) }
+        sidebar.makeShareMenu = { [weak self] view in self?.shareMenu(of: view) ?? NSMenu() }
         sidebar.onCreate = { [weak self] draft, title in self?.createList(draft, title: title) }
         sidebar.onRename = { [weak self] view, title in self?.renameList(view, to: title) }
         token = store.subscribe { [weak self] _ in self?.refreshToolbar() }
@@ -280,6 +280,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         context.canConvertToProject = context.canConvertToNote && !isRepeatingProject
         context.selectionIsAllNotes = !list.selection.isEmpty && list.selectedRows.count == list.selection.count
             && list.selectedRows.allSatisfy(\.isNote)
+        context.hasNothingToPrint = if let page = searchPage { page.model.rows.isEmpty } else {
+            list.hasNoRowsToPrint && !projectNotes.hasText
+        }
         return context
     }
 
@@ -411,6 +414,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         tagsWindow?.detach()
         tagsWindow?.close()
         tagsWindow = nil
+        printWindow?.close()
         onClose?(self)
     }
 
@@ -541,27 +545,37 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         switch currentView {
         case .project: projectMenu(from: button)
         case .area: areaMenu(from: button)
-        case .tag: shareMenu()
+        case .tag: addShare(to: NSMenu())
         default: nil
         }
     }
 
-    /// 共享 › 拷贝链接（N30）。标签只有这一项：Errand 的侧边栏不列标签，标签页的标题是唯一点得到它的地方
-    /// （Things 的标签列表也在 ··· 里共享）。
-    private func shareMenu(in menu: NSMenu = NSMenu()) -> NSMenu {
-        let view = currentView
-        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: share.title)
-        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+    /// 一个列表的共享 ›：拷贝、拷贝为 JSON（N37，Things 能共享整个列表）、拷贝链接（N30）。空列表没有可拷贝的，只能拷贝链接。
+    private func shareMenu(of view: ViewID) -> NSMenu {
+        let menu = NSMenu(title: localizer["menu.row.share"])
+        menu.autoenablesItems = false
+        let isEmpty = ((try? list.items(in: view)) ?? []).isEmpty
+        for (title, asJSON) in [("command.edit.copy", false), ("command.edit.copy_json", true)] {
+            let item = ClosureMenuItem(title: localizer[title]) { [weak self] in self?.handler.copyList(view, asJSON: asJSON) }
+            item.isEnabled = !isEmpty
+            menu.addItem(item)
+        }
+        menu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
             self?.handler.copyLinks([DeepLink.show(view)])
         })
-        share.submenu = submenu
+        return menu
+    }
+
+    /// 标题后面 ··· 里的共享 ›。标签只有这一项（Things 的标签列表也在 ··· 里共享）。
+    private func addShare(to menu: NSMenu) -> NSMenu {
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        share.submenu = shareMenu(of: currentView)
         if !menu.items.isEmpty { menu.addItem(.separator()) }
         menu.addItem(share)
         return menu
     }
 
-    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目。
+    /// 项目标题后面的 ···（I2，Things 的项目菜单）：完成项目、计划、标签、截止日期、移动、重复、复制项目（L2）、删除项目、共享（N37）。
     /// 都作用于这个项目本身，走和任务一样的弹窗与命令。
     func projectMenu(from button: NSView) -> NSMenu? {
         guard case .project(let id) = currentView else { return nil }
@@ -580,7 +594,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if i == 4 || i == 6 { menu.addItem(.separator()) }
             menu.addItem(ClosureMenuItem(title: title, handler: action))
         }
-        return menu
+        return addShare(to: menu)
     }
 
     /// 领域标题后面的 ···（K4、L2，Things）：标签…、重命名、删除领域…、共享（N30）。领域是长期的，没有完成和取消。
@@ -591,7 +605,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         menu.addItem(ClosureMenuItem(title: localizer["menu.row.tags"]) { [weak self] in self?.headerFields.beginTagEditing() })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.rename"]) { [weak self] in self?.renameArea(id) })
         menu.addItem(ClosureMenuItem(title: localizer["menu.area.delete"]) { [weak self] in self?.deleteArea(id) })
-        return shareMenu(in: menu)
+        return addShare(to: menu)
     }
 
     /// 「重命名」（N4）：在侧边栏那一行里原地改；侧边栏收起时（Slim Mode）打开领域，改大标题。
@@ -980,11 +994,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// ⌃⌘T：标签窗口。
     public func showTagsWindow() {
-        if tagsWindow == nil {
-            tagsWindow = TagsWindowController(store: store, localizer: localizer)
-            tagsWindow?.onError = { [weak self] in self?.report($0) }
-        }
+        if tagsWindow == nil { tagsWindow = makeTagsWindow() }
         tagsWindow?.showWindow(nil)
+    }
+
+    func makeTagsWindow() -> TagsWindowController {
+        let tags = TagsWindowController(store: store, localizer: localizer)
+        tags.onError = { [weak self] in self?.report($0) }
+        tags.onCopyLink = { [weak self] tag in self?.handler.copyLinks([DeepLink.show(.tag(tag))]) }
+        return tags
     }
 
     /// 继续搜索结果页（T20）：标题、备注、清单、项目、标签和日志，不含垃圾箱。页上的查找框改了就重查（N9）。
@@ -1006,7 +1024,62 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             self?.open(hit)
         }
         page.onCancel = { [weak self] in self?.closePopover() }
+        page.onShortcut = { [weak self] press in
+            guard let self, dispatcher.keymap.binding(for: "window.print")?.chords.contains(KeyChord(press.key, press.modifiers)) == true
+            else { return false }
+            if dispatcher.disabledReason(for: "window.print", in: focusContext) == nil { handler.perform("window.print") } else { NSSound.beep() }
+            return true
+        }
         present(page, kind: .quickFind)
+    }
+
+    /// 打开着的搜索结果页。
+    private var searchPage: SearchResultsController? { panel.controller as? SearchResultsController }
+
+    // MARK: 打印（N35）
+
+    private(set) var printWindow: PrintWindowController?
+    /// 点了打印窗口的「打印…」以后做什么；测试换成存文件，不出现系统面板、不碰打印机。
+    var printRunner: PrintWindowController.Runner = PrintWindowController.runWithPanel
+
+    /// ⌘P：先存下正在打的字，再开打印窗口。
+    public func showPrint() {
+        list.commitDraft()
+        projectNotes.commit()
+        do {
+            var selection = Set<TaskID>()
+            let document: PrintDocument
+            if let page = searchPage {
+                document = searchDocument(page.model)
+            } else {
+                guard let current = try list.printDocument(title: currentTitle, listTags: currentListTags(in: (try? store.tags()) ?? []).map(\.title))
+                else { return }
+                document = current
+                selection = Set(list.selection)
+            }
+            // 结果页不再是 key 就会自己关掉：要印的内容已经取好了。
+            closePopover()
+            printWindow?.close()
+            let next = PrintWindowController(document: document, selection: selection, localizer: localizer,
+                                             run: { [weak self] in self?.printRunner($0, $1, $2) })
+            next.onClose = { [weak self] in self?.printWindow = nil }
+            printWindow = next
+            next.window?.center()
+            next.showWindow(nil)
+        } catch {
+            report(error)
+        }
+    }
+
+    private func searchDocument(_ model: SearchPageModel) -> PrintDocument {
+        let hits = model.rows.map { row in
+            let hit = row.result
+            return PrintDocument.Hit(title: hit.title, kind: hit.kind, isLogged: hit.isLogged,
+                                     task: ["todo", "note", "project"].contains(hit.kind) ? try? store.task(hit.id) : nil)
+        }
+        let titles = Dictionary(((try? store.tags()) ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        return .search(title: String(format: localizer["search.results_title"], model.query), hits: hits, today: store.today, tagTitles: titles,
+                       filter: model.selectedTag.flatMap { titles[$0] }, checklist: { [store] in (try? store.checklist(of: $0)) ?? [] })
     }
 
     private func open(_ hit: SearchResult) {
@@ -1019,9 +1092,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             if hit.isLogged, hit.kind == "note" {
                 // 笔记自己没有完成状态，不进日志（N31）：打开它所在的项目。
                 if let p = hit.projectID { show(.project(p)) }
-            } else if hit.isLogged {
-                show(.logbook)
-                list.selectIDs([hit.id])
             } else {
                 handlerReveal(hit.id)
             }
@@ -1240,9 +1310,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             }
         }
         show(home)
-        // 被标签筛选或「隐藏以后的项」挡着时先显示出来（Things 也展开 Later Items 再定位）；
+        // 在日志还没显示的那几页里时先显示出来（N39）；被标签筛选或「隐藏以后的项」挡着时也是（Things 也展开 Later Items 再定位）；
         // 只展开这个列表，「隐藏以后的项」的设置不动（N30）。
-        var isHidden: Bool { !list.modelForApp.rows.contains { $0.id == id } }
+        var isHidden: Bool { !list.bringIn([id]) }
         if isHidden { list.setTagFilter(nil) }
         if isHidden, list.header.isHidingLater { list.showLaterHere() }
         list.selectIDs([id])

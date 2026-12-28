@@ -45,7 +45,7 @@ extension TaskListController {
             header = ListHeader()
             return (try store.query(view), [:])
         }
-        let hide = view.hasLaterItems && !showsLaterHere && ((try? organizer.hideLater()) ?? false)
+        let hide = hidesLater(in: view)
         let page = try organizer.page(view, filter: ListFilter(tag: tagFilter, hideLater: hide))
         let all = (try? organizer.tags()) ?? []
         var next = ListHeader()
@@ -69,6 +69,20 @@ extension TaskListController {
         allTags = all
         onHeaderChange?(next)
         return (page.result, Dictionary(all.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    private func hidesLater(in view: ViewID) -> Bool {
+        view.hasLaterItems && !showsLaterHere && ((try? organizer?.hideLater()) ?? false)
+    }
+
+    /// 共享一个列表时里面有哪些项（N37），按显示的顺序：打开着的列表照它的标签筛选；「隐藏以后的项」藏起来的不在里面，
+    /// 别的收起的组在。项目是它自己（拷贝出来带着分组和任务）。
+    public func items(in view: ViewID) throws -> [TaskID] {
+        if case .project(let project) = view { return [project] }
+        let isOpen = view == currentView
+        let hide = isOpen ? hidesLater(in: view) : view.hasLaterItems && ((try? organizer?.hideLater()) ?? false)
+        let filter = ListFilter(tag: isOpen ? tagFilter : nil, hideLater: hide)
+        return try organizer?.page(view, filter: filter).result.rows.map(\.id) ?? []
     }
 
     /// 列表里的「显示 / 隐藏…」一行（L3）：以后的项改全局偏好（和 ⇧⌘E 同一个），别的只记在这次会话里。
@@ -108,6 +122,7 @@ extension TaskListController {
     public func setTagFilter(_ tag: String?) {
         guard tag != tagFilter else { return }
         tagFilter = tag
+        resetPages()
         refresh()
     }
 

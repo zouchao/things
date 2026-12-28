@@ -94,6 +94,16 @@ protocol TaskCardDelegate: AnyObject {
     func rowCanShowHoverDate(_ id: TaskID) -> Bool
 }
 
+/// 标题的样子，屏幕和纸上（N35）一样。完成：`--text-completed` + 划线（§5.1）；空标题用占位色。
+/// 日志里（N34c，Things）完成的不划线，只有取消的划；日志、已归档项目的标题是正文色，项目页最后的已归档的项是灰的。
+extension TaskListModel.Row {
+    var isTitleStruck: Bool { closedDate == nil ? status != .open : status == .canceled }
+
+    var titleColor: NSColor {
+        status != .open && !inLogbook ? Theme.textCompleted : title.isEmpty ? Theme.textPlaceholder : Theme.fg
+    }
+}
+
 /// 一行任务。折叠时是一行（复选框、适用时的 ⭐ / 🌙 / 🔄、标题、📄 ☰ 和标签胶囊、截止日，聚合列表里下面一行项目名），
 /// 展开时变成卡片。
 final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelegate {
@@ -113,6 +123,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let repeatIcon = NSImageView()
     /// 「重复」列表行首的灰色日期块（I4，Things 的「Sep 2」「Thu」），在蓝箭头前面。
     let dateChip = DateChipLabel()
+    /// 日志里标题前的蓝字日期（N34c）；下面的项目、领域名和它后面的标题对齐。
+    let closedDateLabel = ClosedDateLabel()
     let titleLabel = NSTextField(labelWithString: "")
     /// 标题后面：📄 备注、☰ 清单，再后面是标签胶囊。
     let trailingIcons = NSStackView()
@@ -408,7 +420,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         iconBar.detachesHiddenViews = true
         dockTagInput()
 
-        for view in [hoverDateButton, checkbox, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
+        for view in [hoverDateButton, checkbox, closedDateLabel, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, card] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -454,8 +466,9 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             hoverDateButton.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
             hoverDateButton.widthAnchor.constraint(equalToConstant: 13),
             hoverDateButton.heightAnchor.constraint(equalToConstant: 13),
-            // 标题紧挨复选框；前面的图标插在中间，没有图标时不占位置。
-            leadingIcons.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text),
+            // 标题紧挨复选框（Things 约 8pt，从方框的右边算）；前面的图标插在中间，没有图标时不占位置。
+            closedDateLabel.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
+            closedDateLabel.firstBaselineAnchor.constraint(equalTo: titleLabel.firstBaselineAnchor),
             leadingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             titleCenter,
             trailingIcons.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
@@ -538,6 +551,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     /// 图标隔 32（list-inbox.jpg）：每个占一样宽，图画在正中。
+    /// 日志里已关闭的行：蓝色的关闭日期紧跟复选框（N39）。
+    static let titleGap: CGFloat = 2
     static let iconWidth: CGFloat = 20
     static let iconSpacing: CGFloat = 12
 
@@ -606,15 +621,13 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     func configure(_ row: TaskListModel.Row, task: TaskRow?, expanded: Bool, draft: TaskListModel.Draft?, today: LocalDay) {
         isTemplateRow = row.repeatStyle == .template
         rowID = row.id
-        let done = row.status != .open
         let untitled = L10n[row.isNote ? "row.untitled_note" : "row.untitled"]
         let title = row.title.isEmpty ? untitled : row.title
-        // 完成：`--text-completed` + 划线（§5.1）；空标题用占位色
-        let color = done ? Theme.textCompleted : (row.title.isEmpty ? Theme.textPlaceholder : Theme.fg)
+        let isLogged = row.closedDate != nil
         // 项目行的标题是粗体（Things 的某天、所有项目）。
         let font = row.projectProgress == nil ? Theme.Font.body : NSFont.systemFont(ofSize: Theme.Font.body.pointSize, weight: .semibold)
-        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: font]
-        if done { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: row.titleColor, .font: font]
+        if row.isTitleStruck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
 
         let (symbolName, statusLabel): (String, String) = switch row.status {
@@ -652,6 +665,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         // 重复标记（N13，Things 3.23）：模板和计划里的期次是蓝色圆底箭头，生成的副本是小灰箭头。
         dateChip.isHidden = row.dateChip == nil
         dateChip.stringValue = row.dateChip ?? ""
+        closedDateLabel.isHidden = !isLogged
+        closedDateLabel.stringValue = row.closedDate ?? ""
         starIcon.isHidden = !row.showsTodayStar || row.isEvening
         eveningIcon.isHidden = !row.isEvening
         repeatMark = repeatingProject ? nil : row.repeatStyle.map { $0 == .copy ? .copy : .badge }
@@ -666,11 +681,14 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
         repeatIcon.isHidden = repeatMark == nil
         leadingIcons.isHidden = dateChip.isHidden && starIcon.isHidden && eveningIcon.isHidden && repeatIcon.isHidden
-        titleLeading?.isActive = false
-        titleLeading = leadingIcons.isHidden
-            ? titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text)
-            : titleLabel.leadingAnchor.constraint(equalTo: leadingIcons.trailingAnchor, constant: 4)
-        titleLeading?.isActive = true
+        NSLayoutConstraint.deactivate(titleLeading)
+        titleLeading = [
+            isLogged ? leadingIcons.leadingAnchor.constraint(equalTo: closedDateLabel.trailingAnchor, constant: 8)
+                : leadingIcons.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text),
+            leadingIcons.isHidden ? titleLabel.leadingAnchor.constraint(equalTo: leadingIcons.leadingAnchor)
+                : titleLabel.leadingAnchor.constraint(equalTo: leadingIcons.trailingAnchor, constant: 4),
+        ]
+        NSLayoutConstraint.activate(titleLeading)
 
         // 标题后：📄、☰、标签胶囊。
         notesIcon.isHidden = row.notes.isEmpty
@@ -715,7 +733,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             ?? L10n["repeat.spoken.template"]
         case nil: nil
         }
-        let parts = [row.repeatStyle == .template ? nil : row.dateChip, title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
+        let parts = [row.closedDate ?? (row.repeatStyle == .template ? nil : row.dateChip), title, stateLabel, repeatLabel, row.showsTodayStar ? L10n["row.today"] : nil, row.isEvening ? L10n["section.evening"] : nil,
                      row.reminderTime.map { L10n.format("row.reminder_spoken", $0) },
                      row.projectProgress.flatMap { $0.open > 0 ? String(L10n.format("row.project_remaining", $0.open).dropFirst()) : nil },
                      row.deadline.map { L10n.format("row.deadline_spoken", $0.text) }, row.containerTitle,
@@ -734,7 +752,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }] : [])
 
         // 折叠行的元素在展开时让位给卡片
-        for view in [leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie, projectRepeatIcon] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
+        for view in [closedDateLabel, leadingIcons, titleLabel, trailingIcons, containerLabel, meta, projectPie, projectRepeatIcon] as [NSView] { view.alphaValue = expanded ? 0 : 1 }
         card.isHidden = !expanded
         if expanded {
             let text = draft?.title ?? row.title
@@ -748,7 +766,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         }
     }
 
-    private var titleLeading: NSLayoutConstraint?
+    private var titleLeading: [NSLayoutConstraint] = []
 
     private func configureRepeatChip(_ style: RepeatStyle?) {
         // 模板：规则行，点了弹出规则菜单；副本、预测行：「这是重复任务的一份副本」，点了跳到模板（Things）。
@@ -1472,8 +1490,7 @@ final class SectionHeaderView: NSTableCellView {
 
     /// `view`：今天里的领域、项目标题能点开那个列表（K4，分组的今天）。
     static func style(for section: TaskSection.Kind, title: String, today: LocalDay, view: ViewID? = nil) -> Style {
-        // 「有截止日期」（N17，deadlines-list-mac-user.png）：日子、月份都是普通的粗体小标题，不是计划页的大日期。
-        if view == .deadlines { return .plain(title) }
+        if RowFormat.hasPlainTitles(view) { return .plain(title) }
         switch section {
         case .container(let kind, _, let name) where view == .today: return .openable(kind, name)
         case .day(let day):
@@ -1589,6 +1606,37 @@ final class ShowMoreView: NSTableCellView {
             .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Theme.fg2,
         ])
         button.setAccessibilityLabel(spoken)
+    }
+
+    @objc private func press() { onPress?() }
+}
+
+/// 日志最上面的「已完成项移入日志」（N39，Things 的 Log Now，logbook-mac-lognow.png）：蓝底白字，左边和分组标题对齐。
+/// Things 的蓝（#509CFF）上白字只有 2.8:1，这里用选择器选中行的蓝（4.5:1 以上，ui-design §4.1）。
+final class LogNowView: NSTableCellView {
+    let button = FilledButton(fill: Theme.pickerSelection, text: Theme.onAccent, size: NSSize(width: 0, height: 24), radius: 3)
+    var onPress: (() -> Void)?
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        button.target = self
+        button.action = #selector(press)
+        addSubview(button)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            button.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func configure(title: String, help: String) {
+        button.title = title
+        button.invalidateIntrinsicContentSize()
+        button.setAccessibilityLabel(title)
+        button.setAccessibilityHelp(help)
     }
 
     @objc private func press() { onPress?() }

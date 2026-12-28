@@ -1179,25 +1179,16 @@ pub(crate) fn query(conn: &Connection, key: &ViewKey, today: Day) -> Result<View
             sections
         }
         ViewKey::System(View::Logbook) => {
-            // 按关闭日（不是归档日）分组，组内按关闭时间倒序（§2.3）。
-            rows.sort_by(|a, b| {
-                b.closed_day
-                    .cmp(&a.closed_day)
-                    .then(b.closed_at.cmp(&a.closed_at))
-                    .then_with(|| b.row.id.cmp(&a.row.id))
-            });
-            let mut groups: Vec<Section> = Vec::new();
-            for l in rows {
-                let day = l.row.closed_day.clone().unwrap_or_default();
-                match groups.last_mut() {
-                    Some(s) if s.kind == SectionKind::ClosedOn(day.clone()) => s.rows.push(l.row),
-                    _ => groups.push(Section {
-                        kind: SectionKind::ClosedOn(day),
-                        rows: vec![l.row],
-                    }),
+            // 按关闭日（不是归档日）分组（§2.3），和 Things 一样：今天、昨天各一组，再往前一个月一组。
+            // 关闭日在今天以后（往西飞、日期回拨）的归今天。
+            let yesterday = today.add_days(-1);
+            by_closing(rows, |day| {
+                if day >= yesterday {
+                    SectionKind::ClosedOn(day.min(today).to_string())
+                } else {
+                    SectionKind::Month(day.first_of_month().to_string())
                 }
-            }
-            groups
+            })
         }
         ViewKey::System(v @ (View::Anytime | View::Someday)) => grouped(conn, rows, *v, today)?,
         ViewKey::System(View::Trash) => {
@@ -1617,7 +1608,7 @@ pub(crate) fn ensure_list_exists(conn: &Connection, list: &ListKey) -> Result<()
     }
 }
 
-/// 侧边栏：系统视图里未完成任务的数量、领域、可见项目和进度。
+/// 侧边栏：系统视图里未完成任务的数量（今天也数项目，N36）、领域、可见项目和进度。
 pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreError> {
     legacy!(sidebar(conn, today));
     // 全部行，但只要推导成员的列（N11）。项目进度在这些行上数：口径同 `project_progress`。
@@ -1637,7 +1628,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         }
     }
     let mut counts: Vec<(View, usize)> = View::ALL.iter().map(|v| (*v, 0)).collect();
-    let mut today_due = 0;
+    let (mut today_due, mut inbox_due) = (0, 0);
     // 垃圾箱视图的行数（N16）：任何状态的任务和项目，也有注；随项目进去的子项不单独成行。
     let trash_items = all
         .iter()
@@ -1645,12 +1636,19 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         .count();
     for l in all
         .iter()
-        .filter(|l| !l.project && !l.note && l.row.status == ItemStatus::Open)
+        .filter(|l| !l.note && l.row.status == ItemStatus::Open)
     {
+        let due = l.deadline.is_some_and(|d| d <= today);
         for v in l.system_views(today).iter() {
+            // 项目只在今天算一项（N36，和 Things 的角标一样）；别的视图只数任务。
+            if l.project && v != View::Today {
+                continue;
+            }
             counts[view_rank(v)].1 += 1;
-            if v == View::Today && l.deadline.is_some_and(|d| d <= today) {
-                today_due += 1;
+            match v {
+                View::Today if due => today_due += 1,
+                View::Inbox if due => inbox_due += 1,
+                _ => {}
             }
         }
     }
@@ -1692,6 +1690,7 @@ pub(crate) fn sidebar(conn: &Connection, today: Day) -> Result<Sidebar, CoreErro
         areas,
         projects: now.into_iter().map(|p| p.3).collect(),
         today_due,
+        inbox_due,
         later_projects: later.into_iter().map(|p| p.3).collect(),
         trash_items,
     })
@@ -1812,6 +1811,45 @@ pub(crate) fn all_projects(conn: &Connection, today: Day) -> Result<Vec<Section>
         });
     }
     Ok(sections)
+}
+
+/// 「已归档项目」（N34，Things 的 Logged Projects）：已完成、已取消的项目，成员同「所有项目」最后那一组，
+/// 按关闭的月份分组；只有有项目的月份。
+pub(crate) fn logged_projects(conn: &Connection, today: Day) -> Result<Vec<Section>, CoreError> {
+    let rows = select(
+        conn,
+        "i.kind = 'project' AND i.status != 'open' AND i.deleted_at IS NULL
+         AND i.trashed_at IS NULL AND i.is_template = 0",
+        "",
+        today,
+        |_| true,
+    )?;
+    Ok(by_closing(rows, |day| {
+        SectionKind::Month(day.first_of_month().to_string())
+    }))
+}
+
+/// 已关闭的行按关闭日分组，新的在前；组内按关闭时间倒序。分在哪一组由 `kind_of` 定：
+/// 日志是今天、昨天、各月，「已归档项目」全部按月。
+fn by_closing(mut rows: Vec<Loaded>, kind_of: impl Fn(Day) -> SectionKind) -> Vec<Section> {
+    rows.sort_by(|a, b| {
+        b.closed_day
+            .cmp(&a.closed_day)
+            .then(b.closed_at.cmp(&a.closed_at))
+            .then_with(|| b.row.id.cmp(&a.row.id))
+    });
+    let mut groups: Vec<Section> = Vec::new();
+    for l in rows {
+        let kind = kind_of(l.closed_day.expect("closed items have a closing day"));
+        match groups.last_mut() {
+            Some(s) if s.kind == kind => s.rows.push(l.row),
+            _ => groups.push(Section {
+                kind,
+                rows: vec![l.row],
+            }),
+        }
+    }
+    groups
 }
 
 fn bucket_of(when: &When) -> &'static str {

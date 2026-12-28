@@ -125,8 +125,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     /// 右下角四个图标和设过的值（N19）。
     public let fields = QuickEntryFieldsView()
     /// 底栏：「取消」（= Esc，丢弃）、「保存」（= 回车）。
-    let cancelButton = FooterButton(fill: Theme.filterPill, text: Theme.onFilterPill)
-    let saveButton = FooterButton(fill: Theme.pickerSelection, text: Theme.onAccent)
+    let cancelButton = FilledButton(fill: Theme.filterPill, text: Theme.onFilterPill, size: NSSize(width: 78, height: 24), radius: 6)
+    let saveButton = FilledButton(fill: Theme.pickerSelection, text: Theme.onAccent, size: NSSize(width: 78, height: 24), radius: 6)
     /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
     /// 没有设置 `onChooseDestination` 时不显示。
     public let destinationButton = NSButton()
@@ -760,45 +760,6 @@ final class WindowDragStrip: NSView {
             origin.y = min(origin.y, screen.visibleFrame.maxY - window.frame.height)
         }
         window.setFrameOrigin(origin)
-    }
-}
-
-/// 底栏的「取消」「保存」（Things 的 Quick Entry：灰底白字、蓝底白字的圆角按钮），颜色是 Theme 的 token，按当时的外观画。
-final class FooterButton: NSButton {
-    private let fill: NSColor
-    private let text: NSColor
-
-    init(fill: NSColor, text: NSColor) {
-        self.fill = fill
-        self.text = text
-        super.init(frame: .zero)
-        isBordered = false
-        bezelStyle = .regularSquare
-        setButtonType(.momentaryPushIn)
-        font = .systemFont(ofSize: 13, weight: .semibold)
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: 78),
-            heightAnchor.constraint(equalToConstant: 24),
-        ])
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let color = isHighlighted ? fill.blended(withFraction: 0.2, of: .black) ?? fill : fill
-        color.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-        let attrs: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 13), .foregroundColor: text]
-        let size = (title as NSString).size(withAttributes: attrs)
-        (title as NSString).draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
-                                 withAttributes: attrs)
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
     }
 }
 

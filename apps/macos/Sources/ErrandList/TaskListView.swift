@@ -37,7 +37,7 @@ public struct TaskListView: NSViewControllerRepresentable {
 /// 列表用的 NSTableView。快捷键不在这里处理：主菜单的 CommandRouter 按焦点上下文分派
 /// （ui-design §7 规则 1），再以命令 ID 调 `TaskListController.perform(commandID:)`，一个键只有一处处理。
 /// 路由器不认领的键（↑↓ 移动选中、Esc）照常走 AppKit 的响应链：Esc 是标准的 cancelOperation，收起卡片。
-final class TaskTableView: NSTableView {
+final class TaskTableView: NSTableView, TextShortcutHandling {
     weak var owner: TaskListController?
     /// 测试用：模拟一次点击落在第几行（NSTableView 的 clickedRow 只读）。
     var clickedRowForTesting: Int?
@@ -46,6 +46,13 @@ final class TaskTableView: NSTableView {
 
     override func cancelOperation(_ sender: Any?) {
         owner?.collapseCard()
+    }
+
+    /// 选中「显示更多」那一行时的回车、空格（N39）：先归它，不是「打开」「在下面新建」。
+    func performTextShortcut(_ chord: KeyChord) -> Bool {
+        guard let owner, owner.modelForApp.selectsMoreItems, chord == KeyChord(.return) || chord == KeyChord(.space) else { return false }
+        owner.showMoreItems()
+        return true
     }
 
     /// 打开的卡片里的清单行（L1）：按下交给这一行（把手自己跟踪拖动排序、复选框、文字），
@@ -100,6 +107,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private var dropSection: TaskSection.Kind?
     /// 随时里点过「显示另外 N 项」的分组（`TaskSection.id`），本次会话有效。
     private(set) var expandedGroups: Set<String> = []
+    /// 日志一页显示多少项（N39）。没有来源写过 Things 一次显示几项；100 项大约是五六屏。
+    public static let itemsPerPage = 100
+    /// 日志显示到第几页；换列表、换标签筛选时回到第一页。
+    private var pages = 1
+    /// 日志里所有的项（加了标签筛选），按显示的顺序，包括还没显示的；别的列表是空的。
+    private var pagedIDs: [TaskID] = []
     private var draftTimer: Task<Void, Never>?
     /// 组字期间到达、推迟了的重载（数据变更通知）：组字结束后补上。
     private var reloadDeferred = false
@@ -279,7 +292,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.collapse()
         model.select([])
         syncCardChecklist()
-        if currentView != view { tagFilter = nil; showsLaterHere = false }
+        if currentView != view { tagFilter = nil; showsLaterHere = false; pages = 1 }
         currentView = view
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
@@ -309,8 +322,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let editingDate = dateEditing != nil && dateEditing?.id == model.expandedID && isEditingInCard
             let caret = editingTags || editingDate ? nil : editingCaret()
             let later = TaskListModel.LaterItems(hidden: header.isHidingLater, count: header.laterCount)
+            let isLogbook = currentView == .logbook
+            pagedIDs = isLogbook ? result.rows.map(\.id) : []
+            // 选中的、打开着的行被新归档的项挤到下一页时，跟着多显示一页。
+            pages = max(pages, pages(for: model.selectedIDs))
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups,
-                                     later: later)
+                                     later: later, limit: isLogbook ? pages * Self.itemsPerPage : nil,
+                                     offersLogNow: isLogbook && hasUnlogged)
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
@@ -334,10 +352,13 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     private func storeDidChange(_ change: StoreChange) {
         // 标签视图、筛选后的列表：没有自己的 ChangeSet 视图键，任何提交都重查（标签可能刚打上）。
-        // 「有截止日期」（N17）、某一天的页和「笔记」（N34）也是：改动的可能是一个还不在这页上的项。
-        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes: true; default: false } }()
+        // 「有截止日期」（N17）、某一天的页、「笔记」和「已归档项目」（N34）也是：改动的可能是一个还不在这页上的项；
+        // 跨年时「已归档项目」的月份标题要补上年份。
+        let filtered = tagFilter != nil || { switch currentView { case .tag, .deadlines, .day, .notes, .loggedProjects: true; default: false } }()
         guard let currentView, filtered || change.views.contains(currentView)
-            || !change.ids.isDisjoint(with: tasks.keys) else { return }
+            || !change.ids.isDisjoint(with: tasks.keys)
+            // 别的列表里完成、重开了一项：日志里的行没变，上面的按钮可能该出现或消失（N39）。
+            || (currentView == .logbook && hasUnlogged != model.rows.contains { $0.kind == .logNow }) else { return }
         // 重载会重建正在编辑的单元格、把草稿写回输入框：组字期间这样做会打断输入法，没上屏的拼音变成字母留在框里。
         // 推迟到组字结束：上屏后的停输保存、收起、切列表都会经 commitDraft 补上。
         if isComposingInCard {
@@ -376,7 +397,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
         // 项目分组标题也能选中（G2，Things 一样）：选中后 ⌘N 在这个分组的最前面新建。
-        model.rows[row].kind == .task || model.rows[row].headingID != nil
+        // 「显示更多」也能（N39）：↓ 走到它，再按回车或空格。
+        model.rows[row].kind == .task || model.rows[row].headingID != nil || model.rows[row].isMoreItems
     }
 
     /// 分组的今天里一个领域、项目标题打开哪个列表；别的标题为 nil（随时、某天的分组标题照旧不能点）。
@@ -423,6 +445,35 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         refresh()
     }
 
+    private var hasUnlogged: Bool { (try? (store as? LogModeReading)?.hasUnlogged()) ?? false }
+
+    /// 日志最下面的「显示更多」（N39）：再显示一页。选中的是那一行时，接着选中新出来的第一项。
+    public func showMoreItems() {
+        let next = model.selectsMoreItems ? pagedIDs.dropFirst(pages * Self.itemsPerPage).first : nil
+        pages += 1
+        refresh()
+        if let next { selectIDs([next]) }
+    }
+
+    func resetPages() { pages = 1 }
+
+    /// 要显示几页才看得到这些项；都不在这个列表里时是 0。
+    private func pages(for ids: Set<TaskID>) -> Int {
+        guard !ids.isEmpty, let last = pagedIDs.lastIndex(where: ids.contains) else { return 0 }
+        return last / Self.itemsPerPage + 1
+    }
+
+    /// 这一项在还没显示的几页里时，把它显示出来（N39）。返回它现在在不在列表里；被标签筛掉了的不在。
+    @discardableResult
+    public func bringIn(_ ids: Set<TaskID>) -> Bool {
+        let needed = pages(for: ids)
+        if needed > pages {
+            pages = needed
+            refresh()
+        }
+        return model.rows.contains { ids.contains($0.id) }
+    }
+
     /// 开关（L3）的展开状态记在同一个集合里，本次会话有效。
     func flipGroup(_ id: String) {
         if expandedGroups.remove(id) == nil { expandedGroups.insert(id) }
@@ -446,7 +497,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? SectionHeaderView) ?? SectionHeaderView(identifier: id)
             let today = store?.today ?? LocalDay.today()
             cell.configure(SectionHeaderView.style(for: item.section, title: item.title, today: today, view: currentView),
-                           spoken: RowFormat.spokenHeader(of: item.section, today: today, count: item.sectionCount),
+                           spoken: RowFormat.spokenHeader(of: item.section, title: item.title, today: today, count: item.sectionCount),
                            isDropTarget: dropSection == item.section, progress: projectProgress(of: item.section))
             let section = item.section
             cell.onClick = Self.list(opening: section, in: currentView) != nil || Self.container(of: section) != nil ? { [weak self] in
@@ -460,6 +511,20 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? MovedOutView) ?? MovedOutView(identifier: id)
             cell.configure(title: item.title)
             cell.onOK = { [weak self] in self?.dismissMovedOut() }
+            return cell
+        }
+        if item.kind == .logNow {
+            let id = NSUserInterfaceItemIdentifier("LogNow")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? LogNowView) ?? LogNowView(identifier: id)
+            cell.configure(title: item.title, help: L10n["list.log_now_help"])
+            cell.onPress = { [weak self] in self?.onRequestCommand?("todo.log_completed") }
+            return cell
+        }
+        if item.isMoreItems {
+            let id = NSUserInterfaceItemIdentifier("ShowMore")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? ShowMoreView) ?? ShowMoreView(identifier: id)
+            cell.configure(title: item.title, spoken: L10n.format("list.more_items_spoken", item.hiddenCount))
+            cell.onPress = { [weak self] in self?.showMoreItems() }
             return cell
         }
         if item.kind == .more {
@@ -505,6 +570,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         if let edit = model.select(ids) { submit(edit) }
         syncCardChecklist()
         if wasExpanded != nil, model.expandedID == nil { noteExpansionChanged(wasExpanded) }
+        // 多选划过「显示更多」（N39）：只留任务。
+        if ids.count > 1, ids.contains(TaskListModel.Row.moreItemsID) { applySelection() }
         onModelChange(model)
         onSelectionChange?()
     }
@@ -537,7 +604,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     /// 侧边栏里的项目（随时的分组）加上这一页里的项目行（某天里休眠的项目）：同一个口径（不含已取消）。
-    private static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
+    static func progress(store: TaskStore, result: ViewResult) -> [String: ProjectProgress] {
         let hasProjectGroups = result.sections.contains {
             switch $0.kind {
             case .container(.project, _, _), .eveningGroup(.project, _, _): true
@@ -563,6 +630,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             beginRenamingHeading(heading)
             return
         }
+        if row >= 0, row < model.rows.count, model.rows[row].isMoreItems { return showMoreItems() }
         // 双击的第一下可能已经把这一行移出了列表（勾选完成、删除、移动），第二下的双击动作还带着原来的行号：
         // 用户遇到的崩溃（Index out of range）就是这里。行号必须在当前模型的范围内。
         guard row >= 0, row < model.rows.count, model.rows[row].kind == .task else { return }
@@ -682,6 +750,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         defer { applyingSelection = false }
         let indexes = IndexSet(model.rows.indices.filter { i in
             model.selectedIDs.contains(model.rows[i].id) || (model.selectedHeading.map { model.rows[i].headingID == $0 } ?? false)
+                || (model.selectsMoreItems && model.rows[i].isMoreItems)
         })
         table.selectRowIndexes(indexes, byExtendingSelection: false)
     }
@@ -1180,6 +1249,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     /// 选中这些行（"在所属列表中显示"、快速查找跳到任务）。
     public func selectIDs(_ ids: Set<TaskID>) {
+        bringIn(ids)
         if let edit = model.select(ids) { submit(edit) }
         syncCardChecklist()
         applySelection()

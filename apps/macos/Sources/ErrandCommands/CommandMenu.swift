@@ -10,10 +10,12 @@ public struct CommandMenuBuilder {
         let titleKey: String
         let groups: [String]
         let extra: [String]
+        /// 菜单最后单独一段（文件 › 打印…）。
+        var last: [String] = []
     }
 
     static let menus: [MenuSpec] = [
-        MenuSpec(titleKey: "menu.file", groups: ["create"], extra: ["window.new"]),
+        MenuSpec(titleKey: "menu.file", groups: ["create"], extra: ["window.new"], last: ["window.print"]),
         MenuSpec(titleKey: "menu.edit", groups: ["edit", "select"], extra: []),
         // 转换为项目、转换为笔记、显示简介在 Things 的 Items 菜单里（文章 2803577、8453951），目录里它们属于编辑组。
         MenuSpec(titleKey: "menu.items", groups: ["move", "dates", "tags"],
@@ -79,7 +81,7 @@ public struct CommandMenuBuilder {
                                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         main.addItem(top(app))
 
-        let placed = Set(Self.menus.flatMap(\.extra) + Self.appMenuCommands + Self.goTo.joined()).union(Self.notInMenu)
+        let placed = Set(Self.menus.flatMap { $0.extra + $0.last } + Self.appMenuCommands + Self.goTo.joined()).union(Self.notInMenu)
         for spec in Self.menus {
             let menu = NSMenu(title: localizer[spec.titleKey])
             for group in spec.groups {
@@ -94,9 +96,11 @@ public struct CommandMenuBuilder {
             }
             // 编辑 ▸ 在文本中查找、Markdown（J2）：发给第一响应者，焦点不在备注里时置灰。
             if spec.titleKey == "menu.edit" { addTextEditingItems(to: menu) }
-            let extra = spec.extra.filter { catalog[$0]?.isEnabled == true }
-            if !extra.isEmpty, !menu.items.isEmpty { menu.addItem(.separator()) }
-            extra.forEach { menu.addItem(item(for: $0, router: router)) }
+            for part in [spec.extra, spec.last] {
+                let ids = part.filter { catalog[$0]?.isEnabled == true }
+                if !ids.isEmpty, !menu.items.isEmpty { menu.addItem(.separator()) }
+                ids.forEach { menu.addItem(item(for: $0, router: router)) }
+            }
             if !menu.items.isEmpty { main.addItem(top(menu)) }
         }
         return main

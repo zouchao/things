@@ -29,8 +29,15 @@ public final class SystemNotificationCenter: NSObject, NotificationCenterClient,
         NotificationPermission(await center.notificationSettings().authorizationStatus)
     }
 
+    /// 角标也要一起要（N36）：有通知权限却没要过角标时，系统不显示 Dock 图标上的数字。
+    /// 早先授权时没要角标的，由设置里选角标时再要一次；系统不给的话，设置里有说明（SettingsWindow.badgeBlocked）。
     public func requestPermission() async -> Bool {
-        (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    public func badgeAllowed() async -> Bool {
+        let settings = await center.notificationSettings()
+        return settings.authorizationStatus == .notDetermined || settings.badgeSetting == .enabled
     }
 
     public func pendingNotifications() async -> [ScheduledNotification] {
@@ -85,8 +92,10 @@ public final class SystemNotificationCenter: NSObject, NotificationCenterClient,
 }
 
 /// 设置 › 提醒：通知开关与声音（ui-design §5.10）。是本机偏好，不进库、不同步。
+@MainActor
 public enum ReminderPreferences {
-    private static var defaults: UserDefaults { .standard }
+    /// 测试换成内存里的，不碰标准域。
+    public static var defaults: UserDefaults = .standard
 
     /// 关闭时不预约任何通知（已有的预约在下次对账时取消），状态按未覆盖显示。
     public static var enabled: Bool {

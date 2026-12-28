@@ -932,19 +932,16 @@ impl Core {
             UrlRequest::Windows => Ok(UrlOutcome::Windows {
                 layout: self.window_layout()?,
             }),
-            // 内置列表、领域、标签（N30，Things 的 `show?id=`）给视图，其余是任务和项目。
-            UrlRequest::ShowItem(id) => {
-                if let Some(view) = quick_entry::built_in_list(&id, self.today()?)? {
-                    return Ok(UrlOutcome::ShowView { view });
+            UrlRequest::ShowItem(id) => match self.list_view(&id)? {
+                Some(view) => Ok(UrlOutcome::ShowView { view }),
+                None => {
+                    self.item(&id)?;
+                    Ok(UrlOutcome::ShowItem { id })
                 }
-                if let Some(kind) = quick_entry::area_or_tag(self.store.conn(), &id)? {
-                    return Ok(UrlOutcome::ShowView {
-                        view: format!("{kind}:{id}"),
-                    });
-                }
-                self.item(&id)?;
-                Ok(UrlOutcome::ShowItem { id })
-            }
+            },
+            UrlRequest::Copy { .. } => Err(CoreError::Invalid {
+                reason: "copy only answers the `errand` command line".into(),
+            }),
             UrlRequest::ShowView(view) => match quick_entry::built_in_list(&view, self.today()?)? {
                 Some(view) => Ok(UrlOutcome::ShowView { view }),
                 None => Err(CoreError::Invalid {
@@ -952,6 +949,88 @@ impl Core {
                 }),
             },
         }
+    }
+
+    /// 经 socket 来的请求（`errand` 命令行）：同 `open_url`，另外答得了 `copy`（N37）。`deadline_label`
+    /// 是纯文本里截止日期前面的字，同 `copy_as_text`。
+    pub fn answer_url(
+        &self,
+        url: &str,
+        deadline_label: &str,
+    ) -> Result<quick_entry::UrlOutcome, CoreError> {
+        use quick_entry::{CopyFormat, UrlRequest};
+        let UrlRequest::Copy { format, id } = quick_entry::parse_url(url)? else {
+            return self.open_url(url);
+        };
+        let view = self.list_view(&id)?;
+        let text = if format == CopyFormat::Link {
+            match view {
+                Some(view) => quick_entry::list_link(&view),
+                None => copy_as::link(self.store.conn(), &id, self.today()?)?,
+            }
+        } else {
+            let ids = match view {
+                Some(view) => self.ids_in(&view)?,
+                None => vec![id],
+            };
+            match format {
+                CopyFormat::Json => self.copy_as_json(&ids)?,
+                _ => self.copy_as_text(&ids, deadline_label)?,
+            }
+        };
+        Ok(quick_entry::UrlOutcome::Text { text })
+    }
+
+    /// `show?id=` 里的内置列表、领域、标签（N30）给视图键，其余（任务、项目，或不存在）是 `None`。
+    fn list_view(&self, id: &str) -> Result<Option<String>, CoreError> {
+        if let Some(view) = quick_entry::built_in_list(id, self.today()?)? {
+            return Ok(Some(view));
+        }
+        let kind = quick_entry::area_or_tag(self.store.conn(), id)?;
+        Ok(kind.map(|kind| format!("{kind}:{id}")))
+    }
+
+    /// 一个列表（`list_view` 给的视图键）里的每一项，按界面上的顺序；「隐藏以后的项」打开时和界面一样不含它们。
+    fn ids_in(&self, view: &str) -> Result<Vec<String>, CoreError> {
+        let sections = match view {
+            "repeating" => self.repeating_list()?.sections,
+            "all_projects" => self.all_projects()?.sections,
+            "logged_projects" => {
+                let mut sections = self.all_projects()?.sections;
+                sections.retain(|s| s.kind == SectionKind::Logged);
+                sections
+            }
+            _ => {
+                let key = match view.split_once(':') {
+                    Some(("area", id)) => PageKey::View(ViewKey::List(ListKey::Area(id.into()))),
+                    Some(("tag", id)) => PageKey::Tag(id.into()),
+                    Some((_, day)) => PageKey::On(day.into()),
+                    None => match (view, View::parse(view)) {
+                        (_, Some(view)) => PageKey::View(ViewKey::System(view)),
+                        ("tomorrow", _) => PageKey::Tomorrow,
+                        ("deadlines", _) => PageKey::Deadlines,
+                        ("notes", _) => PageKey::Notes,
+                        _ => {
+                            return Err(CoreError::Invalid {
+                                reason: format!("`{view}` cannot be copied"),
+                            })
+                        }
+                    },
+                };
+                let hide_later = self.hide_later()?;
+                self.list_page(&ListQuery {
+                    key,
+                    tag: None,
+                    hide_later,
+                })?
+                .sections
+            }
+        };
+        Ok(sections
+            .into_iter()
+            .flat_map(|s| s.rows)
+            .map(|r| r.id)
+            .collect())
     }
 
     /// 「允许外部添加」（设置 → 集成），默认关闭，防止网页任意注入任务。不进撤销栈、不发通知。
@@ -1023,6 +1102,11 @@ impl Core {
 
     pub fn log_mode(&self) -> Result<LogMode, CoreError> {
         store::log_mode(self.store.conn())
+    }
+
+    /// 有没有已关闭、还等在列表里没入日志的项（N39）：日志上面的「立即移入日志」按钮只在这时出现。
+    pub fn has_unlogged(&self) -> Result<bool, CoreError> {
+        ops::has_unlogged(self.store.conn())
     }
 
     /// DayClock（design.md §4.2）：界面层在启动、每分钟、系统唤醒和时区变化时调用。

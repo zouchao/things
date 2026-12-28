@@ -203,16 +203,37 @@ final class SidebarModelTests: XCTestCase {
         }
     }
 
-    /// Things 今天旁边：红色小块是今天到期或已过期的数，后面是灰色的总数。
-    func testTodayCarriesTheDueCountOnlyTodayDoes() throws {
+    /// Things 今天旁边：红色小块是今天到期或已过期的数，后面灰色的是其余的（N36，list-today.jpg：8 行，红 1 灰 7）。
+    func testTodayCarriesTheDueCountAndTheRest() throws {
         let (store, _, _, _, _) = try store()
         let due = try store.create(title: "交税", notes: "", in: .today, after: nil)
         try store.setDeadline([due], d)
         let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
         let today = try XCTUnwrap(model.items.first { $0.view == .today })
-        XCTAssertEqual(today.count, 2)
+        XCTAssertEqual(today.count, 1, "the grey number leaves out the red ones")
         XCTAssertEqual(today.dueCount, 1)
-        XCTAssertNil(model.items.first { $0.view == .inbox }?.dueCount, "inbox keeps only its grey count")
+        XCTAssertEqual(model.items.first { $0.view == .inbox }?.dueCount, 0, "nothing in the Inbox is due")
+        XCTAssertNil(model.items.first { $0.view == .anytime }?.dueCount, "only Inbox and Today have numbers")
+    }
+
+    /// N36：收件箱也有红色数字（3.15.9：「the Inbox could erroneously display a red badge when it contained
+    /// no items with deadlines」）；没到期的截止日不算。
+    func testTheInboxCarriesItsOwnDueCount() throws {
+        let store = try RecordingTaskStore.inMemory(today: d)
+        let due = try store.create(title: "交税", notes: "", in: .inbox, after: nil)
+        let later = try store.create(title: "续签", notes: "", in: .inbox, after: nil)
+        _ = try store.create(title: "买牛奶", notes: "", in: .inbox, after: nil)
+        try store.setDeadline([due], d)
+        try store.setDeadline([later], d.adding(days: 1))
+        func inbox() throws -> SidebarModel.Item {
+            let model = SidebarModel(snapshot: try store.sidebar(), collapse: SidebarCollapseState(defaults: defaults()))
+            return try XCTUnwrap(model.items.first { $0.view == .inbox })
+        }
+        XCTAssertEqual(try inbox().dueCount, 1)
+        XCTAssertEqual(try inbox().count, 2)
+        try store.setStatus([due], .completed)
+        XCTAssertEqual(try inbox().dueCount, 0)
+        XCTAssertEqual(try inbox().count, 2)
     }
 
     func testProjectProgressIsTheDoneShareForThePie() throws {

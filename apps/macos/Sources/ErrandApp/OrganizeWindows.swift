@@ -104,7 +104,7 @@ enum NavigationTargets {
     }
 }
 
-/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16）。
+/// ⌃⌘T：标签窗口——新建、重命名、放到别的标签下、设快捷键、删除（T16），共享 › 拷贝链接（N37）。
 @MainActor
 final class TagsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: CoreTaskStore
@@ -113,6 +113,7 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
     private var tags: [TagInfo] = []
     private var token: UInt64?
     var onError: ((Error) -> Void)?
+    var onCopyLink: ((String) -> Void)?
 
     init(store: CoreTaskStore, localizer: Localizer) {
         self.store = store
@@ -133,6 +134,14 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
             item.target = self
             menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let share = NSMenuItem(title: localizer["menu.row.share"], action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: share.title)
+        submenu.addItem(ClosureMenuItem(title: localizer["command.edit.copy_link"]) { [weak self] in
+            if let self, let tag = self.picked { self.onCopyLink?(tag.id) }
+        })
+        share.submenu = submenu
+        menu.addItem(share)
         table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -237,8 +246,10 @@ public struct SearchPageModel: Equatable, Sendable {
         public let title: Line
         /// 正文命中的那一行；在日志里的前面标「日志」。
         public let detail: Line?
-        /// 标题前的灰色日期块（J3，和列表里一样）：以后某天开始的任务写开始日，日志里的写完成日。
+        /// 标题前的灰色日期块（J3，和列表里一样）：以后某天开始的任务写开始日。
         public var dateChip: String?
+        /// 日志里的项标题前的蓝字：完成日（N34c，continuesearch-mac-logbook-hit.png）。
+        public var closedDate: String?
     }
 
     public let query: String
@@ -260,9 +271,10 @@ public struct SearchPageModel: Equatable, Sendable {
                               ranges: (detail?.ranges ?? []).map { NSRange(location: $0.location + shift, length: $0.length) })
             }
             var row = Row(result: r, title: Line(text: r.title, ranges: r.titleRanges), detail: detail)
-            if r.kind == "todo" || r.kind == "note", let task = task(r.id),
-               let day = TaskListModel.Row.dateChip(task, view: r.isLogged ? .logbook : .anytime, today: today) {
-                row.dateChip = RowFormat.dateChip(day, today: today)
+            if r.kind == "todo" || r.kind == "note", let task = task(r.id) {
+                let line = TaskListModel.Row(task, view: r.isLogged ? .logbook : .anytime, today: today)
+                row.dateChip = line.dateChip
+                row.closedDate = line.closedDate
             }
             return row
         }
@@ -294,6 +306,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     private let empty = NSTextField(labelWithString: "")
     /// Esc：关掉结果页。
     var onCancel: (() -> Void)?
+    /// 结果页是 key 时主窗口收不到快捷键：先交给窗口（⌘P，N35），返回 true 表示处理了。
+    var onShortcut: ((KeyPress) -> Bool)?
 
     init(model: SearchPageModel, localizer: Localizer, reload: ((String, String?) -> SearchPageModel)? = nil,
          onOpen: @escaping (SearchResult) -> Void) {
@@ -377,7 +391,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         empty.isHidden = !model.rows.isEmpty
         tagBar.update(tags: model.tags, selected: model.selectedTag)
         tagBar.isHidden = model.tags.isEmpty
-        let stack = NSStackView(views: [title, field, tagBar, empty, scroll])
+        let stack = ShortcutStackView(views: [title, field, tagBar, empty, scroll])
+        stack.onShortcut = { [weak self] in self?.onShortcut?($0) ?? false }
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
@@ -402,11 +417,12 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         let title = NSTextField(labelWithAttributedString: SearchPageModel.attributed(r.title))
         title.font = Theme.Font.body
         var titleLine: NSView = title
-        if let chip = r.dateChip {
-            let label = DateChipLabel()
-            label.stringValue = chip
+        if let date = r.closedDate ?? r.dateChip {
+            let label = r.closedDate == nil ? DateChipLabel() : ClosedDateLabel()
+            label.stringValue = date
             let line = NSStackView(views: [label, title])
-            line.spacing = 4
+            if r.closedDate != nil { line.alignment = .firstBaseline }
+            line.spacing = r.closedDate == nil ? 4 : 8
             titleLine = line
         }
         let views: [NSView] = [titleLine] + (r.detail.map { d -> NSView in
@@ -420,7 +436,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 2
-        stack.setAccessibilityLabel(([r.dateChip, r.result.title, r.detail?.text].compactMap { $0 }).joined(separator: ", "))
+        stack.setAccessibilityLabel(([r.closedDate ?? r.dateChip, r.result.title, r.detail?.text].compactMap { $0 }).joined(separator: ", "))
         return stack
     }
 
@@ -432,6 +448,16 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     func openForTesting(row: Int) { onOpen(model.rows[row].result) }
     var fieldForTesting: NSSearchField { field }
     var selectedRowForTesting: Int { table.selectedRow }
+}
+
+/// 面板里的内容，快捷键先问它。
+private final class ShortcutStackView: NSStackView {
+    var onShortcut: ((KeyPress) -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, let press = KeyPress(event), onShortcut?(press) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 // MARK: - 列表头部
@@ -895,6 +921,9 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     }
 
     /// 把编辑器里的文字存进项目（没变就不存，不多一步撤销）。
+    /// 当前项目写了备注（别的列表是 false）。
+    var hasText: Bool { projectID != nil && !editor.string.isEmpty }
+
     func commit() {
         timer?.cancel()
         timer = nil

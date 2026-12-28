@@ -276,6 +276,7 @@ public struct MacKeymap: Sendable {
         KeyBinding("nav.open_in_new_window", k(.return, .command)),
 
         KeyBinding("window.new", c("n", [.command, .control])),
+        KeyBinding("window.print", c("p", .command)),
         KeyBinding("window.toggle_sidebar", c("/", .command)),
         KeyBinding("window.toggle_toolbar", c("t", [.command, .option])),
         KeyBinding("view.toggle_later", c("e", [.command, .shift])),

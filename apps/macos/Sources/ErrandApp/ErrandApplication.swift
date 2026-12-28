@@ -32,6 +32,8 @@ public struct AppServices {
     public var defaults: UserDefaults = .standard
     public var hotKeys: HotKeyRegistering = CarbonHotKeyRegistrar()
     public var statusItem: () -> StatusItemHosting = { SystemStatusItem() }
+    /// Dock 图标上的数字（N36）；nil 是没有。
+    public var setBadge: (String?) -> Void = { NSApp.dockTile.badgeLabel = $0 }
     public var loginItem: LoginItemControlling = SystemLoginItem()
     /// 参数是非默认库的路径（默认库为 nil），见 ReminderService。
     public var reminders: (URL?) -> ReminderService = { ReminderService(customLibrary: $0) }
@@ -58,7 +60,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     public private(set) var router: CommandRouter?
     private var keyMonitor: Any?
     private var dayClock: DayClockDriver?
-    private var settings: SettingsWindowController?
+    private(set) var settings: SettingsWindowController?
     private var help: ShortcutHelpWindowController?
     /// C2：全局快速添加、`errand://`、CLI 的本地 socket。
     public private(set) var quickAdd: QuickAddCoordinator?
@@ -71,6 +73,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemHosting?
     private var statusMenu: StatusMenuController?
     private lazy var statusItemPreference = StatusItemPreference(defaults: services.defaults)
+    /// N36：应用图标上的数字。
+    private var badge: AppBadgeController?
+    private lazy var badgePreference = AppBadgePreference(defaults: services.defaults)
     /// 退出时依次做了哪些事；测试检查顺序（先停提醒，最后关库）。
     public private(set) var shutdownSteps: [String] = []
     private var isShutDown = false
@@ -263,6 +268,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         startEntryPoints(store: store)
         startReminders(store: store)
         startStatusItem(store: store)
+        badge = AppBadgeController(store: store, preference: badgePreference, show: services.setBadge)
         wire(main)
 
         // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
@@ -450,7 +456,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // CLI 连这个 socket；另一个 Errand 已在服务同一数据目录时不接管（design.md §9.1：不另开写者）。
         // 经 socket 来的请求（`errand show`、第二个实例）在这里显示并激活主窗口（C5）。
         do {
-            ipc = try store.startIPC(socket: socket) { [weak self] outcome in self?.revealFromSocket(outcome) }
+            ipc = try store.startIPC(socket: socket, deadlineLabel: L10n["copy_as.deadline"]) { [weak self] outcome in
+                self?.revealFromSocket(outcome)
+            }
             Self.log("cli socket \(socket.path)")
         } catch {
             Self.log("cli socket unavailable: \(error)")
@@ -590,9 +598,12 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if settings == nil {
             let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
                                                     reminders: reminders, loginItem: services.loginItem,
-                                                    statusItemPreference: statusItemPreference)
+                                                    statusItemPreference: statusItemPreference,
+                                                    badgePreference: badgePreference)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
+            settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }
+            settings.onBadgeAllowed = { [weak self] in self?.badge?.reapply() }
             self.settings = settings
         }
         settings?.showWindow(nil)
@@ -629,6 +640,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if let reminders { step("reminders") { reminders.stop() } }
         if let quickAdd { step("hotkeys") { quickAdd.stop() } }
         if let statusMenu { step("status_item") { statusMenu.stop(); statusItem?.remove(); statusItem = nil } }
+        if let badge { step("badge") { badge.stop() } }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         if let ipc { step("ipc") { ipc.stop() } }

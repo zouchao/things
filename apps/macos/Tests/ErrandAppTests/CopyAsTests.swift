@@ -4,10 +4,12 @@
 import AppKit
 import ErrandCommands
 import ErrandCoreStore
+import ErrandPlatform
 import ErrandStore
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
+@testable import ErrandSidebar
 
 @MainActor
 final class CopyAsTests: XCTestCase {
@@ -154,5 +156,222 @@ final class CopyAsTests: XCTestCase {
         XCTAssertEqual(main.list.shareText, pasted)
         click(menu.items[1])
         XCTAssertEqual(try pastedObjects().map { attributes($0)["title"] as? String }, ["买面包"])
+    }
+
+    // MARK: 整个列表（N37，Things：「sharing a list as plain text」）
+
+    /// 侧边栏每一行的共享 › 拷贝、拷贝为 JSON：那个列表里的每一项，按显示的顺序；不打开它。项目是它自己。
+    func testSharingAListInTheSidebarCopiesEverythingInIt() throws {
+        let family = try store.createArea("家庭")
+        let a = try store.create(title: "买面包", notes: "", in: .today, after: nil)
+        let b = try store.create(title: "倒垃圾", notes: "", in: .today, after: a)
+        try store.setWhen([b], .on(d, evening: true))
+        let c = try store.create(title: "修水龙头", notes: "", in: .area(family), after: nil)
+        let p = try store.createProject("罗马度假", area: family, when: .anytime)
+        _ = try store.create(title: "订机票", notes: "", in: .project(p), after: nil)
+        main.show(.inbox)
+        // 顺序就是打开它时看到的顺序。
+        func shown(_ view: ViewID) -> [TaskID] {
+            main.show(view)
+            defer { main.show(.inbox) }
+            return main.list.modelForApp.taskRows.map(\.id)
+        }
+        XCTAssertEqual(shown(.today), [a, b])
+        XCTAssertEqual(Set(shown(.area(family))), [c, p])
+        for (view, ids) in [(ViewID.today, shown(.today)), (.area(family), shown(.area(family))), (.project(p), [p])] {
+            let menu = try sidebarShare(view)
+            XCTAssertEqual(menu.items.map(\.title), ["拷贝", "拷贝为 JSON", "拷贝链接"], "\(view)")
+            XCTAssertTrue(menu.items.allSatisfy(\.isEnabled))
+            click(menu.items[0])
+            XCTAssertEqual(pasted, try store.copyAsText(ids, deadlineLabel: "截止日期："), "\(view)")
+            click(menu.items[1])
+            XCTAssertEqual(pasted, try store.copyAsJSON(ids), "\(view)")
+        }
+        XCTAssertEqual(main.currentView, .inbox)
+        main.show(.today)
+        click(try sidebarShare(.today).items[0])
+        XCTAssertEqual(pasted, "买面包\n\n倒垃圾")
+        XCTAssertEqual(main.list.lastAnnouncement, "已拷贝 2 项")
+
+        // 空列表没有可拷贝的，链接照样有。
+        XCTAssertEqual(try sidebarShare(.someday).items.map(\.isEnabled), [false, false, true])
+    }
+
+    /// 打开着的列表拷贝看得到的：按标签筛选时只有筛出来的（Things：「share a list while it was filtered」），
+    /// 藏起来的以后的项不在里面，展开后在。
+    func testSharingTheOpenListCopiesWhatItShows() throws {
+        let family = try store.createArea("家庭")
+        let tag = try store.createTag("急")
+        let a = try store.create(title: "修水龙头", notes: "", in: .area(family), after: nil)
+        let b = try store.create(title: "交水费", notes: "", in: .area(family), after: a)
+        let later = try store.create(title: "换窗帘", notes: "", in: .area(family), after: b)
+        try store.setWhen([later], .someday)
+        try store.editTags([b, later], add: [tag], remove: [])
+        try store.setHideLater(true)
+        main.show(.area(family))
+        func copied() throws -> String? {
+            click(try item(moreShare(), "拷贝"))
+            return pasted
+        }
+        XCTAssertEqual(try copied(), "修水龙头\n\n交水费")
+        main.list.setTagFilter(tag)
+        XCTAssertEqual(try copied(), "交水费")
+        XCTAssertEqual(main.list.modelForApp.taskRows.map(\.title), ["交水费"])
+        try store.setHideLater(false)
+        main.list.setTagFilter(tag)
+        XCTAssertEqual(try copied(), "交水费\n\n换窗帘")
+        main.list.setTagFilter(nil)
+        try store.setHideLater(true)
+        main.show(.inbox)
+        main.reveal(later)
+        XCTAssertEqual(try copied(), "修水龙头\n\n交水费\n\n换窗帘", "expanded here only (N30)")
+
+        main.show(.tag(tag))
+        XCTAssertEqual(try moreShare().items.map(\.title), ["拷贝", "拷贝为 JSON", "拷贝链接"])
+        XCTAssertEqual(try copied(), "交水费\n\n换窗帘")
+    }
+
+    /// 项目页的 ··· 里也有：和没有选中项时的「拷贝为」是同一段。筛选不影响它，拷贝的是整个项目。
+    func testAProjectsMoreMenuSharesTheWholeProject() throws {
+        let tag = try store.createTag("急")
+        let p = try store.createProject("罗马度假")
+        let a = try store.create(title: "订机票", notes: "", in: .project(p), after: nil)
+        _ = try store.create(title: "换欧元", notes: "", in: .project(p), after: a)
+        try store.editTags([a], add: [tag], remove: [])
+        main.show(.project(p))
+        main.handler.perform("edit.copy_text")
+        let whole = pasted
+        XCTAssertEqual(whole, "罗马度假\n\n- [ ] 订机票\n- [ ] 换欧元")
+        main.list.setTagFilter(tag)
+        board.clearContents()
+        let share = try moreShare()
+        XCTAssertEqual(share.items.map(\.title), ["拷贝", "拷贝为 JSON", "拷贝链接"])
+        click(share.items[0])
+        XCTAssertEqual(pasted, whole)
+    }
+
+    /// 卡片里正在打的字还没存：先存再拷贝，和拷贝选中项一样。
+    func testSharingTheOpenListIncludesWhatIsBeingTyped() throws {
+        let a = try store.create(title: "a", notes: "", in: .anytime, after: nil)
+        main.show(.anytime)
+        main.list.selectIDs([a])
+        main.list.expandCard(a)
+        main.list.updateDraftForApp(title: "改过的")
+        click(try item(sidebarShare(.anytime), "拷贝"))
+        XCTAssertEqual(pasted, "改过的")
+    }
+
+    private func sidebarShare(_ view: ViewID) throws -> NSMenu {
+        let row = try XCTUnwrap(main.sidebar.rowsForTesting.firstIndex { $0.shape == .item(view) }, "\(view)")
+        return try XCTUnwrap(item(main.sidebar.contextMenu(forRow: row), "共享").submenu)
+    }
+
+    private func moreShare() throws -> NSMenu {
+        try XCTUnwrap(item(main.moreMenu(from: main.titleView.more), "共享").submenu)
+    }
+
+    // MARK: errand copy（N37）
+
+    /// `errand copy` 经 socket 拿到的文字，和界面放进剪贴板的一个字节不差：一项、一个项目、一个列表，三种格式。
+    func testTheCommandLineGetsTheSameBytesAsTheClipboard() throws {
+        let p = try store.createProject("罗马度假")
+        let h = try store.createHeading("准备", in: p)
+        let a = try store.create(title: "交报告 \"终稿\"", notes: "第一行\n\n第三行 🎒", in: .today, after: nil)
+        _ = try store.addChecklist(to: a, titles: ["草稿"], after: nil)
+        try store.setDeadline([a], LocalDay(year: 2026, month: 12, day: 25))
+        let b = try store.create(title: "订机票", notes: "", in: .heading(h), after: nil)
+        try store.setWhen([b], .on(d, evening: false))
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("db-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let socket = dir.appendingPathComponent("errand.sock")
+        var shown = 0
+        let server = try store.startIPC(socket: socket, deadlineLabel: L10n["copy_as.deadline"]) { _ in shown += 1 }
+        defer { server.stop() }
+
+        let commands = [("text", "edit.copy_text", 0), ("json", "edit.copy_json", 1), ("link", "edit.copy_link", 2)]
+        for (format, command, entry) in commands {
+            main.show(.today)
+            main.list.selectIDs([a])
+            main.handler.perform(command)
+            XCTAssertEqual(try ask(socket, "errand://copy?as=\(format)&id=\(a)"), pasted, "\(format) of a to-do")
+            main.show(.project(p))
+            main.handler.perform(command)
+            XCTAssertEqual(try ask(socket, "errand://copy?as=\(format)&id=\(p)"), pasted, "\(format) of a project")
+            click(try sidebarShare(.today).items[entry])
+            XCTAssertEqual(try ask(socket, "errand://copy?as=\(format)&id=today"), pasted, "\(format) of a list")
+            XCTAssertFalse(pasted?.isEmpty ?? true)
+        }
+        XCTAssertTrue(try ask(socket, "errand://copy?as=text&id=\(a)").contains("截止日期：2026-12-25"))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(shown, 0, "copying does not bring the app forward")
+    }
+
+    /// 列表里有哪些项，命令行问核心，界面问列表：每一个列表两边都一样，隐藏以后的项时也是。
+    func testTheCommandLineAndTheMenusAgreeOnEveryList() throws {
+        try store.setLogMode(.immediate)
+        let family = try store.createArea("家庭")
+        let tag = try store.createTag("急")
+        let p = try store.createProject("搬家", area: family, when: .anytime)
+        let later = try store.createProject("旅行", area: family, when: .someday)
+        let finished = try store.createProject("修好的")
+        try store.close([finished], .completed, remaining: nil)
+        let a = try store.create(title: "打包", notes: "", in: .project(p), after: nil)
+        let b = try store.create(title: "写周报", notes: "", in: .area(family), after: nil)
+        let c = try store.create(title: "买面包", notes: "", in: .today, after: nil)
+        let e = try store.create(title: "交水费", notes: "", in: .inbox, after: nil)
+        let far = try store.create(title: "体检", notes: "", in: .area(family), after: b)
+        _ = try store.createNote(title: "门禁密码", notes: "", in: .anytime, after: nil)
+        try store.setWhen([e], .on(d.adding(days: 1), evening: false))
+        try store.setWhen([far], .on(d.adding(days: 6), evening: false))
+        try store.setDeadline([a], d.adding(days: 3))
+        try store.editTags([a, c, later], add: [tag], remove: [])
+        let done = try store.create(title: "做完的", notes: "", in: .today, after: c)
+        try store.close([done], .completed, remaining: nil)
+        let gone = try store.create(title: "不要的", notes: "", in: .inbox, after: nil)
+        try store.delete([gone])
+        let loop = try store.create(title: "例会", notes: "", in: .anytime, after: nil)
+        try store.setRepeat(loop, RepeatSetting(mode: .schedule, rule: "FREQ=WEEKLY;BYDAY=MO"))
+        _ = try store.create(title: "收件", notes: "", in: .inbox, after: nil)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("db-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let socket = dir.appendingPathComponent("errand.sock")
+        let server = try store.startIPC(socket: socket, deadlineLabel: L10n["copy_as.deadline"])
+        defer { server.stop() }
+
+        let views: [ViewID] = ViewID.system + [.tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes,
+                                               .day(d.adding(days: 6)), .area(family), .tag(tag), .project(p)]
+        for hide in [false, true] {
+            try store.setHideLater(hide)
+            for view in views {
+                let id = try XCTUnwrap(DeepLink.taskID(from: DeepLink.show(view)))
+                let ids = try main.list.items(in: view)
+                XCTAssertFalse(ids.isEmpty, "\(view) has something to compare")
+                XCTAssertEqual(try ask(socket, "errand://copy?as=json&id=\(id)"), try store.copyAsJSON(ids), "\(view), hide \(hide)")
+                XCTAssertEqual(try ask(socket, "errand://copy?as=link&id=\(id)"), DeepLink.show(view).absoluteString, "\(view)")
+            }
+            XCTAssertEqual(try main.list.items(in: .area(family)).contains(far), !hide)
+        }
+    }
+
+    /// 发一行，读一行（和 `errand` 命令行一样），取出回复里的文字。
+    private func ask(_ socket: URL, _ url: String) throws -> String {
+        let nc = Process()
+        nc.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        nc.arguments = ["-w", "5", "-U", socket.path]
+        let (input, output) = (Pipe(), Pipe())
+        nc.standardInput = input
+        nc.standardOutput = output
+        try nc.run()
+        input.fileHandleForWriting.write(Data((url + "\n").utf8))
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        try input.fileHandleForWriting.close()
+        nc.waitUntilExit()
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(reply["kind"] as? String, "text", "\(reply)")
+        return try XCTUnwrap(reply["text"] as? String)
     }
 }
