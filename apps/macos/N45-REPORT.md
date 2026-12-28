@@ -4,6 +4,8 @@
 五步提交：`f3dfc37` 模型、`4547818` 事件库与服务、`9f0d2ab` 设置与接线、`950cf57` 计划补天与截图、
 `4f88a71` 试用阶段与文档；`1680406` 只改了报告里的字。
 **N45b 收尾**：`86840d3` 把 main `f3b1930`（N43）合了进来，之后一条处理明天事件块的位置并补测试、截图和报告。
+**N45c 收尾**：`7267950` 把 main `3bf8dec`（N44）合了进来（两份 README 有冲突，两边都保留），
+`bc66960` 在多胶囊筛选条下重量了事件块的位置、确认特殊列表不显示事件，并补了两张截图。
 完整范围在 worker_done 里。
 
 这件事的出处是 N34 报告里的一句「没有日历事件：Errand 没有接日历」。这一版接上了。
@@ -19,6 +21,45 @@ main 到了 `f3b1930`（N43：核心新命令 `delete_forever` / `set_completion
 - README 里「快捷指令与 Siri（N41 / N43）」和「日历事件（N45）」两节都在；参照 README 里 N43 和 N45 两节都在。
 - 日历这边多在应用侧，N43 多在核心和快捷指令侧，`Row.Kind` 的新 case 没有碰到 N43 的新代码。
 - 合并后重跑了全部检查（见下），核心 716 通过、Swift 1583 个用例全绿。
+
+## 合并 main（N45c）
+
+main 到了 `3bf8dec`（N44：多胶囊标签筛选条——普通点按单选、⌘-点按加选、全部 / Esc 清空、窄条保留选中项；
+只读的特殊列表 `PageKey::Items`；`ListQuery.tags` 交集；`errand://show?ids=`）。
+`git merge main` **两处冲突，都在 README**，两边都保留：
+
+- `README.md`：N44 的「特殊列表与多标签筛选」和 N45 的「日历事件」两节都要，按任务号排（N42 → N44 → N45）。
+- `docs/things-reference/README.md`：同样两节都留，顺序一致。
+- 代码**没有冲突**：`TaskListModel` / `TaskListView` / `PrintDocument` / `Localization` 都自动合上了。
+  文案键 zh-Hans 和 en 各 **872 个** = N45b 后的 871 + N44 的 1，两边的键一个不少、没有重复、两种语言一致。
+- 日历和 N44 真正相遇的两处，都验过（见下）：**多胶囊筛选条下的事件块位置**、**特殊列表不显示事件**。
+
+### 多胶囊筛选条下重量了一遍
+
+`CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar`（N45b 写的）在 N44 合入后**照样通过**。
+另补一个更强的用例 `testTheEventBlockStaysBelowSeveralSelectedPills`：真的在条上点——
+第一下普通点按，第二、第三下 ⌘-点按——选中三个标签，然后量：
+
+- 三个胶囊都是实心，`header.selectedTags` 是 3 个；任务是交集（1 条），**事件仍是 3 条**（事件不跟着标签筛掉）。
+- **条不换行**：`TagFilterBar` 的高度还是 24（胶囊自己 20），放不下时选中的留在条上、其余进 ···；
+  `ListHeaderBar` 给头部留的高度也不随选中个数变（16 + 43 = 59）。所以「条变高」在这版实现里不会发生，
+  能变的只是条上画多少个胶囊——两种情况都量了。
+- **逐个胶囊**换算到内容视图坐标：都在表格上面，且**没有一个和表格矩形相交**；第一行事件的上沿也在条的下沿之下。
+- 窗口从 900 收窄到 420（条放不下、··· 出现、选中的三个都还在条上）以后，上面每一条再量一遍，结论一样。
+
+撤回检查：把 `ListHeaderBar` 的高度改成永远是「没有筛选条」的 17（等于头部不给筛选条留位置），
+新用例**红了 18 处**（宽窗口和窄窗口下每个胶囊都压到表格），而 N45b 那个旧用例照样绿——
+旧用例只比「条和表格」，新用例比「每个画出来的胶囊和表格」，确实更严。放回来全绿。
+
+### 特殊列表（N44 的「显示的项」）不显示事件
+
+`PageKey::Items` / `ViewID.items` 是「成员就是这几个 ID」的只读页，不是某一天的页，所以不该有日历事件。
+两层都是白名单，`.items` 自然落在外面：`TaskListController.showsEvents` 只认今天 / 计划 / 明天 / 某一天，
+`TaskListModel.placeEvents` 也只给这四种摆事件。新测试
+`CalendarListControllerTests.testTheShownItemsPageHasNoEventsAndNeverAsksTheCalendar` 确认：
+日历里有今天的事件时打开特殊列表，**0 行事件**、成员还是给定的那两项按给定顺序，
+而且**没有再问日历要**（`dayListOpened` 的计数不变）——所以打开它也不会带出权限询问。
+撤回检查：把 `.items` 加进这两处白名单，这个测试红了 3 处。放回来全绿。
 
 ## 明天事件块的位置：查过了，保留在标签筛选条下面
 
@@ -49,9 +90,11 @@ main 到了 `f3b1930`（N43：核心新命令 `delete_forever` / `set_completion
 
 **和 N44 的多胶囊筛选条**：事件是表格里的行，表格整体排在头部（标题、备注、筛选条）下面，
 所以筛选条变高、换成多胶囊、换行，都只会把表格往下推，不会压到事件块。
-新增测试 `CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar` 在真窗口里量了这件事：
+测试 `CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar` 在真窗口里量了这件事：
 筛选条出现时表格上沿在筛选条下沿之下，选了标签筛选以后事件一条不少（3 条）、位置关系不变。
-N44 还没合进来，等它的多胶囊筛选条落地后应当再跑一次这个测试。
+**N44 已经合进来（N45c），这个测试照样绿**，并且补了选中三个标签、窄到放不下的更强用例，见上面「合并 main（N45c）」。
+新截图 `errand-calendar-tomorrow-multitag-{light,dark}.png`：标题 → 全部 / 跑腿 / Office / 本周（后三个都实心）
+→ 灰底事件块 → 待办。
 
 ## 哪些是 Things 的，哪些是 Errand 自己的
 
@@ -174,7 +217,8 @@ Things 明说日历数据不同步、每台设备各自打开；日历标识符�
   核心只给有任务的那一天，所以列表模型自己补一个日期标题（`placeUpcomingEvents`），
   日子组仍在月份组前面，顺序不变。这是为了让「明天有个会但没有待办」也能在计划里看到。
 - **明天**、**某一天的页**：和今天一样，一整块灰底。
-- 别的列表（收件箱、随时、某天、日志、垃圾箱、标签、重复、有截止日期、所有项目、笔记）**不显示事件**。
+- 别的列表（收件箱、随时、某天、日志、垃圾箱、标签、重复、有截止日期、所有项目、笔记、
+  N44 的特殊列表「显示的项」）**不显示事件**，也不去问日历要。
 - 行高：一行 16，灰底块两头各加 8，块下面到第一个任务 28；计划里最后一行事件到第一个任务 8。
 - 时间用系统的短时间格式（`DateFormatter` `.short` + 当前语言），所以中文写「07:00」、英文美式写「10:00 AM」。
 - 跨天事件在覆盖到的每一天各出现一次；**后面几天不写时间，画和全天一样的小竖条**（自己定的）。
@@ -211,23 +255,25 @@ Errand 不想为「看一眼」多要一个权限。系统不认这个链接时�
 先写测试、看着失败，再实现（列表模型那一批是编译失败 → 断言失败 → 通过；服务和设置页是先写实现后补测试，
 用下面的撤回检查补上「测试真的会失败」这一环）。
 
-**新增 60 个测试**：
+**新增 62 个测试**：
 
 - `ErrandListTests/CalendarEventsTests`（23）：今天摆位与灰底块、全天 / 跨天 / 定时的排序、时间和颜色、读屏文案、
   12 小时制、块高、没有事件时列表不变、跨天覆盖与零点边界、已取消 / 已拒绝、计划里每天摆位、
   只有事件的那一天、月份组仍在后面、明天和某一天、别的列表不显示、分组的今天、
   不能选 / ⌘A / 拖动 / ⌘N 位置 / 重查保留 / 跨日。
-- `ErrandListTests/CalendarListControllerTests`（9）：真表格上画得出来、不能选、⌘A 只拿待办、
-  计数不变、点击打开日历且不选中、日历变了重查、零点换天、打开列表才通知日历、`detach` 退订、打印和复制不带事件。
+- `ErrandListTests/CalendarListControllerTests`（10）：真表格上画得出来、不能选、⌘A 只拿待办、
+  计数不变、点击打开日历且不选中、日历变了重查、零点换天、打开列表才通知日历、`detach` 退订、打印和复制不带事件、
+  **特殊列表不显示事件也不问日历**（N45c）。
 - `ErrandAppTests/CalendarServiceTests`（16）：默认关且不问权限、全选与取消、全不选、偏好持久化与新日历、
   权限只问一次、被拒后再也不问、受限、已拒绝时拨开关退回、缓存、跨日、跨天、点击链接、试用库偏好隔离。
 - `ErrandAppTests/CalendarSettingsTests`（8）：开关、日历列表与勾选、取消后持久、全不选的提示、没有日历的提示、
   被拒的说明与按钮、受限的说明、未决定时的「去授权」。
-- `ErrandAppTests/CalendarLookTests`（4）：行高 16 / 内边距 8 / 块下 28，灰底块的左右边和复选框、线对齐
-  （**取像素比色**），计划里没有灰底，**标签筛选条出现时事件块仍在它下面、筛选后事件一条不少**（N45b）。
+- `ErrandAppTests/CalendarLookTests`（5）：行高 16 / 内边距 8 / 块下 28，灰底块的左右边和复选框、线对齐
+  （**取像素比色**），计划里没有灰底，**标签筛选条出现时事件块仍在它下面、筛选后事件一条不少**（N45b），
+  **⌘-点按选中三个标签、窄到放不下时逐个胶囊都不压表格**（N45c）。
   已加进 `AppLookTests`，**在 Errand.app 的外观里也跑一遍**（N24）。
 
-**撤回检查 12 处**，每一处都真的红了，放回来全绿：
+**撤回检查 14 处**，每一处都真的红了，放回来全绿：
 
 | 改回旧样子 | 红了的测试 |
 |---|---|
@@ -243,6 +289,8 @@ Errand 不想为「看一眼」多要一个权限。系统不认这个链接时�
 | 不监听日历变更 | CalendarServiceTests |
 | 试用库偏好不加前缀 | CalendarServiceTests |
 | 接上日历时不算「打开了列表」 | CalendarListControllerTests |
+| 头部不给筛选条留高度（N45c） | CalendarLookTests（多胶囊用例，18 处断言） |
+| 特殊列表也摆事件、也问日历（N45c） | CalendarListControllerTests（3 处断言） |
 
 最后一条是写测试时**真的发现的 bug**：应用启动时列表先开着、日历后接上，原来那一下不会触发权限请求，
 要等用户换一次列表才问。现在接上日历时如果开着按天显示的列表，也算一次「打开」。
@@ -268,6 +316,10 @@ open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data
   那条路径由假事件的测试覆盖。
 - **合并 main 之后又跑了一次**（`--smoke=calendar`，同一个试用库）：`access before = granted`、
   `still_asking=false`——**没有再弹授权框**；仍是 7 个日历 / 3 个账户，+4 天那天 2 个全天事件、2 行、在待办上面。
+- **N44 合并之后又跑了一次**（`/tmp/n45c-trial`，同样 `open -n -g … --args --smoke=calendar`）：
+  `access before = granted`、`still_asking=false`——**没有再弹授权框**；7 个日历 / 3 个账户，
+  今天和明天 0 个事件，+4 天 2 个全天事件、2 行、小竖条、在待办上面，90 天内仍没有定时事件；
+  跑完 `enabled = false`，进程自己退出，没有留下试用进程。
 - 跑完把试用库的开关关回去（`enabled = false`）。试用只写 `lib-<digest>/calendar.enabled` 这一个带前缀的键，
   **没有读改用户自己的任何偏好键**；`~/Applications/Errand.app`、`~/Library/Application Support/Errand` 全程没碰。
   试用没有新建任何待办，所以没有占用系统的 100 条待触发名额（N25）。
@@ -278,27 +330,30 @@ open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data
 
 ### 各项检查
 
-合并 main 之后**全部重跑**，下面括号里是合并前 N45 那一轮的数：
+N44 合并之后**全部重跑**，下面括号里是前两轮的数：
 
-- **核心** `cargo test --no-fail-fast`：**716 通过、0 失败、4 忽略**（692）。
-  `clippy --all-targets -- -D warnings` 干净，`fmt --check` 干净。N45 本身没有改核心，多出来的是 N43 的。
-- **`scripts/swift-test.sh` 两遍**（合并后的代码上连跑两遍）：每遍 **1583 个用例，1520 通过、0 失败、63 跳过**
-  （1567 / 1505 / 62）。63 个**全部是截图探针**（没设 `ERRAND_*_SHOTS` / `ERRAND_SCREENSHOT_DIR` 就跳过），
+- **核心** `cargo test --no-fail-fast`：**735 通过、0 失败、4 忽略**（N45b 时 716，N45 时 692）。
+  `clippy --all-targets -- -D warnings` 干净，`fmt --check` 干净。N45 本身没有改核心，多出来的是 N43 / N44 的。
+- **`scripts/swift-test.sh` 两遍**（N44 合并后的代码上连跑两遍）：每遍 **1622 个用例，1558 通过、0 失败、64 跳过**
+  （N45b 时 1583 / 1520 / 63，N45 时 1567 / 1505 / 62）。64 个**全部是截图探针**
+  （没设 `ERRAND_*_SHOTS` / `ERRAND_SCREENSHOT_DIR` 就跳过，其中一个是 `JumpStartScreenshot`），
   **没有一个是因为屏幕锁着而跳过的**——`CardLayoutTests`、`NewTaskUserPathTests` 等显示测试都真的跑到了。
-- **`scripts/csharp-binding-smoke.sh`**：**56 通过**（55，N43 加了一个契约回放）。
+  两遍的数完全一样。
+- **`scripts/csharp-binding-smoke.sh`**：**58 通过**（N45b 时 56，N45 时 55；N44 加了两个契约回放）。
 - **`scripts/app-smoke.sh`**：通过。
-- **`scripts/unused-l10n-keys.py --check`**：没有多余的键，两种语言的键一致（合并后 871 个键）。
+- **`scripts/unused-l10n-keys.py --check`**：没有多余的键，两种语言的键一致（合并后 **872** 个键）。
 
 ### 截图
 
 浅色、深色各一张，**在 Errand.app 得到的外观里拍**（AppLookHost，假事件）：
 
 ```
-docs/things-reference/errand-calendar-{today,upcoming,tomorrow,tomorrow-tags,settings,denied}-{light,dark}.png
+docs/things-reference/errand-calendar-{today,upcoming,tomorrow,tomorrow-tags,tomorrow-multitag,settings,denied}-{light,dark}.png
 ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe
 ```
 
-合并后重拍了一遍：原来那 10 张**一个字节都没变**（N43 没有动列表外观），新增 `tomorrow-tags` 两张。
+N44 合并后重拍了一遍：原来那 12 张**一个字节都没变**（N43 / N44 没有动事件行的外观），
+新增 `tomorrow-multitag` 两张（三个标签都选中的多胶囊条）。N45b 时新增的是 `tomorrow-tags` 两张。
 另存了一张 Things 的证据图 `things-upcoming-tagbar-2026.png`（2026-08 `macos-usingdates.mp4` 的一帧，
 计划里筛选条在标题正下面）。
 
@@ -323,10 +378,13 @@ ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe
 - `AppLookTests.testTheMainWindow` 的清单里加了 `CalendarLookTests`。
 - 计划里「只有事件的那一天」的日期标题是**界面层补的**，不在核心查询里；N44 如果改了计划的分组，
   注意 `placeUpcomingEvents` 假设日子组在月份组前面、且日子组是连续的一段。
-- **N44 的多胶囊筛选条**：事件块是表格的第一行，表格整体在头部下面，筛选条变高只会把表格往下推。
-  `CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar` 量的就是这件事，N44 合进来后请再跑一次。
+- **N44 的多胶囊筛选条（已合入并验过）**：事件块是表格的第一行，表格整体在头部下面，筛选条变高只会把表格往下推。
+  `CalendarLookTests` 的 `testTheEventBlockStaysBelowTheTagFilterBar` 和
+  `testTheEventBlockStaysBelowSeveralSelectedPills` 量的就是这件事。
   筛选条本身的高度在 `ListHeaderBar`（`OrganizeWindows.swift`）里算，日历这边没有碰它。
-- **main 已合到 `f3b1930`（N43）**，两份 Localization json 两边的键都在（871 个）。
+- **特殊列表 `ViewID.items`（N44）不显示事件**：`showsEvents` 和 `placeEvents` 都是白名单，
+  以后再加「按天显示」的新页时，这两处要一起改。
+- **main 已合到 `3bf8dec`（N44）**，两份 Localization json 两边的键都在（872 个）。
 
 ## 和 Things 还不一样的 / 没做的
 
