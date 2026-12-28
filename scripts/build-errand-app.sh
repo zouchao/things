@@ -180,6 +180,9 @@ if [[ "$WIDGETS" == 1 ]]; then
 </plist>
 PLIST
   plutil -lint -s "$APPEX/Contents/Info.plist"
+  # N42b：扩展自己的 AppIntents 元数据（配置面板的列表/标签/＋）。和主应用那份各归各：
+  # 这里只写 $APPEX/Contents/Resources/Metadata.appintents，不动应用的，也不动扩展的文案表。
+  "$ROOT/scripts/build-appintents-metadata.sh" "$APPEX" "$CONFIG" ErrandWidgets 14.0
   WIDGET_ENT="$(mktemp -t errand-widget-ent)"
   trap 'rm -f "$WIDGET_ENT"' EXIT
   sed "s|__WIDGET_PATH__|$WIDGET_PATH|" "$PKG/Widgets/ErrandWidgets.entitlements" > "$WIDGET_ENT"

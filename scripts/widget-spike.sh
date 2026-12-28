@@ -51,6 +51,15 @@ echo "=== 1. 扩展的外壳与签名 ==="
 plutil -p "$APPEX/Contents/Info.plist" | grep -E "CFBundlePackageType|NSExtensionPointIdentifier|LSMinimumSystemVersion|ErrandWidgetPath"
 codesign -d --entitlements :- "$APPEX" 2>/dev/null | plutil -p -
 codesign --verify --strict --deep "$APP" && echo "codesign verify: ok"
+# N42b：扩展要有自己那份 AppIntents 元数据（配置面板），主应用那份是快捷指令的，两边互不相干。
+for bundle in "$APP" "$APPEX"; do
+  meta="$bundle/Contents/Resources/Metadata.appintents/extract.actionsdata"
+  if [[ -f "$meta" ]]; then
+    echo "  $(basename "$bundle") 的 AppIntents：$(plutil -convert json -o - "$meta" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(sorted(d.get("actions",{}))) or "(无动作)")')"
+  else
+    echo "  $(basename "$bundle") 没有 Metadata.appintents"
+  fi
+done
 
 echo
 echo "=== 2. 系统收不收这个插件（PlugInKit / chronod） ==="

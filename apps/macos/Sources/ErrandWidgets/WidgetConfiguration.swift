@@ -111,11 +111,14 @@ public struct ErrandWidgetConfiguration: WidgetConfigurationIntent {
     public static let title: LocalizedStringResource = "Choose a list"
     public static let description = IntentDescription("Show a list from Errand.")
 
+    // WidgetConfigurationIntent 的参数必须是可选的：系统没设过就是 nil，非可选的读出来直接
+    // trap（AppIntents/IntentParameter.swift「Non-optional value can not be nil」）。
+    // 没选过就画今天、不筛标签。
     @Parameter(title: "List")
-    public var list: WidgetListEntity
+    public var list: WidgetListEntity?
 
     @Parameter(title: "Tag")
-    public var tag: WidgetTagEntity
+    public var tag: WidgetTagEntity?
 
     @Parameter(title: "Plus Button", default: .inbox)
     public var plus: WidgetPlusChoice
@@ -123,7 +126,8 @@ public struct ErrandWidgetConfiguration: WidgetConfigurationIntent {
     public init() {}
 
     public var selection: WidgetSelection {
-        let view = ViewID(key: list.id) ?? .today
-        return WidgetSelection(view: view, tag: tag.id.isEmpty ? nil : tag.id)
+        let view = list.flatMap { ViewID(key: $0.id) } ?? .today
+        let filter = tag?.id
+        return WidgetSelection(view: view, tag: (filter?.isEmpty ?? true) ? nil : filter)
     }
 }
