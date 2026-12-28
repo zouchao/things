@@ -50,6 +50,9 @@ for bundle in "$BIN_DIR"/*.bundle; do
   cp -R "$bundle" "$APP/Contents/Resources/"
 done
 
+# N41：快捷指令与 Siri 的动作元数据 + 动作文案（脚本自己判断工具在不在）。
+"$ROOT/scripts/build-appintents-metadata.sh" "$APP" "$CONFIG"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

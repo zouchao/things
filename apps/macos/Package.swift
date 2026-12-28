@@ -36,12 +36,18 @@ let package = Package(
             dependencies: ["ErrandStore", "ErrandCoreStore", "ErrandList", "ErrandSidebar"],
             path: "Sources/ListDemo"
         ),
+        // N41 快捷指令与 Siri：AppIntents 的动作、实体与短语。不依赖 ErrandApp（窗口经 IntentPresenting 注入）
+        .target(
+            name: "ErrandIntents",
+            dependencies: ["ErrandCoreStore", "ErrandStore", "ErrandCommands", "ErrandList"],
+            path: "Sources/ErrandIntents"
+        ),
         // Errand 应用：窗口、菜单、DayClock、快速查找、帮助面板、设置与备份恢复。可测部分在库里，
         // 可执行目标只有 main.swift；scripts/build-app.sh 组装成 Errand.app
         .target(
             name: "ErrandApp",
             dependencies: ["ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandSidebar", "ErrandCommands",
-                           "ErrandQuickFind", "ErrandPlatform"],
+                           "ErrandQuickFind", "ErrandPlatform", "ErrandIntents"],
             path: "Sources/ErrandApp"
         ),
         .executableTarget(name: "Errand", dependencies: ["ErrandApp"], path: "Sources/Errand"),
@@ -83,7 +89,7 @@ let package = Package(
         .testTarget(
             name: "ErrandAppTests",
             dependencies: ["ErrandApp", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandSidebar",
-                           "ErrandCommands", "ErrandQuickFind", "ErrandCore", "ErrandPlatform"],
+                           "ErrandCommands", "ErrandQuickFind", "ErrandCore", "ErrandPlatform", "ErrandIntents"],
             path: "Tests/ErrandAppTests"
         ),
         .testTarget(
@@ -95,6 +101,11 @@ let package = Package(
             name: "ErrandSidebarTests",
             dependencies: ["ErrandSidebar", "ErrandList", "ErrandStore", "ErrandCoreStore", "ErrandCommands"],
             path: "Tests/ErrandSidebarTests"
+        ),
+        .testTarget(
+            name: "ErrandIntentsTests",
+            dependencies: ["ErrandIntents", "ErrandCoreStore", "ErrandStore", "ErrandCommands", "ErrandList"],
+            path: "Tests/ErrandIntentsTests"
         ),
         .testTarget(
             name: "ErrandCoreTests",

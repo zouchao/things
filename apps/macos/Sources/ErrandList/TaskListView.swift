@@ -134,6 +134,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onListGone: ((ViewID) -> Void)?
     /// 同上但在新窗口（M2，Things）：⌘ 点分组标题、⌘ 双击项目行。
     public var onOpenInNewWindow: ((ViewID) -> Void)?
+    /// 共享 › 的「问问 Siri」（N41）：窗口把选中项捐给 Siri。没设时这一项置灰。
+    public var onAskSiri: (([TaskID]) -> Void)?
     /// 卡片备注里点了链接：返回 true 表示窗口处理了（`errand://`），否则交给默认程序（M2）。
     public var onOpenLink: ((URL, NSEvent.ModifierFlags) -> Bool)?
     /// 行菜单里按着 ⌥ 点「在项目中显示」（文章 2803580）：在新窗口里打开它的项目或领域并选中它。
@@ -1660,6 +1662,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         case .share:
             menuItem.action = nil
             menuItem.submenu = shareMenu(title: item.title)
+        case .askSiri:
+            menuItem.action = #selector(askSiri(_:))
+            menuItem.isEnabled = onAskSiri != nil
         case nil: break
         }
         if !item.submenu.isEmpty {
@@ -1683,6 +1688,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     private func shareMenu(title: String) -> NSMenu {
         let menu = NSMenu(title: title)
         menu.autoenablesItems = false
+        // N41：问问 Siri 在最前面，和拷贝、共享服务之间一条分隔线。
+        let extras = RowContextMenu.shareExtras
+        for extra in extras { menu.addItem(menuItem(extra)) }
+        if !extras.isEmpty { menu.addItem(.separator()) }
         for (title, command) in [("command.edit.copy", "edit.copy_text"), ("command.edit.copy_json", "edit.copy_json"),
                                  ("command.edit.copy_link", "edit.copy_link")] {
             menu.addItem(menuItem(RowContextMenu.Item(title: L10n[title], command: command)))
@@ -1703,6 +1712,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         more.title = L10n["menu.row.share.more"]
         menu.addItem(more)
         return menu
+    }
+
+    @objc private func askSiri(_ sender: NSMenuItem) {
+        onAskSiri?(model.orderedSelection)
     }
 
     @objc private func performShare(_ sender: NSMenuItem) {

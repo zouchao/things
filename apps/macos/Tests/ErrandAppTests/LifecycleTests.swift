@@ -88,6 +88,8 @@ final class TestApp {
         app = ErrandApplication(paths: AppPaths(directory: directory), localizer: Localizer(languages: ["zh-Hans"]),
                                  arguments: ["Errand", "--no-window-state"] + (restoresWindows ? ["--restore-windows"] : []),
                                  services: services)
+        // N41：启动后摆窗口默认等一小会儿（后台跑动作时不摆）；测试要确定，不等。
+        app.launchPresentationDelay = 0
         app.services.setBadge = { [unowned self] in badge = $0; badgeWrites += 1 }
         app.services.activate = { [unowned self] in activations += 1 }
         app.services.terminate = { [unowned self] in terminations += 1 }

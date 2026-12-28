@@ -22,6 +22,7 @@ import AppKit
 import ErrandCommands
 import ErrandCore
 import ErrandCoreStore
+import ErrandIntents
 import ErrandList
 import ErrandPlatform
 import ErrandStore
@@ -95,6 +96,16 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     private var pendingLayoutSave: DispatchWorkItem?
     /// 正在按布局建窗口：这期间的变动不写回去。
     private var isRestoringWindows = false
+    /// N41：启动后等这么久再把窗口放到前面。系统为了跑快捷指令动作把应用拉起来时，动作在这段时间里
+    /// 开始，窗口就不摆了（不抢用户的键盘焦点，也不把上次的窗口恢复到脸上）。0 表示立刻判断（测试用）。
+    public var launchPresentationDelay: TimeInterval = 0.4
+    /// 这次启动没摆窗口（后台跑动作）。
+    public private(set) var launchPresentationWasSkipped = false
+    private var pendingLaunchPresentation: DispatchWorkItem?
+    /// 摆窗口这一步已经做完（摆出来了，或者用户自己的动作已经打开过窗口）。
+    private var launchPresentationDone = false
+    /// 按布局还原出来的窗口数；0 表示没有布局，摆第一个窗口就行。
+    private var restoredWindowCount = 0
     /// 写了几次布局（测试检查合并）。
     public private(set) var windowLayoutSaves = 0
     /// 另一个实例已经在服务这个库：本实例什么都不打开，只把请求转过去然后退出。
@@ -271,8 +282,11 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         badge = AppBadgeController(store: store, preference: badgePreference, show: services.setBadge)
         wire(main)
 
-        // 只放到前面，不激活应用、不抢用户当前的键盘焦点。
-        if !restoreWindows(store: store) { main.window?.orderFront(nil) }
+        // N41：动作的运行时（快捷指令、Siri）。窗口经 AppIntentPresenter 交回活动窗口。
+        installIntentRuntime(store: store)
+        // 只放到前面，不激活应用、不抢用户当前的键盘焦点；后台跑动作时连前面也不放（N41）。
+        restoredWindowCount = restoreWindows(store: store)
+        scheduleLaunchPresentation()
         // 启动前到达的链接在窗口恢复之后打开，不然恢复会把列表换回上次的（N26）。
         for url in pendingURLs { openURL(url) }
         pendingURLs = []
@@ -283,18 +297,19 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
     /// 按上次存下的布局重建窗口：第一个用已经建好的第一个窗口，其余新建；按叠放顺序依次放到前面，
     /// 最后一个是 key 窗口。没有布局（新库、上次都关了）返回 false，照旧显示一个默认窗口。
-    private func restoreWindows(store: CoreTaskStore) -> Bool {
-        guard restoresWindows, let main else { return false }
+    private func restoreWindows(store: CoreTaskStore) -> Int {
+        guard restoresWindows, let main else { return 0 }
         let layout: [SavedWindow]
         do {
             layout = try store.windowLayout()
         } catch {
             Self.log("window layout not restored: \(error)")
-            return false
+            return 0
         }
-        guard !layout.isEmpty else { return false }
+        guard !layout.isEmpty else { return 0 }
         isRestoringWindows = true
         defer { isRestoringWindows = false }
+        var restored = 0
         for (i, saved) in layout.enumerated() {
             guard let controller = i == 0 ? main : makeWindow() else { break }
             controller.setSidebarHidden(saved.sidebarHidden)
@@ -304,16 +319,51 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
                 let preferred = screens.first { Self.number(of: $0) == saved.screen }
                 window.setFrame(Self.clamp(saved.frame, into: screens.map(\.visibleFrame), preferred: preferred?.visibleFrame),
                                 display: false)
-                window.orderFront(nil)
             }
             controller.setSidebarWidth(saved.sidebarWidth)
+            restored += 1
         }
-        let key = windows.last
-        lastKey = key
-        key?.window?.makeKey()
-        Self.log("restored \(layout.count) window(s)")
-        return true
+        lastKey = windows.last
+        Self.log("restored \(restored) window(s)")
+        return restored
     }
+
+    // MARK: 启动时摆窗口（N41）
+
+    /// 等一小会儿再摆：这段时间里有快捷指令动作在跑，就认定是后台启动，窗口不摆。
+    private func scheduleLaunchPresentation() {
+        guard launchPresentationDelay > 0 else { return finishLaunchPresentation() }
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.finishLaunchPresentation() } }
+        pendingLaunchPresentation = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + launchPresentationDelay, execute: work)
+    }
+
+    /// 摆窗口，或者认定这次是后台启动。用户自己的动作（Dock、链接、通知、CLI）直接调它，不等。
+    private func finishLaunchPresentation() {
+        pendingLaunchPresentation?.cancel()
+        pendingLaunchPresentation = nil
+        guard !launchPresentationDone else { return }
+        launchPresentationDone = true
+        if IntentActivity.isBackgroundRun {
+            launchPresentationWasSkipped = true
+            Self.log("background launch for a shortcut: windows stay hidden")
+            return
+        }
+        presentLaunchWindows()
+    }
+
+    /// 只放到前面，不激活应用（和以前一样）。还原过的按叠放顺序摆，最后一个是 key 窗口。
+    private func presentLaunchWindows() {
+        guard restoredWindowCount > 0 else {
+            main?.window?.orderFront(nil)
+            return
+        }
+        for controller in windows.prefix(restoredWindowCount) { controller.window?.orderFront(nil) }
+        windows.prefix(restoredWindowCount).last?.window?.makeKey()
+    }
+
+    /// 还没摆过窗口就退出：布局照旧要存下来，不能存成空（窗口已经建好、只是没放到前面）。
+    private var awaitingLaunchPresentation: Bool { !launchPresentationDone && !launchPresentationWasSkipped }
 
     private static func number(of screen: NSScreen) -> String? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue
@@ -338,7 +388,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     /// 存布局时窗口的顺序：从后到前，key 窗口在最后（AppKit 的 orderedWindows 是从前到后）。
     /// 看不见的（关掉、隐藏的第一个窗口）不存。
     var openWindowsBackToFront: [MainWindowController] {
-        let open = windows.filter { $0.window?.isVisible == true }
+        let open = windows.filter { $0.window?.isVisible == true || awaitingLaunchPresentation }
         let ordered = NSApp.orderedWindows
         var result = open.sorted { a, b in
             let i = ordered.firstIndex { $0 === a.window } ?? Int.max
@@ -369,6 +419,11 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         pendingLayoutSave?.cancel()
         pendingLayoutSave = nil
         guard restoresWindows, let store else { return }
+        // N41：后台跑动作那次启动窗口一直没摆出来，退出时别把用户上次的布局存成空。
+        guard !launchPresentationWasSkipped || windows.contains(where: { $0.window?.isVisible == true }) else {
+            Self.log("window layout kept: this launch only ran a shortcut")
+            return
+        }
         do {
             try store.saveWindowLayout(openWindowsBackToFront.compactMap(\.savedWindow))
             windowLayoutSaves += 1
@@ -480,6 +535,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
     /// 系统交来的 `errand://` 链接（kAEGetURL）：在活动窗口里打开。
     public func openURL(_ url: String) {
+        if urls != nil { finishLaunchPresentation() }
         if let urls { urls.open(url) } else { pendingURLs.append(url) }
     }
 
@@ -536,6 +592,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
     /// 显示活动窗口（都关了就是第一个窗口）并激活应用（Dock 图标、菜单栏、第二个实例、通知点击）。
     public func showMainWindow() {
+        finishLaunchPresentation()
         guard let window = activeWindow?.window else { return }
         window.makeKeyAndOrderFront(nil)
         services.activate()
@@ -645,6 +702,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         keyMonitor = nil
         if let ipc { step("ipc") { ipc.stop() } }
         ipc = nil
+        // N41：库关了以后不能再有动作用它。
+        ErrandIntentRuntime.shared = nil
         if let store { step("store") { store.close() } }
         if let lock { step("lock") { lock.release() } }
         lock = nil

@@ -238,8 +238,8 @@ extension MoveTarget {
 /// 右边的快捷键由列表按菜单栏同一张键位表填上。笔记（N31）的菜单里没有截止日期、完成、重复、转换为项目，有「转换为任务」。
 public enum RowContextMenu {
     public struct Item: Equatable, Sendable {
-        /// 不是命令的项：共享（子菜单由列表按系统的共享服务生成）。
-        public enum Special: Equatable, Sendable { case share }
+        /// 不是命令的项：共享（子菜单由列表按系统的共享服务生成）、问问 Siri（N41，捐赠给 Siri）。
+        public enum Special: Equatable, Sendable { case share, askSiri }
 
         public let title: String
         /// nil 是分隔线、有子菜单的项或 `special` 项。
@@ -277,6 +277,13 @@ public enum RowContextMenu {
             self.closed = closed
             self.trashed = trashed
         }
+    }
+
+    /// 共享 › 的第一项（N41）：Things 3.24.1「Added "Ask Siri" to the context menu when Control-clicking
+    /// a to-do or project in a list」。文章和发布说明都没写它在菜单的哪一格、点了做什么，
+    /// Errand 放在「共享 ›」里（往外送的那一组），点了把选中项捐给 Siri。
+    public static var shareExtras: [Item] {
+        [Item(title: L10n["menu.row.ask_siri"], command: nil, special: .askSiri)]
     }
 
     /// 快捷操作 ›：Things 快捷键文章「Edit dates」里不弹窗、直接改的那些，按文章的顺序。
