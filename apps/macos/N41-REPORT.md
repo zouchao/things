@@ -1,6 +1,6 @@
 # N41 报告：快捷指令动作与 Siri（AppIntents）
 
-分支 `w-n41`，从 main `47ffbe8` 开出。提交范围见文末，没有推送，也没有合进 main。和 N42（小组件）并行，
+分支 `w-n41`，从 main `47ffbe8` 开出。提交范围 `47ffbe8..HEAD`（下面这张表），没有推送，也没有合进 main。和 N42（小组件）并行，
 共用的热点只动了很小的地方：`Package.swift` 加两个目标、`build-errand-app.sh` 加一行调用、
 本地化表在末尾追加新键（原有的行一行没动）。`Info.plist`、entitlements 没改（主程序里的 AppIntents 不需要）。
 
@@ -247,4 +247,48 @@ ERRAND_APPINTENTS_SHOTS=../../docs/things-reference swift test --filter AppInten
 
 ## 检查
 
-（下面这张表在各轮跑完后填。）
+| 检查 | 结果 |
+|---|---|
+| `cd core && cargo test --no-fail-fast` | **684 通过，0 失败，4 忽略**（核心一行没改） |
+| `cargo clippy --all-targets -- -D warnings` | 干净 |
+| `cargo fmt --check` | 干净 |
+| `scripts/swift-test.sh` 第一轮 | 1464 个，72 跳过，**8 失败** —— 见下 |
+| `scripts/swift-test.sh` 第二轮 | **1465 个，72 跳过，0 失败** |
+| `scripts/csharp-binding-smoke.sh` | **55 通过**（C# 端一行没改） |
+| `scripts/app-smoke.sh` | **ok**：临时库、`open -n -g`，签名验过，包里 13 个动作 / 2 个实体 / 6 个快捷指令；重启后 `restored 1 window(s)`（启动改动没有破坏窗口恢复） |
+| `scripts/unused-l10n-keys.py --check` | 干净（中英文键一致，没有没用到的键） |
+
+第一轮的 8 个失败都在两个老测试和一个新测试上，都是真问题，已修（提交 `c1260e1`）：
+
+- `ContextMenuThingsTests.testShareSubmenuSharesTitleAndNotesAsPlainText`、
+  `CopyAsTests.testShareCopiesTheSameText`：它们假设共享 › 的第一项就是「拷贝」。
+  现在前面多了「问问 Siri」和一条分隔线，两个测试跟着往后挪两格（断言没放松，还多查了分隔线）。
+- `BackgroundLaunchTests.testTheAppKeepsAPresenterForTheActions`（新加的）：
+  **运行时原来弱引用界面接线，启动后立刻就被释放了**——真应用里凡是要窗口的动作都会报 `no_window`。
+  改成强引用（接线自己弱引用应用，不成环）。这个 bug 单元测试原来抓不到，因为测试自己留着替身。
+  顺带：退出时清掉运行时，动作不会再用到已经关掉的库。
+
+各目标（第二轮）：ErrandAppTests 660、ErrandListTests 425、ErrandPlatformTests 124、
+ErrandCoreStoreTests 82、ErrandSidebarTests 65、ErrandCommandsTests 45、
+**ErrandIntentsTests 41（新增）**、ErrandQuickFindTests 21、ErrandCoreTests 2。
+
+**跳过的 72 个**：60 个是截图探针（要设环境变量才跑，含新加的 `AppIntentsShotProbe`）；
+另外 12 个要亮屏，这台机器屏幕锁着而且睡着，全部跳过：
+`CardLayoutTests` 5 个、`ChecklistInteractionTests` 3 个、
+`QuickEntryLayoutTests.testPressingTheStripTracksUntilTheMouseIsReleased`、
+`GetInfoTests.testTheKeysReachTheDialog`、
+`NewTaskUserPathTests.testNewTasksEndedBySidebarClickOrReturnKeepTheirCellsFullHeight`、
+`PopoverAnchorTests.testOnScreenTheDatePanelTouchesTheSelectedRow`。
+
+## 提交
+
+| 提交 | 内容 |
+|---|---|
+| `af5f2f0` | `ErrandIntents` 的动作外壳、两种实体、查询、`IntentLibrary` 的接口；Create 那一组 10 个测试（红：9 个失败） |
+| `2b1afa0` | `IntentLibrary` 实现：新建走 `quick_entry` 一条命令，读项、读清单、查找 |
+| `84374a1` | 另外 17 个动作测试；`ErrandAppShortcuts` 的中英文短语和 4 个短语测试 |
+| `88a6e53` | 启动摆窗口延后 + 后台启动不摆窗口（8 个测试）；共享 › 的「问问 Siri」和捐赠（5 个测试）；中英文文案 |
+| `ec30000` | `scripts/build-appintents-metadata.sh`（元数据 + `.lproj` 文案），`build-errand-app.sh` 加一行；实体与查询 7 个测试；`docs/things-reference/README.md` 的 N41 一节和 N18 那一行 |
+| `808768e` | 清单「插到开头」；后台跑动作不清空窗口布局；复制不再吞掉快照失败；删掉没人读的代码；`AppIntentsShotProbe` |
+| `c1260e1` | 界面接线改强引用（真应用里会全部 `no_window` 的 bug）；退出清运行时；两个老的共享测试跟着菜单挪位 |
+| 本报告 | `apps/macos/N41-REPORT.md`（含检查表），两处偏差在代码里也注了一句 |

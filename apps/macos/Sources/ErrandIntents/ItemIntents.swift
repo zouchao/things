@@ -176,6 +176,7 @@ public struct OpenListIntent: AppIntent {
         try await ErrandIntentRuntime.run { runtime in
             let view = try runtime.library.resolveList(key)
             guard let presenter = runtime.presenter else { throw IntentFailure("no_window") }
+            // 界面的筛选条一次只有一个标签（ListFilter.tag）：多个标签时只用第一个（见报告）。
             presenter.presentList(view, tag: try runtime.library.tagID(named: tags.first))
         }
         return .result()
@@ -198,6 +199,7 @@ public struct ShowItemsIntent: AppIntent {
         try await ErrandIntentRuntime.run { runtime in
             guard let presenter = runtime.presenter else { throw IntentFailure("no_window") }
             guard let first = ids.first else { throw IntentFailure("needs_items") }
+            // Things 多项时「together in a special list」；Errand 没有这种临时列表，先定位到第一项（见报告）。
             presenter.presentItem(first)
         }
         return .result()
