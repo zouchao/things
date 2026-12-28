@@ -161,12 +161,14 @@ final class ContextMenuThingsTests: XCTestCase {
         let main = open(store, .anytime)
         let menu = try XCTUnwrap(main.list.contextMenuForTesting(row: try row(a, main)))
         let sub = try XCTUnwrap(try item(menu, "共享").submenu)
-        XCTAssertEqual(sub.items.first?.title, "拷贝")
+        // N41：共享 › 的第一项是「问问 Siri」，一条分隔线，再是拷贝。
+        XCTAssertEqual(sub.items.prefix(3).map(\.title), ["问问 Siri", "", "拷贝"])
+        XCTAssertTrue(sub.items[1].isSeparatorItem)
         XCTAssertTrue(sub.items.contains { $0.title == "更多…" }, "the system share picker for everything else")
         let board = NSPasteboard(name: NSPasteboard.Name("errand.test.\(UUID())"))
         defer { board.releaseGlobally() }
         main.handler.pasteboard = board
-        let copy = try XCTUnwrap(sub.items.first)
+        let copy = try XCTUnwrap(sub.items.first { $0.title == "拷贝" })
         _ = copy.target?.perform(copy.action, with: copy)
         XCTAssertEqual(board.string(forType: .string), "买面包\n全麦")
     }

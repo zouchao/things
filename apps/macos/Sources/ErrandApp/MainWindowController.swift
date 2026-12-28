@@ -11,6 +11,7 @@
 import AppKit
 import ErrandCommands
 import ErrandCoreStore
+import ErrandIntents
 import ErrandList
 import ErrandPlatform
 import ErrandQuickFind
@@ -229,6 +230,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         list.onDayCame = { [weak self] in self?.show(.today) }
         list.onOpenInNewWindow = { [weak self] view in _ = self?.onNewWindow?(view) }
         list.onRevealInNewWindow = { [weak self] id in self?.onNewWindow?(.today)?.reveal(id) }
+        list.onAskSiri = { ids in SiriDonation.askSiri(about: ids) }
         list.onOpenLink = { [weak self] url, flags in self?.openLink(url, modifiers: flags) ?? false }
         list.onRevealCopy = { [weak self] id in self?.handlerReveal(id) }
         // I2 的行菜单：每一项和菜单栏用同一套可用条件（I4：副本、重复项目里的任务的「重复…」置灰）。

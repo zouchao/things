@@ -149,12 +149,14 @@ final class CopyAsTests: XCTestCase {
         main.show(.anytime)
         main.list.selectIDs([a])
         let menu = try share(a)
-        XCTAssertEqual(menu.items.prefix(3).map(\.title), ["拷贝", "拷贝为 JSON", "拷贝链接"])
-        XCTAssertTrue(menu.items.prefix(3).allSatisfy(\.isEnabled))
-        click(menu.items[0])
+        // N41：共享 › 前面多了「问问 Siri」和一条分隔线，拷贝三项往后挪两格。
+        XCTAssertEqual(menu.items.prefix(5).map(\.title), ["问问 Siri", "", "拷贝", "拷贝为 JSON", "拷贝链接"])
+        XCTAssertTrue(menu.items[1].isSeparatorItem)
+        XCTAssertTrue(menu.items.dropFirst(2).prefix(3).allSatisfy(\.isEnabled))
+        click(menu.items[2])
         XCTAssertEqual(pasted, "买面包\n全麦\n截止日期：2026-12-25")
         XCTAssertEqual(main.list.shareText, pasted)
-        click(menu.items[1])
+        click(menu.items[3])
         XCTAssertEqual(try pastedObjects().map { attributes($0)["title"] as? String }, ["买面包"])
     }
 

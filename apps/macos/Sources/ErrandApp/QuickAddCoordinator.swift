@@ -79,6 +79,13 @@ public final class QuickAddCoordinator {
         panel.requestShow(at: time)
     }
 
+    /// N41：快捷指令的「用快速添加新建任务」把内容预填进面板，用户改完再保存（Things：Mac 上只出现快速添加窗口）。
+    func show(prefill draft: QuickAddDraft, destination: MoveTarget?,
+              at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let destination { setDestination(destination) }
+        panel.requestShow(prefill: draft, hint: nil, at: time)
+    }
+
     /// ⌃⌥Space：从最前面的应用取内容再打开（菜单「快速添加并自动填充」也走这里）。
     public func showAutofill(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         let content = autofillContent()
