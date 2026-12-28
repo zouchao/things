@@ -25,7 +25,9 @@ public final class WidgetShareController {
     public private(set) var lastError: String?
     private let report: (String) -> Void
 
-    public init(store: CoreTaskStore, library: WidgetLibrary = .shared(),
+    /// `library` 必传：默认成 `shared()` 的话，换了 `ERRAND_DATA_DIR` 的试用会把副本写进用户真的目录。
+    /// 应用侧用 `WidgetLibrary.forApp(dataDirectory:)`。
+    public init(store: CoreTaskStore, library: WidgetLibrary,
                 coalesce: TimeInterval = 0.5,
                 reload: @escaping () -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.list) },
                 report: @escaping (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
