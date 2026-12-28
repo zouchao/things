@@ -8,6 +8,7 @@
 # 不碰 ~/Applications/Errand.app，也不碰 ~/Library/Application Support/Errand 里的库：
 # 试用副本在临时目录，数据目录用 ERRAND_DATA_DIR 指到临时目录。第 6 步会用真的默认共享目录
 # （~/Library/Application Support/Errand/Widgets）走一遍端到端，跑完删掉——那个子目录只放小组件副本。
+# 第 7 步把 chronod 自己的库（系统状态）拷一份到临时目录只读查，看本机别的第三方小组件有没有被缓存，原库不动。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,7 +33,7 @@ cleanup() {
   pluginkit -r "$APPEX" >/dev/null 2>&1
   "$LSREGISTER" -u "$APP" >/dev/null 2>&1
   pkill -f "$APP/Contents/MacOS/Errand" 2>/dev/null
-  rm -rf "$WORK" "$HOME/Library/Containers/$BUNDLE_ID.widgets" "$HOME/Library/Containers/$BUNDLE_ID.spikeprobe"
+  rm -rf "$WORK" "$HOME/Library/Containers/$BUNDLE_ID.widgets" "$HOME/Library/Containers/$BUNDLE_ID.spikeprobe" "$HOME/Library/Containers/$BUNDLE_ID.spikeprogroup"
   rm -rf "$HOME/Library/Application Support/N42SpikeTrial"
   if [[ -z "$SHARED_BEFORE" ]]; then rm -rf "$SHARED"; fi
 }
@@ -128,6 +129,15 @@ if swiftc -target arm64-apple-macos14.0 -lsqlite3 -Xlinker -sectcreate -Xlinker 
     -Xlinker "$PROBE/Info.plist" -o "$PROBE/probe" "$PROBE/probe.swift" 2>"$PROBE/build.log"; then
   codesign -f -s - --identifier "$BUNDLE_ID.spikeprobe" --entitlements "$PROBE/ent.plist" "$PROBE/probe" 2>/dev/null
   "$PROBE/probe" "app.errand.widgets"
+  # 上面那行「组容器写不了」是意料之中：这个探针签的是扩展的权限，里面没有 application-groups。
+  # 再签一份带组权限的同一个探针，才问得到「ad-hoc 下沙盒成员能不能写组容器」。
+  cp "$PROBE/probe" "$PROBE/probe-group"
+  cp "$PROBE/ent.plist" "$PROBE/ent-group.plist"
+  /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' "$PROBE/ent-group.plist" >/dev/null 2>&1
+  /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups:0 string app.errand.widgets' "$PROBE/ent-group.plist" >/dev/null 2>&1
+  codesign -f -s - --identifier "$BUNDLE_ID.spikeprogroup" --entitlements "$PROBE/ent-group.plist" "$PROBE/probe-group" 2>/dev/null
+  echo "  同一个探针，权限里加上 application-groups："
+  "$PROBE/probe-group" "app.errand.widgets" | grep -A1 "app group"
 else
   echo "  探针没编译起来："; tail -3 "$PROBE/build.log"
 fi
@@ -145,7 +155,9 @@ fi
 
 echo
 echo "=== 6. 默认路径的端到端：应用写 ${SHARED}，沙盒进程只读它 ==="
-open -g -n "$APP" --env ERRAND_DATA_DIR="$WORK/data2" --args --no-window-state
+# 库仍在临时目录；共享目录显式指到默认的 ${SHARED}——扩展权限里的 home 相对例外只覆盖这一个路径，
+# 换成临时路径沙盒探针就读不到了，所以这一步必须走真的默认路径（跑完删掉）。
+open -g -n "$APP" --env ERRAND_DATA_DIR="$WORK/data2" --env ERRAND_WIDGET_DIR="$SHARED" --args --no-window-state
 for _ in $(seq 1 60); do [[ -f "$SHARED/errand.sqlite" ]] && break; sleep 0.2; done
 pkill -f "$APP/Contents/MacOS/Errand" 2>/dev/null
 sleep 1
@@ -154,6 +166,37 @@ if [[ -f "$SHARED/errand.sqlite" ]]; then
   [[ -x "$PROBE/probe" ]] && "$PROBE/probe" "app.errand.widgets" "$SHARED/errand.sqlite" | grep "库副本"
 else
   echo "  应用没能写进默认共享目录"
+fi
+
+echo
+echo "=== 7. 对照：本机别的第三方小组件在 chronod 的描述符缓存里有没有东西 ==="
+# chronod 自己的库（系统状态，不是 Errand 的数据）：拷一份到临时目录只读查，原库不动。
+CHRONO="$HOME/Library/Group Containers/group.com.apple.chronod/chronod"
+if [[ -f "$CHRONO/chrono.sql" ]]; then
+  mkdir -p "$WORK/chrono"
+  cp "$CHRONO/chrono.sql" "$WORK/chrono/" 2>/dev/null
+  for suffix in -wal -shm; do
+    [[ -f "$CHRONO/chrono.sql$suffix" ]] && cp "$CHRONO/chrono.sql$suffix" "$WORK/chrono/" 2>/dev/null
+  done
+  Q="$WORK/chrono/chrono.sql"
+  # 带 UUID 前缀的那些是配对手机同步过来的 iOS 小组件，这里只看本机的。
+  LOCAL="select substr(bundleIdentifier, instr(bundleIdentifier,'::')+2) as id from Descriptors
+         where bundleIdentifier not like '%::%::%'"
+  echo "  本机非 Apple 的小组件，chronod 缓存里有描述符的："
+  sqlite3 "$Q" "$LOCAL and id not like 'com.apple%' group by id;" 2>/dev/null | sed 's/^/    /'
+  echo "  这次试用的 ${WIDGET_ID}：$(sqlite3 "$Q" "select count(*) from Descriptors where bundleIdentifier like '%$WIDGET_ID%';" 2>/dev/null) 条描述符、$(sqlite3 "$Q" "select count(*) from ExtensionMetadata where bundleIdentifier like '%$WIDGET_ID%';" 2>/dev/null) 条 ExtensionMetadata"
+  SAMPLE=$(sqlite3 "$Q" "$LOCAL and id not like 'com.apple%' limit 1;" 2>/dev/null)
+  if [[ -n "$SAMPLE" ]]; then
+    SP=$(pluginkit -mAvvv -p com.apple.widgetkit-extension 2>/dev/null | grep -A3 "$SAMPLE(" | grep "Path =" | head -1 | sed 's/.*Path = //')
+    SIG=$(codesign -dvvv "$SP" 2>&1)
+    echo "  对照 $SAMPLE 的签名：$(printf '%s\n' "$SIG" | grep -m1 '^Authority=')"
+  fi
+  SIG=$(codesign -dvvv "$APPEX" 2>&1)
+  echo "  本次扩展的签名：$(printf '%s\n' "$SIG" | grep -m1 '^Signature=')"
+  echo "  差别有两个：签名（ad-hoc vs Developer ID）和宿主位置（临时目录 vs /Applications）。"
+  echo "  任务规定试用只能装在临时目录，所以这两个变量分不开——不能断言是哪一个。"
+else
+  echo "  找不到 chronod 的库，跳过"
 fi
 
 echo

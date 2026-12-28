@@ -19,7 +19,7 @@ trap 'pkill -f "$WORK/Errand.app/Contents/MacOS/Errand" 2>/dev/null || true; "$L
 ditto "$APP_SRC" "$WORK/Errand.app"
 BIN="$WORK/Errand.app/Contents/MacOS/Errand"
 export ERRAND_DATA_DIR="$WORK/data"
-# N42：小组件的共享容器也指到临时目录，试用不往用户真的 ~/Library/Group Containers 里写。
+# N42：小组件的库副本也指到临时目录，试用不往用户真的 ~/Library/Application Support/Errand/Widgets 里写。
 export ERRAND_WIDGET_DIR="$WORK/widgets"
 
 echo "==> codesign -dv"
