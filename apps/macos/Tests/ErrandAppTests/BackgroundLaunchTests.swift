@@ -62,6 +62,20 @@ final class BackgroundLaunchTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// 应用装好的界面接线要一直活着：动作在启动之后很久才跑，那时还得能显示清单、读选中项。
+    func testTheAppKeepsAPresenterForTheActions() throws {
+        let t = try app(delay: 0)
+        t.launch()
+        let runtime = try XCTUnwrap(ErrandIntentRuntime.shared)
+        XCTAssertNotNil(runtime.presenter, "界面接线被释放了，需要窗口的动作会全部报 no_window")
+        let id = try XCTUnwrap(t.app.store).create(title: "订车", notes: "", in: .inbox, after: nil)
+        t.app.main?.show(.inbox)
+        t.app.main?.list.selectIDs([id])
+        XCTAssertEqual(runtime.presenter?.selectedItems, [id])
+        runtime.presenter?.presentList(.today, tag: nil)
+        XCTAssertEqual(t.app.main?.currentView, .today)
+    }
+
     func testNormalLaunchStillShowsTheWindow() throws {
         let t = try app(delay: 0)
         t.launch()

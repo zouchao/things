@@ -124,3 +124,127 @@ Things 把它加在右键菜单里，位置和行为都没资料。Errand 放在
 
 `Localization/{en,zh-Hans}.json` 各追加 110 个键（91 个动作/参数/属性/枚举/短语标题 + 18 条错误文案 + `menu.row.ask_siri`）。
 原有的行一行没改，只在末尾加了一块，方便和 N42 合并。`scripts/unused-l10n-keys.py --check` 干净。
+
+## 和 Things 不一样的地方（都标出来）
+
+### 做不了的，动作会明确报错
+
+| 事情 | Things | Errand | 为什么 |
+|---|---|---|---|
+| Delete Items 的 **Delete Immediately** | 开＝立刻永久删除 | 报 `no_permanent_delete`：「Errand 只能把项移入垃圾箱。要彻底删除，请清空垃圾箱。」数据一点不动 | 核心只有「移入垃圾箱」（`todo.delete`）和「清空整个垃圾箱」（`trash.empty`），没有「永久删除这几项」的命令。要补得改核心：`Command::DeleteForever { ids }` + 命令目录 + FFI + 三端契约，还会出现在快捷键帮助面板里。这次没动核心 |
+| Duplicate Items 传**分组标题** | 支持 | 报 `cannot_duplicate_heading` | 核心没有复制分组标题的命令（`todo.duplicate` 只认任务和笔记，项目走 `project.duplicate`） |
+| Find Items 的 **Sort by** | 八种排序 | 没有这个参数 | 结果的顺序就是应用列表里的顺序；核心的 search 不接受排序参数 |
+| Find Items 的**日期区间**筛选（Creation / Modification / Completion / Reminder Date）、**All Matching Tags**、**Evening**、**ID** | 有 | 没有 | 核心没有对应的查询；这次只做能直接落到现有查询上的那些（见下） |
+| Edit Items 的 **Completion Date / Creation Date** | 能改 | 没有这两个 Detail | 核心没有改这两个时间的命令 |
+| Show Items 传**多项** | 「together in a special list」 | 定位到第一项 | Errand 没有「混在一起的临时列表」这种页 |
+| Open List 的 **Filter by Tags** 传多个 | 多个标签 | 只用第一个 | 界面的筛选条一次只有一个标签（`ListFilter.tag`） |
+| Create To-Do **标题为空** | 「All parameters are optional」 | 报 `needs_title` | 核心不存空白任务（界面里空白新任务也是丢掉） |
+
+Find Items 实际支持的筛选：Type、Title、Notes、Parent ID、Is Inbox、Start、Start Date（等于某一天）、
+Deadline（等于某一天）、Tag、Status、Is Logged、Limit（上限 500，和 Things 一样）。
+有 Title 或 Notes 时走核心的全文搜索（和「继续搜索」同一套规范化），否则遍历应用的列表取并集。
+
+### Errand 自己加的 / 自己的做法
+
+- **List 里多了 `notes` 和 `trash`**：Errand 有这两页（N31、N16），Things 的 List 类型里没有。
+- **Create To-Do 的 Parent 可以是内置列表**：收件箱 / 今天 / 明天 / 随时 / 某天 / 某一天 → 换成对应的排期；
+  显式给了 Start 时以 Start 为准。Things 的 Parent 只接项目或领域。
+- **不存在的标签名会新建**（和快速添加面板一样）。Things 的 URL scheme 要求标签已存在；
+  快捷指令里到底建不建，文章没写，这是我定的。
+- **Status 不是 Open、清单里有 `- [x]`** 时多走一两条命令，撤销栈里就是两三步。
+  核心没有「一次建出已完成任务」的命令。普通情况（默认 Open、纯文本清单）是一步。
+- **清单的 `- [~]`（取消）按已完成存**：Errand 的清单项只有完成 / 未完成两种状态。
+- **笔记（N31）在 Item 里算 To-Do**：Things 没有笔记这种类型，Errand 的笔记没有勾选框，
+  但 Shortcuts 里和任务同类型。
+- **「问问 Siri」的位置和行为**是我定的（见上）。
+- **Edit Items 的 Tags「设为」**＝先清空再加，两条命令两步撤销。
+- **Edit Items 的 Checklist「插到开头」**：核心的加清单只能加在末尾，所以加完再把新行挪到原来的第一行前面。
+
+## 测试
+
+先写测试、看它失败，再实现。
+
+- **Create 那一组是真红过的**：先只写动作的壳（`perform()` 里抛 `not_implemented`）和 10 个测试，
+  跑下来 9 个失败（提交 `af5f2f0`），再实现 `IntentLibrary`（提交 `2b1afa0`）转绿。
+- 后面几组（Find / Edit / Duplicate / Delete / Open / Show / URL、实体与查询、短语、后台启动、问问 Siri）
+  是实现和测试一起写的，用**回改检验**证明测试真的在管这件事（见下表）。
+
+| 测试文件 | 个数 | 管什么 |
+|---|---|---|
+| `ErrandIntentsTests/CreateIntentTests` | 10 | 不填参数进收件箱；七个参数一条命令一步撤销；今晚 + 提醒；某天 / 随时；已完成；空标题报错；不存在的清单报错且不留数据；建项目带领域 / 截止日 / 标签；分组标题要有项目；快速添加只预填不入库 |
+| `ErrandIntentsTests/ItemIntentTests` | 20 | 按类型 / 标题 / 标签 / 所属 / 收件箱 / 状态找；上限；读选中项；Get Items 重读并按类型过滤；改标题 / 备注 / 状态；标签加减清空；日期认自然语言；改所属；清单插到开头 / 替换（含 `- [x]`）；项目进垃圾箱后查找不整个失败；复制两份一步撤销；删除进垃圾箱；立即删除报错且不动数据；打开清单 + 标签筛选；内置名；定位到项；后台跑 URL 不显示窗口；没有窗口时报错 |
+| `ErrandIntentsTests/EntityQueryTests` | 7 | 按 ID 取、按字找、候选是今天、全部项（含项目里的、领域里的、某天的、日志里的、分组标题、领域，按 ID 去重）；属性和核心一致；清单表有内置 + 领域 + 项目 + 标签；中英文名都能找；按标题解析清单 |
+| `ErrandIntentsTests/AppShortcutTests` | 4 | 每个快捷指令都有中文和英文短语；每句都带应用名；「显示某个清单」把清单参数插进短语；每个不超过 10 句 |
+| `ErrandAppTests/BackgroundLaunchTests` | 8 | 正常启动照旧显示窗口；启动时有动作在跑 → 不摆窗口、不激活；宽限期内动作开始 → 不摆；没有动作 → 到点摆出来；Dock / 链接立刻摆；宽限期内退出仍存布局；**后台跑一次动作不把用户布局清空** |
+| `ErrandAppTests/AskSiriTests` | 5 | 共享 › 第一项是「问问 Siri」，下面分隔线，顶层顺序没动；点了捐赠选中项；没接线时置灰；中英文标题；没有运行时时什么都不做 |
+
+### 回改检验（改坏 → 对应测试失败 → 改回）
+
+| 改坏什么 | 结果 |
+|---|---|
+| 新建时不把清单交给同一条命令 | `testCreateToDoCarriesEveryParameterInOneUndoStep` 失败 |
+| 启动摆窗口不看动作活动 | `BackgroundLaunchTests` 8 个里 4 个失败 |
+| 共享 › 里不放「问问 Siri」 | `AskSiriTests` 失败（捐赠次数 0） |
+| 「打开清单」的两条中文短语都去掉 | `testEveryShortcutHasChineseAndEnglishPhrases` 失败 |
+| 查找不截断到 Limit | `testFindItemsLimitAndStatus` 失败（5 ≠ 2） |
+| 清单不按标题解析 | `testResolvingAListAcceptsItsTitle` 失败 |
+| 快速添加顺手把任务存了 | `testQuickEntryIntentFillsThePanelInsteadOfSaving` 失败 |
+
+第一轮有两条「改坏了还是过」：只去掉一条中文短语（那个动作还有两条中文的），
+和快速添加那条测试只查了收件箱（测试数据是「某天」，存到别的列表去了）。
+两条都改强了再跑，才真的失败——测试弱，不是代码对。
+
+## 截图：这次拍不了
+
+界面只有一处改动：任务行 ⌃-点按 › 共享 › 的第一项。探针写好了：
+`apps/macos/Tests/ErrandAppTests/AppIntentsShotProbe.swift`，在和 Errand.app 一样的外观里拍
+（`AppLookHost`，N24/N38），菜单真弹出来、窗口 `orderBack` 不抢前台。
+
+**这台机器现在屏幕是锁着而且睡着的**（`CGDisplayIsAsleep(main) == 1`、
+`CGSessionCopyCurrentDictionary()` 里 `CGSSessionScreenIsLocked == 1`），`screencapture -l` 一张也写不出来。
+不是探针的问题：仓库里原有的 `ContextMenuShotProbe` 同样跑、同样一张也没有。
+macOS 27 上 `CGWindowListCreateImage` 已经不可用（要用 ScreenCaptureKit，同样要亮屏和录屏权限）。
+
+屏幕亮了以后重拍：
+
+```sh
+cd apps/macos
+ERRAND_APPINTENTS_SHOTS=../../docs/things-reference swift test --filter AppIntentsShotProbe
+```
+
+出 `errand-appintents-light.png`、`errand-appintents-dark.png`。
+另外仓库里已有的 `errand-copyas-2-share-{light,dark}.png`（N30 拍的共享子菜单）现在少了这一项，
+屏幕亮了以后用 `ERRAND_COPYAS_SHOTS=… swift test --filter CopyAsShotProbe` 一起重拍。
+
+## 要上手试的（这台机器上做不了）
+
+1. **Shortcuts.app 里真的看见这些动作**：元数据已经进包（13 个动作、2 个实体、6 个快捷指令，实测），
+   但要 LaunchServices 登记、Shortcuts 重新读一遍才看得到。开发包是 ad-hoc 签名，
+   正式要 Developer ID + 公证（D1）。试法：把 `Errand.app` 放到 `/Applications` 以外的地方启动一次，
+   打开 Shortcuts.app 搜「Errand」，看 13 个动作和参数名（中英文各切一次系统语言）。
+2. **Siri 短语真的能触发**：要系统里开着 Siri，说「在 Errand 里新建任务」「Show Today in Errand」。
+   短语的匹配完全由系统决定，代码这边只能保证短语在元数据里。
+3. **应用没开着时跑动作**：退出 Errand，在 Shortcuts 里跑「新建任务」，确认任务建出来了、
+   **窗口没有弹到脸上、应用没有抢前台**。逻辑有 8 个单元测试，但「系统怎么把应用拉起来」这一段
+   只有真跑一次才算数。
+4. **「问问 Siri」的捐赠效果**：点一下，看 Siri 建议 / Spotlight 里有没有出现这一项。
+   捐赠走 `AppIntent.donate()`，系统收不收、多久生效不由我们决定。
+5. **`open -n -g` 的后台启动**：`scripts/app-smoke.sh` 已经在临时库上跑过（见下表），
+   但那是普通后台启动，不是「为跑动作而启动」。
+
+## 留给以后
+
+- **永久删除这几项**（Delete Immediately）：核心加 `Command::DeleteForever { ids }`，
+  照 `EmptyTrash` 那段写（`deleted_at`），加命令目录项、FFI、三端契约。会出现在快捷键帮助面板里，要一起看。
+- **复制分组标题**：核心加一条命令。
+- **Find Items 的 Sort by 和日期区间筛选**：要么核心给一个带排序和范围的查询，要么在 Swift 侧排（现在没有）。
+- **Show Items 多项的「临时列表」**：Errand 没有这种页，要先设计。
+- **Open List 多个标签筛选**：界面的筛选条现在只支持一个标签。
+- Things 的 **Siri AI / Spotlight 深度集成**（3.24）：公开的 `AssistantSchemas` 没有 reminders 域，接不上；
+  CoreSpotlight 索引是另一件事，没做。
+- **「问问 Siri」到底该做什么**：Things 的资料里查不到。用户如果有 3.24.1 的截图或者愿意点一下看看，
+  可以照着改。
+
+## 检查
+
+（下面这张表在各轮跑完后填。）

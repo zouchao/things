@@ -97,7 +97,8 @@ public final class ErrandIntentRuntime {
     public static var shared: ErrandIntentRuntime?
 
     public let library: IntentLibrary
-    public weak var presenter: (any IntentPresenting)?
+    /// 强引用：接线只在启动时建一次，动作可能很久以后才跑（它自己弱引用应用，不成环）。
+    public var presenter: (any IntentPresenting)?
     public init(store: CoreTaskStore, presenter: (any IntentPresenting)? = nil) {
         library = IntentLibrary(store: store)
         self.presenter = presenter

@@ -702,6 +702,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         keyMonitor = nil
         if let ipc { step("ipc") { ipc.stop() } }
         ipc = nil
+        // N41：库关了以后不能再有动作用它。
+        ErrandIntentRuntime.shared = nil
         if let store { step("store") { store.close() } }
         if let lock { step("lock") { lock.release() } }
         lock = nil
