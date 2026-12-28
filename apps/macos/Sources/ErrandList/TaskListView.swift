@@ -159,6 +159,18 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public var onRedateDropped: (([TaskID], RedateTarget) -> Bool)?
     /// 开着的是某一天的页，而那一天到了（N34，过了零点）：窗口换到今天。
     public var onDayCame: (() -> Void)?
+    /// 日历事件（N45）：应用启动后设置。今天、明天、某一天、计划里显示；只读，不入库。
+    /// 事件变了（Calendar.app 里改了、设置里换了日历、过了零点）就重查当前列表。
+    public var calendar: CalendarEventsProviding? {
+        didSet {
+            if let token = calendarToken { oldValue?.unsubscribe(token) }
+            calendarToken = calendar?.subscribe { [weak self] in self?.refresh() }
+            // 接上日历时列表已经开着（应用启动时就是这样）：这一下也算「打开了按天显示的列表」。
+            if let currentView, Self.showsEvents(currentView) { calendar?.dayListOpened() }
+            refresh()
+        }
+    }
+    private var calendarToken: UInt64?
     /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
     /// 没有设置时直接改状态（B3 的列表演示和测试）。
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
@@ -243,6 +255,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         commitDraft()
         if let token { store?.unsubscribe(token) }
         token = nil
+        if let calendarToken { calendar?.unsubscribe(calendarToken) }
+        calendarToken = nil
     }
 
     public override func loadView() {
@@ -296,6 +310,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         syncCardChecklist()
         if currentView != view { tagFilter = nil; showsLaterHere = false; pages = 1 }
         currentView = view
+        // 第一次打开按天显示的列表时请求日历权限（只一次；功能关着或已经决定过的不请求）。
+        if Self.showsEvents(view) { calendar?.dayListOpened() }
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
         refresh(opening: true)
@@ -330,7 +346,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             pages = max(pages, pages(for: model.selectedIDs))
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups,
                                      later: later, limit: isLogbook ? pages * Self.itemsPerPage : nil,
-                                     offersLogNow: isLogbook && hasUnlogged)
+                                     offersLogNow: isLogbook && hasUnlogged,
+                                     calendar: calendarPresentation(result, today: store.today))
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
@@ -350,6 +367,28 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             if !opening, let onListGone, (error as? StoreError)?.code == "not_found" { return onListGone(currentView) }
             onError?(error)
         }
+    }
+
+    /// 显示日历事件的列表（N45）：今天、计划，以及按天显示的明天和某一天。
+    static func showsEvents(_ view: ViewID) -> Bool {
+        switch view {
+        case .today, .upcoming, .tomorrow, .day: true
+        default: false
+        }
+    }
+
+    /// 这次重查要显示的事件：按天问日历要，跨天的事件在覆盖到的每一天各出现一次。
+    private func calendarPresentation(_ result: ViewResult, today: LocalDay) -> CalendarPresentation {
+        guard let calendar, let view = currentView, Self.showsEvents(view) else { return CalendarPresentation() }
+        let days: [LocalDay]
+        switch view {
+        case .today: days = [today]
+        case .upcoming: days = result.sections.compactMap { if case .day(let d) = $0.kind { d } else { nil } }
+        default: days = [view.day(today: today) ?? today]
+        }
+        var presentation = CalendarPresentation()
+        for day in days { presentation.events[day] = calendar.events(on: day) }
+        return presentation
     }
 
     private func storeDidChange(_ change: StoreChange) {
@@ -483,6 +522,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
+        rowView.isEvent = model.rows[row].kind == .event
         rowView.isCard = model.rows[row].id == model.expandedID
         rowView.spaceBelow = model.spaceBelow(rowAt: row)
         return rowView
@@ -506,6 +546,16 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
                 guard let self, let row = self.model.rows.firstIndex(where: { $0.kind == .header && $0.section == section }) else { return }
                 self.openHeader(at: row, modifiers: NSApp.currentEvent?.modifierFlags ?? [])
             } : nil
+            return cell
+        }
+        if item.kind == .event {
+            let id = NSUserInterfaceItemIdentifier("CalendarEvent")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? CalendarEventView) ?? CalendarEventView(identifier: id)
+            cell.configure(item)
+            cell.onOpen = { [weak self] in
+                guard let event = item.event else { return }
+                self?.calendar?.open(event)
+            }
             return cell
         }
         if item.kind == .notice {
