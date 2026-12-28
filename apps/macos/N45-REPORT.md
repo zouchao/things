@@ -2,9 +2,56 @@
 
 分支 `w-n45`，从 main `7bf0a4e` 开出。没有推送，也没有合进 main。
 五步提交：`f3dfc37` 模型、`4547818` 事件库与服务、`9f0d2ab` 设置与接线、`950cf57` 计划补天与截图、
-`4f88a71` 试用阶段与文档；之后一条只改了本报告里的这段字。完整范围在 worker_done 里。
+`4f88a71` 试用阶段与文档；`1680406` 只改了报告里的字。
+**N45b 收尾**：`86840d3` 把 main `f3b1930`（N43）合了进来，之后一条处理明天事件块的位置并补测试、截图和报告。
+完整范围在 worker_done 里。
 
 这件事的出处是 N34 报告里的一句「没有日历事件：Errand 没有接日历」。这一版接上了。
+
+## 合并 main（N45b）
+
+main 到了 `f3b1930`（N43：核心新命令 `delete_forever` / `set_completion_date` / `set_creation_date`、`find_items`、
+契约 `shortcuts_gaps.json`、ErrandIntents 接线、Localization 新键）。`git merge main` **没有冲突**，
+自动合并了 `README.md`、`docs/things-reference/README.md` 和两份 Localization json。逐项核对过：
+
+- **文案键两边都在**：zh-Hans 和 en 各 871 个 = 原来的 826 + 日历 21 + N43 的 24，
+  两边的新增键一个不少，也没有多出来的键，两种语言的键集合完全一致。
+- README 里「快捷指令与 Siri（N41 / N43）」和「日历事件（N45）」两节都在；参照 README 里 N43 和 N45 两节都在。
+- 日历这边多在应用侧，N43 多在核心和快捷指令侧，`Row.Kind` 的新 case 没有碰到 N43 的新代码。
+- 合并后重跑了全部检查（见下），核心 716 通过、Swift 1583 个用例全绿。
+
+## 明天事件块的位置：查过了，保留在标签筛选条下面
+
+原来这一条列在「和 Things 还不一样的」里：3.11（2019）的配图 `quickfind-lists-311.png` 里，
+明天的顺序是**标题 → 事件块 → 标签筛选条 → 待办**，而 Errand 是**标题 → 标签筛选条 → 事件块 → 待办**。
+按要求又查了一遍更新的图和发布说明（2026-12-28，curl）：
+
+- **发布说明 3.15.8（2021-11-19）：「Fixed a bug that caused the tag filter bar to appear in the wrong
+  location in the Tomorrow list.」** 就在那张 3.11 配图两年之后，专门修了「明天里筛选条位置不对」。
+  同一版还有「Improved drag & drop behavior in the Tomorrow list」。
+- **3.15.7**：「Fixed a crash that could occur when trying to drag content **above** the tag filter bar」——
+  筛选条是内容区的最上面。
+- **最新的计划配图和视频里，筛选条就在标题正下面**：`dates-upcoming.jpg`（2026-08）、
+  2026-08 的 `macos-usingdates.mp4`（存了一帧 `things-upcoming-tagbar-2026.png`）都是
+  标题 → 筛选条 → 日期标题 → 行。明天就是计划里那一天单独成页，没有理由只有它把筛选条往下挪。
+- **今天根本没有标签筛选条**：`list-today.jpg`、`dates-today.jpg`（2025-10）、2025-11 的
+  `mac-quickfind-navigation.mp4`、2026-08 的两个视频里，今天都是标题直接接行。所以「今天那张图对不上」
+  不是布局变过，是今天这一页就没有筛选条。
+- **找过更新的明天配图，没有**：2803583、2978194、4001304、2803579（`dates-alllists.jpg` 是 iOS 侧边栏）、
+  2803584 的三个 Mac 视频（2025-11 的导航 / 快速查找 / 继续搜索，2026-08 的特殊列表）以及整页 Mac 发布说明都翻了，
+  明天那一页仍然只有 2019 年那张图。
+
+**结论：保留现状**（事件块在筛选条下面）。理由是 3.15.8 把「明天里筛选条位置不对」当 bug 修了，
+而所有更新的图里筛选条都在标题正下面；照 3.11 那张图把事件块挪到筛选条上面，等于把两年后被修掉的那个样子做回来。
+**这是推断，不是原文**：发布说明没说哪个位置才是「wrong」。要是以后拿到 2021 年之后的明天配图，按图改。
+
+新截图 `errand-calendar-tomorrow-tags-{light,dark}.png` 把这个顺序画出来了（标题 → 全部/跑腿/Office → 灰底事件块 → 待办）。
+
+**和 N44 的多胶囊筛选条**：事件是表格里的行，表格整体排在头部（标题、备注、筛选条）下面，
+所以筛选条变高、换成多胶囊、换行，都只会把表格往下推，不会压到事件块。
+新增测试 `CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar` 在真窗口里量了这件事：
+筛选条出现时表格上沿在筛选条下沿之下，选了标签筛选以后事件一条不少（3 条）、位置关系不变。
+N44 还没合进来，等它的多胶囊筛选条落地后应当再跑一次这个测试。
 
 ## 哪些是 Things 的，哪些是 Errand 自己的
 
@@ -164,7 +211,7 @@ Errand 不想为「看一眼」多要一个权限。系统不认这个链接时�
 先写测试、看着失败，再实现（列表模型那一批是编译失败 → 断言失败 → 通过；服务和设置页是先写实现后补测试，
 用下面的撤回检查补上「测试真的会失败」这一环）。
 
-**新增 59 个测试**：
+**新增 60 个测试**：
 
 - `ErrandListTests/CalendarEventsTests`（23）：今天摆位与灰底块、全天 / 跨天 / 定时的排序、时间和颜色、读屏文案、
   12 小时制、块高、没有事件时列表不变、跨天覆盖与零点边界、已取消 / 已拒绝、计划里每天摆位、
@@ -176,8 +223,9 @@ Errand 不想为「看一眼」多要一个权限。系统不认这个链接时�
   权限只问一次、被拒后再也不问、受限、已拒绝时拨开关退回、缓存、跨日、跨天、点击链接、试用库偏好隔离。
 - `ErrandAppTests/CalendarSettingsTests`（8）：开关、日历列表与勾选、取消后持久、全不选的提示、没有日历的提示、
   被拒的说明与按钮、受限的说明、未决定时的「去授权」。
-- `ErrandAppTests/CalendarLookTests`（3）：行高 16 / 内边距 8 / 块下 28，灰底块的左右边和复选框、线对齐
-  （**取像素比色**），计划里没有灰底。已加进 `AppLookTests`，**在 Errand.app 的外观里也跑一遍**（N24）。
+- `ErrandAppTests/CalendarLookTests`（4）：行高 16 / 内边距 8 / 块下 28，灰底块的左右边和复选框、线对齐
+  （**取像素比色**），计划里没有灰底，**标签筛选条出现时事件块仍在它下面、筛选后事件一条不少**（N45b）。
+  已加进 `AppLookTests`，**在 Errand.app 的外观里也跑一遍**（N24）。
 
 **撤回检查 12 处**，每一处都真的红了，放回来全绿：
 
@@ -218,6 +266,8 @@ open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data
   摆出 2 行、都是小竖条、在待办上面（`above tasks = true`）。
 - 往后 90 天没有定时事件（`no timed event in the next 90 days`），所以**定时事件的真实数据没验到**，
   那条路径由假事件的测试覆盖。
+- **合并 main 之后又跑了一次**（`--smoke=calendar`，同一个试用库）：`access before = granted`、
+  `still_asking=false`——**没有再弹授权框**；仍是 7 个日历 / 3 个账户，+4 天那天 2 个全天事件、2 行、在待办上面。
 - 跑完把试用库的开关关回去（`enabled = false`）。试用只写 `lib-<digest>/calendar.enabled` 这一个带前缀的键，
   **没有读改用户自己的任何偏好键**；`~/Applications/Errand.app`、`~/Library/Application Support/Errand` 全程没碰。
   试用没有新建任何待办，所以没有占用系统的 100 条待触发名额（N25）。
@@ -228,23 +278,29 @@ open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data
 
 ### 各项检查
 
-- **核心** `cargo test --no-fail-fast`：692 通过、0 失败、4 忽略。`clippy --all-targets -D warnings` 干净，`fmt --check` 干净。
-  （核心一行没改，跑一遍确认没被带坏。）
-- **`scripts/swift-test.sh` 两遍**（最终代码上连跑两遍）：每遍 1567 个用例，1505 通过、0 失败、**62 跳过**。
-  62 个**全部是截图探针**（没设 `ERRAND_*_SHOTS` 就跳过），**没有一个是因为屏幕锁着而跳过的**——
-  这次 `CardLayoutTests`、`NewTaskUserPathTests` 等显示测试都真的跑到了。
-- **`scripts/csharp-binding-smoke.sh`**：55 通过。
+合并 main 之后**全部重跑**，下面括号里是合并前 N45 那一轮的数：
+
+- **核心** `cargo test --no-fail-fast`：**716 通过、0 失败、4 忽略**（692）。
+  `clippy --all-targets -- -D warnings` 干净，`fmt --check` 干净。N45 本身没有改核心，多出来的是 N43 的。
+- **`scripts/swift-test.sh` 两遍**（合并后的代码上连跑两遍）：每遍 **1583 个用例，1520 通过、0 失败、63 跳过**
+  （1567 / 1505 / 62）。63 个**全部是截图探针**（没设 `ERRAND_*_SHOTS` / `ERRAND_SCREENSHOT_DIR` 就跳过），
+  **没有一个是因为屏幕锁着而跳过的**——`CardLayoutTests`、`NewTaskUserPathTests` 等显示测试都真的跑到了。
+- **`scripts/csharp-binding-smoke.sh`**：**56 通过**（55，N43 加了一个契约回放）。
 - **`scripts/app-smoke.sh`**：通过。
-- **`scripts/unused-l10n-keys.py --check`**：没有多余的键，两种语言的键一致（新增 21 个键，zh-Hans + en 都有）。
+- **`scripts/unused-l10n-keys.py --check`**：没有多余的键，两种语言的键一致（合并后 871 个键）。
 
 ### 截图
 
 浅色、深色各一张，**在 Errand.app 得到的外观里拍**（AppLookHost，假事件）：
 
 ```
-docs/things-reference/errand-calendar-{today,upcoming,tomorrow,settings,denied}-{light,dark}.png
+docs/things-reference/errand-calendar-{today,upcoming,tomorrow,tomorrow-tags,settings,denied}-{light,dark}.png
 ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe
 ```
+
+合并后重拍了一遍：原来那 10 张**一个字节都没变**（N43 没有动列表外观），新增 `tomorrow-tags` 两张。
+另存了一张 Things 的证据图 `things-upcoming-tagbar-2026.png`（2026-08 `macos-usingdates.mp4` 的一帧，
+计划里筛选条在标题正下面）。
 
 `today` 里 1 个全天 + 4 个定时事件；`upcoming` 里三天，含一个跨天事件在后面几天的小竖条；
 `tomorrow` 是明天那一块；`settings` 是勾选好日历的样子；`denied` 是被拒时的说明和「打开系统设置」。
@@ -267,14 +323,17 @@ ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe
 - `AppLookTests.testTheMainWindow` 的清单里加了 `CalendarLookTests`。
 - 计划里「只有事件的那一天」的日期标题是**界面层补的**，不在核心查询里；N44 如果改了计划的分组，
   注意 `placeUpcomingEvents` 假设日子组在月份组前面、且日子组是连续的一段。
+- **N44 的多胶囊筛选条**：事件块是表格的第一行，表格整体在头部下面，筛选条变高只会把表格往下推。
+  `CalendarLookTests.testTheEventBlockStaysBelowTheTagFilterBar` 量的就是这件事，N44 合进来后请再跑一次。
+  筛选条本身的高度在 `ListHeaderBar`（`OrganizeWindows.swift`）里算，日历这边没有碰它。
+- **main 已合到 `f3b1930`（N43）**，两份 Localization json 两边的键都在（871 个）。
 
 ## 和 Things 还不一样的 / 没做的
 
 - **点事件用的是 `ical://`，不是 AppleScript**。能不能定位到具体那一条，取决于系统对这个链接的支持；
   没有在前台验过（不许抢前台）。Things 用 AppleScript，代价是多一个「自动化」权限。
-- **明天的事件块在标签栏下面**：3.11 的配图里它在标题和标签栏**之间**，Errand 的事件是表格里的行，
-  所以在标签栏下面。把它挪到标签栏上面要改主窗口的头部布局（`MainWindowController` 是和 N43、N44 共用的热点），
-  而且那张图是 2019 年的，现在的 Things 是不是还这样不知道。今天那张官方图里根本没有标签栏，对不上。
+- **明天的事件块在标签筛选条下面**，3.11 的配图里在上面。查过更新的图和发布说明后**决定保留**，
+  证据和推断见上面「明天事件块的位置」一节。
 - **Upcoming 的「Calendar Events banner」没做**：3.15.8 提到过，但没有配图，不知道长什么样、写什么。
 - **跨天事件的画法是自己定的**（后面几天画小竖条）。Things 只说「改进了跨天事件的显示」，没有图。
 - **被拒 / 受限的文案是自己写的**。Things 站上只有「点事件需要权限」那一条原文。

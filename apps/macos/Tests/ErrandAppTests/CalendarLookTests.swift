@@ -97,6 +97,38 @@ final class CalendarLookTests: XCTestCase {
         XCTAssertEqual(below?.redComponent ?? 0, bg.redComponent, accuracy: 0.02)
     }
 
+    /// 标签筛选条出现时事件块仍然整块在它下面：事件是表格里的行，表格排在头部下面，
+    /// 所以筛选条变高（N44 的多胶囊筛选条）也不会压到事件块。筛选也不把事件筛掉。
+    func testTheEventBlockStaysBelowTheTagFilterBar() throws {
+        let controller = try main()
+        defer { controller.window?.close() }
+        let store = controller.store
+        let tag = try store.createTag("跑腿")
+        let ids = try store.query(.today).rows.map(\.id)
+        try store.editTags(ids, add: [tag], remove: [])
+        controller.show(.today)
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let bar = controller.headerBar
+        XCTAssertFalse(bar.isHidden, "这一页有标签：筛选条在")
+        XCTAssertNotNil(bar.tagBar.superview)
+        let table = controller.list.tableForTesting
+        XCTAssertEqual(controller.list.modelForTesting.rows.first?.kind, .event)
+        // 头部（含筛选条）整体在表格上面；事件块是表格的第一行。内容视图不是翻转的，y 往上长。
+        func tableIsBelowTheBar() -> Bool {
+            let b = bar.convert(bar.bounds, to: content), t = table.convert(table.bounds, to: content)
+            return content.isFlipped ? t.minY >= b.maxY : t.maxY <= b.minY
+        }
+        XCTAssertTrue(tableIsBelowTheBar(), "事件块在筛选条下面")
+        // 筛选以后事件还在，位置不变。
+        controller.list.setTagFilter(tag)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(controller.list.modelForTesting.rows.first?.kind, .event)
+        XCTAssertEqual(controller.list.modelForTesting.rows.filter { $0.kind == .event }.count, 3)
+        XCTAssertTrue(tableIsBelowTheBar(), "筛选以后事件块还在筛选条下面")
+    }
+
     func testUpcomingEventsHaveNoBlock() throws {
         let controller = try main()
         defer { controller.window?.close() }

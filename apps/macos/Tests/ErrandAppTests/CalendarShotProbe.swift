@@ -1,6 +1,7 @@
 // 截图探针（不是测试）：设置 ERRAND_CALENDAR_SHOTS=<目录> 才跑。在和 Errand.app 外观一样的宿主里拍
 // （AppLookHost，N24）；窗口放在最后面（orderBack），不抢前台。N45，浅色、深色各一张：
-// today（今天最上面的灰底块）、upcoming（计划里每天最上面）、tomorrow（明天）、settings（设置 › 日历事件）、
+// today（今天最上面的灰底块）、upcoming（计划里每天最上面）、tomorrow（明天）、tomorrow-tags（明天带标签筛选条）、
+// settings（设置 › 日历事件）、
 // denied（系统拒绝了日历权限）。事件全是假的，不读用户的日历。
 
 import AppKit
@@ -135,6 +136,14 @@ final class CalendarShotProbe: XCTestCase {
                 main.show(view)
                 try capture(window, to: "\(dir)/errand-calendar-\(file)-\(name).png")
             }
+            // 明天带上标签筛选条：事件块在筛选条下面（3.15.8 修过「Tomorrow 里筛选条位置不对」，
+            // 2026 的计划配图里筛选条就在标题下面，见 docs/things-reference 的 Calendar events 一节）。
+            let errand = try store.createTag("跑腿")
+            let office = try store.createTag("Office")
+            let tagged = try store.query(.tomorrow).rows.map(\.id)
+            try store.editTags(tagged, add: [errand, office], remove: [])
+            main.show(.tomorrow)
+            try capture(window, to: "\(dir)/errand-calendar-tomorrow-tags-\(name).png")
             window.close()
 
             for (access, file) in [(CalendarAccess.granted, "settings"), (.denied, "denied")] {
