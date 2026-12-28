@@ -82,6 +82,24 @@ final class SpecialListTests: XCTestCase {
         XCTAssertEqual(view.allowsManualOrder, ViewID.tag("t").allowsManualOrder)
     }
 
+    /// 只读说的是「不能新建、不能排序」，卡片照常能开、能改——和标签页一样。
+    func testTheCardStillOpensAndEditsLikeOnTheTagPage() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let tag = try store.createTag("甲标签")
+        let a = try store.create(title: "甲", notes: "原来的备注", in: .inbox, after: nil)
+        try store.editTags([a], add: [tag], remove: [])
+        for view in [ViewID.items([a]), .tag(tag)] {
+            let list = controller(store, view)
+            list.expandCard(a)
+            XCTAssertEqual(list.modelForTesting.expandedID, a, "\(view)")
+        }
+        let list = controller(store, .items([a]))
+        try store.edit(a, title: "改过的", notes: nil)
+        XCTAssertEqual(list.modelForTesting.taskRows.map(\.title), ["改过的"])
+        try store.setStatus([a], .completed)
+        XCTAssertEqual(list.modelForTesting.taskRows.first?.status, .completed)
+    }
+
     func testTheTitleIsErrandsOwnName() {
         let zh = RowFormat.listTitle(.items(["a"]), today: d, in: Localizer(languages: ["zh-Hans"]))
         let en = RowFormat.listTitle(.items(["a"]), today: d, in: Localizer(languages: ["en"]))
