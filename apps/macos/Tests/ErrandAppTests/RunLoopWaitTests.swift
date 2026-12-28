@@ -182,4 +182,11 @@ final class RunLoopWaitTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(took, 0.19, "it turns the loop for the whole duration")
         XCTAssertTrue(box.value, "the run loop really turned")
     }
+
+    /// N47：两个测试目标共用同一份 RunLoopWait（ErrandTestSupport），不再各留一份复制。
+    /// 谁把复制件放回自己的模块，同模块的同名类型会盖住导入的那个，这条断言就地失败。
+    func testHelperComesFromTheSharedSupportModule() {
+        XCTAssertEqual(String(reflecting: RunLoopWait.self), "ErrandTestSupport.RunLoopWait",
+                       "RunLoopWait must resolve to the shared test-support module")
+    }
 }
