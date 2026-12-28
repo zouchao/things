@@ -1,6 +1,6 @@
 # N42 报告：桌面小组件（WidgetKit）
 
-分支 `w-n42`，从 main `47ffbe8` 开出。没有推送，也没有合进 main。提交范围 `47ffbe8..` 本报告所在的提交（共 8 个）。
+分支 `w-n42`，从 main `47ffbe8` 开出，N42b 又把 main `535a6d1`（N41 快捷指令/Siri）合了进来。没有推送，也没有合进 main。提交范围 `47ffbe8..` 本报告所在的提交。
 
 | 提交 | 内容 |
 |---|---|
@@ -10,7 +10,9 @@
 | `01f1afd` | 副本跟着应用真正在用的数据目录走（`forApp`）；读不到库时不画计数；小组件类型常量只留一处；重拍两张 unavailable 截图 |
 | `4f6d1fd` | spike 加第 7 步（chronod 描述符缓存的对照）、第 4 步补一个带组权限的探针、第 6 步显式指默认共享路径 |
 | `48fb0f0` | `WidgetShareController` 的 `library` 改成必传（去掉 `= .shared()` 这个坑） |
-| 收尾 | spike 与 app-smoke 跑完连扩展容器、组容器一起清掉（本来没有的才删） |
+| `059c3a8` | spike 与 app-smoke 跑完连扩展容器、组容器一起清掉（本来没有的才删） |
+| `41a8e19` | 合并 main `535a6d1`（N41）：四处冲突双方都留 |
+| `ed7c59c` | 扩展自己的 AppIntents 元数据；配置参数改成可选（非可选一读就 trap），6 个配置测试 |
 | 本报告 | `apps/macos/N42-REPORT.md`、README 的小组件一节、`docs/things-reference/README.md` |
 
 ## Things 怎么做（2026-12-28 用 curl 取）
@@ -109,7 +111,7 @@ chronod: [com.apple.chrono:reloadService] Error setting last requested reload da
 
 | | `Descriptors` 里的条数 |
 |---|---|
-| 本机 8 个第三方小组件：Citrix、Word / Excel / PowerPoint / Outlook、Teams、微信读书、浮引 | 每个都有 |
+| 本机的第三方小组件：Citrix、Word / Excel / PowerPoint / Outlook、Teams、Edge、微信读书、浮引（N42 时 8 个，N42b 复跑时 Edge 也进来了，9 个） | 每个都有 |
 | 这次的 `app.errand.dev.widgets` | **0**（`ExtensionMetadata` 也是 0） |
 
 浮引那个是 `Developer ID Application: JUN LIU (3MFNWTLLFG)` 签的，我们这个是 `Signature=adhoc`。
@@ -192,7 +194,7 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
    **而且应用也得沙盒化**——本机实测不沙盒化的应用写不进组容器（见 ④）。
 3. **公证**：`xcrun notarytool submit Errand.zip --keychain-profile … --wait` → `xcrun stapler staple Errand.app`。
    扩展是嵌套代码，跟着应用一起公证。
-4. **装到 `/Applications`**（本机 8 个有缓存描述符的第三方小组件都在那儿），不要从临时目录跑。
+4. **装到 `/Applications`**（本机那 9 个有缓存描述符的第三方小组件都在那儿），不要从临时目录跑。
 5. **怎么算通了**（三条都要看）：
    - `pluginkit -mAvvv -p com.apple.widgetkit-extension` 里有 `app.errand.dev.widgets`；
    - 启动应用后 chronod 日志里**不再有** `purging instead because we shouldn't cache it`；
@@ -252,7 +254,8 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
 
 ### 构建与脚本
 
-- `scripts/build-errand-app.sh`：多编一个产品，组装 `.appex`（Info.plist、资源、`Localizable.strings`），
+- `scripts/build-errand-app.sh`：多编一个产品，组装 `.appex`（Info.plist、资源、`Localizable.strings`、
+  扩展自己的 `Metadata.appintents`，见 N42b 一节），
   用 `apps/macos/Widgets/ErrandWidgets.entitlements` 单独签扩展。
   **签名顺序有讲究**：原来的 `codesign --deep` 会把扩展一起重签、抹掉它的权限，所以扩展在 `--deep` 之后单独签，最后再签一次应用把嵌套封印上。
   `WIDGETS=0` 可以整个跳过；`WIDGET_PATH=…` 可以换共享子目录（同时写进两边的 Info.plist `ErrandWidgetPath` 和扩展权限）。
@@ -273,7 +276,9 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
 还有一个容易漏的：**只要启动带扩展的应用包，LaunchServices 就会给扩展建一个空容器**
 `~/Library/Containers/app.errand.dev.widgets`——不跑扩展也会建。spike 和 app-smoke 现在都记下「跑之前有没有」，
 本来没有的跑完删掉（组容器同理）。收尾核对过：这些目录一个不剩，`pluginkit -m -i app.errand.dev.widgets` 也没有输出。
-**用户的 `~/Library/Application Support/Errand/errand.sqlite` 全程没动过**（mtime 仍是任务开始前的 10:58），
+**试用没有碰过用户的库**：每一次试跑都带 `ERRAND_DATA_DIR` 和 `ERRAND_WIDGET_DIR` 指到临时目录。
+N42 期间用户库的 mtime 一直是 10:58；N42b 复看时它变成 13:18，同一时刻 `errand.lock`、`errand.sock`、`errand.log` 一起重建、
+条目从 53 变成 54——那是**用户自己开了 Errand**（13:18 我在合并前的空档，没有任何试跑）。
 `~/Applications/Errand.app` 没碰，提醒也没往试用库里加。
 
 ## 测试
@@ -285,7 +290,7 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
   更新版本写的库返回 `schema_too_new`；`write_copy` 的副本能被只读打开、且是 `delete` 日志模式；重复发布会换掉旧副本。
   写的时候看着它们失败（`open_read_only` / `write_copy` 不存在）。
 - **Swift `ReadOnlyOpenTests` 3 个**：绑定层的只读打开、写命令 `storage`、不新建缺失的库。
-- **Swift `ErrandWidgetsTests` 32 个**：
+- **Swift `ErrandWidgetsTests` 38 个**（N42 的 32 + N42b 的 6 个配置测试，见上面）：
   - `WidgetContentTests` 17：大 Today 八行带所属；小/中四行无所属无计数；今天到期数（今天 + 已过期）；完成未入日志的还在；
     计划行首的星期；今晚徽章、黄星只在非今天列表；项目/领域/标签/Quick Find 列表各自的标题与图标；标签筛选；
     项目行的进度与未完成数；截止日红/灰；清单 0/3；空库是 empty 不是错误；英文标题与截止日；选择的键往返；行数规则（含小尺寸按天分组 3 行）。
@@ -299,28 +304,95 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
   - Swift：行数限制写死 8、副标题永远显示 → 小/中尺寸两个测试失败；时间线只留一条 → 跨零点测试失败；
     读不到时返回 empty 而不是 unavailable → 两个 unavailable 测试失败。
 
+合并后（N42b）全部重跑一遍，结果如下：
+
 | 检查 | 结果 |
 |---|---|
 | `cd core && cargo test --no-fail-fast` | 692 通过，0 失败 |
 | `cargo clippy --all-targets -- -D warnings`、`cargo fmt --check` | 干净 |
-| `scripts/swift-test.sh` 第一轮 | 646 个测试，60 跳过，0 失败（190.7 秒） |
-| `scripts/swift-test.sh` 第二轮 | 646 个测试，60 跳过，0 失败（192.8 秒） |
+| `scripts/swift-test.sh` 第一轮（合并后） | 1507 个测试，61 跳过，0 失败（ErrandAppTests 661 跑了 177.1 秒） |
+| `scripts/swift-test.sh` 第二轮（合并后） | 1507 个测试，61 跳过，0 失败（ErrandAppTests 661 跑了 175.0 秒） |
 | `scripts/csharp-binding-smoke.sh` | 55 通过 |
 | `scripts/app-smoke.sh` | ok（临时库、临时共享目录，`open -n -g`；新增的「共享目录里要有副本」也过） |
-| `scripts/widget-spike.sh` | 七步跑完，见上面「硬骨头」 |
+| `scripts/widget-spike.sh` | 七步跑完，见上面「硬骨头」；第 1 步现在也打印两个 bundle 各自的 AppIntents（应用 13 个动作、扩展 1 个配置），第 7 步的对照仍然成立 |
 
-**跳过的 60 个**全是要环境变量才出图的截图探针（`*ShotProbe` / `JumpStartScreenshot`，含这次新加的 `WidgetShotProbe`）。
-小组件自己的 32 个测试两轮都真的跑了（`WidgetContentTests` 17 + `WidgetLibraryTests` 11 + `WidgetShareTests` 4），没有跳过。
+合并后一轮是 10 个测试 bundle 共 **1507 个测试**（`ErrandAppTests` 661、`ErrandListTests` 425、`ErrandPlatformTests` 124、
+`ErrandCoreStoreTests` 82、`ErrandSidebarTests` 65、`ErrandCommandsTests` 45、`ErrandIntentsTests` 41（N41）、
+`ErrandWidgetsTests` 38、`ErrandQuickFindTests` 21、`ErrandCoreTests` 5）。
+
+**跳过的 61 个**全是要环境变量才出图的截图探针（`*ShotProbe` / `JumpStartScreenshot`，含 N42 的 `WidgetShotProbe`
+和 N41 的 `AppIntentsShotProbe`）。小组件自己的 38 个测试两轮都真的跑了
+（`WidgetContentTests` 17 + `WidgetLibraryTests` 11 + `WidgetShareTests` 4 + `WidgetConfigurationTests` 6），没有跳过。
 
 **那 12 个「要醒着的屏幕」的显示测试**（`CardLayoutTests` 5、`ChecklistInteractionTests` 3、`GetInfoTests` 1、
 `NewTaskUserPathTests` 1、`PopoverAnchorTests` 1、`QuickEntryLayoutTests` 1）：早先几轮屏幕锁着，它们被跳过（那时是 68 跳过）；
-最后两轮屏幕醒着，它们真的跑了，**两轮都过**。
+合并后这两轮屏幕醒着，它们真的跑了，**两轮都过**（N41 新加的显示测试也一样）。
 
 中间有一轮 `CardLayoutTests.testExpandCollapseAndExpandAgainKeepCellsTheSizeOfTheirRows` 失败过一次
 （收起后单元格 315 而不是 28，那次这个测试跑了 4.2 秒），当时我在同一台机器上并发跑构建和 spike。
 单独重跑 `CardLayoutTests` 5 个全过（同一个测试 0.87 秒），随后不并发跑任何东西的两轮全量也全过。
 这些测试直接建 `MainWindowController`，不经过 `ErrandApplication`，小组件的改动碰不到它们；
 判断是负载下收起动画没跑完的既有抖动，不是这次改出来的。**记在这里，不当作没发生过。**
+
+## N42b：把 main（N41 快捷指令 / Siri）合进来
+
+main 到了 `535a6d1`。合并提交 `41a8e19`，冲突四处，都是两边各自新增，**双方都留**：
+
+| 文件 | 怎么合的 |
+|---|---|
+| `apps/macos/Package.swift` | `ErrandApp` 和 `ErrandAppTests` 的依赖里 `ErrandIntents`（N41）和 `ErrandWidgets`（N42）都在；两边新增的目标各自保留 |
+| `Localization/en.json`、`zh-Hans.json` | 两边都是往末尾追加：先 N41 的 `intent.*` 与 `menu.row.ask_siri`，再 N42 的 `widget.*`。合完两份各 **828 个键，键集合与顺序完全一致** |
+| `docs/things-reference/README.md` | Shortcuts actions and Siri（N41）与 Widgets（N42）两节都留，N41 在前 |
+
+`ErrandApplication.swift` 两边都改了但自动合上了，逐行核对过顺序：
+启动时先建 `WidgetShareController`（发布副本）再 `installIntentRuntime`；退出时先 `widgetShare.stop()`，
+再清 `ErrandIntentRuntime.shared`，最后关库——小组件发布和动作运行时都不会用到已关的库。
+
+### 构建脚本：两段都在，顺序也对
+
+`scripts/build-errand-app.sh` 自动合并没冲突，确认过：
+
+1. 拷资源 bundle → **N41 的 `build-appintents-metadata.sh "$APP" "$CONFIG"`**（写主应用的 `Metadata.appintents` 与 `intent.*` 文案表）
+   → 写应用 Info.plist（含 N42 的 `ErrandWidgetPath`）；
+2. N42 的扩展组装（二进制、资源、`Widgets/Strings`、Info.plist、权限）→ **N42b 新加的扩展元数据**；
+3. 签名顺序不变：`--deep` 应用 → 单独签扩展（带权限）→ 再签应用（带 designated requirement）。
+   两份元数据都在签名之前写好，所以嵌套封印是完整的（`codesign --verify --strict --deep` 过）。
+
+### metadata 各归各（实测）
+
+| | 主应用 `Errand.app` | 扩展 `ErrandWidgets.appex` |
+|---|---|---|
+| `Metadata.appintents` | 13 个动作、2 个实体、6 个快捷指令（N41） | 1 个 `ErrandWidgetConfiguration`、2 个实体（列表/标签）、1 个枚举（＋ 按钮） |
+| `Localizable.strings` | `intent.*` 109 条，脚本生成 | N42 配置面板那 9 条，来自 `Widgets/Strings`，**没被覆盖** |
+| 二进制 | — | 跑元数据前后 sha256 一模一样，`otool -h` 仍是 MH_EXECUTE，签名仍是 ad-hoc + 沙盒权限 |
+
+**扩展本来缺自己那份元数据**：对照 `/Applications/浮引.app` 和系统的 Reminders 小组件，
+可配置的小组件在 appex 里都带一份 `Contents/Resources/Metadata.appintents`。
+所以给 `build-appintents-metadata.sh` 加了两个可选参数（模块、部署目标），
+换了模块就只写那个 bundle 的元数据、不写 `intent.*` 文案表（否则会把扩展的文案盖掉）；
+`build-errand-app.sh` 在扩展组装里调它：`… "$APPEX" "$CONFIG" ErrandWidgets 14.0`。
+N41 原来的两参数调用行为一个字没变。
+
+### 元数据处理器顺手挖出一个真 bug
+
+`appintentsmetadataprocessor` 对 `ErrandWidgets` 报警告：
+`WidgetConfigurationIntent` 的 `@Parameter` **必须是可选类型**。不改成可选不只是警告——
+系统没设过的参数读出来直接 trap：
+
+```
+AppIntents/IntentParameter.swift:125: Fatal error: Non-optional value can not be nil
+```
+
+这正是「刚拖到桌面上、还没进过配置面板」的小组件。`list`、`tag` 改成 `WidgetListEntity?` / `WidgetTagEntity?`，
+没选过就画今天、不筛标签（`plus` 是带编译期默认值的枚举，读出来永远是 `.inbox`，不受影响）。
+新增 `WidgetConfigurationTests` 6 个测试：参数类型是可选、空白配置落到今天、选中的列表与标签变成选择键、
+`noFilter` 就是不筛、认不出的列表键退回今天、＋ 的三选一映射。
+**先红后绿**：改之前那个「空白配置」测试让 xctest 直接 signal 5 挂掉，反射那个测试也失败；改完全过。
+
+### main 上顺带发现的一件事（没动）
+
+main 里跟踪了两个 SwiftPM 的缓存文件：`.build/.buildSystem_debug`、`.build/CACHEDIR.TAG`（N41 那次提交带进去的）。
+它们该被忽略而不是入库。这不是 N42 的文件，我没删，留给协调者定。
 
 ## 截图
 
@@ -346,7 +418,5 @@ Things 默认可以。Errand 的扩展沙盒化、只拿得到副本的只读权
 - ＋ 直接新建：需要一个「建空白任务」的入口（`errand://add` 现在要求非空标题），或者一个 AppIntent。
 - 超大尺寸（Things 在 iPad 上的 Up Next 分栏、双栏项目列表）、进度环、锁屏小组件。
 - 上 App Store 的话要把应用也沙盒化，那时数据共享应该换回 app group（`temporary-exception` 会被拒）。
-- 和 N41（AppIntents / 快捷指令）的合并：`Package.swift` 里我加了三个目标（`ErrandWidgets`、`ErrandWidgetExtension`、`ErrandWidgetsTests`），
-  另外只在三行末尾各加一个依赖名——`ErrandApp` 和 `ErrandAppTests` 加 `ErrandWidgets`，`ErrandWidgetsTests` 加 `ErrandApp`（那个测试要用 `AppPaths`）；
-  `build-errand-app.sh` 加了扩展的组装与签名顺序，`Info.plist` 只多一个 `ErrandWidgetPath` 键，应用侧没有加权限。
-  N41 若也动这几处，按行合并即可；两边都没有改对方的文件内容。
+- 和 N41 的合并**已经做完**（N42b，见上面那一节）：冲突四处都是双方新增，全部保留；
+  `build-errand-app.sh` 里 N41 的元数据步骤和 N42 的扩展组装并存，两份 `Metadata.appintents` 各在各的 bundle 里。

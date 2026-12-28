@@ -74,7 +74,7 @@ Mac 上是小、中、大三种尺寸（`docs/things-reference/things-widgets-ma
 
 - **系统会不会真的加载它，没有验证过**。PlugInKit 收下了这个扩展，应用跑起来后 chronod 也「Added extensions / Reload requested」，
   但紧接着 `purging instead because we shouldn't cache it … isApple? false`，它在 chronod 的描述符缓存里**一条都没有**；
-  本机 8 个 Developer ID 签名、装在 `/Applications` 的第三方小组件（Citrix、Office、Teams、微信读书、浮引）每个都有。
+  本机 9 个 Developer ID 签名、装在 `/Applications` 的第三方小组件（Citrix、Office、Teams、Edge、微信读书、浮引）每个都有。
   签名（ad-hoc）和宿主位置（临时目录）这两个变量分不开——试用只能装在临时目录。要让系统真的把小组件画出来还得打开小组件画廊，
   那会接管屏幕，本任务不做。`scripts/widget-spike.sh` 七步把能测的都测了并打印证据（含这个对照）。
 - **app group 这条路在本机走不通**：不沙盒化的应用往 `~/Library/Group Containers/<组>` 里写会被系统拒（EPERM）。
