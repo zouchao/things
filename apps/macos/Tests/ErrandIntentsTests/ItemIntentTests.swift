@@ -63,6 +63,188 @@ final class ItemIntentTests: IntentTestCase {
         XCTAssertEqual(loose.map(\.title), ["买牛奶"])
     }
 
+    // MARK: N43：Sort by、日期区间、All Matching Tags、Evening、ID
+
+    func testFindItemsSortsByEachOfTheEightMethods() async throws {
+        let c = try todo("丙")
+        let a = try todo("甲")
+        let b = try todo("乙")
+        try store.setCreationDate([c], to: date(day, hour: 3))
+        try store.setCreationDate([a], to: date(day, hour: 1))
+        try store.setCreationDate([b], to: date(day, hour: 2))
+        try store.setWhen([c], .on(day.adding(days: 7), evening: false))
+        try store.setWhen([a], .on(day.adding(days: 2), evening: false))
+        try store.setReminder([c], time: "08:00")
+        try store.setReminder([a], time: "22:00")
+        try store.setDeadline([c], day.adding(days: 13))
+        try store.setDeadline([b], day.adding(days: 6))
+        try store.setStatus([b], .completed)
+        try store.setCompletionDate([b], to: date(day, hour: 2))
+
+        func titles(_ sort: ErrandFindSort) async throws -> [String] {
+            let intent = FindItemsIntent()
+            intent.sortBy = sort
+            return try value(await intent.perform()).map(\.title)
+        }
+        // 中文按码位：丙 U+4E19 < 乙 U+4E59 < 甲 U+7532。
+        let byTitle = try await titles(.title)
+        XCTAssertEqual(byTitle, ["丙", "乙", "甲"])
+        let byStart = try await titles(.start)
+        XCTAssertEqual(byStart, ["甲", "丙", "乙"], "没有开始日的在最后")
+        let byReminder = try await titles(.reminder)
+        XCTAssertEqual(byReminder, ["甲", "丙", "乙"])
+        let byDeadline = try await titles(.deadline)
+        XCTAssertEqual(byDeadline, ["乙", "丙", "甲"])
+        let byCompletion = try await titles(.completion)
+        XCTAssertEqual(byCompletion, ["乙", "丙", "甲"])
+        let byCreation = try await titles(.creation)
+        XCTAssertEqual(byCreation, ["甲", "乙", "丙"])
+        let lastModified = try await titles(.modification).last
+        XCTAssertEqual(lastModified, "乙")
+        let randomOrder = try await titles(.random).sorted()
+        XCTAssertEqual(randomOrder, ["丙", "乙", "甲"])
+        // 不指定排序：库里的手动顺序（新建顺序）。
+        let unsorted = try value(await FindItemsIntent().perform()).map(\.title)
+        XCTAssertEqual(unsorted, ["丙", "甲", "乙"])
+    }
+
+    func testFindItemsFiltersByCreationModificationAndCompletionRanges() async throws {
+        let a = try todo("甲")
+        let b = try todo("乙")
+        try store.setCreationDate([a], to: date(day, hour: 1))
+        try store.setCreationDate([b], to: date(day, hour: 3))
+        try store.setStatus([a], .completed)
+        try store.setCompletionDate([a], to: date(day, hour: 5))
+
+        let created = FindItemsIntent()
+        created.creationFrom = date(day, hour: 2)
+        let createdAfter = try value(await created.perform()).map(\.title)
+        XCTAssertEqual(createdAfter, ["乙"])
+        let beforeIntent = FindItemsIntent()
+        beforeIntent.creationTo = date(day, hour: 2)
+        let createdBefore = try value(await beforeIntent.perform()).map(\.title)
+        XCTAssertEqual(createdBefore, ["甲"])
+        let window = FindItemsIntent()
+        window.creationFrom = date(day, hour: 1)
+        window.creationTo = date(day, hour: 1)
+        let createdAt = try value(await window.perform()).map(\.title)
+        XCTAssertEqual(createdAt, ["甲"], "两端相同就是等于这一刻")
+
+        let modified = FindItemsIntent()
+        modified.modificationFrom = Date().addingTimeInterval(3600)
+        let modifiedLater = try value(await modified.perform()).isEmpty
+        XCTAssertTrue(modifiedLater)
+
+        let done = FindItemsIntent()
+        done.completionFrom = date(day, hour: 4)
+        done.completionTo = date(day, hour: 6)
+        let completedIn = try value(await done.perform()).map(\.title)
+        XCTAssertEqual(completedIn, ["甲"])
+        let notDone = FindItemsIntent()
+        notDone.completionTo = date(day, hour: 4)
+        let completedBefore = try value(await notDone.perform()).isEmpty
+        XCTAssertTrue(completedBefore, "未关闭的项没有完成时间")
+    }
+
+    func testFindItemsFiltersByReminderRange() async throws {
+        let early = try todo("早上")
+        let late = try todo("晚上")
+        try todo("没有提醒")
+        try store.setWhen([early, late], .on(day, evening: false))
+        try store.setReminder([early], time: "09:00")
+        try store.setReminder([late], time: "20:30")
+        let after = FindItemsIntent()
+        after.reminderFrom = date(day, hour: 12)
+        let remindedAfter = try value(await after.perform()).map(\.title)
+        XCTAssertEqual(remindedAfter, ["晚上"])
+        let before = FindItemsIntent()
+        before.reminderTo = date(day, hour: 12)
+        let remindedBefore = try value(await before.perform()).map(\.title)
+        XCTAssertEqual(remindedBefore, ["早上"])
+    }
+
+    func testFindItemsAllMatchingTagsIncludesInheritedOnes() async throws {
+        let area = try store.createArea("公司")
+        let work = try store.createTag("工作")
+        try store.editTags([area], add: [work], remove: [])
+        let project = try store.createProject("项目", area: area, when: .anytime)
+        let child = try todo("子任务", list: project)
+        let direct = try todo("直接打的", newTags: ["工作"])
+
+        let plain = FindItemsIntent()
+        plain.tag = "工作"
+        let directTagged = Set(try value(await plain.perform()).map(\.id))
+        XCTAssertEqual(directTagged, [direct, area])
+        let all = FindItemsIntent()
+        all.allMatchingTags = "工作"
+        let allTagged = Set(try value(await all.perform()).map(\.id))
+        XCTAssertEqual(allTagged, [direct, area, project, child])
+        // Item 上也读得到含继承的那一份。
+        let found = try value(await all.perform())
+        let item = try XCTUnwrap(found.first { $0.id == child })
+        XCTAssertEqual(item.tags, [])
+        XCTAssertEqual(item.allMatchingTags, ["工作"])
+    }
+
+    func testFindItemsEveningMeansThisEveningAndIDPicksOne() async throws {
+        let tonight = try todo("今晚")
+        let tomorrow = try todo("明晚")
+        try todo("平常")
+        try store.setWhen([tonight, tomorrow], .on(day, evening: true))
+        _ = try store.redate([tomorrow], .step(days: 1))
+        let evening = FindItemsIntent()
+        evening.evening = true
+        let tonightOnly = try value(await evening.perform()).map(\.title)
+        XCTAssertEqual(tonightOnly, ["今晚"])
+        let notEvening = FindItemsIntent()
+        notEvening.evening = false
+        let notTonight = try value(await notEvening.perform()).map(\.title)
+        XCTAssertEqual(notTonight, ["明晚", "平常"])
+
+        let byID = FindItemsIntent()
+        byID.id = tonight
+        let byIDOnly = try value(await byID.perform()).map(\.id)
+        XCTAssertEqual(byIDOnly, [tonight])
+    }
+
+    func testEditCompletionAndCreationDate() async throws {
+        let id = try todo("报告")
+        try store.setStatus([id], .completed)
+        let completion = EditItemsIntent()
+        completion.items = [ErrandItem(id: id, title: "报告", kind: .todo)]
+        completion.detail = .completionDate
+        completion.operation = .set
+        completion.value = "2026-12-01 15:30"
+        let edited = try value(await completion.perform())
+        XCTAssertEqual(edited.first?.completionDate, date(LocalDay(year: 2026, month: 12, day: 1), hour: 15, minute: 30))
+        XCTAssertEqual(try store.task(id).closedDay, LocalDay(year: 2026, month: 12, day: 1))
+        XCTAssertEqual(store.history.undoCommandID, "todo.set_completion_date")
+
+        let creation = EditItemsIntent()
+        creation.items = [ErrandItem(id: id, title: "报告", kind: .todo)]
+        creation.detail = .creationDate
+        creation.operation = .set
+        creation.value = "2026-11-20 08:00"
+        let made = try value(await creation.perform())
+        XCTAssertEqual(made.first?.creationDate, date(LocalDay(year: 2026, month: 11, day: 20), hour: 8))
+        XCTAssertEqual(store.history.undoCommandID, "todo.set_creation_date")
+    }
+
+    func testEditCompletionDateOnAnOpenItemFailsWithoutChangingAnything() async throws {
+        let id = try todo("还没做")
+        let intent = EditItemsIntent()
+        intent.items = [ErrandItem(id: id, title: "还没做", kind: .todo)]
+        intent.detail = .completionDate
+        intent.operation = .set
+        intent.value = "2026-12-01"
+        do {
+            _ = try await intent.perform()
+            XCTFail("未关闭的项不能改完成时间")
+        } catch {
+            XCTAssertEqual(try store.task(id).status, .open)
+        }
+    }
+
     func testGetSelectedItemsReadsTheActiveWindow() async throws {
         let a = try todo("甲")
         let b = try todo("乙")
@@ -210,18 +392,66 @@ final class ItemIntentTests: IntentTestCase {
         XCTAssertTrue(try rows(.inbox).isEmpty)
     }
 
-    func testDeleteImmediatelyIsNotAvailableYet() async throws {
-        let id = try todo("订车")
+    func testDeleteImmediatelyRemovesTheItemsForGoodInOneUndoStep() async throws {
+        let project = try store.createProject("搬家", area: nil, when: .anytime)
+        let heading = try store.createHeading("打包", in: project)
+        let box = try todo("订纸箱", list: heading)
+        let car = try todo("订车")
         let intent = DeleteItemsIntent()
-        intent.items = [ErrandItem(id: id, title: "订车", kind: .todo)]
+        intent.items = [ErrandItem(id: project, title: "搬家", kind: .project),
+                        ErrandItem(id: car, title: "订车", kind: .todo)]
         intent.deleteImmediately = true
-        do {
-            _ = try await intent.perform()
-            XCTFail("permanent delete should report that Errand cannot do it")
-        } catch let error as IntentFailure {
-            XCTAssertEqual(error.code, "no_permanent_delete")
-        }
-        XCTAssertEqual(try rows(.inbox).map(\.title), ["订车"], "报错时不应该动数据")
+        _ = try await intent.perform()
+        XCTAssertThrowsError(try store.task(car))
+        XCTAssertThrowsError(try store.task(box), "项目里的项跟着一起彻底删除")
+        XCTAssertTrue(try store.headings(in: project).isEmpty)
+        XCTAssertTrue(try rows(.trash).isEmpty, "不进垃圾箱")
+        // 和清空垃圾箱一样：核心留一步撤销。
+        XCTAssertEqual(store.history.undoCommandID, "todo.delete_forever")
+        try store.undo()
+        XCTAssertEqual(try store.task(box).title, "订纸箱")
+        XCTAssertEqual(try rows(.inbox).map(\.title), ["订车"])
+    }
+
+    func testDeleteImmediatelyIgnoresAreasAndTakesAHeadingsItems() async throws {
+        let area = try store.createArea("家务")
+        let project = try store.createProject("搬家", area: area, when: .anytime)
+        let heading = try store.createHeading("打包", in: project)
+        let box = try todo("订纸箱", list: heading)
+        let intent = DeleteItemsIntent()
+        intent.items = [ErrandItem(id: area, title: "家务", kind: .area)]
+        intent.deleteImmediately = true
+        _ = try await intent.perform()
+        XCTAssertEqual(try store.sidebar().areas.map(\.id), [area], "领域忽略（Things 一样）")
+
+        let onlyHeading = DeleteItemsIntent()
+        onlyHeading.items = [ErrandItem(id: heading, title: "打包", kind: .heading)]
+        onlyHeading.deleteImmediately = true
+        _ = try await onlyHeading.perform()
+        XCTAssertThrowsError(try store.task(box))
+        XCTAssertTrue(try store.headings(in: project).isEmpty)
+        XCTAssertEqual(try store.task(project).title, "搬家")
+    }
+
+    func testDuplicateTakesHeadingsAndProjectsInOneUndoStep() async throws {
+        let project = try store.createProject("搬家", area: nil, when: .anytime)
+        let heading = try store.createHeading("打包", in: project)
+        let box = try todo("订纸箱", list: heading)
+        let intent = DuplicateItemsIntent()
+        intent.items = [ErrandItem(id: heading, title: "打包", kind: .heading),
+                        ErrandItem(id: project, title: "搬家", kind: .project)]
+        let copies = try value(await intent.perform())
+        XCTAssertEqual(copies.count, 2)
+        XCTAssertEqual(Set(copies.map(\.kind)), [.heading, .project])
+        XCTAssertEqual(store.history.undoCommandID, "todo.duplicate", "一次动作一步撤销")
+        // 分组副本里有原来那一项的副本。
+        let copyHeading = try XCTUnwrap(copies.first { $0.kind == .heading })
+        let inside = try rows(.heading(copyHeading.id))
+        XCTAssertEqual(inside.map(\.title), ["订纸箱"])
+        XCTAssertNotEqual(inside.first?.id, box)
+        try store.undo()
+        XCTAssertEqual(try store.headings(in: project).count, 1)
+        XCTAssertEqual(try store.sidebar().projects.map(\.title), ["搬家"])
     }
 
     func testOpenListShowsTheListAndFiltersByTag() async throws {

@@ -87,6 +87,20 @@ public struct FindItemsInput: Equatable, Sendable {
     public var isLogged: Bool?
     public var limit: Int?
 
+    /// N43：Sort by、日期区间、All Matching Tags、Evening、ID。
+    public var sortBy: ErrandFindSort?
+    public var evening: Bool?
+    public var id: String?
+    public var allMatchingTags: String?
+    public var creationFrom: Date?
+    public var creationTo: Date?
+    public var modificationFrom: Date?
+    public var modificationTo: Date?
+    public var completionFrom: Date?
+    public var completionTo: Date?
+    public var reminderFrom: Date?
+    public var reminderTo: Date?
+
     public init(kind: ErrandItemKind? = nil, title: String? = nil, notes: String? = nil, parentID: String? = nil,
                 isInbox: Bool? = nil, start: ErrandStart? = nil, startDate: Date? = nil, deadline: Date? = nil,
                 tag: String? = nil, status: ErrandStatus? = nil, isLogged: Bool? = nil, limit: Int? = nil) {
@@ -124,6 +138,7 @@ public enum ErrandEditOperation: String, AppEnum, CaseIterable, Sendable {
 /// Edit Items 改哪个属性（Things 的 Detail）。
 public enum ErrandEditDetail: String, AppEnum, CaseIterable, Sendable {
     case title, parent, start, reminderTime = "reminder_time", deadline, tags, status, notes, checklist
+    case completionDate = "completion_date", creationDate = "creation_date"
 
     public static let typeDisplayRepresentation: TypeDisplayRepresentation =
         TypeDisplayRepresentation(name: LocalizedStringResource("intent.type.edit_detail", defaultValue: "Detail"))
@@ -137,6 +152,8 @@ public enum ErrandEditDetail: String, AppEnum, CaseIterable, Sendable {
         .status: DisplayRepresentation(title: LocalizedStringResource("intent.prop.status", defaultValue: "Status")),
         .notes: DisplayRepresentation(title: LocalizedStringResource("intent.prop.notes", defaultValue: "Notes")),
         .checklist: DisplayRepresentation(title: LocalizedStringResource("intent.prop.checklist", defaultValue: "Checklist")),
+        .completionDate: DisplayRepresentation(title: LocalizedStringResource("intent.prop.completion_date", defaultValue: "Completion Date")),
+        .creationDate: DisplayRepresentation(title: LocalizedStringResource("intent.prop.creation_date", defaultValue: "Creation Date")),
     ]
 }
 
@@ -577,6 +594,8 @@ public final class IntentLibrary {
         case .status:
             guard let status = ErrandStatus(rawValue: text.lowercased()) else { throw IntentFailure("unknown_status", text) }
             try store.setStatus(ids, status.taskStatus)
+        case .completionDate, .creationDate:
+            throw IntentFailure("not_implemented")
         case .checklist:
             for id in ids {
                 let lines = Self.splitList(text).map(Self.checklistLine)
