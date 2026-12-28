@@ -202,6 +202,27 @@ final class MultiTagFilterTests: XCTestCase {
         XCTAssertEqual(main.list.selection, [made[1]])
     }
 
+    func testTheSpecialListSharesItsItemsAndItsLink() throws {
+        let (store, _, made) = try library()
+        let main = window(store)
+        main.showItems([made[3], made[0]])
+        let menu = try XCTUnwrap(main.moreMenu(from: main.titleView.more))
+        XCTAssertEqual(menu.items.map(\.title), ["共享"])
+        let share = try XCTUnwrap(menu.items.first?.submenu)
+        XCTAssertEqual(share.items.map(\.title), ["拷贝", "拷贝为 JSON", "拷贝链接"])
+        XCTAssertTrue(share.items.allSatisfy(\.isEnabled))
+        XCTAssertEqual(try main.list.items(in: main.currentView), [made[3], made[0]])
+    }
+
+    func testAnErrandLinkWithSeveralIdsOpensTheSpecialList() throws {
+        let (store, _, made) = try library()
+        let main = window(store)
+        main.show(.today)
+        let url = URL(string: "errand://show?ids=\(made[3]),\(made[0])")!
+        XCTAssertTrue(main.openLink(url, modifiers: []))
+        XCTAssertEqual(main.currentView, .items([made[3], made[0]]))
+    }
+
     func testTheSpecialListIsReadOnlyAndDoesNotSurviveARelaunch() throws {
         let (store, _, made) = try library()
         let main = window(store)

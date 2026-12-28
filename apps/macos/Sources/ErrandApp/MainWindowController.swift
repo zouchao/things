@@ -547,7 +547,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         switch currentView {
         case .project: projectMenu(from: button)
         case .area: areaMenu(from: button)
-        case .tag: addShare(to: NSMenu())
+        // 特殊列表（N44）和标签页一样：只有共享 ›（拷贝这几项、拷贝链接）。
+        case .tag, .items: addShare(to: NSMenu())
         default: nil
         }
     }

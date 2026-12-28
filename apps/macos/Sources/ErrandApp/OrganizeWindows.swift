@@ -582,10 +582,11 @@ final class ListTitleView: NSView {
         let isArea = if case .area = view { true } else { false }
         label.isEditable = isProject || isArea
         label.isSelectable = isProject || isArea
-        // 领域也有 ···（K4）：标签、重命名、删除、共享，没有完成（领域是长期的）。标签页只有共享（N30）。
-        let isTag = if case .tag = view { true } else { false }
-        more.isHidden = !isProject && !isArea && !isTag
-        more.setAccessibilityLabel(L10n[isArea ? "area.menu" : isTag ? "tag.menu" : "project.menu"])
+        // 领域也有 ···（K4）：标签、重命名、删除、共享，没有完成（领域是长期的）。标签页只有共享（N30）；
+        // 特殊列表（N44）也只有共享。
+        let shareOnly: Bool = switch view { case .tag, .items: true; default: false }
+        more.isHidden = !isProject && !isArea && !shareOnly
+        more.setAccessibilityLabel(L10n[isArea ? "area.menu" : shareOnly ? "tag.menu" : "project.menu"])
         repeatIcon.isHidden = !(isProject && repeating)
         let hasIcon = icon.icon != nil
         withIconLeading.isActive = hasIcon
