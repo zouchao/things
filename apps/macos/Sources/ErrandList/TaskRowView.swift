@@ -26,6 +26,8 @@ final class TaskTableRowView: NSTableRowView {
     }
 
     var isCard = false { didSet { needsDisplay = true } }
+    /// 行高里算在行下面的空（TaskListModel.spaceBelow）：底色不画到那里。
+    var spaceBelow: CGFloat = 0 { didSet { needsDisplay = true } }
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func updateTrackingAreas() {
@@ -38,16 +40,23 @@ final class TaskTableRowView: NSTableRowView {
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
+    /// 底色和打开的卡片一样宽，占满整行的高（move-mac-advanced-sheet.jpg、context-menu-mac-user.png）。
+    var highlightRect: NSRect {
+        let outset = ListMetrics.outset
+        return NSRect(x: ListMetrics.leading - outset, y: isFlipped ? 0 : spaceBelow,
+                      width: bounds.width - ListMetrics.leading - ListMetrics.trailing + 2 * outset, height: bounds.height - spaceBelow)
+    }
+
     override func drawBackground(in dirtyRect: NSRect) {
         guard hovering, !isSelected, !isCard else { return }
         Theme.line.withAlphaComponent(0.3).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+        NSBezierPath(roundedRect: highlightRect, xRadius: 6, yRadius: 6).fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard !isCard else { return }
         Theme.select.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 6, yRadius: 6).fill()
+        NSBezierPath(roundedRect: highlightRect, xRadius: 6, yRadius: 6).fill()
     }
 
     // 选中色是浅色，行内文字不反白
@@ -205,7 +214,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     let addDeadlineButton = NSButton()
     private lazy var iconBar = NSStackView(views: [addWhenButton, addTagsButton, addChecklistButton, addDeadlineButton])
     private var titleCenter: NSLayoutConstraint!
-    private var titleTop: NSLayoutConstraint!
+    private var checkboxCenter: NSLayoutConstraint!
 
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
@@ -319,8 +328,8 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         meta.setContentHuggingPriority(.required, for: .horizontal)
         meta.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        // 卡片：圆角 8 + 阴影（§4.3）
-        card.layer?.cornerRadius = 8
+        // 卡片：圆角 12 + 阴影（§4.3）
+        card.layer?.cornerRadius = 12
         card.shadow = {
             let s = NSShadow()
             s.shadowBlurRadius = 8
@@ -339,7 +348,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
         // 备注比标题淡一档（次要文字色），一眼分得出标题和备注；空备注的「备注」提示再淡一档。
         // Markdown 边写边渲染（J2）：网址、邮箱、[文字](网址) 是强调色的链接，点了打开。
-        notesView.markdownStyle = MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2)
+        notesView.markdownStyle = .notes
         notesView.insertionPointColor = Theme.fg
         notesView.drawsBackground = false
         notesView.delegate = self
@@ -407,7 +416,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             button.action = #selector(iconPressed(_:))
         }
         iconBar.orientation = .horizontal
-        iconBar.spacing = 10
+        iconBar.spacing = Self.iconSpacing
         iconBar.detachesHiddenViews = true
         dockTagInput()
 
@@ -443,15 +452,15 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             projectPie.heightAnchor.constraint(equalToConstant: 15),
         ])
 
-        titleCenter = titleLabel.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor)
-        titleTop = titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 6)
+        titleCenter = titleLabel.centerYAnchor.constraint(equalTo: topAnchor)
+        checkboxCenter = checkbox.centerYAnchor.constraint(equalTo: topAnchor)
         NSLayoutConstraint.activate([
-            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6 + ListMetrics.leadingInset),
-            checkbox.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            // 方框 12pt，在热区正中：左边还有 8pt 空白。
+            checkbox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading - 8),
+            checkboxCenter,
             checkbox.widthAnchor.constraint(equalToConstant: 28),
             checkbox.heightAnchor.constraint(equalToConstant: 28),
-            // 离方框约 6pt（方框本身在热区里左边还有 6pt 空白），和方框在同一行上；在 ListMetrics.leadingInset 挪出来的那一段里，
-            // 离单元格左边也有空。
+            // 离方框约 6pt，和方框在同一行上，离单元格左边也有空。
             hoverDateButton.trailingAnchor.constraint(equalTo: checkbox.leadingAnchor),
             hoverDateButton.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 6),
             hoverDateButton.centerYAnchor.constraint(equalTo: checkbox.centerYAnchor),
@@ -466,41 +475,43 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
             trailingIcons.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
             trailingIcons.trailingAnchor.constraint(lessThanOrEqualTo: meta.leadingAnchor, constant: -8),
             containerLabel.leadingAnchor.constraint(equalTo: leadingIcons.leadingAnchor),
-            containerLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 0),
+            containerLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor, constant: 15),
             containerLabel.trailingAnchor.constraint(lessThanOrEqualTo: meta.leadingAnchor, constant: -8),
-            meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            meta.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing - 4),
             meta.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
 
-            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.cardInset + ListMetrics.leadingInset),
-            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.cardInset),
-            card.topAnchor.constraint(equalTo: topAnchor, constant: 0),
-            card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            titleField.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: Self.textLeading),
-            titleField.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -Self.textTrailing),
-            titleField.topAnchor.constraint(equalTo: card.topAnchor, constant: 7),
+            card.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading - ListMetrics.outset),
+            card.trailingAnchor.constraint(equalTo: trailingAnchor, constant: ListMetrics.outset - ListMetrics.trailing),
+            card.topAnchor.constraint(equalTo: topAnchor, constant: TaskListModel.cardSpaceAbove),
+            card.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -TaskListModel.cardSpaceBelow),
+            // 标题和收起时在同一个 x。
+            titleField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text),
+            titleField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing),
+            titleField.topAnchor.constraint(equalTo: card.topAnchor, constant: 21),
             notesScroll.leadingAnchor.constraint(equalTo: titleField.leadingAnchor),
             notesScroll.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            notesScroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 4),
-            notesScroll.bottomAnchor.constraint(equalTo: checklistStack.topAnchor, constant: -4),
+            notesScroll.topAnchor.constraint(equalTo: titleField.bottomAnchor, constant: 11),
+            notesScroll.bottomAnchor.constraint(equalTo: checklistStack.topAnchor, constant: -16),
             // 清单的圆在备注文字下面（Things）：圆的左边 = 备注文字的起点，文字跟在圆后面。
             checklistStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor,
                                                     constant: notesTextOffset - ChecklistRowView.circleInset),
             checklistStack.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            checklistStack.bottomAnchor.constraint(equalTo: lowerStack.topAnchor, constant: -6),
+            checklistStack.bottomAnchor.constraint(equalTo: lowerStack.topAnchor, constant: -20),
             // 标签行（有标签时）和日期行（有日期时）和备注文字对齐；最后一行和右下角的图标在同一行上。
             // 没有日期时日期栈只占底部一行的高度；标签行在它上面，可以伸到右边（上面没有图标）。
             lowerStack.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor, constant: notesTextOffset - 1),
             lowerStack.trailingAnchor.constraint(lessThanOrEqualTo: titleField.trailingAnchor),
             // 标签行占满到右边（胶囊放不下时换行，按这个宽度算，见 tagRowWidth）。
             cardTagRow.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
-            lowerStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            lowerStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
             dateStack.trailingAnchor.constraint(lessThanOrEqualTo: iconBar.leadingAnchor, constant: -12),
             dateStack.heightAnchor.constraint(greaterThanOrEqualToConstant: TaskListModel.dateRowHeight),
             whenRow.widthAnchor.constraint(lessThanOrEqualTo: dateStack.widthAnchor),
-            moveButton.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            moveButton.trailingAnchor.constraint(equalTo: titleField.trailingAnchor),
             moveButton.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
-            iconBar.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -12),
-            iconBar.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
+            moveButton.widthAnchor.constraint(equalToConstant: Self.iconWidth),
+            iconBar.trailingAnchor.constraint(equalTo: moveButton.leadingAnchor, constant: -Self.iconSpacing),
+            iconBar.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
             iconBar.heightAnchor.constraint(equalToConstant: TaskListModel.dateRowHeight),
             repeatChip.trailingAnchor.constraint(equalTo: iconBar.leadingAnchor, constant: -8),
             repeatChip.centerYAnchor.constraint(equalTo: iconBar.centerYAnchor),
@@ -536,21 +547,24 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         button.toolTip = label
         button.setAccessibilityLabel(label)
         button.identifier = NSUserInterfaceItemIdentifier(command)
+        button.widthAnchor.constraint(equalToConstant: iconWidth).isActive = true
     }
 
-    private static let cardInset: CGFloat = 2
-    private static let textLeading: CGFloat = 36
-    private static let textTrailing: CGFloat = 12
-    /// 复选框热区右边到标题（或前面的图标）的距离：方框本身右边还有 6pt 空白，合起来约 8pt（Things）。
+    /// 图标隔 32（list-inbox.jpg）：每个占一样宽，图画在正中。
+    /// 日志里已关闭的行：蓝色的关闭日期紧跟复选框（N39）。
     static let titleGap: CGFloat = 2
+    static let iconWidth: CGFloat = 20
+    static let iconSpacing: CGFloat = 12
+
+    /// 卡片里文字的一栏有多宽（和约束一致）。
+    private static func textWidth(cellWidth: CGFloat) -> CGFloat { cellWidth - ListMetrics.text - ListMetrics.trailing }
 
     /// 宽 `cellWidth` 的单元格里，备注框要多高才放得下 `notes`：按实际排版的行数，至少一行（空的时候是灰色提示），
     /// 最多 maxNotesLines 行，再多就在框里滚动。行高由 TaskListModel 按这个高度算。
     static func notesHeight(for notes: String, cellWidth: CGFloat) -> CGFloat {
         let line = TaskListModel.notesLineHeight
-        let width = cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing
         // 按渲染后的文字排（标题更大、代码等宽），和编辑器里看到的一样高：单元格高度 == 行高。
-        let used = MarkdownNotesView.height(of: notes, width: width, style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
+        let used = MarkdownNotesView.height(of: notes, width: textWidth(cellWidth: cellWidth), style: .notes)
         return min(max(used, line), CGFloat(TaskListModel.maxNotesLines) * line)
     }
 
@@ -670,7 +684,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         NSLayoutConstraint.deactivate(titleLeading)
         titleLeading = [
             isLogged ? leadingIcons.leadingAnchor.constraint(equalTo: closedDateLabel.trailingAnchor, constant: 8)
-                : leadingIcons.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: Self.titleGap),
+                : leadingIcons.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text),
             leadingIcons.isHidden ? titleLabel.leadingAnchor.constraint(equalTo: leadingIcons.leadingAnchor)
                 : titleLabel.leadingAnchor.constraint(equalTo: leadingIcons.trailingAnchor, constant: 4),
         ]
@@ -684,11 +698,16 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         tagPills.isHidden = row.tagTitles.isEmpty
         trailingIcons.isHidden = countBox.isHidden && notesIcon.isHidden && checklistIcon.isHidden && tagPills.isHidden
 
-        // 聚合列表：标题下面一行灰字的项目 / 领域名，行变高（44pt）。
+        // 聚合列表：标题下面一行灰字的项目 / 领域名，行变高；复选框在两行字的正中（list-today.jpg）。
+        // 都从行的上边量：行下面多空的一段（spaceBelow）不影响它们。
         containerLabel.isHidden = row.containerTitle == nil
         containerLabel.stringValue = row.containerTitle ?? ""
-        titleCenter.isActive = containerLabel.isHidden
-        titleTop.isActive = !containerLabel.isHidden
+        titleCenter.constant = containerLabel.isHidden ? TaskListModel.rowHeight / 2 : TaskListModel.subtitledRowHeight / 2 - 7
+        // 打开时复选框和卡片里的标题在同一行上。
+        checkboxCenter.isActive = false
+        checkboxCenter = expanded ? checkbox.centerYAnchor.constraint(equalTo: titleField.centerYAnchor)
+            : checkbox.centerYAnchor.constraint(equalTo: topAnchor, constant: (containerLabel.isHidden ? TaskListModel.rowHeight : TaskListModel.subtitledRowHeight) / 2)
+        checkboxCenter.isActive = true
 
         if let deadline = row.deadline {
             deadlineFlag.isHidden = false
@@ -865,7 +884,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
 
     /// 标签行在宽 `cellWidth` 的单元格里有多宽（和约束一致：从日期行的左边到标题的右边）。
     static func tagRowWidth(cellWidth: CGFloat) -> CGFloat {
-        cellWidth - 2 * cardInset - ListMetrics.leadingInset - textLeading - textTrailing + 1
+        textWidth(cellWidth: cellWidth) + 1
     }
 
     /// 卡片里的标签行排成几行：编辑时（且已有标签）输入框跟在最后一个胶囊后面，也占位置。
@@ -960,7 +979,10 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
                 }
             }
         }
-        for (i, view) in views.enumerated() { view.drawsSeparator = i < views.count - 1 || pendingChecklist == nil || view.box != nil }
+        for (i, view) in views.enumerated() {
+            view.drawsTopSeparator = i == 0
+            view.drawsSeparator = i < views.count - 1 || pendingChecklist == nil || view.box != nil
+        }
         let shows = !views.isEmpty
         checklistStack.isHidden = !shows
         addChecklistButton.isHidden = shows
@@ -1135,7 +1157,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
     }
 
     private func styleChecklistField(_ field: NSTextField) {
-        field.font = Theme.Font.meta
+        field.font = Theme.Font.body
         field.textColor = Theme.fg
         field.isBordered = false
         field.drawsBackground = false
@@ -1370,8 +1392,8 @@ final class PasteAwareTextField: NSTextField, NSTextFieldDelegate {
 }
 
 /// 分组标题（F1，照 Things 的 list-upcoming.jpg / list-anytime.jpg）：
-/// - 计划的某天：大号日子数字 + 灰色的「明天」/ 星期，右边一条细灰线。只有有任务的日子才有这一行（G2）。
-/// - 计划的某月：同样的样式，没有大数字（「2027年1月」）。
+/// - 计划的某天：大号日子数字 + 灰色的「明天」/ 星期，一条细灰线和数字的上边齐、从星期的左边开始。只有有任务的日子才有这一行（G2）。
+/// - 计划的某月：同样的样式，没有大数字（「2027年1月」），线从最左边开始。
 /// - 随时、某天的领域 / 项目：图标（立方体 / 进度饼）+ 粗体名字，下面一条细灰线。
 /// - 其余（今晚、日志的日期）：Heading 字号 + 下面一条细灰线。
 /// 拖动经过时文字变成强调色。
@@ -1380,8 +1402,7 @@ final class SectionHeaderView: NSTableCellView {
         case day(number: String, detail: String)
         case month(String)
         case container(TaskSection.ContainerKind, String)
-        /// 分组的今天（K4；L3 照 Mac 的 today-grouped-mac.png）：同样的图标，名字大一号，没有 ›（那是 iOS 的样子），
-        /// 点标题打开那个列表。
+        /// 分组的今天（K4；L3 照 Mac 的 today-grouped-mac.png）：样子一样，没有 ›（那是 iOS 的样子），点标题打开那个列表。
         case openable(TaskSection.ContainerKind, String)
         /// 今天列表的「今晚」：前面是月亮（J1，list-today.jpg 的「🌙 This Evening」）。
         case evening(String)
@@ -1401,8 +1422,11 @@ final class SectionHeaderView: NSTableCellView {
     /// 点了这一行（分组的今天打开那个列表）；别的标题为 nil。
     var onClick: (() -> Void)?
     private(set) var style: Style = .plain("")
-    private var ruleBesideLabel: [NSLayoutConstraint] = []
+    private var ruleAboveLabel: [NSLayoutConstraint] = []
     private var ruleBelowLabel: [NSLayoutConstraint] = []
+    /// 标题文字的中线、标题下面的线的下边离这一行下边多远（负数往上）：标题上面的空有大有小，下面都一样。
+    static let titleFromBottom: CGFloat = -24
+    static let ruleFromBottom: CGFloat = -8
     private var labelAfterNumber: NSLayoutConstraint!
     private var labelAfterIcon: NSLayoutConstraint!
     private var labelAtLeading: NSLayoutConstraint!
@@ -1410,7 +1434,7 @@ final class SectionHeaderView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        number.font = NSFont.systemFont(ofSize: 24, weight: .bold)
+        number.font = NSFont.systemFont(ofSize: 25, weight: .bold)
         number.textColor = Theme.fg
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1424,24 +1448,25 @@ final class SectionHeaderView: NSTableCellView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        labelAfterNumber = label.leadingAnchor.constraint(equalTo: number.trailingAnchor, constant: 6)
-        labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
-        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset)
-        // 日、月：线在文字右边，和数字的中线对齐（Things 的线从「Tomorrow」后面接出去）。
-        ruleBesideLabel = [
-            rule.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
-            rule.topAnchor.constraint(equalTo: number.topAnchor, constant: 4),
+        labelAfterNumber = label.leadingAnchor.constraint(equalTo: number.trailingAnchor, constant: 7)
+        labelAfterIcon = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.text)
+        labelAtLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading)
+        // 日、月：线在文字上面，从文字的左边开始（list-upcoming.jpg）。
+        ruleAboveLabel = [
+            rule.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+            rule.centerYAnchor.constraint(equalTo: bottomAnchor, constant: 1 - TaskListModel.dayHeaderHeight),
+            number.centerYAnchor.constraint(equalTo: rule.centerYAnchor, constant: 9),
+            label.firstBaselineAnchor.constraint(equalTo: number.firstBaselineAnchor),
         ]
         // 领域、项目、其他：线在文字下面，从左边到右边。
         ruleBelowLabel = [
-            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
+            rule.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            rule.bottomAnchor.constraint(equalTo: bottomAnchor, constant: Self.ruleFromBottom),
+            label.centerYAnchor.constraint(equalTo: bottomAnchor, constant: Self.titleFromBottom),
         ]
         NSLayoutConstraint.activate([
-            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            number.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-            label.firstBaselineAnchor.constraint(equalTo: number.firstBaselineAnchor),
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
+            number.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading - 1),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
@@ -1449,9 +1474,9 @@ final class SectionHeaderView: NSTableCellView {
             pie.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
             pie.widthAnchor.constraint(equalToConstant: 15),
             pie.heightAnchor.constraint(equalToConstant: 15),
-            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            rule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -ListMetrics.trailing),
             rule.heightAnchor.constraint(equalToConstant: 1),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -ListMetrics.trailing),
         ])
         addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(click)))
         textField = label
@@ -1485,7 +1510,7 @@ final class SectionHeaderView: NSTableCellView {
     /// `progress`：项目分组标题的饼图份额（K3，真实进度）；别的标题不用。
     func configure(_ style: Style, spoken: String, isDropTarget: Bool, progress: Double? = nil) {
         self.style = style
-        NSLayoutConstraint.deactivate(ruleBesideLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
+        NSLayoutConstraint.deactivate(ruleAboveLabel + ruleBelowLabel + [labelAfterNumber, labelAfterIcon, labelAtLeading])
         number.isHidden = true
         icon.isHidden = true
         pie.isHidden = true
@@ -1496,16 +1521,16 @@ final class SectionHeaderView: NSTableCellView {
             number.stringValue = n
             number.textColor = tint
             label.stringValue = detail
-            label.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+            label.font = Theme.Font.heading
             label.textColor = isDropTarget ? Theme.accent : Theme.fg2
-            NSLayoutConstraint.activate(ruleBesideLabel + [labelAfterNumber])
+            NSLayoutConstraint.activate(ruleAboveLabel + [labelAfterNumber])
         case .month(let title):
-            // 没有大数字：数字留空（隐藏但仍给文字定基线），线照日的位置排。
+            // 没有大数字：数字留空（隐藏但仍给文字定基线）。
             number.stringValue = ""
             label.stringValue = title
             label.font = NSFont.systemFont(ofSize: 18, weight: .bold)
             label.textColor = tint
-            NSLayoutConstraint.activate(ruleBesideLabel + [labelAtLeading])
+            NSLayoutConstraint.activate(ruleAboveLabel + [labelAtLeading])
         case .container(let kind, let title), .openable(let kind, let title):
             // 内容区（K3，list-anytime.jpg）：领域是绿色立方体，项目是蓝色的真实进度饼。
             if kind == .area {
@@ -1519,9 +1544,7 @@ final class SectionHeaderView: NSTableCellView {
             // 标签在图标列后面：两种都用同一个约束（饼和图标同一个位置）。
             number.stringValue = ""
             label.stringValue = title
-            // 分组的今天（today-grouped-mac.png）：名字比行里的字大一号。
-            let isOpenable = if case .openable = style { true } else { false }
-            label.font = NSFont.systemFont(ofSize: isOpenable ? 15 : 14, weight: .bold)
+            label.font = Theme.Font.heading
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
         case .evening(let title), .list(_, let title):
@@ -1534,7 +1557,7 @@ final class SectionHeaderView: NSTableCellView {
             icon.contentTintColor = nil
             number.stringValue = ""
             label.stringValue = title
-            label.font = NSFont.systemFont(ofSize: 14, weight: .bold)
+            label.font = Theme.Font.heading
             label.textColor = tint
             NSLayoutConstraint.activate(ruleBelowLabel + [labelAfterIcon])
         case .plain(let title):
@@ -1556,7 +1579,7 @@ final class SectionHeaderView: NSTableCellView {
     var titleColorForTesting: NSColor? { label.textColor }
 }
 
-/// 随时里折起来的长分组末尾：灰色「显示另外 N 项」，点一下展开（Things 的 Show 18 more）。
+/// 随时里折起来的长分组末尾：灰色「显示另外 N 项」，点一下展开（Things 的 Show 18 more：比正文小一号、粗一点）。
 final class ShowMoreView: NSTableCellView {
     let button = NSButton()
     var onPress: (() -> Void)?
@@ -1570,8 +1593,8 @@ final class ShowMoreView: NSTableCellView {
         button.translatesAutoresizingMaskIntoConstraints = false
         addSubview(button)
         NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            button.centerYAnchor.constraint(equalTo: centerYAnchor),
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            button.centerYAnchor.constraint(equalTo: bottomAnchor, constant: -19),
         ])
     }
 
@@ -1580,7 +1603,7 @@ final class ShowMoreView: NSTableCellView {
 
     func configure(title: String, spoken: String) {
         button.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: Theme.Font.body, .foregroundColor: Theme.fg2,
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: Theme.fg2,
         ])
         button.setAccessibilityLabel(spoken)
     }
@@ -1601,7 +1624,7 @@ final class LogNowView: NSTableCellView {
         button.action = #selector(press)
         addSubview(button)
         NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
+            button.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
             button.topAnchor.constraint(equalTo: topAnchor, constant: 8),
         ])
     }

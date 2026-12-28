@@ -50,7 +50,7 @@ public final class QuickEntryFieldsView: NSView {
             iconBar.addArrangedSubview(button)
         }
         iconBar.orientation = .horizontal
-        iconBar.spacing = 10
+        iconBar.spacing = TaskCellView.iconSpacing
         iconBar.detachesHiddenViews = true
         for row in [whenRow, deadlineRow] {
             row.button.target = self
@@ -84,7 +84,7 @@ public final class QuickEntryFieldsView: NSView {
             checklistStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.checklistLeading),
             checklistStack.trailingAnchor.constraint(equalTo: trailingAnchor),
             checklistStack.topAnchor.constraint(equalTo: topAnchor),
-            lowerStack.topAnchor.constraint(equalTo: checklistStack.bottomAnchor, constant: 6),
+            lowerStack.topAnchor.constraint(equalTo: checklistStack.bottomAnchor, constant: 15),
             lowerStack.leadingAnchor.constraint(equalTo: leadingAnchor),
             lowerStack.trailingAnchor.constraint(lessThanOrEqualTo: iconBar.leadingAnchor, constant: -12),
             lowerStack.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -144,7 +144,7 @@ public final class QuickEntryFieldsView: NSView {
     @discardableResult
     private func insertRow(at index: Int) -> PasteAwareTextField {
         let field = PasteAwareTextField()
-        field.font = Theme.Font.meta
+        field.font = Theme.Font.body
         field.textColor = Theme.fg
         field.isBordered = false
         field.drawsBackground = false
@@ -212,7 +212,9 @@ public final class QuickEntryFieldsView: NSView {
         checklistStack.isHidden = checklistFields.isEmpty
         checklistButton.isHidden = !checklistFields.isEmpty
         for (i, field) in checklistFields.enumerated() {
-            (field.superview as? ChecklistRowView)?.drawsSeparator = i < checklistFields.count - 1
+            let row = field.superview as? ChecklistRowView
+            row?.drawsTopSeparator = i == 0
+            row?.drawsSeparator = i < checklistFields.count - 1
         }
         onHeightChange?()
     }

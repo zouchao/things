@@ -163,8 +163,7 @@ final class ArrowlessPanelTests: XCTestCase {
 
         main.openQuickFind(typing: "打")
         let (find, _) = try assertPanel(main, QuickFindPanelController.self, "quick find")
-        let list = try XCTUnwrap(main.window).convertToScreen(main.list.view.convert(main.list.view.bounds, to: nil))
-        XCTAssertEqual(find.frame.midX, list.midX, accuracy: 2, "quick find is centred on the list")
+        XCTAssertEqual(find.frame.midX, try XCTUnwrap(main.window).frame.midX, accuracy: 2, "quick find is centred on the window (N38, quickfind-mac-poster.jpg)")
 
         main.showSearchResults("打印")
         try assertPanel(main, SearchResultsController.self, "search results")

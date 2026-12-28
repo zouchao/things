@@ -146,8 +146,9 @@ final class ProjectNotesTests: XCTestCase {
         main.show(.project(p))
         let one = main.projectNotes.fittingHeight
         try store.edit(p, title: nil, notes: "一\n二\n三")
-        spin(until: { main.projectNotes.fittingHeight > 2.5 * one })
-        XCTAssertGreaterThan(main.projectNotes.fittingHeight, 2.5 * one, "three lines, three times as tall")
+        let three = one + 2 * TaskListModel.notesLineHeight
+        spin(until: { main.projectNotes.fittingHeight == three })
+        XCTAssertEqual(main.projectNotes.fittingHeight, three, accuracy: 0.5, "two more lines")
     }
 
     func testQuickFindStillFindsTheProjectByItsNotes() throws {

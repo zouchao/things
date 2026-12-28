@@ -11,6 +11,7 @@ import ErrandCoreStore
 import ErrandStore
 import XCTest
 @testable import ErrandApp
+@testable import ErrandList
 
 @MainActor
 final class WindowFrameTests: XCTestCase {
@@ -82,11 +83,11 @@ final class WindowFrameTests: XCTestCase {
         XCTAssertEqual(try width(main), target, accuracy: 1, "restored width survives layout")
     }
 
-    func testTheListStillCapsAt720AndCenters() throws {
+    func testTheListStillCapsAndCenters() throws {
         let main = try open()
         main.window?.setFrame(NSRect(x: 0, y: 0, width: 1400, height: 700), display: true)
         main.window?.layoutIfNeeded()
-        XCTAssertLessThanOrEqual(main.list.view.frame.width, 720 + 1)
+        XCTAssertEqual(main.list.view.frame.width, ListMetrics.maxWidth, accuracy: 1, "720 of content plus the margins")
     }
 
     /// 用户报告的路径：最大化再还原后侧边栏没了。以前窄于 760 就由我们的代码收起侧边栏，

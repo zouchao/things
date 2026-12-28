@@ -223,7 +223,7 @@ final class CardDateRow: NSView {
     let detailLabel = NSTextField(labelWithString: "")
     let removeButton = NSButton()
 
-    static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+    static let font = NSFont.systemFont(ofSize: 14, weight: .medium)
 
     init(command: String) {
         super.init(frame: .zero)
@@ -233,7 +233,7 @@ final class CardDateRow: NSView {
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
         button.identifier = NSUserInterfaceItemIdentifier(command)
-        detailLabel.font = NSFont.systemFont(ofSize: 13)
+        detailLabel.font = Theme.Font.body
         detailLabel.textColor = Theme.fg2
         removeButton.isBordered = false
         removeButton.bezelStyle = .regularSquare

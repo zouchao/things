@@ -186,6 +186,22 @@ final class PopupStackTests: XCTestCase {
         XCTAssertFalse(stack.isMonitoring)
     }
 
+    /// 系统说别的应用到了前台：全部关掉；说的是 Errand 自己就不关。通知是真发的，不是直接调它调的函数。
+    func testTheSystemSayingAnotherAppCameForwardClosesEverything() throws {
+        let stack = PopupStack(watchesOtherApps: true), log = Log()
+        func activated(_ app: NSRunningApplication) {
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification,
+                                                       object: NSWorkspace.shared,
+                                                       userInfo: [NSWorkspace.applicationUserInfoKey: app])
+        }
+        _ = open(stack, "when", window(), log: log)
+        activated(.current)
+        XCTAssertEqual(log.closed, [])
+        activated(try XCTUnwrap(NSWorkspace.shared.runningApplications.first { $0 != .current }))
+        XCTAssertEqual(log.closed, ["when"])
+        XCTAssertFalse(stack.isMonitoring)
+    }
+
     /// N23：`swift test` 不设 XCTestConfigurationFilePath，原来的判断从没生效：跑测试时用户切一下应用，测试开着的面板就被关掉。
     func testTheSharedStackDoesNotWatchOtherAppsWhileTestsRun() {
         XCTAssertFalse(PopupStack.shared.watchesOtherApps)

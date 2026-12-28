@@ -24,6 +24,9 @@ public enum Theme {
     public static let logbook = token("logbook", light: 0x3BA55C, dark: 0x5CC37A)
     /// Jump Start 里键盘 / 鼠标选中的那一行或那一天（Things 是实心蓝底白字）。
     public static let pickerSelection = token("picker-selection", light: 0x2F6FDE, dark: 0x3A73D9)
+    /// 弹窗顶上的输入框、快速查找里选中的一行（N38，quickfind-mac-poster.jpg）。
+    public static let panelField = token("panel-field", light: 0xD3DAE4, dark: 0x4A4E55)
+    public static let findSelection = token("find-selection", light: 0xBAD1FB, dark: 0x34507F)
     /// 标签筛选条：选中的一项是实心灰胶囊（Things 的「All」），悬停的一项是灰色描边胶囊。
     public static let filterPill = token("filter-pill", light: 0xA3A8B1, dark: 0x5C6069)
     public static let onFilterPill = token("on-filter-pill", light: 0xFFFFFF, dark: 0xF2F3F5)
@@ -76,8 +79,8 @@ public enum Theme {
 
     /// §4.2 字体层级。用系统字体，中文自动回退到苹方。
     public enum Font {
-        public static var title: NSFont { NSFont.systemFont(ofSize: 26, weight: .bold) }
-        public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
+        public static var title: NSFont { NSFont.systemFont(ofSize: 23, weight: .semibold) }
+        public static var heading: NSFont { NSFont.systemFont(ofSize: 14, weight: .bold) }
         public static var body: NSFont { NSFont.systemFont(ofSize: 14) }
         public static var meta: NSFont { NSFont.systemFont(ofSize: 12) }
         /// 侧边栏（Things：13pt，领域名加粗）。

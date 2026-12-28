@@ -516,9 +516,9 @@ final class ListTitleView: NSView {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8)
+        let labelAfterIcon = label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 4)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18 + ListMetrics.leadingInset),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
             icon.centerYAnchor.constraint(equalTo: label.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: ListIcon.titleSize),
             icon.heightAnchor.constraint(equalToConstant: ListIcon.titleSize),
@@ -527,7 +527,7 @@ final class ListTitleView: NSView {
             pie.widthAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             pie.heightAnchor.constraint(equalToConstant: ListIcon.titleSize - 2),
             labelAfterIcon,
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -40),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -ListMetrics.trailing),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             more.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 6),
             more.centerYAnchor.constraint(equalTo: label.centerYAnchor, constant: 2),
@@ -538,7 +538,7 @@ final class ListTitleView: NSView {
             repeatIcon.centerXAnchor.constraint(equalTo: icon.centerXAnchor),
             repeatIcon.centerYAnchor.constraint(equalTo: icon.centerYAnchor),
         ])
-        noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18 + ListMetrics.leadingInset)
+        noIconLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading - 2)
         withIconLeading = labelAfterIcon
     }
 
@@ -723,20 +723,26 @@ final class ListHeaderBar: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12 + ListMetrics.leadingInset),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -12),
-            // 贴着上边：下面留出和 Things 一样的空隙，再到第一行。
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ListMetrics.leading),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -ListMetrics.trailing),
+            stackCenter,
+            height,
         ])
     }
 
-    /// 高度（含筛选条下面到第一行的空隙）。
-    static let height: CGFloat = 38
+    /// 高度：到列表上沿的空也算在里面。没有筛选条时只剩那段空，列表往上提（list-today.jpg、all-projects-mac.jpg）。
+    private lazy var height = heightAnchor.constraint(equalToConstant: Self.emptyHeight)
+    private lazy var stackCenter = stack.centerYAnchor.constraint(equalTo: topAnchor, constant: Self.barCenter)
+    private static let barCenter: CGFloat = 16
+    private static let barToList: CGFloat = 43
+    private static let emptyHeight: CGFloat = 17
+    /// 上面是项目的备注：筛选条离备注再远一点（headings-project-mac.jpg）。
+    private static let afterNotes: CGFloat = 14
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func update(header: ListHeader, isTrash: Bool, tagNames: [String: String]) {
+    func update(header: ListHeader, isTrash: Bool, afterNotes: Bool, tagNames: [String: String]) {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         buttons = []
         var hasTags = false
@@ -758,6 +764,8 @@ final class ListHeaderBar: NSView {
         }
         if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
         isHidden = buttons.isEmpty && !hasTags
+        stackCenter.constant = Self.barCenter + (afterNotes ? Self.afterNotes : 0)
+        height.constant = isHidden ? Self.emptyHeight : stackCenter.constant + Self.barToList
     }
 }
 
@@ -808,6 +816,9 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     /// 文字左边和标题行的图标对齐（Things）。
     static let leading = ProjectHeaderFields.leading
     static let trailing = ProjectHeaderFields.trailing
+    /// 上面到标题（或最后一条线）、下面的空（headings-project-mac.jpg、natural-language-mac-sheet.jpg）。
+    private static let above: CGFloat = 4
+    private static let below: CGFloat = 6
 
     init(store: CoreTaskStore) {
         self.store = store
@@ -827,8 +838,8 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
         NSLayoutConstraint.activate([
             editor.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.leading),
             editor.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.trailing),
-            editor.topAnchor.constraint(equalTo: topAnchor),
-            editor.bottomAnchor.constraint(equalTo: bottomAnchor),
+            editor.topAnchor.constraint(equalTo: topAnchor, constant: Self.above),
+            editor.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.below),
         ])
         isHidden = true
         token = store.subscribe { [weak self] _ in self?.reloadIfIdle() }
@@ -866,9 +877,7 @@ final class ProjectNotesView: NSView, NSTextViewDelegate {
     var fittingHeight: CGFloat {
         guard !isHidden else { return 0 }
         let width = max(bounds.width - Self.leading - Self.trailing, 200)
-        let font = editor.markdownStyle.font
-        let line = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        return max(MarkdownNotesView.height(of: editor.string, width: width, style: editor.markdownStyle), line)
+        return Self.above + max(MarkdownNotesView.height(of: editor.string, width: width, style: editor.markdownStyle), TaskListModel.notesLineHeight) + Self.below
     }
 
     override func layout() {

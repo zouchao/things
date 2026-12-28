@@ -40,11 +40,9 @@ public final class ProjectHeaderFields: NSView {
     private let stack = NSStackView()
     private var notesFollow = false
 
-    /// 日期行的高度（Things 截图里一行约是正文字高的 2.2 倍）；标签行是胶囊的高度加上下各 `tagPadding`。
-    static let rowHeight: CGFloat = 26
-    static let tagPadding: CGFloat = 4
-    /// 最后一条线到备注文字的空隙。
-    static let notesGap: CGFloat = 6
+    /// 日期行的高度，加上一条线和一行任务一样高（Things）；标签行是胶囊的高度加上下各 `tagPadding`。
+    static let rowHeight: CGFloat = 27
+    static let tagPadding: CGFloat = 6
 
     public init() {
         super.init(frame: .zero)
@@ -102,8 +100,8 @@ public final class ProjectHeaderFields: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// 左边和标题的图标对齐；右边比分组标题的线缩进 10 点（Things）。备注（ProjectNotesView）用同样的边距。
-    public static let leading: CGFloat = 18 + ListMetrics.leadingInset
-    public static let trailing: CGFloat = 22
+    public static let leading: CGFloat = ListMetrics.leading
+    public static let trailing: CGFloat = ListMetrics.trailing + 10
 
     /// `when` 是收件箱、随时或 nil（领域、别的列表）时没有 When 行；`reminder`（HH:MM）跟在 When 后面。
     /// `notesFollow`：下面还有备注（项目），最后一行下面再画一条线。
@@ -196,7 +194,7 @@ public final class ProjectHeaderFields: NSView {
             let lines = CardTagRow.lines(titles: tagRow.titles, caret: tagField.isEditing, width: width)
             h += CardTagRow.height(lines: max(lines, 1)) + 2 * Self.tagPadding
         }
-        return h + CGFloat(ruleCount) + (rules[3].isHidden ? 0 : Self.notesGap)
+        return h + CGFloat(ruleCount)
     }
 
     var ruleCount: Int { rules.filter { !$0.isHidden }.count }

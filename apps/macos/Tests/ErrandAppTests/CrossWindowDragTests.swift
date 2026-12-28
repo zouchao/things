@@ -326,10 +326,11 @@ final class WindowDrag: NSObject, @MainActor NSDraggingInfo {
     let draggingPasteboard: NSPasteboard
     init(_ pasteboard: NSPasteboard) { draggingPasteboard = pasteboard }
 
+    /// 指针在窗口里的位置：只有把它交给表格自己的 draggingUpdated 时才用得到。
+    var draggingLocation: NSPoint = .zero
     var draggingDestinationWindow: NSWindow? { nil }
     var draggingSourceOperationMask: NSDragOperation { .move }
-    var draggingLocation: NSPoint { .zero }
-    var draggedImageLocation: NSPoint { .zero }
+    var draggedImageLocation: NSPoint { draggingLocation }
     var draggedImage: NSImage? { nil }
     var draggingSource: Any? { nil }
     var draggingSequenceNumber: Int { 0 }

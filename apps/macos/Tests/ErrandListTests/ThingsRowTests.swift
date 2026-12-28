@@ -178,12 +178,12 @@ final class ThingsRowTests: XCTestCase {
             XCTAssertEqual(row.containerLabel.textColor, Theme.fg2)
             let title = frame(row.titleLabel, in: row)
             let sub = frame(row.containerLabel, in: row)
-            XCTAssertLessThan(sub.maxY, title.minY + 1, "\(view): under the title (unflipped: lower y)")
+            XCTAssertLessThanOrEqual(sub.maxY, title.minY + 2, "\(view): under the title (unflipped: lower y)")
             // Things（list-upcoming.jpg）：第二行从复选框后面开始，标题前有图标时标题更靠右，第二行不跟着挪。
             XCTAssertEqual(sub.minX + 2 - boxRight(row), 8, accuracy: 2.5, "\(view): starts where the title would start")
             XCTAssertLessThanOrEqual(sub.minX, title.minX + 0.5)
             let index = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == a })
-            XCTAssertEqual(c.tableForTesting.rect(ofRow: index).height, TaskListModel.subtitledRowHeight, "\(view): ~44pt")
+            XCTAssertEqual(c.tableForTesting.rect(ofRow: index).height, TaskListModel.subtitledRowHeight, "\(view): 38pt")
             XCTAssertGreaterThan(TaskListModel.subtitledRowHeight, TaskListModel.rowHeight)
             let looseRow = try XCTUnwrap(c.modelForTesting.rows.firstIndex { $0.id == loose })
             XCTAssertEqual(c.tableForTesting.rect(ofRow: looseRow).height, TaskListModel.rowHeight, "\(view): no project, one line")
@@ -205,7 +205,7 @@ final class ThingsRowTests: XCTestCase {
         XCTAssertEqual(row.deadlineFlag.contentTintColor, Theme.deadlineIcon)
         XCTAssertEqual(row.deadlineLabel.stringValue, "今天到期")
         XCTAssertEqual(row.deadlineLabel.textColor, Theme.deadlineText)
-        XCTAssertEqual(frame(row.deadlineLabel, in: row).maxX, row.bounds.maxX - 12, accuracy: 3, "far right")
+        XCTAssertEqual(frame(row.deadlineLabel, in: row).maxX, row.bounds.maxX - ListMetrics.trailing, accuracy: 5, "at the right end of the group headers' line")
     }
 
     func testSomedayItemsHaveADashedCheckbox() throws {

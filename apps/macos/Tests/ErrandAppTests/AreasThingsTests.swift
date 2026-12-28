@@ -103,14 +103,12 @@ final class AreasThingsTests: XCTestCase {
         XCTAssertEqual(rows[1].section, .container(.area, id: a, title: "摄影社"))
         XCTAssertEqual(rows[3].section, .container(.project, id: p, title: "学生展览"))
         XCTAssertTrue(rows.allSatisfy { $0.containerTitle == nil }, "no grey subtitle under the rows")
-        // 标题（L3，Mac 的 today-grouped-mac.png）：图标 + 粗体名字，没有 ›（› 是 iOS 的样子）；名字比行大一号；
-        // 上面的空比随时的分组标题大。
+        // 标题（L3，Mac 的 today-grouped-mac.png）：图标 + 粗体名字，没有 ›（› 是 iOS 的样子）；字和间距跟别的分组标题一样（N38）。
         let cell = try XCTUnwrap(main.list.tableView(main.list.tableForTesting, viewFor: nil, row: 1) as? SectionHeaderView)
         XCTAssertEqual(cell.style, .openable(.area, "摄影社"))
-        XCTAssertEqual(cell.label.font, NSFont.systemFont(ofSize: 15, weight: .bold))
+        XCTAssertEqual(cell.label.font, Theme.Font.heading)
         XCTAssertEqual(cell.subviews.compactMap { $0 as? NSImageView }, [cell.icon], "no › after the name")
-        XCTAssertGreaterThan(main.list.modelForTesting.height(ofRowAt: 1), TaskListModel.containerHeaderHeight,
-                             "a generous gap above each Today group")
+        XCTAssertEqual(main.list.modelForTesting.height(ofRowAt: 1), TaskListModel.headerHeight + TaskListModel.headerGap)
         // 点标题打开那个列表。
         main.list.openHeader(at: 3)
         XCTAssertEqual(main.currentView, .project(p))

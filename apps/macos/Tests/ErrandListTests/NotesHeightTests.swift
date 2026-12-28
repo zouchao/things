@@ -51,8 +51,8 @@ final class NotesHeightTests: XCTestCase {
         let notes = frame(try XCTUnwrap(c.notesView.enclosingScrollView), in: c)
         XCTAssertEqual(notes.height, line, accuracy: 1, "one line of notes, not the whole gap")
         let stack = frame(c.checklistStack, in: c)
-        // 单元格不翻转：y 向上。清单的顶边紧挨着备注的底边（中间 4pt）。
-        XCTAssertEqual(notes.minY - stack.maxY, 4, accuracy: 1, "the checklist starts right under the notes")
+        // 单元格不翻转：y 向上。清单的顶边在备注下面一点（N38：备注的字到第一项上面的线 26）。
+        XCTAssertEqual(notes.minY - stack.maxY, 16, accuracy: 1, "the checklist starts right under the notes")
         XCTAssertEqual(stack.height, 2 * TaskListModel.checklistRowHeight, accuracy: 0.5, "two items, no extra new-item row")
         XCTAssertLessThan(rect.height, TaskListModel.expandedHeight + 2 * TaskListModel.checklistRowHeight + 1)
         assertFits(c)
@@ -97,7 +97,7 @@ final class NotesHeightTests: XCTestCase {
         XCTAssertGreaterThan(try narrowCell().1.height, try wideCell().1.height, "wrapped lines count")
         let (c, _) = try narrowCell()
         let box = try XCTUnwrap(c.notesView.enclosingScrollView)
-        let used = c.notesView.layoutManager!.usedRect(for: c.notesView.textContainer!).height
+        let used = c.notesView.layoutManager!.usedRect(for: c.notesView.textContainer!).height + MarkdownStyle.lineSpacing
         XCTAssertEqual(box.frame.height, used, accuracy: 1, "the box is as tall as the laid-out text")
     }
 
@@ -112,14 +112,14 @@ final class NotesHeightTests: XCTestCase {
         XCTAssertGreaterThan(narrow, wide, "narrower table, more lines, taller card")
     }
 
-    /// 卡片正好装下内容：底部一行离卡片底边 8pt，备注上面离标题 4pt。
+    /// 卡片正好装下内容（N38 按 Things 的卡片）：标题离卡片顶 21，备注离标题 11，底部一行离卡片底边 17.5。
     private func assertFits(_ c: TaskCellView, file: StaticString = #filePath, line: UInt = #line) {
         let card = frame(c.card, in: c)
         let chip = frame(c.addTagsButton, in: c)
-        XCTAssertEqual(chip.minY - card.minY, 8, accuracy: 1, "chip row sits at the bottom of the card", file: file, line: line)
+        XCTAssertEqual(chip.minY - card.minY, 17.5, accuracy: 1, "chip row sits at the bottom of the card", file: file, line: line)
         let title = frame(c.titleField, in: c)
         let notes = frame(c.notesView.enclosingScrollView!, in: c)
-        XCTAssertEqual(title.minY - notes.maxY, 4, accuracy: 1, "notes right under the title", file: file, line: line)
-        XCTAssertEqual(card.maxY - title.maxY, 7, accuracy: 1, "title at the top", file: file, line: line)
+        XCTAssertEqual(title.minY - notes.maxY, 11, accuracy: 1, "notes right under the title", file: file, line: line)
+        XCTAssertEqual(card.maxY - title.maxY, 21, accuracy: 1, "title at the top", file: file, line: line)
     }
 }

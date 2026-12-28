@@ -284,10 +284,13 @@ public enum MarkdownStyler {
     }
 }
 
-/// 渲染用的基础字体、颜色。卡片里是 12pt 次要文字色，项目备注是 14pt 次要文字色。
+/// 渲染用的基础字体、颜色。卡片里的备注、项目备注都是正文字号、次要文字色；行距照 Things 量（一行 19pt，N38）。
 public struct MarkdownStyle {
     public let font: NSFont
     public let color: NSColor
+
+    /// 备注：正文字号，淡一档的颜色。卡片和快速添加的备注都是（N19）。
+    public static var notes: MarkdownStyle { MarkdownStyle(font: Theme.Font.body, color: Theme.fg2) }
 
     public init(font: NSFont, color: NSColor) {
         self.font = font
@@ -295,7 +298,15 @@ public struct MarkdownStyle {
     }
 
     var base: [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: color, .paragraphStyle: NSParagraphStyle.default]
+        [.font: font, .foregroundColor: color, .paragraphStyle: paragraph()]
+    }
+
+    static let lineSpacing: CGFloat = 2
+
+    private func paragraph() -> NSMutableParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = Self.lineSpacing
+        return p
     }
 
     /// `#` 最大，`###` 以下和正文一样大、只加粗（Things 一样）。
@@ -323,7 +334,7 @@ public struct MarkdownStyle {
 
     /// 代码块里的行：左右各缩进一点，字不贴着底的边（Things）。
     var codeBlock: NSParagraphStyle {
-        let p = NSMutableParagraphStyle()
+        let p = paragraph()
         p.firstLineHeadIndent = MarkdownLayoutManager.blockInset
         p.headIndent = MarkdownLayoutManager.blockInset
         p.tailIndent = -MarkdownLayoutManager.blockInset
@@ -332,7 +343,7 @@ public struct MarkdownStyle {
 
     /// 折行和列表符号后面的文字对齐。
     func hanging(_ prefix: String) -> NSParagraphStyle {
-        let p = NSMutableParagraphStyle()
+        let p = paragraph()
         p.headIndent = ceil((prefix as NSString).size(withAttributes: [.font: font]).width)
         return p
     }

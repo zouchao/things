@@ -3,11 +3,11 @@
 
 import AppKit
 
-/// 清单项的复选框（checklist-done-mac.png）：没勾是 1.5pt 强调色圆环，勾上只剩一个灰色的 ✓（没有圆）。
-/// 圆 14pt，热区是整个按钮（至少 24×24，WCAG 2.5.8）。状态由数据决定：点击只发 action，不自己翻转。
+/// 清单项的复选框（checklist-done-mac.png）：没勾是 2pt 强调色圆环，勾上只剩一个灰色的 ✓（没有圆）。
+/// 圆 12pt，热区是整个按钮（至少 24×24，WCAG 2.5.8）。状态由数据决定：点击只发 action，不自己翻转。
 final class ChecklistCheckbox: NSButton {
-    static let diameter: CGFloat = 14
-    static let lineWidth: CGFloat = 1.5
+    static let diameter: CGFloat = 12
+    static let lineWidth: CGFloat = 1.75
 
     var isOn = false {
         didSet {
@@ -52,9 +52,9 @@ final class ChecklistCheckbox: NSButton {
         let k = r.width / diameter
         let check = NSBezierPath()
         let y = { (fromBottom: CGFloat) in flipped ? r.maxY - fromBottom * k : r.minY + fromBottom * k }
-        check.move(to: NSPoint(x: r.minX + 1.5 * k, y: y(7)))
-        check.line(to: NSPoint(x: r.minX + 5.5 * k, y: y(2.5)))
-        check.line(to: NSPoint(x: r.maxX - 1 * k, y: y(12)))
+        check.move(to: NSPoint(x: r.minX + 1 * k, y: y(6)))
+        check.line(to: NSPoint(x: r.minX + 4.5 * k, y: y(2)))
+        check.line(to: NSPoint(x: r.maxX - 0.5 * k, y: y(10.5)))
         check.lineWidth = 1.6 * k
         check.lineCapStyle = .round
         check.lineJoinStyle = .round
@@ -84,7 +84,7 @@ final class ChecklistCheckbox: NSButton {
 }
 
 /// 一行清单：左边一栏放圆形复选框（正在新建的那一项画空心圆），右边输入框，悬停时右端出现拖动把手 ☰，
-/// 底下一条淡线（从文字起点到右边）。圆的左边和备注文字对齐（Things 一样），文字紧跟在圆后面。
+/// 底下一条淡线（从圆的左边到右边）。圆的左边和备注文字对齐（Things 一样），文字紧跟在圆后面。
 final class ChecklistRowView: NSView {
     /// 复选框那一栏的宽度。
     static let gutter: CGFloat = 24
@@ -102,6 +102,8 @@ final class ChecklistRowView: NSView {
     /// 拖动把手（卡片里已存在的项、快速添加的项有；卡片里正在新建的那一格没有）。
     let handle: ChecklistDragHandle?
     var drawsSeparator = true { didSet { needsDisplay = true } }
+    /// 第一项上面也有一条线（checklist-done-mac.png）。
+    var drawsTopSeparator = false { didSet { needsDisplay = true } }
     private(set) var isHovering = false
     /// 拖动中（N5）：这一行离它在清单栈里的位置往下挪了多少（往上为负）。只挪画出来的样子（图层的位移），
     /// 清单栈的排版、卡片高度都不变；松手、取消后回到 0。
@@ -191,7 +193,14 @@ final class ChecklistRowView: NSView {
     /// 分隔线：1 像素高，贴着底边。
     var separatorRect: NSRect {
         let h = 1 / (window?.backingScaleFactor ?? 1)
-        return NSRect(x: Self.textInset, y: isFlipped ? bounds.height - h : 0, width: max(0, bounds.width - Self.textInset), height: h)
+        return NSRect(x: Self.circleInset, y: isFlipped ? bounds.height - h : 0, width: max(0, bounds.width - Self.circleInset), height: h)
+    }
+
+    /// 第一项上面的那一条。
+    private var topSeparatorRect: NSRect {
+        var r = separatorRect
+        r.origin.y = isFlipped ? 0 : bounds.height - r.height
+        return r
     }
 
     var separatorColor: NSColor { Theme.line.withAlphaComponent(Self.separatorAlpha) }
@@ -244,9 +253,9 @@ final class ChecklistRowView: NSView {
             // 正在新建的那一项：空心圆，比真的复选框淡。
             ChecklistCheckbox.drawRing(in: circleRect, color: Theme.controlBorder.withAlphaComponent(0.45))
         }
-        guard drawsSeparator else { return }
         separatorColor.setFill()
-        separatorRect.fill()
+        if drawsTopSeparator { topSeparatorRect.fill() }
+        if drawsSeparator { separatorRect.fill() }
     }
 
     override func viewDidChangeEffectiveAppearance() {

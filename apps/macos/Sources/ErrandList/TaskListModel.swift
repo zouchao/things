@@ -222,27 +222,29 @@ public struct TaskListModel: Sendable {
         var savedNotes: String
     }
 
-    /// 折叠行高（ui-design.md §4.3）。
-    public static let rowHeight: CGFloat = 32
-    /// 标题下面有所属项目 / 领域那一行灰字时的行高（Things 约 44pt）。
-    public static let subtitledRowHeight: CGFloat = 44
-    public static let headerHeight: CGFloat = 36
-    /// 日志最上面放按钮的那一行（N39）。
-    public static let logNowHeight: CGFloat = 66
-    /// 展开卡片的高度：标题、一行备注、芯片行（没有清单时）。备注多一行，卡片高一行（Things 一样）。
-    public static let expandedHeight: CGFloat = 85
-    /// 备注一行的高度（12pt 系统字体）；备注最多长到 maxNotesLines 行，再多就在框里滚动。
-    public static let notesLineHeight: CGFloat = 15
+    /// 折叠行高（ui-design.md §4.3；这里的高度都照 Things 的截图量，N38）。
+    public static let rowHeight: CGFloat = 28
+    /// 标题下面有所属项目 / 领域那一行灰字时的行高。
+    public static let subtitledRowHeight: CGFloat = 38
+    /// 打开的卡片上面、下面让开的空（Things：卡片打开时上下的行都让开）。
+    public static let cardSpaceAbove: CGFloat = 30
+    public static let cardSpaceBelow: CGFloat = 45
+    /// 展开的那一行的高度：标题、一行备注、底部一行（没有清单时），加上卡片上下的空。备注多一行，卡片高一行（Things 一样）。
+    public static let expandedHeight: CGFloat = 140 + cardSpaceAbove + cardSpaceBelow
+    /// 备注一行的高度（正文字号加行距）；备注最多长到 maxNotesLines 行，再多就在框里滚动。
+    public static let notesLineHeight: CGFloat = 19
+    /// 日志最上面放按钮的那一行（N39）：按钮离行顶 8、高 24，下沿到第一组标题下面的线 82（Things，N38 重量）。
+    public static let logNowHeight: CGFloat = 35
     public static let maxNotesLines = 8
     /// 展开的卡片里备注框的高度（按当时的宽度排出来的行数，1…maxNotesLines 行）；nil 表示一行。
     public var expandedNotesHeight: CGFloat?
-    /// 清单一行（ChecklistRowView）：24pt，放得下 24×24 的复选框热区。
-    public static let checklistRowHeight: CGFloat = 24
+    /// 清单一行（ChecklistRowView），放得下 24×24 的复选框热区。
+    public static let checklistRowHeight: CGFloat = 27
     /// 展开的卡片里有几行清单（已有的项加上正在新建的那一项）；nil 表示不显示清单。
     public var expandedChecklistRows: Int?
     /// 卡片里的日期行（When、截止日）各一行，最后一行和底部的图标在同一行上，再多一行卡片高一行。
-    public static let dateRowHeight: CGFloat = 18
-    public static let dateRowSpacing: CGFloat = 6
+    public static let dateRowHeight: CGFloat = 20
+    public static let dateRowSpacing: CGFloat = 7
     /// 展开的卡片里设置了几个日期（When、截止日：0…2）。
     public var expandedDateRows = 0
     /// 卡片里的标签行（H1、H3）：有标签时一行胶囊，在日期行上面，卡片高一行；胶囊放不下时换行，每多一行卡片高一行。
@@ -371,16 +373,22 @@ public struct TaskListModel: Sendable {
 
     public var taskRows: [Row] { rows.filter { $0.kind == .task } }
 
-    /// 计划的日、月分组标题矮一些（Things 一样）；领域、项目分组上面多留一段空。
-    public static let dayHeaderHeight: CGFloat = 34
-    /// 上一组有任务时，日、月标题上面多留的空（Things 的组与组之间有一段空）。
-    public static let dayHeaderGap: CGFloat = 16
-    public static let containerHeaderHeight: CGFloat = 46
-    /// 分组的今天（L3，today-grouped-mac.png）：组与组之间的空比随时大，标题下面的线离名字也远一点。
-    public static let todayGroupHeaderHeight: CGFloat = 58
+    /// 分组标题：最上面的一个，或紧跟在另一个标题下面的。
+    public static let headerHeight: CGFloat = 38
+    /// 上面还有任务时多留的空（组与组之间），所有列表一样；今晚前面再大一点（list-today.jpg）。
+    public static let headerGap: CGFloat = 29
+    public static let eveningGap: CGFloat = 40
+    /// 计划的日、月标题：线在字的上面。
+    public static let dayHeaderHeight: CGFloat = 39
+    public static let dayHeaderGap: CGFloat = 40
+    /// 领域页里项目和任务之间空的一段（checklist-done-mac.png）。
+    public static let projectsGap: CGFloat = 14
+    /// 「显示另外 N 项」；「隐藏以后的项」那样的开关离上面的任务再远一点（natural-language-mac-sheet.jpg）。
+    public static let moreHeight: CGFloat = 36
+    public static let toggleGap: CGFloat = 28
 
-    /// 「已移出」那一条的高度（Things 的灰底条比一行任务矮一点，上下留白）。
-    public static let noticeHeight: CGFloat = 34
+    /// 「已移出」那一条，连上下的空（list-inbox.jpg）。
+    public static let noticeHeight: CGFloat = 77
 
     /// 在第 `index` 行之前放一条「已移出」（I2）。已经有一条时换掉它；下标超出时放到末尾。
     public mutating func insertNotice(_ title: String, at index: Int) {
@@ -462,21 +470,20 @@ public struct TaskListModel: Sendable {
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .notice { return Self.noticeHeight }
-        if rows[index].kind == .more || rows[index].kind == .toggle { return Self.rowHeight }
+        if rows[index].kind == .more { return Self.moreHeight }
+        if rows[index].kind == .toggle { return Self.moreHeight + (index > 0 ? Self.toggleGap : 0) }
         if rows[index].kind == .logNow { return Self.logNowHeight }
         if rows[index].kind == .header {
-            switch rows[index].section {
-            case .day, .month, .closedOn:
-                let afterTasks = index > 0 && rows[index - 1].kind != .header
-                return Self.dayHeaderHeight + (afterTasks ? Self.dayHeaderGap : 0)
-            case .container where view == .today, .eveningGroup: return Self.todayGroupHeaderHeight
-            // 领域页的计划、某天（N8，Things 的截图）：上面和领域、项目分组一样多留一段空。
-            case .container, .upcoming, .someday: return Self.containerHeaderHeight
-            default: return Self.headerHeight
+            let afterTasks = index > 0 && rows[index - 1].kind != .header
+            let (height, gap) = switch rows[index].section {
+            case .day, .month, .closedOn: (Self.dayHeaderHeight, Self.dayHeaderGap)
+            case .evening: (Self.headerHeight, Self.eveningGap)
+            default: (Self.headerHeight, Self.headerGap)
             }
+            return height + (afterTasks ? gap : 0)
         }
         guard rows[index].id == expandedID else {
-            return rows[index].containerTitle == nil ? Self.rowHeight : Self.subtitledRowHeight
+            return (rows[index].containerTitle == nil ? Self.rowHeight : Self.subtitledRowHeight) + spaceBelow(rowAt: index)
         }
         // 清单每项一行（T15），没有常驻的新建一格；没有清单能力的数据源不加。
         let notes = expandedNotesHeight.map { $0 - Self.notesLineHeight } ?? 0
@@ -484,6 +491,13 @@ public struct TaskListModel: Sendable {
         let tags = expandedTagLines == 0 ? 0
             : CGFloat(expandedTagLines) * Self.tagRowHeight + CGFloat(expandedTagLines - 1) * Self.tagLineSpacing + Self.dateRowSpacing
         return Self.expandedHeight + notes + dates + tags + (expandedChecklistRows.map { CGFloat($0) * Self.checklistRowHeight } ?? 0)
+    }
+
+    /// 行下面多空的一段（算在行高里）：领域页里最后一个项目和第一个任务之间。
+    func spaceBelow(rowAt index: Int) -> CGFloat {
+        guard case .area = view, rows[index].projectProgress != nil, index + 1 < rows.count, rows[index + 1].kind == .task,
+              rows[index + 1].projectProgress == nil else { return 0 }
+        return Self.projectsGap
     }
 
     // MARK: 选择与展开

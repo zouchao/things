@@ -41,7 +41,7 @@ final class DateInputBox: NSView, NSTextFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
+        field.font = Theme.Font.body
         field.textColor = Theme.fg
         field.cell?.isScrollable = true
         field.cell?.wraps = false
@@ -162,8 +162,8 @@ final class DateDropdownPanel: NSPanel {
     func reposition(below anchor: NSView) {
         guard let picker, let parent = anchor.window else { return hide() }
         // 按内容的大小（打字后只有几行建议，比 Jump Start 矮），不按视图现在的 frame。
+        // 视图跟着窗口变，不另外设它的 frame：先设的话，它变成约束，窗口就缩不回去。
         let size = picker.preferredContentSize
-        picker.view.setFrameSize(size)
         let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         // 左边和输入框对齐；放不下时往左挪，不伸出窗口（Things 的下拉列表贴着窗口右边）。
         let x = min(rect.minX, parent.frame.maxX - 8 - size.width)

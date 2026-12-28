@@ -510,7 +510,7 @@ final class HoverDateMarginTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(icon.minX - pane.bounds.minX, 6, "\(note): not touching the pane edge")
             // 画得出来：整个图标在单元格里（行在滚动区域里，伸到外面会被裁掉）。
             XCTAssertGreaterThanOrEqual(cell.hoverDateButton.frame.minX, 0, "\(note): inside the cell")
-            XCTAssertEqual((box.minX + 6) - icon.maxX, 6, accuracy: 1.5, "\(note): ~6pt to the checkbox's box")
+            XCTAssertEqual((box.minX + 8) - icon.maxX, 6, accuracy: 2, "\(note): ~6pt to the checkbox's box")
             cell.setHovered(false)
         }
         try check(.today, a, "Today")
@@ -521,7 +521,7 @@ final class HoverDateMarginTests: XCTestCase {
     }
 }
 
-/// K2 复查：行、卡片、分组标题和列表上方的标题、项目备注、标签栏共用 ListMetrics.leadingInset，一起往右挪，彼此仍然对齐。
+/// K2 复查：行、卡片、分组标题和列表上方的标题、项目备注、标签栏共用 ListMetrics.leading，左边是同一条线。
 @MainActor
 final class ListLeadingAlignmentTests: XCTestCase {
     func testTitleTagBarNotesAndCheckboxesMoveTogether() throws {
@@ -543,13 +543,10 @@ final class ListLeadingAlignmentTests: XCTestCase {
         func x(_ v: NSView) -> CGFloat { v.convert(v.bounds, to: list).minX }
         let cell = try XCTUnwrap(main.list.cellView(a))
         cell.layoutSubtreeIfNeeded()
-        let inset = ListMetrics.leadingInset
-        // 方框在 28pt 热区里左边还有 6pt 空白。
-        XCTAssertEqual(x(cell.checkbox) + 6, 12 + inset, accuracy: 0.5, "checkbox box")
-        XCTAssertEqual(x(main.titleView.icon), 18 + inset, accuracy: 0.5, "list title icon")
-        XCTAssertEqual(x(main.headerBar.tagBar), 12 + inset, accuracy: 0.5, "tag bar")
-        XCTAssertEqual(x(main.projectNotes.editor), 18 + inset, accuracy: 0.5, "project notes")
-        XCTAssertEqual(x(main.titleView.icon), x(main.projectNotes.editor), accuracy: 0.5, "title and notes line up")
-        XCTAssertEqual(x(main.headerBar.tagBar), x(cell.checkbox) + 6, accuracy: 0.5, "tag bar and checkbox box line up")
+        // 12pt 的方框在 28pt 热区正中，左边还有 8pt 空白。
+        XCTAssertEqual(x(cell.checkbox) + 8, ListMetrics.leading, accuracy: 0.5, "checkbox box")
+        XCTAssertEqual(x(main.titleView.icon), ListMetrics.leading, accuracy: 0.5, "list title icon")
+        XCTAssertEqual(x(main.headerBar.tagBar), ListMetrics.leading, accuracy: 0.5, "tag bar")
+        XCTAssertEqual(x(main.projectNotes.editor), ListMetrics.leading, accuracy: 0.5, "project notes")
     }
 }

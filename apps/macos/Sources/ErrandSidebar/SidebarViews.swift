@@ -45,9 +45,9 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     private var reloadDeferred = false
     public private(set) var selectedView: ViewID = .inbox
 
-    /// Things：组内一行约 21pt；组之间的空行。
-    public static let itemHeight: CGFloat = 22
-    public static let gapHeight: CGFloat = 12
+    /// 照 Things 量（list-today.jpg，按 13pt 的字换算，N38）：一行、组之间的空行。
+    public static let itemHeight: CGFloat = 23
+    public static let gapHeight: CGFloat = 15
     /// 横线那一行（N22）：线的上面、下面各是一个组间距。
     public static let separatorHeight: CGFloat = 2 * gapHeight + SidebarSeparatorView.thickness
     /// 红绿灯中心到收件箱行中心（N22）：Things 约 47pt（list-inbox.jpg）。
@@ -55,7 +55,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 列表上沿到第一行：至少这么多；没有红绿灯（全屏）时就是它。
     static let minTopInset: CGFloat = 10
     static let bottomInset: CGFloat = 8
-    static let barHeight: CGFloat = 36
+    /// 和列表的底部工具栏一样高，两边的分隔线连成一条（Things）。
+    public static let barHeight: CGFloat = 40
 
     public let newListButton = NSButton()
     public let settingsButton = NSButton()

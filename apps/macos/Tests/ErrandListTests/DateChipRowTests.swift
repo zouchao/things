@@ -86,8 +86,8 @@ final class DateChipRowTests: XCTestCase {
         XCTAssertEqual(cell.dateChip.stringValue, "1月13日")
         let chip = cell.dateChip.convert(cell.dateChip.bounds, to: cell)
         XCTAssertGreaterThanOrEqual(chip.minX, cell.checkbox.convert(cell.checkbox.bounds, to: cell).maxX)
-        // 日期块和标题之间留出和复选框后一样的空隙，不贴着标题（Things 的「Nov 13 Print handouts」）。
-        XCTAssertGreaterThanOrEqual(cell.titleLabel.convert(cell.titleLabel.bounds, to: cell).minX - chip.maxX, TaskCellView.titleGap)
+        // 日期块和标题的字（文字框往里 2）之间空 4，不贴着标题（Things 的「Nov 13 Print handouts」）。
+        XCTAssertGreaterThanOrEqual(cell.titleLabel.convert(cell.titleLabel.bounds, to: cell).minX + 2 - chip.maxX, 4)
         XCTAssertTrue(cell.accessibilityLabel()?.hasPrefix("1月13日") ?? false, "VoiceOver reads the date first")
     }
 }

@@ -13,7 +13,14 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     private let localizer: Localizer
     private let field = QuickFindField()
     private let table = NSTableView()
+    private lazy var fieldBox = PanelFieldBox(field: field, radius: PanelFieldBox.height / 2, clearLabel: localizer["jump_start.clear"])
     private var refresh: Timer?
+    // N38（quickfind-mac-poster.jpg，按正文 14pt 换算）。
+    static let width: CGFloat = 278
+    private static let inset: CGFloat = 7
+    private static let listTop = inset + PanelFieldBox.height + 7
+    private static let bottom: CGFloat = 8
+    private static let maxListHeight: CGFloat = 380
     /// 关闭时（Esc、跳转、点到外面）通知窗口。
     public var onClose: (() -> Void)?
 
@@ -39,13 +46,14 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         field.placeholderString = localizer["quickfind.placeholder"]
         field.stringValue = controller.model.query
         field.delegate = self
-        field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15)
         field.setAccessibilityLabel(localizer["quickfind.placeholder"])
-        let column = NSTableColumn(identifier: .init("item"))
-        table.addTableColumn(column)
+        fieldBox.refresh()
+        fieldBox.onClear = { [weak self] in self?.textChanged(composing: false) }
+        table.addTableColumn(NSTableColumn(identifier: .init("item")))
         table.headerView = nil
-        table.rowHeight = 24
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.intercellSpacing = .zero
         table.dataSource = self
         table.delegate = self
         table.target = self
@@ -53,14 +61,25 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
-        let stack = NSStackView(views: [field, scroll])
-        stack.orientation = .vertical
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
-        stack.spacing = 8
-        view = stack
-        view.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
-        preferredContentSize = view.frame.size
+        view = NSView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.listTop + Self.bottom))
+        for sub in [fieldBox, scroll] as [NSView] {
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(sub)
+        }
+        NSLayoutConstraint.activate([
+            fieldBox.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.inset),
+            fieldBox.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Self.inset),
+            fieldBox.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.inset),
+            scroll.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.listTop),
+            scroll.leadingAnchor.constraint(equalTo: fieldBox.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: fieldBox.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.bottom),
+        ])
+        reload()
+        resize()
     }
 
     public func focusInitialResponder() {
@@ -89,7 +108,8 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     private var rows: [Row] = []
 
     private enum Row: Equatable {
-        case header(String)
+        /// 组和组之间的一条细线（Things 没有组名）。
+        case separator
         case item(Int, QuickFindModel.Item)
     }
 
@@ -97,7 +117,7 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         var next: [Row] = []
         var index = 0
         for section in controller.model.sections where !section.items.isEmpty {
-            if section.kind != .continueSearch { next.append(.header(section.title)) }
+            if !next.isEmpty { next.append(.separator) }
             for item in section.items {
                 next.append(.item(index, item))
                 index += 1
@@ -106,7 +126,21 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         guard next != rows || selectedRow != table.selectedRow else { return }
         rows = next
         table.reloadData()
+        resize()
         if let row = selectedRow { table.selectRowIndexes([row], byExtendingSelection: false); table.scrollRowToVisible(row) }
+    }
+
+    /// 面板和各行加起来一样高（Things）；行太多时滚动。
+    private func resize() {
+        let height = rows.reduce(0) { $0 + self.height(of: $1) }
+        preferredContentSize = NSSize(width: Self.width, height: Self.listTop + min(height, Self.maxListHeight) + Self.bottom)
+    }
+
+    private func height(of row: Row) -> CGFloat {
+        switch row {
+        case .separator: 11
+        case .item(_, let item): item.detail == nil ? 23 : 38
+        }
     }
 
     private var selectedRow: Int? {
@@ -116,7 +150,11 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
     // MARK: 输入
 
     public func controlTextDidChange(_ obj: Notification) {
-        let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false
+        fieldBox.refresh()
+        textChanged(composing: (field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false)
+    }
+
+    private func textChanged(composing: Bool) {
         controller.textDidChange(field.stringValue, composing: composing)
         reload()
     }
@@ -157,34 +195,38 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         return false
     }
 
+    public func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { height(of: rows[row]) }
+
+    public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { QuickFindTableRowView() }
+
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let label: NSTextField
         switch rows[row] {
-        case .header(let title):
-            label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: 11, weight: .semibold)
-            label.textColor = .secondaryLabelColor
-        case .item(_, let item):
-            let text = item.shortcut.map { "\(item.title)    \($0)" } ?? item.title
-            label = NSTextField(labelWithString: text)
-            label.lineBreakMode = .byTruncatingTail
-            if let icon = Self.icon(for: item.destination) {
-                let view = ListIconView(size: ListIcon.sidebarSize, place: .content)
-                view.icon = icon
-                return Self.row(view, label)
-            }
-            // 设置：灰色的齿轮（Things 的 Quick Find）。
-            if item.destination == .quickJump(.settings) {
-                let gear = NSImageView(image: NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: nil) ?? NSImage())
-                gear.contentTintColor = Theme.fg2
-                gear.widthAnchor.constraint(equalToConstant: ListIcon.sidebarSize).isActive = true
-                return Self.row(gear, label)
-            }
+        case .separator: QuickFindSeparatorView()
+        case .item(_, let item): QuickFindRowView(item, icon: Self.iconView(for: item))
         }
-        return label
     }
 
-    /// 列表、领域、项目的结果带上彩色图标（I1）；平时不在侧边栏里的列表、某一天也是（N34，Things 一样）；标签、任务没有。
+    /// 每一行都有图标（Things）：列表是彩色的，标签、任务、继续搜索是单色的。
+    private static func iconView(for item: QuickFindModel.Item) -> NSImageView {
+        if let icon = icon(for: item.destination) ?? (item.isNote ? .notes : nil) {
+            let view = ListIconView(size: ListIcon.sidebarSize, place: .content)
+            view.icon = icon
+            return view
+        }
+        let (symbol, size): (String, CGFloat) = switch item.destination {
+        case .tag: ("tag", 13)
+        case .todo: ("square", 12)
+        case .heading: ("text.alignleft", 12)
+        case .continueSearch: ("magnifyingglass", 13)
+        default: ("gearshape.fill", 13)
+        }
+        let view = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        view.symbolConfiguration = .init(pointSize: size, weight: .regular)
+        view.contentTintColor = item.destination == .quickJump(.settings) ? Theme.fg2 : Theme.fg
+        return view
+    }
+
+    /// 列表、领域、项目的结果带上彩色图标（I1）；平时不在侧边栏里的列表、某一天也是（N34，Things 一样）。
     static func icon(for destination: QuickFindDestination) -> ListIcon? {
         switch destination {
         case .list(let kind): ListIcon(kind)
@@ -196,15 +238,71 @@ public final class QuickFindPanelController: NSViewController, NSTextFieldDelega
         }
     }
 
-    private static func row(_ icon: NSImageView, _ label: NSTextField) -> NSView {
-        let row = NSStackView(views: [icon, label])
-        row.orientation = .horizontal
-        row.spacing = 6
-        return row
-    }
-
     var tableForTesting: NSTableView { table }
     var fieldForTesting: NSTextField { field }
+    var fieldBoxForTesting: PanelFieldBox { fieldBox }
+}
+
+/// 结果的一行：图标、名字，右边灰色的快捷键；任务、分组标题下面灰色的项目名。
+final class QuickFindRowView: NSView {
+    let icon: NSImageView
+    let title: NSTextField
+    let detail: NSTextField
+    let shortcut: NSTextField
+
+    init(_ item: QuickFindModel.Item, icon: NSImageView) {
+        self.icon = icon
+        title = NSTextField(labelWithString: item.title)
+        detail = NSTextField(labelWithString: item.detail ?? "")
+        shortcut = NSTextField(labelWithString: item.shortcut ?? "")
+        super.init(frame: .zero)
+        title.font = .systemFont(ofSize: 13)
+        title.textColor = Theme.fg
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detail.font = .systemFont(ofSize: 12)
+        detail.textColor = Theme.fg2
+        detail.lineBreakMode = .byTruncatingTail
+        detail.isHidden = item.detail == nil
+        shortcut.font = .systemFont(ofSize: 12)
+        shortcut.textColor = Theme.fg2
+        for view in [icon, title, detail, shortcut] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            icon.centerXAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            icon.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 25),
+            title.centerYAnchor.constraint(equalTo: topAnchor, constant: 11.5),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: shortcut.leadingAnchor, constant: -6),
+            detail.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            detail.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
+            detail.centerYAnchor.constraint(equalTo: title.centerYAnchor, constant: 15),
+            shortcut.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            shortcut.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+private final class QuickFindSeparatorView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.separatorColor.setFill()
+        NSRect(x: 0, y: bounds.midY - 0.5, width: bounds.width, height: 1).fill()
+    }
+}
+
+/// 选中的一行是浅蓝的圆角块，字不变白（Things）。
+private final class QuickFindTableRowView: NSTableRowView {
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        Theme.findSelection.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+    }
 }
 
 /// 查找框：⌘Return 不是换行，字段编辑器收不到，在按键等价的阶段截住它。

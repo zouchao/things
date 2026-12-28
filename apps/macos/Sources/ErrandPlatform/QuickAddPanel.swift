@@ -103,10 +103,10 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         public let painted: TimeInterval
     }
 
-    public static let width: CGFloat = 560
+    public static let width: CGFloat = 587
     /// 卡片里文字的左边（复选框右边，Things 的标题、备注、清单都从这里开始）。
-    static let textLeading: CGFloat = 40
-    static let footerHeight: CGFloat = 40
+    static let textLeading: CGFloat = 43
+    static let footerHeight: CGFloat = 35
 
     let panel: QuickAddPanelWindow
     /// 卡片（白底，跟着外观走）和底栏（浅灰）。
@@ -125,8 +125,8 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     /// 右下角四个图标和设过的值（N19）。
     public let fields = QuickEntryFieldsView()
     /// 底栏：「取消」（= Esc，丢弃）、「保存」（= 回车）。
-    let cancelButton = FilledButton(fill: Theme.filterPill, text: Theme.onFilterPill, size: NSSize(width: 96, height: 26), radius: 6)
-    let saveButton = FilledButton(fill: Theme.pickerSelection, text: Theme.onAccent, size: NSSize(width: 96, height: 26), radius: 6)
+    let cancelButton = FilledButton(fill: Theme.filterPill, text: Theme.onFilterPill, size: NSSize(width: 78, height: 24), radius: 6)
+    let saveButton = FilledButton(fill: Theme.pickerSelection, text: Theme.onAccent, size: NSSize(width: 78, height: 24), radius: 6)
     /// 左下角的目标按钮「收件箱」（I2，Things 的 Quick Entry）：点了由调用方打开移动菜单；
     /// 没有设置 `onChooseDestination` 时不显示。
     public let destinationButton = NSButton()
@@ -238,7 +238,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         field.setAccessibilityIdentifier("quickadd.title")
 
         // 备注和卡片里的备注同一个编辑器（Markdown 边写边渲染）、同一个淡一档的颜色。
-        notes.markdownStyle = MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2)
+        notes.markdownStyle = .notes
         notes.insertionPointColor = Theme.fg
         notes.drawsBackground = false
         notes.placeholderText = texts.notes
@@ -255,7 +255,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         notesScroll.drawsBackground = false
         notesScroll.hasVerticalScroller = true
         notesScroll.autohidesScrollers = true
-        notesHeight = notesScroll.heightAnchor.constraint(equalToConstant: Self.notesLine)
+        notesHeight = notesScroll.heightAnchor.constraint(equalToConstant: TaskListModel.notesLineHeight)
 
         previewLabel.font = Theme.Font.meta
         previewLabel.textColor = Theme.fg2
@@ -315,7 +315,7 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
         saveButton.setAccessibilityIdentifier("quickadd.save")
         let buttons = NSStackView(views: [cancelButton, saveButton])
         buttons.orientation = .horizontal
-        buttons.spacing = 8
+        buttons.spacing = 5
         for view in [destinationButton, buttons] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             footer.addSubview(view)
@@ -346,28 +346,28 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
             dragStrip.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             dragStrip.bottomAnchor.constraint(equalTo: field.topAnchor),
 
-            checkbox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+            checkbox.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20.5),
             checkbox.centerYAnchor.constraint(equalTo: field.centerYAnchor),
             checkbox.widthAnchor.constraint(equalToConstant: 15),
             checkbox.heightAnchor.constraint(equalToConstant: 15),
-            field.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+            field.topAnchor.constraint(equalTo: card.topAnchor, constant: 23),
             field.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: lead),
             field.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18),
-            notesScroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 6),
-            notesScroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: lead + 2),
+            notesScroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 10),
+            notesScroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: lead),
             notesScroll.trailingAnchor.constraint(equalTo: field.trailingAnchor),
             notesHeight,
             texts.topAnchor.constraint(equalTo: notesScroll.bottomAnchor, constant: 4),
             texts.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor),
             texts.trailingAnchor.constraint(lessThanOrEqualTo: field.trailingAnchor),
-            fields.topAnchor.constraint(equalTo: texts.bottomAnchor, constant: 8),
+            fields.topAnchor.constraint(equalTo: texts.bottomAnchor, constant: 12),
             fields.leadingAnchor.constraint(equalTo: notesScroll.leadingAnchor),
-            fields.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
-            fields.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -12),
+            fields.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -21),
+            fields.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
 
             destinationButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: lead - 6),
             destinationButton.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
-            buttons.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
+            buttons.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -6),
             buttons.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
         ])
         panel.contentView = root
@@ -376,16 +376,15 @@ public final class QuickAddPanelController: NSObject, NSTextFieldDelegate, NSTex
     }
 
     /// 备注一行的高度；最多显示 maxNotesLines 行，再多在框里滚动。
-    static let notesLine: CGFloat = 17
     static let maxNotesLines = 6
 
     /// 内容变了（备注换行、清单多一项、标签换行）：面板按内容的高度改大小，上边不动。
     private func resize() {
         guard let root = panel.contentView, notesHeight != nil else { return }
-        let width = Self.width - 2 - Self.textLeading - 18
+        let width = Self.width - Self.textLeading - 18
         let used = MarkdownNotesView.height(of: notes.string, width: width,
-                                            style: MarkdownStyle(font: Theme.Font.meta, color: Theme.fg2))
-        notesHeight.constant = min(max(used, Self.notesLine), CGFloat(Self.maxNotesLines) * Self.notesLine)
+                                            style: .notes)
+        notesHeight.constant = min(max(used, TaskListModel.notesLineHeight), CGFloat(Self.maxNotesLines) * TaskListModel.notesLineHeight)
         root.layoutSubtreeIfNeeded()
         let height = ceil(root.fittingSize.height)
         guard abs(panel.frame.height - height) > 0.5 else { return }

@@ -1,6 +1,6 @@
 // N24：侧边栏上下各有一条白边。侧边栏从上到下是同一个底色，列表的上下边距里也是。
 // 白边只有 Errand.app 里有，`swift test` 里没有（原因见 AppLookHost），所以检查跑两遍：平常的宿主一遍，
-// 和 Errand.app 外观一样的宿主一遍。
+// 和 Errand.app 外观一样的宿主一遍（AppLookTests）。
 
 import AppKit
 import ErrandCommands
@@ -129,16 +129,25 @@ final class SidebarBandsTests: XCTestCase {
         XCTAssertEqual(clip.bounds.minY, -before)
     }
 
-    /// 上面几条，加上收件箱的位置（SidebarTopSpacingTests），在 Errand.app 得到的外观里再跑一遍。
-    func testTheSameInTheLookErrandAppGets() throws {
-        try XCTSkipIf(AppLookHost.isCurrent, "already in that host")
-        let result = try AppLookHost.run("ErrandAppTests.SidebarBandsTests,ErrandAppTests.SidebarTopSpacingTests",
-                                         in: Bundle(for: Self.self))
-        let failures = result.output.split(separator: "\n").filter { $0.contains("error:") }.joined(separator: "\n")
-        XCTAssertEqual(result.status, 0, failures.isEmpty ? result.output : failures)
-        for test in ["SidebarBandsTests testTheSidebarIsOneBackgroundFromTopToBottom",
-                     "SidebarTopSpacingTests testInboxSitsAsFarBelowTheTrafficLightsAsInThings"] {
-            XCTAssertTrue(result.output.contains("\(test)]' passed"), result.output)
+    /// 全屏里没有标题栏、没有红绿灯：收件箱离窗口上沿 10pt，侧边栏还是一整块底色。真的进全屏会占用户的屏幕，
+    /// 这里去掉标题栏，安全区和红绿灯跟全屏时一样没有了。
+    func testWithoutATitleBarAsInFullScreenTheInboxIsNearTheTop() throws {
+        let (main, window) = try open(projects: 60)
+        defer { window.close() }
+        window.styleMask.remove(.titled)
+        window.setContentSize(NSSize(width: 1512, height: 982))
+        NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+        window.layoutIfNeeded()
+        let table = main.sidebar.tableForTesting
+        XCTAssertNil(window.standardWindowButton(.closeButton))
+        let inbox = table.convert(table.rect(ofRow: 0), to: nil)
+        // 平常的宿主里侧边栏是浮着的一块，四周自带 10pt；Errand.app 里没有这一圈。
+        let margin = main.sidebar.view.safeAreaInsets.top
+        if AppLookHost.isCurrent { XCTAssertEqual(margin, 0) }
+        XCTAssertEqual(window.frame.height - inbox.maxY, 10 + margin, accuracy: 0.5)
+        for row in [0, table.numberOfRows - 1] {
+            table.scrollRowToVisible(row)
+            XCTAssertEqual(try strayColors(in: main), [], "at row \(row)")
         }
     }
 }

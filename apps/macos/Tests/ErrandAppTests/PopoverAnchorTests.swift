@@ -130,8 +130,9 @@ final class PopoverAnchorTests: XCTestCase {
         main.openQuickFind(typing: nil)
         XCTAssertEqual(main.isPopoverOpenForTesting, .quickFind)
         let anchor = try XCTUnwrap(main.lastPopoverAnchorForTesting)
-        XCTAssertTrue(anchor.view === main.list.view)
-        XCTAssertEqual(anchor.rect.midX, main.list.view.bounds.midX, accuracy: 1)
+        let window = try XCTUnwrap(main.window)
+        XCTAssertTrue(anchor.view === window.contentView, "the window, not the row or the list (N38, quickfind-mac-poster.jpg)")
+        XCTAssertEqual(anchor.rect.midX, window.frame.width / 2, accuracy: 1)
     }
 
     // MARK: 打开的卡片

@@ -76,22 +76,22 @@ final class SpecialListsWindowTests: XCTestCase {
 
     func testTheGoToRowHasTheCalendarIconAndSettingsTheGear() throws {
         let main = window()
-        func rows(_ text: String?) -> [NSStackView] {
+        func rows(_ text: String?) -> [QuickFindRowView] {
             main.quickFind.open(typing: text)
             let panel = QuickFindPanelController(controller: main.quickFind, localizer: main.localizer)
             _ = panel.view
             panel.viewDidAppear()
             defer { panel.viewWillDisappear() }
             let table = panel.tableForTesting
-            return (0..<table.numberOfRows).compactMap { table.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSStackView }
+            return (0..<table.numberOfRows).compactMap { table.view(atColumn: 0, row: $0, makeIfNecessary: true) as? QuickFindRowView }
         }
-        func label(_ row: NSStackView?) -> String? { (row?.arrangedSubviews.last as? NSTextField)?.stringValue }
+        func label(_ row: QuickFindRowView?) -> String? { row?.title.stringValue }
         let day = rows("周五").first
-        XCTAssertEqual((day?.arrangedSubviews.first as? ListIconView)?.icon, .day)
+        XCTAssertEqual((day?.icon as? ListIconView)?.icon, .day)
         XCTAssertEqual(label(day), "前往 1月1日 周五")
         let settings = rows(nil).last
         XCTAssertEqual(label(settings), "设置")
-        XCTAssertNotNil((settings?.arrangedSubviews.first as? NSImageView)?.image, "a grey gear, so the names line up")
+        XCTAssertNotNil(settings?.icon.image, "a grey gear, so the names line up")
     }
 
     /// 在列表里直接打字（Type Travel）：打的字也在查找框里，接着打「1」「/1」就是 1/1。

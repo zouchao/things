@@ -482,6 +482,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let rowView = TaskTableRowView()
         rowView.isCard = model.rows[row].id == model.expandedID
+        rowView.spaceBelow = model.spaceBelow(rowAt: row)
         return rowView
     }
 
@@ -695,7 +696,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         // 那一行有单元格却没有高度，什么都不画——用户看到的空白行。
         table.reloadData(forRowIndexes: indexes, columnIndexes: [0])
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
+            ctx.duration = reduceMotion() ? 0 : 0.18
             table.noteHeightOfRows(withIndexesChanged: indexes)
         }
         for row in indexes {
