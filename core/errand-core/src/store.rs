@@ -48,6 +48,44 @@ impl Store {
         Ok(store)
     }
 
+    /// 只读打开一个已经存在的库（N42：桌面小组件的扩展进程读应用放进共享容器的副本）。
+    /// 不新建、不迁移、不收尾恢复、不做快照，也不把结构对不上的库移开：任何写都会失败。
+    /// 结构必须是这个版本正好认得的（`pending` 为 0），否则报错，让调用方去要一份新的副本。
+    pub(crate) fn open_read_only(path: &Path) -> Result<Self, CoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        match migrations::check(&conn)? {
+            migrations::Compat::Current { pending: 0 } => {}
+            migrations::Compat::TooNew { found } => {
+                return Err(CoreError::SchemaTooNew {
+                    found,
+                    supported: migrations::SCHEMA_VERSION,
+                })
+            }
+            migrations::Compat::Current { pending } => {
+                return Err(CoreError::SnapshotInvalid {
+                    reason: format!("the library still needs {pending} migrations"),
+                })
+            }
+            migrations::Compat::Empty => {
+                return Err(CoreError::SnapshotInvalid {
+                    reason: "the library has no tables".into(),
+                })
+            }
+            migrations::Compat::Incompatible { reason } => {
+                return Err(CoreError::SnapshotInvalid { reason })
+            }
+        }
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -8000;")?;
+        // 撤销栈是这个连接的 TEMP 表，不写主库；只读连接照样建得了。
+        conn.execute_batch(undo::UNDO_SCHEMA)?;
+        Ok(Self {
+            conn,
+            path: None,
+            set_aside: None,
+        })
+    }
+
     /// `snapshot_to`：迁移前快照写到哪个库的快照目录；恢复试开候选库时为 `None`。
     pub(crate) fn open_file(path: &Path, snapshot_to: Option<&Path>) -> Result<Self, CoreError> {
         let conn = Connection::open(path)?;

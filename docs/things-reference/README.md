@@ -344,3 +344,19 @@ Errand was measured in the look Errand.app gets (`AppLookHost`: macOS 13 SDK tag
 **Left different on purpose**: the line in the sidebar and its 47pt top (N22, the user's); click areas 28 × 28 for the checkbox and 24 × 24 for the circle (bigger than what is drawn); the move arrow in the card, the always visible × on its dates, Clear in When, the "+ Add" rows in a project's header (N15, N29).
 
 Pictures: `errand-remeasure-{today,anytime,upcoming,card,checklist,when,quickfind,quickentry}-{before,after}-{light,dark}.png` (`ERRAND_REMEASURE_SHOTS=<dir> swift test --filter RemeasureShotProbe`, taken in the app's look at 2x; popovers are drawn without their shadow and blur).
+
+## Widgets (article 2803567 "Using Things' Widgets", 5015936 "Troubleshooting Widgets"; fetched 2026-12-28)
+
+Official pictures downloaded for this personal clone: `things-widgets-mac-desktop.jpg` (macOS 14 desktop, the Mac tab of 2803567), `things-widgets-iphone-sizes.jpg` (small + medium), `things-widgets-ipad-upnext.jpg` (extra-large Up Next and the double-wide List), `things-widgets-customize.jpg` (per-widget settings, dark theme).
+
+- **One configurable List widget**, not one widget per list: "every Things widget can be configured individually". The picker offers the default lists (Today, Upcoming, …), **your own projects and areas**, a **Quick Find list** (Deadlines, All Projects), and **any tag**; a list choice can be combined with a **tag filter** (two tags = one in the picker, one in the filter).
+- **Sizes on Mac** (`things-widgets-mac-desktop.jpg`): small, medium, large. Extra-large exists in the OS since macOS 14 (`.systemExtraLarge`); Things shows it on iPad only (`Up Next` = Today / Tomorrow / next days in columns, and a double-wide project List with headings in two columns).
+- **Small** (Errands tag, Upcoming): icon + bold list name, then 4 rows of checkbox + title. No project/area subtitle, no counts, no + button ("For the small widget, the + button will always be hidden"). Upcoming prefixes each row with a grey weekday ("Wed") and wraps the title to two lines, so it shows 3.
+- **Medium** (Family area): icon + bold name, 4 rows, no subtitles ("The medium widget doesn't show the list names … by design", changed 2023-12-19), no counts and no + in the Mac picture. Project rows use the blue progress pie instead of a checkbox; a deadline sits at the right ("⚑ 4d left").
+- **Large** (Today): icon + bold name at the left; at the right a **pink filled circle with the number of items due today** and, next to it, the **grey total count** (1 / 8 in the picture, 8 rows shown). 8 rows, each with the grey project/area name under the title; ⚑ today in red, ⚑ 1d left in grey; the evening moon before the title; a **blue circular + button** at the bottom right.
+- **Settings per widget**: Plus Button (hidden / Inbox = blue / current list = grey), Appearance (independent of the app: Settings → Appearance → "Icon & widget style" on Mac), Interactivity (checkbox completes in the widget; off = it launches the app). "Up Next" is never interactive.
+- **Lock Screen** (iOS/iPadOS only): List, Progress (a ring that fills as you complete today), New To-Do (⊕ → Inbox). No Mac equivalent.
+- Calendar events are deliberately absent; widgets update only while the main app has been launched ("In order to see current data in the widget, make sure that Things is running").
+- For anything more complex Things points at a **Shortcuts widget**, not at more widget kinds.
+
+Errand (N42): `apps/macos/N42-REPORT.md`, `errand-widget-{small,medium,large}-{light,dark}.png`.

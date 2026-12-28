@@ -643,6 +643,19 @@ impl Core {
         })
     }
 
+    /// 只读打开一个已经存在的库（N42）：查询照常，写命令返回存储错误。不迁移、不新建、不改文件。
+    /// 桌面小组件的扩展进程用它读共享容器里的副本；库的结构不是这个版本正好认得的时报错。
+    pub fn open_read_only(
+        path: &std::path::Path,
+        clock: impl Clock + 'static,
+    ) -> Result<Self, CoreError> {
+        Ok(Self {
+            store: Store::open_read_only(path)?,
+            clock: Box::new(clock),
+            listeners: Default::default(),
+        })
+    }
+
     /// 这次打开时，原来的库因结构和这个版本不兼容（正式版之前的旧库）被移到了哪里；
     /// 原位置已经是一个新的空库。平台层据此记日志或提示用户，旧文件不删。
     pub fn set_aside_library(&self) -> Option<&std::path::Path> {
