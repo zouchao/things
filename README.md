@@ -49,6 +49,32 @@
 
 用浏览器打开 `docs/prototype.html`。右上角可以切换 macOS / Windows 外观和浅色 / 深色主题，按 `?` 查看全部快捷键。原型的数据只存在页面内存里，刷新后会恢复成示例数据。
 
+## 快捷指令与 Siri（Shortcuts，N41 / N43）
+
+Things 的 13 个动作 Errand 都有（`apps/macos/Sources/ErrandIntents`，AppIntents 直接在主程序里，不用扩展），
+动作名、参数名和 Siri 短语都有中英文两套。细节见 [apps/macos/N41-REPORT.md](apps/macos/N41-REPORT.md)
+（动作、两种自定义类型、Siri 短语、不显示窗口的后台启动）和
+[apps/macos/N43-REPORT.md](apps/macos/N43-REPORT.md)（N41 留下的四个缺口）。
+
+**N43 补上的**：
+
+- **Delete Items 的「立即删除」真的删了**：核心新命令 `todo.delete_forever`，删这几项和它们的子树，领域忽略；
+  **撤销一步，和「清空垃圾箱」完全一样**（Things 和 Errand 的文案都说「不能撤销」，那是给用户的安全提示，不是撤销栈的实况）。
+- **Duplicate Items 认分组标题**：副本插在原标题正下方，带走它下面未关闭的项；一批混合项仍是一步撤销。
+- **Find Items 补齐排序和筛选**：八种排序（一律升序，没有值的排最后）、All Matching Tags（含从项目 / 领域继承的标签）、
+  今晚（＝今天晚上）、ID、创建 / 修改 / 完成 / 提醒的日期区间（成对的「起 / 止」两个日期）；上限仍是 500。
+  **不指定排序时，顺序是资料库的手动顺序**（分组标题跟在所属项目后面，领域排最后）——和 N41 的「各列表取并集」顺序不同。
+- **Edit Items 能改「完成时间」「创建时间」**：设完成时间同时写日志分组用的那一天，所以这一项会**挪到那一天的日志分组**；
+  只接已经关闭的项，未完成的报错且数据不动。
+- 三个新命令（彻底删除、设置完成时间、设置创建时间）**在快捷键帮助面板里读得出来，但没有菜单项、也没有键位**——
+  Things 自己的 Mac 快捷键全表里也没有它们，入口就是快捷指令。
+  截图：`docs/things-reference/errand-shortcut-help-{zh,en}-{light,dark}.png`。
+
+**仍然和 Things 不一样**：标题为空仍然报错（资料没写 Things 会建出什么，Errand 的核心不存空白任务）；
+分组标题和领域改不了这两个时间（库里没有这两个字段）；Start Date / Deadline 仍是「等于某一天」，不是区间；
+Show Items 传多项只定位到第一项（Errand 没有混在一起的临时列表）。
+**界面上的搜索（快速查找、继续搜索）一行没改**，Find Items 是另一条只读查询。
+
 ## 桌面小组件（Widgets，N42）
 
 **Things 有什么**（支持文章 [2803567](https://culturedcode.com/things/support/articles/2803567/)、[5015936](https://culturedcode.com/things/support/articles/5015936/)，2026-12-28 取）：
