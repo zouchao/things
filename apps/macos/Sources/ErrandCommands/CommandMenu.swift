@@ -37,7 +37,12 @@ public struct CommandMenuBuilder {
 
     /// 不单独放进菜单的命令：「修改重复规则」就是「重复…」（⇧⌘R 在模板上打开同一个对话框，Things 只有一项）；
     /// 「更新重复规则」只在改日期的询问框里（N27）。
-    public static let notInMenu: Set<String> = ["repeat.edit", "repeat.reschedule"]
+    /// N43 的三条只从快捷指令进来（Delete Items › Delete Immediately、Edit Items 的两个日期属性）：
+    /// Things 的菜单里没有对应项（文章 2785159 的键位表也没有），所以不进菜单，只在快捷键帮助面板里列出。
+    public static let notInMenu: Set<String> = [
+        "repeat.edit", "repeat.reschedule",
+        "todo.delete_forever", "todo.set_completion_date", "todo.set_creation_date",
+    ]
 
     /// 编辑 ▸ 拷贝为（N26、N30，Things 3.26 的 Edit › Copy As）：这些命令收进子菜单，用子菜单里的短标题。
     static let copyAs = ["edit.copy_text": "menu.edit.copy_as.text", "edit.copy_json": "menu.edit.copy_as.json",

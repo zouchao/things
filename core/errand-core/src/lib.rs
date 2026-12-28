@@ -10,6 +10,7 @@ mod date;
 mod day_clock;
 mod domain;
 mod error;
+mod find;
 mod migrations;
 pub mod nlp_date;
 mod ops;
@@ -39,6 +40,7 @@ pub use domain::{
     SearchPage, TagRow, TagState,
 };
 pub use error::{CoreError, ErrorCode};
+pub use find::{FindKind, FindQuery, FindSort, FindStart, ReminderRange, StampRange, FIND_LIMIT};
 pub use migrations::{SCHEMA_VERSION, SYNCED_TABLES};
 pub use organize::checklist_lines_from_paste;
 pub use repeat::{
@@ -393,9 +395,30 @@ pub enum Command {
         id: String,
     },
     /// ⌘D（L2）：每一项复制一份放在它下面（同样带清单、备注、标签和日期），项目行等于复制项目。
+    /// 分组标题（N43）复制一份放在它下面，组里未关闭的任务跟着复制。
     /// 返回第一份副本的 ID；重复模板返回 `invalid_argument`。
     Duplicate {
         ids: Vec<String>,
+    },
+    /// 彻底删除这几项（N43，Things 的 Delete Items › Delete Immediately）：和 `EmptyTrash` 一样打墓碑，
+    /// 但只动列出的项。项目连同它的子项、分组标题连同组里的项一起删；领域忽略（Things 一样）。
+    /// 一个撤销组，和 `EmptyTrash` 相同。任一 ID 不存在返回 `not_found`，整组不写。
+    DeleteForever {
+        ids: Vec<String>,
+    },
+    /// 改完成（或取消）的时间（N43，Things 的 Edit Items › Completion Date）：只改已关闭项的时间戳，
+    /// 未关闭的项返回 `invalid_argument`（要完成用 `Close`）。`day` 是 `at` 对应的本地日历日——
+    /// 时区只有平台层知道，核心照存；日志按关闭日分组，所以这一项会挪到新的那一组。
+    /// `logged_at`（是否已入日志）不变。
+    SetCompletionDate {
+        ids: Vec<String>,
+        at: i64,
+        day: String,
+    },
+    /// 改创建时间（N43，Things 的 Edit Items › Creation Date）：只改 `created_at`，不影响任何分组。
+    SetCreationDate {
+        ids: Vec<String>,
+        at: i64,
     },
 }
 
@@ -495,6 +518,9 @@ impl Command {
             Command::ReorderProject { .. } => "project.reorder",
             Command::DuplicateProject { .. } => "project.duplicate",
             Command::Duplicate { .. } => "todo.duplicate",
+            Command::DeleteForever { .. } => "todo.delete_forever",
+            Command::SetCompletionDate { .. } => "todo.set_completion_date",
+            Command::SetCreationDate { .. } => "todo.set_creation_date",
         }
     }
 }
@@ -1319,6 +1345,12 @@ impl Core {
     /// 「清空垃圾箱」确认框的数量。只读。
     pub fn empty_trash_preview(&self) -> Result<DeletePreview, CoreError> {
         organize::empty_trash_preview(self.store.conn())
+    }
+
+    /// Find Items（N43，Things 文章 9596775）：按筛选找项，按指定方式排序，最多 `FIND_LIMIT` 个。
+    /// 返回 ID，顺序就是结果顺序；界面层按 ID 读各项的属性。只读，和界面上的搜索互不影响。
+    pub fn find_items(&self, query: &FindQuery) -> Result<Vec<String>, CoreError> {
+        find::find(self.store.conn(), query, self.today()?)
     }
 
     /// 列表页：视图或全应用标签视图，加上顶部标签筛选和隐藏以后的项（T16、T26d）。

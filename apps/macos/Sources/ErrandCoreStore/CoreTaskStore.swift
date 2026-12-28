@@ -655,6 +655,7 @@ public final class CoreTaskStore: TaskStore {
                           checklist: r.checklistTotal == 0 ? nil
                               : ChecklistProgress(done: Int(r.checklistDone), total: Int(r.checklistTotal)),
                           headingID: r.headingId)
+        row.inheritedTagIDs = r.inheritedTagIds
         row.isNote = r.kind == "note"
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime

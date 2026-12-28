@@ -82,15 +82,23 @@ final class CreateIntentTests: IntentTestCase {
         XCTAssertEqual(try store.task(item.id).status, .completed)
     }
 
+    /// N43：Things 的文章只说「All parameters are optional」，没写全空时到底建出什么（见报告）。
+    /// Errand 不建空白任务：核心的 UX01 是「标题和备注都只有空白时不入库」，界面里空白新任务也丢掉。
+    /// 所以全空和只有空白标题一样报 needs_title，而且一点数据都不写。
     func testCreateToDoRejectsAnEmptyTitle() async throws {
-        let intent = CreateToDoIntent()
-        intent.todoTitle = "   "
-        do {
-            _ = try value(await intent.perform())
-            XCTFail("empty title should fail")
-        } catch let error as IntentFailure {
-            XCTAssertEqual(error.code, "needs_title")
+        for title in ["   ", nil] {
+            let intent = CreateToDoIntent()
+            intent.todoTitle = title
+            do {
+                _ = try value(await intent.perform())
+                XCTFail("empty title should fail")
+            } catch let error as IntentFailure {
+                XCTAssertEqual(error.code, "needs_title")
+            }
         }
+        XCTAssertTrue(try rows(.inbox).isEmpty)
+        XCTAssertTrue(try rows(.anytime).isEmpty)
+        XCTAssertNil(store.history.undoCommandID, "报错的命令不进撤销栈")
     }
 
     func testCreateToDoRejectsAnUnknownList() async throws {
