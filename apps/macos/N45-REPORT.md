@@ -1,6 +1,8 @@
 # N45 报告：今天、计划、明天里的日历事件（Things 的 Calendar Events）
 
 分支 `w-n45`，从 main `7bf0a4e` 开出。没有推送，也没有合进 main。
+五步提交：`f3dfc37` 模型、`4547818` 事件库与服务、`9f0d2ab` 设置与接线、`950cf57` 计划补天与截图、
+`4f88a71` 试用阶段与文档；之后一条只改了本报告里的这段字。完整范围在 worker_done 里。
 
 这件事的出处是 N34 报告里的一句「没有日历事件：Errand 没有接日历」。这一版接上了。
 
@@ -228,7 +230,7 @@ open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data
 
 - **核心** `cargo test --no-fail-fast`：692 通过、0 失败、4 忽略。`clippy --all-targets -D warnings` 干净，`fmt --check` 干净。
   （核心一行没改，跑一遍确认没被带坏。）
-- **`scripts/swift-test.sh` 两遍**：每遍 1567 个用例，1505 通过、0 失败、**62 跳过**。
+- **`scripts/swift-test.sh` 两遍**（最终代码上连跑两遍）：每遍 1567 个用例，1505 通过、0 失败、**62 跳过**。
   62 个**全部是截图探针**（没设 `ERRAND_*_SHOTS` 就跳过），**没有一个是因为屏幕锁着而跳过的**——
   这次 `CardLayoutTests`、`NewTaskUserPathTests` 等显示测试都真的跑到了。
 - **`scripts/csharp-binding-smoke.sh`**：55 通过。
