@@ -82,3 +82,20 @@ Mac 上是小、中、大三种尺寸（`docs/things-reference/things-widgets-ma
 - **小组件里不能直接勾掉任务**（Things 可以）：扩展沙盒化，写不了应用的库。现在点一下是打开应用定位到那一项，
   相当于 Things 把「交互」关掉时的行为。要做成可交互，得把应用的命令通道也搬进扩展够得着的地方。
 - 超大尺寸（`.systemExtraLarge`，Things 在 iPad 上的 Up Next / 双栏列表）、进度环、锁屏小组件都没做。
+
+## 日历事件（Calendar Events，N45）
+
+和 Things 一样，把 Apple「日历」里的事件**只读**地摆在待办旁边：
+
+- **今天**最上面一整块浅灰底，**计划**里每一天的标题下面，**明天**和某一天的页同今天。今晚不单独显示事件（它是今天最下面的一段）。
+- 行里是日历颜色的开始时间（全天和跨天的后面几天是一根小竖条）加灰色标题；点一下打开 Apple「日历」里的那一天。
+- **设置 › 日历事件**：一个总开关，下面按账户列出日历、逐个勾选。默认关；第一次打开时系统问一次日历权限，之后不再问。
+  被拒或受限就在这一页说明，并给一个用户自己点的「打开系统设置」——应用从不自己打开它，也不反复弹权限框。
+- 事件**不入库、不同步、不算数**：不进侧边栏的数字、不进图标角标、不进小组件，也不能选中、拖动、⌘A、复制、打印。
+- 过了零点自动换到新的一天；在「日历」里改了东西，列表跟着刷新（`EKEventStoreChanged`）。
+
+实现：`apps/macos/Sources/ErrandStore/CalendarEvents.swift`（值类型与契约）、`ErrandPlatform/SystemCalendarStore.swift`
+（EKEventStore，macOS 14+ 用 `requestFullAccessToEvents`）、`ErrandApp/CalendarService.swift`（权限、缓存、按天给事件）、
+`ErrandList/CalendarRows.swift` 与 `CalendarEventView.swift`（摆行和画行）。**Rust 核心不碰系统日历**，表和 FFI 都没动。
+
+细节、和 Things 的异同、实测证据在 [apps/macos/N45-REPORT.md](apps/macos/N45-REPORT.md)。

@@ -1,0 +1,281 @@
+# N45 报告：今天、计划、明天里的日历事件（Things 的 Calendar Events）
+
+分支 `w-n45`，从 main `7bf0a4e` 开出。没有推送，也没有合进 main。
+
+这件事的出处是 N34 报告里的一句「没有日历事件：Errand 没有接日历」。这一版接上了。
+
+## 哪些是 Things 的，哪些是 Errand 自己的
+
+| | Things | Errand |
+|---|---|---|
+| 今天最上面显示事件 | 有 | 照着做 |
+| 计划里每一天最上面显示事件 | 有 | 照着做 |
+| 明天显示事件 | 有（3.11 的配图） | 照着做 |
+| 今晚单独显示事件 | 没有（它是今天最下面的一段） | 也没有 |
+| 设置 › 日历事件：总开关 + 逐个勾选日历 | 有 | 照着做 |
+| 只读、不发给日历、不同步、不进小组件、不算角标 | 是 | 照着做 |
+| 已拒绝的事件不显示 | 是（3.0.3） | 照着做 |
+| 点事件打开 Apple「日历」 | 是（用 AppleScript，要「自动化」权限） | 也打开，但用 `ical://`，**不要再要一次权限** |
+| 某一天的页（`day:`）显示事件 | 没有这种页 | **Errand 自己的**，和明天一样 |
+| 跨天事件后面几天画小竖条 | 不知道 | **自己定的** |
+| 设置页按账户分组、日历前加颜色点 | 不知道（没有配图） | **自己加的** |
+| 第一次打开开关时默认全选日历 | 不知道 | **自己定的** |
+| 标签筛选时事件照常显示 | 不知道 | **自己定的** |
+| 深色下把日历颜色往白里调三成 | 不知道（Things 也提亮，算法未知） | **自己定的** |
+| 计划里「只有事件、没有任务」的那一天也出现 | 文章说计划是按天看一周 | **Errand 补的**（核心只给有任务的那一天） |
+| 被拒 / 受限时的文案 | 不知道原文 | **自己写的**，Things 的说法只找到了「点事件」那一条 |
+
+## Things 怎么做（2026-12-28 用 curl 取）
+
+支持文章 **2803583「Connecting Your Calendars」**、**2978194「Troubleshooting Calendar Integration」**、
+**4001304「An In-Depth Look at Today, Upcoming, Anytime, and Someday」**、**3340494「Troubleshooting the Badge Count」**，
+以及 Mac 发布说明（3.0.0、3.0.3、3.15.8）。原文和细节写进了 `docs/things-reference/README.md` 的 Calendar events 一节。
+
+- **哪些列表有**：4001304 说今天「see today's calendar events **at the top**」；3.0.0 说「at the top of your Today list,
+  and **for each day in Upcoming**」，并且「Your to-dos follow, with a discrete section at the bottom called This Evening」——
+  所以**今晚不单独有事件**。明天也有：3.11 博客的配图 `quickfind-lists-311.png` 里，灰底事件块就在标题和标签栏之间。
+- **怎么打开**：2803583，Mac 是「Things → Settings → **Calendar Events**」，先勾
+  「**Show Calendar Events in Today and Upcoming lists**」，再勾要看的日历。站上没有这一页的配图。
+- **只读、单向**：「Things never imports data from Apple Calendar」「Things does not send your to-dos to Apple Calendar」；
+  只和 Apple「日历」通信，Google / Exchange 要先同步进 Apple 的应用；不经 Things Cloud 同步，每台设备各自打开。
+- **点一下**：打开 Apple「日历」（2978194：「macOS will always open Apple Calendar for you」）。Mac 上这件事要
+  「自动化」权限，文章让用户去系统设置 › 隐私与安全性里同时看「日历」和「自动化」两栏。
+- **不算数**：3340494「**Calendar events do not count towards the badge**」。`list-today.jpg` 也对得上：
+  5 条今天的待办 + 3 条今晚，侧边栏「今天」写 7，4 条事件不在里面。小组件里也不显示事件（2803583 说技术上保证不了新鲜度）。
+- **不显示的**：3.0.3「We now hide Calendar events that have been declined」。
+- **刷新**：本机在「日历」里改了，「very quickly」就反映出来；第三方服务要绕一圈，慢一些。
+
+### 行的样子（量自官方配图）
+
+`quickfind-lists-311.png` 是尺子（1px = 1pt，见 README 的 Sizes 一节），`list-today.jpg`（1.45 px/pt）、
+`list-upcoming.jpg`（1.29 px/pt）复核：
+
+| 量到的 | 值 | 从哪儿 |
+|---|---|---|
+| 事件行距 | 16 | 311 里四行 64；today 图 22px ÷ 1.45 ≈ 15.2 |
+| 事件字号 | 13 | 311 里「10:00」数字高 9px，同图待办 14pt 的字高 10px |
+| 灰底块上下内边距 | 8 | 311 里块高 80 = 4×16 + 8 + 8 |
+| 块左边到内容 | 10 | today 图 15px ÷ 1.45 |
+| 全天小竖条 | 3 × 8 | 311 里 3px 宽；today 图 12px 高 ÷ 1.45 |
+| 竖条到标题 | 4 | 311 里 117–119 是条，124 起是字 |
+| 时间到标题 | 6 | 311 里「10:00 AM」到 172，标题 178 |
+| 灰底块的左右 | 和复选框、分组标题的线同一条 | today 图块 456…1196，复选框 456，线右端 1197 |
+| 底色 | `#F6F7F8` | 311 里 (246,247,248) |
+
+- 今天、明天：**一整块浅灰圆角底**，在待办上面。计划里**没有灰底**，直接排在每天标题下面。
+- 行里先是**日历颜色的开始时间**（系统的短时间格式，24 小时制写「07:00」，12 小时制写「10:00 AM」），
+  再是**灰色的标题**。没有复选框、没有结束时间、没有地点。
+- **全天**：时间的位置换成日历颜色的小竖条。全天和跨天的排在最前，其余按开始时间。
+- 标题**不对齐成一列**：全天的标题紧跟竖条，有时间的紧跟时间。
+
+**查不到的**（文章、发布说明、配图都没有）：跨天事件在后面几天怎么画（3.0.0 只说「improved how multi-day events are displayed」）；
+标签筛选时事件在不在；第一次打开开关时是不是全选；被拒 / 受限那一页的原文；3.15.8 修过的
+「Calendar Events banner」是什么（大概是劝你打开这个功能的横幅）。这些都按 Things 的画法自己定，见上表。
+
+## Errand 的做法
+
+### 1. 分层：核心不碰系统数据
+
+- `ErrandStore/CalendarEvents.swift`：值类型（`CalendarEvent`、`CalendarInfo`、`CalendarColor`、`CalendarAccess`）和两个契约
+  —— `CalendarEventStore`（事件库）和 `CalendarEventsProviding`（列表要的那一点）。还有纯函数 `CalendarDay`：
+  按本地日切分、跨天判断、排序、过滤。**Rust 核心、表、FFI 一行没动。**
+- `ErrandPlatform/SystemCalendarStore.swift`：真的 `EKEventStore`。macOS 14+ 用 `requestFullAccessToEvents`，
+  13 上用 `requestAccess(to:)`；只写入权限（`writeOnly`）读不到事件，按拒绝处理。
+  `EKEventStoreChanged` 到达时先 `reset()` 再通知（系统建议变更后清缓存）。
+  重复事件的 `calendarItemIdentifier` 是整条规则的，所以 id 里带上开始时刻，才分得清每一次出现。
+- `ErrandApp/CalendarService.swift`：权限、按天缓存、订阅、点击。测试注入假的事件库。
+- `ErrandList/CalendarRows.swift` + `CalendarEventView.swift`：摆行和画行。
+- 列表只多了一个属性：`TaskListController.calendar`。设上就订阅，`detach()` 时退订。
+
+### 2. 权限：只问一次，绝不循环
+
+默认**关着**（和 Things 一样）。只有三种情况会问系统，而且一次运行里只问一次（`asked` 记号）：
+用户打开总开关、功能开着时第一次打开按天显示的列表、功能开着时打开日历设置页。
+
+- 已经**拒绝或受限**：不再问。拨开关会**退回关着**，设置页写清楚去哪儿打开，并给一个**用户自己点的**
+  「打开系统设置」按钮（`x-apple.systempreferences:…Privacy_Calendars`）。应用从不自己打开系统设置。
+- 请求挂起时设置页写「等待授权…」。
+- 用户没给：开关自动退回关着。
+- 冒烟测试（`--smoke`、`--smoke=write/verify`）**不构造日历服务**，一步系统日历都不碰，和提醒一样。
+
+`Info.plist` 加了 `NSCalendarsFullAccessUsageDescription`（14+）和 `NSCalendarsUsageDescription`（13），中英各一句。
+应用不沙盒化，所以**没有动 entitlements**。
+
+### 3. 设置 › 日历事件
+
+「提醒」后面多一页「日历事件」（图标 `calendar`）：总开关、说明、权限状态一行、被拒 / 受限的说明、
+按账户分组的日历勾选列表（每行一个颜色点 + 勾选框）、状态提示、「重新读取」。
+读不到日历时不列日历，也不说「去添加账户」——上面已经说明了权限。
+
+**偏好存哪儿：本机 `UserDefaults`，不进核心的 settings 表。** 理由：
+Things 明说日历数据不同步、每台设备各自打开；日历标识符只在这台 Mac 上有意义，
+而核心的 settings 表会随库同步、备份、被 Windows 版读到。这和「提醒」的偏好（`ReminderPreferences`）是同一套做法。
+
+试用库（`ERRAND_DATA_DIR`）的键加上按库路径算的前缀 `lib-<sha256 前 12 字节>/`，和 `ReminderNamespace` 一样：
+冒烟测试、并排试用和正式应用共用 bundle ID，不能把试用时打开的日历留给用户。
+**不另建 UserDefaults 套件**（N40 的教训：套件由 cfprefsd 管，建多了会拖坏整个账户的偏好）。
+
+勾选的默认值：没勾过 = 全选（刚打开开关就该看到日程）；用户动过任何一个勾选框以后存的就是明确的集合，
+之后新加的日历默认不显示。这一条 Things 没写，是 Errand 自己定的。
+
+### 4. 列表
+
+- **今天**（含按项目 / 领域分组的今天）：一整块灰底，在所有分组上面。
+- **计划**：每一天标题下面、任务上面，没有灰底。**只有事件、没有任务的那一天也要出现**——
+  核心只给有任务的那一天，所以列表模型自己补一个日期标题（`placeUpcomingEvents`），
+  日子组仍在月份组前面，顺序不变。这是为了让「明天有个会但没有待办」也能在计划里看到。
+- **明天**、**某一天的页**：和今天一样，一整块灰底。
+- 别的列表（收件箱、随时、某天、日志、垃圾箱、标签、重复、有截止日期、所有项目、笔记）**不显示事件**。
+- 行高：一行 16，灰底块两头各加 8，块下面到第一个任务 28；计划里最后一行事件到第一个任务 8。
+- 时间用系统的短时间格式（`DateFormatter` `.short` + 当前语言），所以中文写「07:00」、英文美式写「10:00 AM」。
+- 跨天事件在覆盖到的每一天各出现一次；**后面几天不写时间，画和全天一样的小竖条**（自己定的）。
+  结束正好落在某天零点的事件不算进那一天。
+- 已取消、本人已拒绝的不显示。
+
+### 5. 只读
+
+事件是新的行种类 `.event`，不是任务：
+
+- **不能选中**（`shouldSelectRow` 和 `model.select` 都只认任务），**不能展开卡片**，**不能拖**（`move` 只搬任务）。
+- **⌘A、⌥↑/⌥↓、⇧↑/⇧↓** 都走 `taskRows`，跳过事件。
+- **不算数**：侧边栏计数、图标角标都来自核心，事件根本不进核心。
+- **不复制、不打印**：复制走选中项；打印是重新查一遍数据源另建模型，本来就没有事件行。
+- 悬停不画底色（灰底块是它自己的）。
+- **标签筛选时事件照常显示**：事件不是待办、也没有标签，把一天的日程筛掉会失去上下文。Things 怎么做查不到，这是 Errand 自己定的。
+- ⌘N 在什么都没选时仍然落在事件**下面**的第一个分组里。
+
+### 6. 刷新
+
+- `EKEventStoreChanged` → 清缓存 → 通知订阅者 → 列表重查。
+- 过了零点 / 唤醒 / 时区变化：`DayClock` 那一步调 `calendar?.dayChanged()`，缓存作废，今天和计划换到新的一天。
+- 设置里改开关或勾选：同样清缓存重查。
+
+### 7. 点一下
+
+打开 Apple「日历」里那个事件：`ical://ekevent/<id>?method=show&options=more`（「日历」注册了 `ical` scheme）。
+**没有用 AppleScript**：Things 那样做要再要一次「自动化」权限（2978194 的排错步骤里就有这一栏），
+Errand 不想为「看一眼」多要一个权限。系统不认这个链接时退回直接打开「日历」应用。
+链接的拼法有单测；**试用里没有真的点过**——那会把「日历」带到前台，任务书不许抢前台。
+
+## 测试和检查
+
+先写测试、看着失败，再实现（列表模型那一批是编译失败 → 断言失败 → 通过；服务和设置页是先写实现后补测试，
+用下面的撤回检查补上「测试真的会失败」这一环）。
+
+**新增 59 个测试**：
+
+- `ErrandListTests/CalendarEventsTests`（23）：今天摆位与灰底块、全天 / 跨天 / 定时的排序、时间和颜色、读屏文案、
+  12 小时制、块高、没有事件时列表不变、跨天覆盖与零点边界、已取消 / 已拒绝、计划里每天摆位、
+  只有事件的那一天、月份组仍在后面、明天和某一天、别的列表不显示、分组的今天、
+  不能选 / ⌘A / 拖动 / ⌘N 位置 / 重查保留 / 跨日。
+- `ErrandListTests/CalendarListControllerTests`（9）：真表格上画得出来、不能选、⌘A 只拿待办、
+  计数不变、点击打开日历且不选中、日历变了重查、零点换天、打开列表才通知日历、`detach` 退订、打印和复制不带事件。
+- `ErrandAppTests/CalendarServiceTests`（16）：默认关且不问权限、全选与取消、全不选、偏好持久化与新日历、
+  权限只问一次、被拒后再也不问、受限、已拒绝时拨开关退回、缓存、跨日、跨天、点击链接、试用库偏好隔离。
+- `ErrandAppTests/CalendarSettingsTests`（8）：开关、日历列表与勾选、取消后持久、全不选的提示、没有日历的提示、
+  被拒的说明与按钮、受限的说明、未决定时的「去授权」。
+- `ErrandAppTests/CalendarLookTests`（3）：行高 16 / 内边距 8 / 块下 28，灰底块的左右边和复选框、线对齐
+  （**取像素比色**），计划里没有灰底。已加进 `AppLookTests`，**在 Errand.app 的外观里也跑一遍**（N24）。
+
+**撤回检查 12 处**，每一处都真的红了，放回来全绿：
+
+| 改回旧样子 | 红了的测试 |
+|---|---|
+| 今天不插事件行 | CalendarEventsTests |
+| 选中不再只认任务 | CalendarEventsTests |
+| 计划不补只有事件的那一天 | CalendarEventsTests |
+| 跨天后面几天也写时间 | CalendarEventsTests |
+| 不过滤已取消 / 已拒绝 | CalendarEventsTests |
+| 去掉块下面到任务的空 | CalendarLookTests |
+| 去掉「只问一次」的记号 | CalendarServiceTests |
+| 被拒时开关不退回 | CalendarSettingsTests |
+| 不按勾选过滤日历 | CalendarServiceTests |
+| 不监听日历变更 | CalendarServiceTests |
+| 试用库偏好不加前缀 | CalendarServiceTests |
+| 接上日历时不算「打开了列表」 | CalendarListControllerTests |
+
+最后一条是写测试时**真的发现的 bug**：应用启动时列表先开着、日历后接上，原来那一下不会触发权限请求，
+要等用户换一次列表才问。现在接上日历时如果开着按天显示的列表，也算一次「打开」。
+
+### 真实 EventKit 的试用
+
+只在这一次试用里碰系统日历，命令是任务书要求的形式：
+
+```sh
+open -n -g /tmp/n45-trial5/Errand.app --env ERRAND_DATA_DIR=/tmp/n45-trial5/data \
+     --stderr /tmp/n45-trial5/stderr.log --args --smoke=calendar
+```
+
+为此给 `SmokeRun` 加了一个**显式**的 `--smoke=calendar` 阶段（默认的 `write` / `verify` 一步系统日历都不碰，
+`scripts/app-smoke.sh` 没有改）。它只记数量和形状，**不把用户日历里的标题写进日志或报告**。
+
+- **第一次跑（15:43）**：`access before = notDetermined`，打开开关后系统弹出日历权限框；
+  等了 20 秒没人回答，日志记 `still_asking=true`、日历 0 个。第二次（15:44）同样。
+- **用户答应以后（15:47 起）**：`access = granted`，**7 个日历、3 个账户**读得到。
+- 今天（2026-12-28）和明天用户日历里没有事件；往后扫，**+4 天（2027-01-01）有 2 个全天事件**，
+  摆出 2 行、都是小竖条、在待办上面（`above tasks = true`）。
+- 往后 90 天没有定时事件（`no timed event in the next 90 days`），所以**定时事件的真实数据没验到**，
+  那条路径由假事件的测试覆盖。
+- 跑完把试用库的开关关回去（`enabled = false`）。试用只写 `lib-<digest>/calendar.enabled` 这一个带前缀的键，
+  **没有读改用户自己的任何偏好键**；`~/Applications/Errand.app`、`~/Library/Application Support/Errand` 全程没碰。
+  试用没有新建任何待办，所以没有占用系统的 100 条待触发名额（N25）。
+- 试用窗口全程 `orderBack` / 不激活；没有打开过系统设置；没有点过事件行（会把「日历」带到前台）。
+
+**GUI 复核没做成**：试用进程的窗口在另一个 Space 上，辅助功能读不到（`orca computer` 明确说不许自己
+`--restore-window`）。所以设置页和列表的真实外观是靠 AppLookHost 的截图和像素测试核对的，不是在试用窗口里点的。
+
+### 各项检查
+
+- **核心** `cargo test --no-fail-fast`：692 通过、0 失败、4 忽略。`clippy --all-targets -D warnings` 干净，`fmt --check` 干净。
+  （核心一行没改，跑一遍确认没被带坏。）
+- **`scripts/swift-test.sh` 两遍**：每遍 1567 个用例，1505 通过、0 失败、**62 跳过**。
+  62 个**全部是截图探针**（没设 `ERRAND_*_SHOTS` 就跳过），**没有一个是因为屏幕锁着而跳过的**——
+  这次 `CardLayoutTests`、`NewTaskUserPathTests` 等显示测试都真的跑到了。
+- **`scripts/csharp-binding-smoke.sh`**：55 通过。
+- **`scripts/app-smoke.sh`**：通过。
+- **`scripts/unused-l10n-keys.py --check`**：没有多余的键，两种语言的键一致（新增 21 个键，zh-Hans + en 都有）。
+
+### 截图
+
+浅色、深色各一张，**在 Errand.app 得到的外观里拍**（AppLookHost，假事件）：
+
+```
+docs/things-reference/errand-calendar-{today,upcoming,tomorrow,settings,denied}-{light,dark}.png
+ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe
+```
+
+`today` 里 1 个全天 + 4 个定时事件；`upcoming` 里三天，含一个跨天事件在后面几天的小竖条；
+`tomorrow` 是明天那一块；`settings` 是勾选好日历的样子；`denied` 是被拒时的说明和「打开系统设置」。
+
+## 合并时要看的地方
+
+- **没有改表，没有改 FFI**，核心一行没动。Windows 版以后要接日历，自己实现 `CalendarEventStore` 就行。
+- 共享热点上的改动都很小：
+  - `TaskListModel.swift`：`Row.Kind` 多一个 `.event`，`Row` 多 6 个事件字段，`init` 多一个默认参数
+    `calendar: CalendarPresentation = .init()`（**现有调用点一个都不用改**），多两个私有方法和 4 个高度常量。
+  - `TaskListView.swift`：多一个 `calendar` 属性、`showsEvents` / `calendarPresentation` 两个方法、
+    `viewFor` 里多一个分支、`show` 和 `detach` 各一行。
+  - `MainWindowController.swift`：**只加了一行** `window.list.calendar = calendar`（在 `ErrandApplication.wire` 里）。
+  - `SettingsWindow.swift`：多一页，`init` 多一个默认参数 `calendar: CalendarService? = nil`。
+  - `Localization/*.json`：只插了 21 行，没有重排已有的键。
+  - `scripts/build-errand-app.sh`：只加了两条 usage description。
+  - `Info.plist` 之外**没有动 entitlements**。
+- **`Row.Kind` 多了一个 case**：并行分支里如果有对 `Row.Kind` 穷举的 `switch`，要加上 `.event`。
+  仓库里原有的四处（`PrintDocument` 和三个测试的 `outline`）已经改好。
+- `AppLookTests.testTheMainWindow` 的清单里加了 `CalendarLookTests`。
+- 计划里「只有事件的那一天」的日期标题是**界面层补的**，不在核心查询里；N44 如果改了计划的分组，
+  注意 `placeUpcomingEvents` 假设日子组在月份组前面、且日子组是连续的一段。
+
+## 和 Things 还不一样的 / 没做的
+
+- **点事件用的是 `ical://`，不是 AppleScript**。能不能定位到具体那一条，取决于系统对这个链接的支持；
+  没有在前台验过（不许抢前台）。Things 用 AppleScript，代价是多一个「自动化」权限。
+- **明天的事件块在标签栏下面**：3.11 的配图里它在标题和标签栏**之间**，Errand 的事件是表格里的行，
+  所以在标签栏下面。把它挪到标签栏上面要改主窗口的头部布局（`MainWindowController` 是和 N43、N44 共用的热点），
+  而且那张图是 2019 年的，现在的 Things 是不是还这样不知道。今天那张官方图里根本没有标签栏，对不上。
+- **Upcoming 的「Calendar Events banner」没做**：3.15.8 提到过，但没有配图，不知道长什么样、写什么。
+- **跨天事件的画法是自己定的**（后面几天画小竖条）。Things 只说「改进了跨天事件的显示」，没有图。
+- **被拒 / 受限的文案是自己写的**。Things 站上只有「点事件需要权限」那一条原文。
+- **标签筛选时事件照常显示**，Things 怎么做查不到。
+- 事件**不参与**搜索、快速查找、快捷指令、小组件、打印、复制——和 Things 一致（小组件那条是文章明说的）。
+- 深色下日历颜色往白里调三成是拍的，Things 的算法未知。

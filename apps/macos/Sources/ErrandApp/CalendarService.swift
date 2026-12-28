@@ -28,20 +28,17 @@ public final class CalendarService: CalendarEventsProviding {
     /// 打开日历应用。测试替换掉，不真的启动别的应用、不抢前台。
     public var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     public var log: (String) -> Void = { ErrandApplication.log($0) }
-    private let clock: () -> Date
 
     /// 应用用这个：真实的 EKEventStore。`customLibrary` 是非默认库（ERRAND_DATA_DIR）：偏好另存一个域。
-    public convenience init(customLibrary: URL? = nil, clock: @escaping () -> Date = Date.init) {
+    public convenience init(customLibrary: URL? = nil) {
         self.init(events: SystemCalendarStore(),
-                  preferences: CalendarPreferences(library: customLibrary), clock: clock)
+                  preferences: CalendarPreferences(library: customLibrary))
     }
 
     /// 测试用：注入假的事件库和内存里的偏好。
-    public init(events: CalendarEventStore, preferences: CalendarPreferences,
-                clock: @escaping () -> Date = Date.init) {
+    public init(events: CalendarEventStore, preferences: CalendarPreferences) {
         self.events = events
         self.preferences = preferences
-        self.clock = clock
         events.onChange { [weak self] in self?.invalidate() }
     }
 
