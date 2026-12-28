@@ -72,29 +72,63 @@ final class CalendarLookTests: XCTestCase {
         XCTAssertLessThan(table.rect(ofRow: 2).maxY, table.rect(ofRow: 3).minY + 1)
     }
 
+    /// 灰底块的左右边和复选框、线对齐，块下面到任务是空的。**浅色、深色各测一遍**（N45d）。
+    ///
+    /// 这个测试原来跟着系统外观走，本机外观设成「自动」时白天绿、傍晚红。查出来两个坑，都在取色这一侧：
+    /// 1. **不能跨色彩空间比**。`bitmapImageRepForCachingDisplay` 给的位图标的是
+    ///    `NSCalibratedRGBColorSpace`（gamma 1.8），里面写的却是 AppKit 画进去的 sRGB 数字：
+    ///    深色下块外实测原始分量 0.1176/0.1216/0.1333，和 `Theme.bg` 深色（0x1E1F22）一模一样。
+    ///    再 `usingColorSpace(.sRGB)` 就把这些数字当成 gamma 1.8 的值换算了一遍，0.1176 变成 0.1568
+    ///    （差 0.039，超出 0.02 容差）；浅色下 1.0 还是 1.0、0.9647 只变 0.9719（差 0.007），
+    ///    所以同一个坑在浅色里藏在容差下面，只在深色里露出来。**应用两边都画对了**，比的是取色方法。
+    ///    这里直接比画进去的分量，不做色彩空间换算。
+    /// 2. **期望色要在窗口的外观里解析**。`Theme` 的 token 是动态颜色，直接 `usingColorSpace` 解的是
+    ///    当前绘图外观——没画过东西时那是系统外观，画过之后又可能是上一次绘制留下的那个，都不等于
+    ///    这一页窗口的外观。所以要放进 `performAsCurrentDrawingAppearance`：撤回这一步，深色那一遍就红。
     func testTheGreyBlockLinesUpWithTheCheckboxColumnAndTheRules() throws {
-        let controller = try main()
-        defer { controller.window?.close() }
-        let table = controller.list.tableForTesting
-        let rep = try XCTUnwrap(table.bitmapImageRepForCachingDisplay(in: table.bounds))
-        table.cacheDisplay(in: table.bounds, to: rep)
-        let y = 4 // 第一行的上内边距里：只有底色，没有字
-        func same(_ x: Int, _ color: NSColor) -> Bool {
-            guard let got = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
-            let want = color.usingColorSpace(.sRGB)!
-            return abs(got.redComponent - want.redComponent) < 0.02
-                && abs(got.greenComponent - want.greenComponent) < 0.02
-                && abs(got.blueComponent - want.blueComponent) < 0.02
+        defer { NSApp.appearance = nil }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            NSApp.appearance = appearance
+            let controller = try main()
+            defer { controller.window?.close() }
+            let window = try XCTUnwrap(controller.window)
+            window.appearance = appearance
+            let table = controller.list.tableForTesting
+            XCTAssertEqual(table.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), name, "外观定住了")
+            table.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(table.bitmapImageRepForCachingDisplay(in: table.bounds))
+            table.cacheDisplay(in: table.bounds, to: rep)
+            // 期望色在这一页真正绘制用的外观里解析（见上面第 2 条）。
+            var block = NSColor.black, bg = NSColor.black
+            table.effectiveAppearance.performAsCurrentDrawingAppearance {
+                block = Theme.eventBlock.usingColorSpace(.sRGB)!
+                bg = Theme.bg.usingColorSpace(.sRGB)!
+            }
+            // 光比「画出来的和 token 一致」不够：改了 token，画的和期望一起变，测试照样绿
+            // （撤回检查时发现的）。所以把量到的颜色本身也钉住（N38 的量的值，浅色量自 quickfind-lists-311.png）。
+            let measured: [NSAppearance.Name: (block: UInt32, bg: UInt32)] =
+                [.aqua: (0xF6F7F8, 0xFFFFFF), .darkAqua: (0x26272B, 0x1E1F22)]
+            let want = try XCTUnwrap(measured[name])
+            XCTAssertEqual(block, Theme.rgb(want.block), "块色是量到的那个（\(name.rawValue)）")
+            XCTAssertEqual(bg, Theme.rgb(want.bg), "正文底是量到的那个（\(name.rawValue)）")
+            let y = 4 // 第一行的上内边距里：只有底色，没有字
+            /// 位图里的分量就是画进去的 sRGB 数字，不转空间（见上面第 1 条）。
+            func same(_ x: Int, _ y: Int, _ want: NSColor) -> Bool {
+                guard let got = rep.colorAt(x: x, y: y) else { return false }
+                return abs(got.redComponent - want.redComponent) < 0.02
+                    && abs(got.greenComponent - want.greenComponent) < 0.02
+                    && abs(got.blueComponent - want.blueComponent) < 0.02
+            }
+            let left = Int(ListMetrics.leading), right = Int(table.bounds.width - ListMetrics.trailing)
+            XCTAssertTrue(same(left + 2, y, block), "块从复选框那条线开始（\(name.rawValue)）")
+            XCTAssertTrue(same(right - 3, y, block), "块到线的右边为止（\(name.rawValue)）")
+            XCTAssertTrue(same(left - 4, y, bg), "块左边外面是正文底（\(name.rawValue)）")
+            XCTAssertTrue(same(right + 4, y, bg), "块右边外面是正文底（\(name.rawValue)）")
+            // 块下面到第一个任务之间是空的。
+            let gapY = Int(table.rect(ofRow: 2).maxY - 4)
+            XCTAssertTrue(same(left + 2, gapY, bg), "块下面到任务之间是正文底（\(name.rawValue)）")
         }
-        XCTAssertTrue(same(Int(ListMetrics.leading) + 2, Theme.eventBlock), "块从复选框那条线开始")
-        XCTAssertTrue(same(Int(table.bounds.width - ListMetrics.trailing) - 3, Theme.eventBlock), "块到线的右边为止")
-        XCTAssertTrue(same(Int(ListMetrics.leading) - 4, Theme.bg), "块左边外面是正文底")
-        XCTAssertTrue(same(Int(table.bounds.width - ListMetrics.trailing) + 4, Theme.bg), "块右边外面是正文底")
-        // 块下面到第一个任务之间是空的。
-        let gapY = Int(table.rect(ofRow: 2).maxY - 4)
-        let below = rep.colorAt(x: Int(ListMetrics.leading) + 2, y: gapY)?.usingColorSpace(.sRGB)
-        let bg = Theme.bg.usingColorSpace(.sRGB)!
-        XCTAssertEqual(below?.redComponent ?? 0, bg.redComponent, accuracy: 0.02)
     }
 
     /// 标签筛选条出现时事件块仍然整块在它下面：事件是表格里的行，表格排在头部下面，
