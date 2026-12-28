@@ -228,7 +228,7 @@ fn any_date_has_a_page_month_end_and_leap_day_included() {
     let err = core
         .list_page(&ListQuery {
             key: PageKey::On("2027-02-29".into()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap_err();

@@ -206,7 +206,7 @@ fn project_pages_keep_their_later_items_under_their_headings() {
     let sections = core
         .list_page(&ListQuery {
             key: PageKey::View(ViewKey::List(ListKey::Project(p))),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap()

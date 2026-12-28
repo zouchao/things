@@ -1337,6 +1337,7 @@ pub(crate) fn list_page(
         PageKey::On(day) => views::day_rows(conn, views::parse_day(day)?, today)?,
         PageKey::Notes => views::notes(conn, today)?,
         PageKey::LoggedProjects => views::logged_projects(conn, today)?,
+        PageKey::Items(_) => Vec::new(),
         PageKey::Tag(tag) => {
             live_tag(conn, tag)?;
             let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;
@@ -1372,8 +1373,8 @@ pub(crate) fn list_page(
         .map(|t| t.id.clone())
         .collect();
     let selected = query
-        .tag
-        .as_ref()
+        .tags
+        .first()
         .map(|t| family(&all_tags, t))
         .unwrap_or_default();
     let today_s = today.to_string();

@@ -640,7 +640,7 @@ fn a_reopened_task_in_a_logged_area_project_keeps_the_area_tag_in_the_tag_bar() 
         .core
         .list_page(&ListQuery {
             key: PageKey::Tag(lib.tags[0].clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -951,7 +951,7 @@ fn the_tag_bar_lists_exactly_the_tags_of_active_items() {
     let page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(tags[0].1.clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();
@@ -1168,7 +1168,7 @@ fn a_tag_page_reads_only_the_tagged_rows() {
     let page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(tags[0].clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();

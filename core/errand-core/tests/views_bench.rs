@@ -232,7 +232,7 @@ fn baseline_10k_views() {
             Box::new(move |c: &Core| {
                 c.list_page(&ListQuery {
                     key: PageKey::Tag(tag.clone()),
-                    tag: None,
+                    tags: Vec::new(),
                     hide_later: false,
                 })
                 .unwrap()

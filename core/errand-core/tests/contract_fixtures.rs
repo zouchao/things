@@ -109,7 +109,7 @@ fn replay(fixture: &Value) -> Result<(), String> {
                 Some(page) => core
                     .list_page(&ListQuery {
                         key: page,
-                        tag: None,
+                        tags: Vec::new(),
                         hide_later: false,
                     })
                     .map(|p| ViewResult {
@@ -304,7 +304,7 @@ fn replay(fixture: &Value) -> Result<(), String> {
             let page = core
                 .list_page(&ListQuery {
                     key,
-                    tag: opt_str(input, "tag", &aliases),
+                    tags: opt_str(input, "tag", &aliases).into_iter().collect(),
                     hide_later: false,
                 })
                 .map_err(|e| at(e.to_string()))?;

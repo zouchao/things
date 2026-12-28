@@ -264,7 +264,7 @@ fn filters_and_tag_lists_include_inherited_tags() {
         .core
         .list_page(&ListQuery {
             key: system(View::Today),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();

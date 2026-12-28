@@ -1038,7 +1038,7 @@ impl Core {
                 let hide_later = self.hide_later()?;
                 self.list_page(&ListQuery {
                     key,
-                    tag: None,
+                    tags: Vec::new(),
                     hide_later,
                 })?
                 .sections
@@ -1353,10 +1353,10 @@ impl Core {
         &self,
         query: &str,
         scope: SearchScope,
-        tag: Option<&str>,
+        tags: &[String],
     ) -> Result<SearchPage, CoreError> {
         let hits = self.store.search(query, scope)?;
-        organize::search_page(self.store.conn(), hits, tag, self.today()?)
+        organize::search_page(self.store.conn(), hits, tags.first().map(String::as_str), self.today()?)
     }
 
     /// 存窗口布局（N2）：整体替换，`windows` 从后到前、key 窗口在最后。本机的界面状态：

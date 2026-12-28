@@ -396,7 +396,7 @@ fn archiving_a_heading_puts_its_notes_away_with_it() {
     let tagged = || {
         core.list_page(&ListQuery {
             key: PageKey::Tag(tag.clone()),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap()
@@ -815,7 +815,7 @@ fn notes_of_a_logged_project_leave_the_tag_page() {
     let page = core
         .list_page(&ListQuery {
             key: PageKey::Tag(tag),
-            tag: None,
+            tags: Vec::new(),
             hide_later: false,
         })
         .unwrap();

@@ -1475,7 +1475,7 @@ impl ErrandCore {
         };
         let page = self.core.lock().expect("core lock").list_page(&ListQuery {
             key,
-            tag,
+            tags: tag.into_iter().collect(),
             hide_later,
         })?;
         Ok(FfiListPage {
@@ -1665,7 +1665,7 @@ impl ErrandCore {
     }
 
     /// 「有截止日期」（N17）：带截止日的任务和项目，`overdue` 组、逐日 `day`、按月 `month`、按年 `year`。
-    /// 标签筛选用 `list_page("deadlines", tag, false)`。
+    /// 标签筛选用 `list_page("deadlines", tags: tag.into_iter().collect(), false)`。
     pub fn deadlines(&self) -> Result<Vec<FfiSection>, FfiError> {
         let result = self.core.lock().expect("core lock").deadlines()?;
         Ok(result.sections.into_iter().map(Into::into).collect())
