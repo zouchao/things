@@ -27,7 +27,7 @@ final class ThingsLayoutTests: XCTestCase {
         main = MainWindowController(store: sample.store, localizer: Localizer(languages: ["en"]),
                                     dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
                                     defaults: scratchDefaults(), frameAutosaveName: nil)
-        // 行高的动画要靠显示器的时钟走，锁屏、熄屏时不动：不要动画，直接到位。
+        // 锁屏、熄屏时行高的动画不走，单元格停在重载时的高度：不要动画，它就是最后的高度。
         main.list.reduceMotion = { true }
         window.setFrame(NSRect(x: 60, y: 60, width: 868, height: 760), display: true)
         window.orderBack(nil)
@@ -47,8 +47,10 @@ final class ThingsLayoutTests: XCTestCase {
         settle()
     }
 
+    /// 等布局和行高停下来：屏幕亮着时，打开卡片的行还是会用约 0.2 秒长到位。
     private func settle() {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        RunLoopWait.rowsSettled(table)
         window.layoutIfNeeded()
     }
 
