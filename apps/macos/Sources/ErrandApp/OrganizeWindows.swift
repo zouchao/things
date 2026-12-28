@@ -254,9 +254,9 @@ public struct SearchPageModel: Equatable, Sendable {
 
     public let query: String
     public let rows: [Row]
-    /// 筛选条（K4）：筛选前的结果里出现的标签，含继承的；`selectedTag` 为 nil 是「全部」。
+    /// 筛选条（K4）：筛选前的结果里出现的标签，含继承的；`selectedTags` 为空是「全部」（N44 可以有几个）。
     public var tags: [TagInfo] = []
-    public var selectedTag: String?
+    public var selectedTags: [String] = []
 
     /// `task`：按 ID 读任务（日期块要开始日、关闭日）；读不到时没有日期块。
     public init(query: String, results: [SearchResult], localizer: Localizer, today: LocalDay = .today(),
@@ -300,8 +300,8 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     private let field = NSSearchField()
     private let onOpen: (SearchResult) -> Void
     private let localizer: Localizer
-    /// 按查询和标签重查（标签 nil 是「全部」）：查找框改了、点了筛选条上的标签。
-    private let reload: ((String, String?) -> SearchPageModel)?
+    /// 按查询和标签重查（标签空数组是「全部」，几个是交集，N44）：查找框改了、点了筛选条上的标签。
+    private let reload: ((String, [String]) -> SearchPageModel)?
     let tagBar: TagFilterBar
     private let empty = NSTextField(labelWithString: "")
     /// Esc：关掉结果页。
@@ -309,7 +309,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
     /// 结果页是 key 时主窗口收不到快捷键：先交给窗口（⌘P，N35），返回 true 表示处理了。
     var onShortcut: ((KeyPress) -> Bool)?
 
-    init(model: SearchPageModel, localizer: Localizer, reload: ((String, String?) -> SearchPageModel)? = nil,
+    init(model: SearchPageModel, localizer: Localizer, reload: ((String, [String]) -> SearchPageModel)? = nil,
          onOpen: @escaping (SearchResult) -> Void) {
         self.model = model
         self.localizer = localizer
@@ -317,13 +317,24 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         self.onOpen = onOpen
         tagBar = TagFilterBar(allTitle: localizer["tags.filter_all"], moreTitle: localizer["tags.filter_more"])
         super.init(nibName: nil, bundle: nil)
-        tagBar.onSelect = { [weak self] tag in self?.filter(tag) }
+        tagBar.onPick = { [weak self] pick in self?.pick(pick) }
     }
 
-    /// 按标签筛选结果（K4）。
-    func filter(_ tag: String?) {
+    /// 按标签筛选结果（K4）：几个标签是交集（N44）。
+    func filter(_ tags: [String]) {
         guard let reload else { return }
-        show(reload(model.query, tag))
+        show(reload(model.query, tags))
+    }
+
+    /// 筛选条上的一次点按（N44）：普通点按只按这一个，⌘-点按加选 / 取消这一个。
+    func pick(_ pick: TagFilterPick) {
+        switch pick {
+        case .all: filter([])
+        case .tag(let id, additive: false): filter([id])
+        case .tag(let id, additive: true):
+            let now = model.selectedTags
+            filter(now.contains(id) ? now.filter { $0 != id } : now + [id])
+        }
     }
 
     /// 查找框改了（N9）：按新的查询重查，筛选回到「全部」；组字时不查。
@@ -331,7 +342,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         guard let reload, !((field.currentEditor() as? NSTextView)?.hasMarkedText() ?? false) else { return }
         let query = field.stringValue
         guard query != model.query else { return }
-        show(reload(query, nil))
+        show(reload(query, []))
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -350,7 +361,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
 
     private func show(_ next: SearchPageModel) {
         model = next
-        tagBar.update(tags: model.tags, selected: model.selectedTag)
+        tagBar.update(tags: model.tags, selected: model.selectedTags)
         tagBar.isHidden = model.tags.isEmpty
         empty.isHidden = !model.rows.isEmpty || model.query.trimmingCharacters(in: .whitespaces).isEmpty
         table.reloadData()
@@ -389,7 +400,7 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         field.sendsSearchStringImmediately = true
         empty.stringValue = localizer["search.empty"]
         empty.isHidden = !model.rows.isEmpty
-        tagBar.update(tags: model.tags, selected: model.selectedTag)
+        tagBar.update(tags: model.tags, selected: model.selectedTags)
         tagBar.isHidden = model.tags.isEmpty
         let stack = ShortcutStackView(views: [title, field, tagBar, empty, scroll])
         stack.onShortcut = { [weak self] in self?.onShortcut?($0) ?? false }
@@ -704,7 +715,7 @@ final class SlimTitleButton: NSButton {
 /// 列表标题下方的一行：标签筛选条、已归档的分组、清空垃圾箱（以后的项的开关在列表里，L3）。
 @MainActor
 final class ListHeaderBar: NSView {
-    var onFilter: ((String?) -> Void)?
+    var onFilter: ((TagFilterPick) -> Void)?
     var onRestoreHeading: ((String) -> Void)?
     var onEmptyTrash: (() -> Void)?
     private let stack = NSStackView()
@@ -717,7 +728,7 @@ final class ListHeaderBar: NSView {
         self.localizer = localizer
         tagBar = TagFilterBar(allTitle: localizer["tags.filter_all"], moreTitle: localizer["tags.filter_more"])
         super.init(frame: .zero)
-        tagBar.onSelect = { [weak self] tag in self?.onFilter?(tag) }
+        tagBar.onPick = { [weak self] pick in self?.onFilter?(pick) }
         stack.orientation = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -755,7 +766,7 @@ final class ListHeaderBar: NSView {
             buttons.append(b)
         }
         if !header.tags.isEmpty {
-            tagBar.update(tags: header.tags, selected: header.selectedTag)
+            tagBar.update(tags: header.tags, selected: header.selectedTags)
             stack.addArrangedSubview(tagBar)
             hasTags = true
         }

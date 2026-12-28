@@ -52,7 +52,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .repeating: self = .repeating
         case .loggedProjects: self = .loggedProjects
         case .notes: self = .notes
-        case .heading, .tag: return nil
+        case .heading, .tag, .items: return nil
         }
     }
 

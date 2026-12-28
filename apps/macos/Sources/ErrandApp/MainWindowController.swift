@@ -168,7 +168,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         slimTitle.action = #selector(slimTitleClicked)
         newWindowButton.target = self
         newWindowButton.action = #selector(newWindowButtonClicked)
-        headerBar.onFilter = { [weak self] tag in self?.list.setTagFilter(tag) }
+        headerBar.onFilter = { [weak self] pick in self?.list.pickTagFilter(pick) }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
         headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
         toolbar.onPress = { [weak self] id in self?.handler.perform(id) }
@@ -321,7 +321,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .project, .heading: .project
         case .area: .area
         case .tomorrow, .day: .day
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: .filtered
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: .filtered
         }
     }
 
@@ -1012,16 +1012,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         closePopover()
         let all = (try? store.tags()) ?? []
         // 顶上的标签筛选条（K4，Things：继续搜索，再按标签筛选）：标签含从领域、项目继承的。
-        let load: (String, String?) -> SearchPageModel = { [store, localizer] query, tag in
+        let load: (String, [String]) -> SearchPageModel = { [store, localizer] query, tags in
             let blank = query.trimmingCharacters(in: .whitespaces).isEmpty
-            let page = blank ? (tags: [], results: []) : (try? store.searchPage(query, tag: tag)) ?? (tags: [], results: [])
+            let page = blank ? (tags: [], results: []) : (try? store.searchPage(query, tags: tags)) ?? (tags: [], results: [])
             var model = SearchPageModel(query: query, results: page.results, localizer: localizer, today: store.today,
                                         task: { try? store.task($0) })
             model.tags = page.tags.compactMap { id in all.first { $0.id == id } }
-            model.selectedTag = tag
+            model.selectedTags = tags
             return model
         }
-        let page = SearchResultsController(model: load(query, nil), localizer: localizer, reload: load) { [weak self] hit in
+        let page = SearchResultsController(model: load(query, []), localizer: localizer, reload: load) { [weak self] hit in
             self?.closePopover()
             self?.open(hit)
         }
@@ -1080,8 +1080,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                                      task: ["todo", "note", "project"].contains(hit.kind) ? try? store.task(hit.id) : nil)
         }
         let titles = Dictionary(((try? store.tags()) ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let filter = model.selectedTags.compactMap { titles[$0] }
         return .search(title: String(format: localizer["search.results_title"], model.query), hits: hits, today: store.today, tagTitles: titles,
-                       filter: model.selectedTag.flatMap { titles[$0] }, checklist: { [store] in (try? store.checklist(of: $0)) ?? [] })
+                       filter: filter.isEmpty ? nil : filter.joined(separator: " + "),
+                       checklist: { [store] in (try? store.checklist(of: $0)) ?? [] })
     }
 
     private func open(_ hit: SearchResult) {
@@ -1289,6 +1291,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
 
     /// 链接、通知、外部新建指向的那一项：项目打开它（Things 的 `show?id=`：「Navigate into project」），
     /// 任务在它所在的列表里选中。垃圾箱里的项目在垃圾箱里选中。
+    /// 特殊列表（N44，Things 的 Show Items 传多项）：把这几项按给定顺序放进一页。单项还是 `reveal`。
+    public func showItems(_ ids: [TaskID]) {
+        guard !ids.isEmpty else { return }
+        show(.items(ids))
+    }
+
     public func reveal(_ id: TaskID) {
         if let info = try? store.itemInfo(id), info.isProject, info.trashedAt == nil { show(.project(id)) } else { handlerReveal(id) }
     }
@@ -1315,7 +1323,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         // 在日志还没显示的那几页里时先显示出来（N39）；被标签筛选或「隐藏以后的项」挡着时也是（Things 也展开 Later Items 再定位）；
         // 只展开这个列表，「隐藏以后的项」的设置不动（N30）。
         var isHidden: Bool { !list.bringIn([id]) }
-        if isHidden { list.setTagFilter(nil) }
+        if isHidden { list.setTagFilters([]) }
         if isHidden, list.header.isHidingLater { list.showLaterHere() }
         list.selectIDs([id])
     }

@@ -118,9 +118,9 @@ final class ItemLinkTests: XCTestCase {
         main.list.setTagFilter(tag)
         XCTAssertEqual(main.list.modelForApp.taskRows.map(\.id), [tagged])
         assertOpens(tagged, in: .project(p), "it passes the filter")
-        XCTAssertEqual(main.list.header.selectedTag, tag, "the filter stays when it hides nothing")
+        XCTAssertEqual(main.list.header.selectedTags, [tag], "the filter stays when it hides nothing")
         assertOpens(now, in: .project(p), "the list was filtered by a tag")
-        XCTAssertNil(main.list.header.selectedTag)
+        XCTAssertTrue(main.list.header.selectedTags.isEmpty)
     }
 
     /// N30：只在打开的这个列表里展开（Things：「an area’s “later items” section would … automatically expand」），

@@ -87,8 +87,8 @@ private final class Replayer {
                 // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
                 let sections = switch key {
                 case "deadlines": try core.deadlines()
-                case "tomorrow", "notes", "logged_projects": try core.listPage(key: key, tag: nil, hideLater: false).sections
-                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tag: nil, hideLater: false).sections
+                case "tomorrow", "notes", "logged_projects": try core.listPage(key: key, tags: [], hideLater: false).sections
+                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tags: [], hideLater: false).sections
                 default: try core.view(key: resolve(key))
                 }
                 if let filter = step["expect_rows_where"] as? [String: Any] {

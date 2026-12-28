@@ -1,6 +1,8 @@
 // F2：列表标题下的标签筛选条，照 Things 3（docs/things-reference/list-anytime-tag-filter.jpg）：
 // 「全部」在最前，然后是这一页用到的标签（按标签窗口的顺序）。
-// - 选中的一项：实心灰胶囊、白字、半粗；其余：普通灰字，没有边框，悬停才出一圈描边，指针是手形；
+// - 选中的项：实心灰胶囊、白字、半粗；其余：普通灰字，没有边框，悬停才出一圈描边，指针是手形；
+// - N44：可以选中几个（Things 文章 2803581「hold down ⌘ Cmd as you click more tags」，交集）。
+//   普通点按只按这一个，⌘-点按加选 / 取消这一个；选中的都留在条上；··· 菜单里按住 ⌘ 的那一项是加选；
 // - 长标签名截成「…」（最多 10 个字、90pt）；
 // - 宽度放不下时，剩下的收进末尾的 ···，点开是菜单，选一项就按它筛选；选中的标签总留在条上；
 // - 颜色都是 Theme 的动态颜色，在 draw 里按当前外观解析，切深色 / 浅色自动跟上。
@@ -23,7 +25,8 @@ final class TagPillButton: NSButton {
     static var font: NSFont { NSFont.systemFont(ofSize: 13, weight: .semibold) }
     static var plainFont: NSFont { NSFont.systemFont(ofSize: 13, weight: .medium) }
 
-    private var handler: (() -> Void)?
+    /// 参数是「按住 ⌘ 点的」（N44 的加选）。
+    private var handler: ((Bool) -> Void)?
     /// 画出来的文字（可能截断）；`title` 是完整的名字。
     private(set) var displayTitle = ""
     var isSelectedPill = false {
@@ -33,7 +36,7 @@ final class TagPillButton: NSButton {
 
     var chrome: Chrome { isSelectedPill ? .filled : isHovering ? .outline : .none }
 
-    init(title: String, display: String? = nil, handler: @escaping () -> Void) {
+    init(title: String, display: String? = nil, handler: @escaping (Bool) -> Void) {
         super.init(frame: .zero)
         isBordered = false
         setButtonType(.momentaryChange)
@@ -118,7 +121,15 @@ final class TagPillButton: NSButton {
     override func isAccessibilitySelected() -> Bool { isSelectedPill }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    @objc private func fire() { handler?() }
+    @objc private func fire() { handler?(Self.commandIsDown) }
+
+    /// 这一下是不是按住 ⌘ 点的。菜单项发动作时没有 currentEvent，由菜单自己说明。
+    private static var commandIsDown: Bool {
+        NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+    }
+
+    /// 直接发动作（测试、菜单用）：`additive` 相当于按住 ⌘ 点。
+    func click(additive: Bool) { handler?(additive) }
 }
 
 /// 标签筛选条：「全部」+ 标签 + 放不下时的 ···。
@@ -127,19 +138,19 @@ final class TagFilterBar: NSView {
     static let height = TagPillButton.height
     static let spacing: CGFloat = 5
 
-    /// nil 是「全部」。
-    var onSelect: ((String?) -> Void)?
+    /// 一次点按：「全部」、只按这一个、或 ⌘-点按加选 / 取消这一个（N44）。
+    var onPick: ((TagFilterPick) -> Void)?
     /// 「全部」+ 每个标签，顺序同条上；放不下的那些 isHidden。
     private(set) var pills: [TagPillButton] = []
     let moreButton: TagPillButton
     private(set) var hiddenTags: [TagInfo] = []
     private var tags: [TagInfo] = []
-    private var selected: String?
+    private var selected: [String] = []
     private let allTitle: String
 
     init(allTitle: String, moreTitle: String) {
         self.allTitle = allTitle
-        moreButton = TagPillButton(title: moreTitle, display: "···") {}
+        moreButton = TagPillButton(title: moreTitle, display: "···") { _ in }
         super.init(frame: .zero)
         moreButton.target = self
         moreButton.action = #selector(showMore)
@@ -154,18 +165,22 @@ final class TagFilterBar: NSView {
 
     override var isFlipped: Bool { true }
 
-    func update(tags: [TagInfo], selected: String?) {
+    func update(tags: [TagInfo], selected: [String]) {
         let ids = tags.map(\.id), titles = tags.map(\.title)
         if ids != self.tags.map(\.id) || titles != self.tags.map(\.title) || pills.isEmpty {
             pills.forEach { $0.removeFromSuperview() }
-            pills = [TagPillButton(title: allTitle) { [weak self] in self?.onSelect?(nil) }]
-                + tags.map { tag in TagPillButton(title: tag.title) { [weak self] in self?.onSelect?(tag.id) } }
+            pills = [TagPillButton(title: allTitle) { [weak self] _ in self?.onPick?(.all) }]
+                + tags.map { tag in
+                    TagPillButton(title: tag.title) { [weak self] additive in
+                        self?.onPick?(.tag(tag.id, additive: additive))
+                    }
+                }
             pills.forEach { addSubview($0) }
         }
         self.tags = tags
         self.selected = selected
         for (i, pill) in pills.enumerated() {
-            pill.isSelectedPill = i == 0 ? selected == nil : tags[i - 1].id == selected
+            pill.isSelectedPill = i == 0 ? selected.isEmpty : selected.contains(tags[i - 1].id)
         }
         invalidateIntrinsicContentSize()
         needsLayout = true
@@ -192,14 +207,12 @@ final class TagFilterBar: NSView {
         let overflow = total(shown) > available
         if overflow {
             let room = available - moreButton.intrinsicContentSize.width - Self.spacing
-            // 「全部」总在；然后按顺序放，放不下就停。
-            shown = [0]
-            for i in pills.indices.dropFirst() where total(shown + [i]) <= room { shown.append(i) }
-            // 选中的标签如果被挤掉，换掉最后放进来的几个，让它留在条上。
-            if let s = pills.firstIndex(where: \.isSelectedPill), !shown.contains(s) {
-                while shown.count > 1, total(shown + [s]) > room { shown.removeLast() }
-                shown.append(s)
+            // 「全部」和选中的那几个总在（N44 可以有几个）；剩下的按顺序放，放得下才放。
+            shown = [0] + pills.indices.dropFirst().filter { pills[$0].isSelectedPill }
+            for i in pills.indices.dropFirst() where !shown.contains(i) && total(shown + [i]) <= room {
+                shown.append(i)
             }
+            shown.sort()
         }
         var x: CGFloat = 0
         for (i, pill) in pills.enumerated() {
@@ -214,20 +227,37 @@ final class TagFilterBar: NSView {
         hiddenTags = overflow ? pills.indices.dropFirst().filter { !shown.contains($0) }.map { tags[$0 - 1] } : []
     }
 
-    /// ··· 的菜单：放不下的标签，选一项就按它筛选。
+    /// ··· 的菜单：放不下的标签，选一项就只按它筛选；按住 ⌘ 时换成加选 / 取消那一项（N44）。
+    /// 每个标签一对菜单项，⌘ 的那一项是 isAlternate，平时不显示——这是 Errand 自己的做法，
+    /// Things 只说了条上 ⌘-点按，没说 ··· 菜单。
     func overflowMenu() -> NSMenu {
         let menu = NSMenu()
+        menu.autoenablesItems = false
         for tag in hiddenTags {
             let item = NSMenuItem(title: tag.title, action: #selector(chooseHidden(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = tag.id
+            item.state = selected.contains(tag.id) ? .on : .off
             menu.addItem(item)
+            let additive = NSMenuItem(title: tag.title, action: #selector(addHidden(_:)), keyEquivalent: "")
+            additive.target = self
+            additive.representedObject = tag.id
+            additive.state = item.state
+            additive.isAlternate = true
+            additive.keyEquivalentModifierMask = .command
+            menu.addItem(additive)
         }
         return menu
     }
 
     @objc private func chooseHidden(_ item: NSMenuItem) {
-        onSelect?(item.representedObject as? String)
+        guard let id = item.representedObject as? String else { return }
+        onPick?(.tag(id, additive: false))
+    }
+
+    @objc private func addHidden(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? String else { return }
+        onPick?(.tag(id, additive: true))
     }
 
     @objc private func showMore() {

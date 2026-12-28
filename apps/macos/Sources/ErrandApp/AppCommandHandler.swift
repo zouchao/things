@@ -320,7 +320,7 @@ public final class AppCommandHandler {
             break // ⌃ / ⌃⌥ + 标签自己的快捷键：由 toggleTag(shortcut:) / filterTag(shortcut:) 处理
         case "tags.clear_filter":
             // Esc：有标签筛选时退出筛选，否则照旧收起卡片（Esc 原本的去处）。
-            if list()?.header.selectedTag != nil { list()?.setTagFilter(nil) } else { list()?.collapseCard() }
+            if list()?.header.selectedTags.isEmpty == false { list()?.setTagFilters([]) } else { list()?.collapseCard() }
         case "checklist.add": list()?.addChecklistToOpenCard()
         case "search.continue": break // 快速查找的最后一行，带着查询调 continueSearch(_:)
         case "nav.quick_find": window?.openQuickFind(typing: nil)
@@ -593,7 +593,7 @@ public final class AppCommandHandler {
     static func takesCopiedItems(_ view: ViewID) -> Bool {
         switch view {
         case .inbox, .today, .tomorrow, .day, .anytime, .someday, .project, .area: true
-        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
+        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
         }
     }
 

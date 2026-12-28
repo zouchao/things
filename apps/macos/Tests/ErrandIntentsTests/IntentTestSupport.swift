@@ -11,13 +11,16 @@ import XCTest
 
 @MainActor
 final class RecordingPresenter: IntentPresenting {
-    var lists: [(ViewID, String?)] = []
+    var lists: [(ViewID, [String])] = []
     var revealed: [TaskID] = []
+    /// N44：Show Items 传多项时开的特殊列表（按给定顺序）。
+    var specialLists: [[TaskID]] = []
     var quickEntries: [IntentQuickEntry] = []
     var selection: [TaskID] = []
 
-    func presentList(_ view: ViewID, tag: String?) { lists.append((view, tag)) }
+    func presentList(_ view: ViewID, tags: [String]) { lists.append((view, tags)) }
     func presentItem(_ id: TaskID) { revealed.append(id) }
+    func presentItems(_ ids: [TaskID]) { specialLists.append(ids) }
     var selectedItems: [TaskID] { selection }
     func presentQuickEntry(_ draft: IntentQuickEntry) { quickEntries.append(draft) }
 }

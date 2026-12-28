@@ -176,8 +176,10 @@ public struct OpenListIntent: AppIntent {
         try await ErrandIntentRuntime.run { runtime in
             let view = try runtime.library.resolveList(key)
             guard let presenter = runtime.presenter else { throw IntentFailure("no_window") }
-            // 界面的筛选条一次只有一个标签（ListFilter.tag）：多个标签时只用第一个（见报告）。
-            presenter.presentList(view, tag: try runtime.library.tagID(named: tags.first))
+            // N44：几个标签都带上，核心按交集筛（Things 文章 2803581）。名字先全部解析，
+            // 有一个不认识就整个报错，什么都不显示。
+            let ids = try tags.compactMap { try runtime.library.tagID(named: $0) }
+            presenter.presentList(view, tags: ids)
         }
         return .result()
     }
@@ -199,8 +201,8 @@ public struct ShowItemsIntent: AppIntent {
         try await ErrandIntentRuntime.run { runtime in
             guard let presenter = runtime.presenter else { throw IntentFailure("no_window") }
             guard let first = ids.first else { throw IntentFailure("needs_items") }
-            // Things 多项时「together in a special list」；Errand 没有这种临时列表，先定位到第一项（见报告）。
-            presenter.presentItem(first)
+            // Things：单项在它所属的列表里显示，多项「together in a special list」（文章 9596775）。
+            if ids.count == 1 { presenter.presentItem(first) } else { presenter.presentItems(ids) }
         }
         return .result()
     }

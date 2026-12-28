@@ -125,7 +125,7 @@ final class LogbookListTests: XCTestCase {
         let tagged = try close("寄包裹", LocalDay(year: 2026, month: 11, day: 5), store)
         try store.setToday(d)
         let tag = try store.createTag("跑腿", on: [tagged])
-        let page = try store.page(.logbook, filter: ListFilter(tag: tag))
+        let page = try store.page(.logbook, filter: ListFilter(tags: [tag]))
         XCTAssertEqual(page.result.sections.map(\.kind), [.month(LocalDay(year: 2026, month: 11, day: 1))])
         XCTAssertEqual(page.result.rows.map(\.id), [tagged])
     }

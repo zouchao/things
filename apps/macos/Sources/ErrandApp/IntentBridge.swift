@@ -16,18 +16,24 @@ final class AppIntentPresenter: IntentPresenting {
         self.app = app
     }
 
-    func presentList(_ view: ViewID, tag: String?) {
+    func presentList(_ view: ViewID, tags: [String]) {
         guard let app else { return }
         app.showMainWindow()
         guard let window = app.activeWindow else { return }
         window.show(view)
-        window.list.setTagFilter(tag)
+        window.list.setTagFilters(tags)
     }
 
     func presentItem(_ id: TaskID) {
         guard let app else { return }
         app.showMainWindow()
         app.activeWindow?.reveal(id)
+    }
+
+    func presentItems(_ ids: [TaskID]) {
+        guard let app else { return }
+        app.showMainWindow()
+        app.activeWindow?.showItems(ids)
     }
 
     var selectedItems: [TaskID] { app?.activeWindow?.list.selection ?? [] }

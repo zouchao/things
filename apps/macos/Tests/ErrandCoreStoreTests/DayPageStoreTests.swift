@@ -145,7 +145,7 @@ final class DayPageStoreTests: XCTestCase {
         let tag = try store.createTag("急", on: [a, n])
         for (view, id) in [(ViewID.tomorrow, a), (.notes, n)] {
             XCTAssertEqual(try store.page(view, filter: ListFilter()).tags, [tag], "\(view)")
-            XCTAssertEqual(try store.page(view, filter: ListFilter(tag: tag)).result.rows.map(\.id), [id], "\(view)")
+            XCTAssertEqual(try store.page(view, filter: ListFilter(tags: [tag])).result.rows.map(\.id), [id], "\(view)")
         }
     }
 

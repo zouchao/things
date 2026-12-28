@@ -72,7 +72,7 @@ final class BackgroundLaunchTests: XCTestCase {
         t.app.main?.show(.inbox)
         t.app.main?.list.selectIDs([id])
         XCTAssertEqual(runtime.presenter?.selectedItems, [id])
-        runtime.presenter?.presentList(.today, tag: nil)
+        runtime.presenter?.presentList(.today, tags: [])
         XCTAssertEqual(t.app.main?.currentView, .today)
     }
 

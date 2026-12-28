@@ -66,7 +66,7 @@ final class DeadlinesWindowTests: XCTestCase {
         let video = try store.createTag("Video", on: [a])
         main.show(.deadlines)
         XCTAssertEqual(main.headerBar.tagBar.pills.map(\.title).contains("Video"), true, "All · Video · ···")
-        main.headerBar.onFilter?(video)
+        main.headerBar.onFilter?(.tag(video, additive: false))
         XCTAssertEqual(main.list.rowIDsForTesting, ["header:day:2026-12-18", a])
     }
 

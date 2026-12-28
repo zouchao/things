@@ -114,6 +114,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case day(LocalDay)
     /// 「笔记」（N34，Errand 自己的）：全部没收起来的笔记，按领域、项目分组。只读。
     case notes
+    /// 特殊列表（N44，Things 的 Show Items 传多项）：成员就是这几项，按给定顺序。只读，重启不恢复。
+    case items([String])
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -138,6 +140,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .tomorrow: "tomorrow"
         case .day(let day): "day:\(day)"
         case .notes: "notes"
+        case .items(let ids): "items:\(ids.joined(separator: ","))"
         }
     }
 
@@ -158,6 +161,10 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case "area": self = .area(parts[1])
         case "heading": self = .heading(parts[1])
         case "tag": self = .tag(parts[1])
+        case "items":
+            let ids = parts[1].split(separator: ",").map(String.init).filter { !$0.isEmpty }
+            guard !ids.isEmpty else { return nil }
+            self = .items(ids)
         case "day":
             guard let day = LocalDay(parts[1]) else { return nil }
             self = .day(day)
@@ -168,14 +175,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes: false
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
         default: true
         }
     }
@@ -417,7 +424,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes:
+        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items:
             return nil
         }
     }
@@ -736,13 +743,21 @@ public enum RemainingChoice: String, Sendable {
 
 /// 列表顶部的标签筛选和隐藏以后的项。
 public struct ListFilter: Hashable, Sendable {
-    public var tag: String?
+    /// 只显示同时带这些标签的行（N44，Things：⌘-点按加选，「contain all the tags you've selected」）。
+    /// 空数组＝不筛选；一个标签时和以前一样。
+    public var tags: [String]
     public var hideLater: Bool
 
-    public init(tag: String? = nil, hideLater: Bool = false) {
-        self.tag = tag
+    public init(tags: [String] = [], hideLater: Bool = false) {
+        self.tags = tags
         self.hideLater = hideLater
     }
+}
+
+/// 筛选条上的一次点按（N44）：「全部」清空；标签普通点按＝只按它筛，⌘-点按（`additive`）＝加选 / 取消它。
+public enum TagFilterPick: Equatable, Sendable {
+    case all
+    case tag(String, additive: Bool)
 }
 
 /// 一页列表：查询结果、筛选条里的标签、以后的项的数量。
