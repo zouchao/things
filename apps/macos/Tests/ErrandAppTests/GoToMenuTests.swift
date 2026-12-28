@@ -5,6 +5,7 @@
 import AppKit
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandCommands

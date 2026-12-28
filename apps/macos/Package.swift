@@ -81,6 +81,10 @@ let package = Package(
             dependencies: ["ErrandWidgets"],
             path: "Sources/ErrandWidgetExtension"
         ),
+        // N47：测试专用的公共辅助（RunLoopWait）。以前 ErrandAppTests 和 ErrandListTests 各有一份
+        // 字节相同的副本。普通 target（不是 testTarget），只 import AppKit，不依赖任何 Errand 模块；
+        // 没有产品引用它，所以不会进 Errand.app。
+        .target(name: "ErrandTestSupport", path: "Tests/Support"),
         .testTarget(
             name: "ErrandWidgetsTests",
             dependencies: ["ErrandWidgets", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandCommands", "ErrandApp"],
@@ -88,7 +92,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ErrandPlatformTests",
-            dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList"],
+            dependencies: ["ErrandPlatform", "ErrandCore", "ErrandStore", "ErrandList", "ErrandTestSupport"],
             path: "Tests/ErrandPlatformTests"
         ),
         .testTarget(name: "ErrandCommandsTests", dependencies: ["ErrandCommands"], path: "Tests/ErrandCommandsTests"),
@@ -100,14 +104,15 @@ let package = Package(
         // 列表的按键测试经过真实的 CommandRouter + AppCommandHandler（列表自己不再拦截快捷键）
         .testTarget(
             name: "ErrandListTests",
-            dependencies: ["ErrandList", "ErrandStore", "ErrandCoreStore", "ErrandCommands", "ErrandApp"],
+            dependencies: ["ErrandList", "ErrandStore", "ErrandCoreStore", "ErrandCommands", "ErrandApp",
+                           "ErrandTestSupport"],
             path: "Tests/ErrandListTests"
         ),
         .testTarget(
             name: "ErrandAppTests",
             dependencies: ["ErrandApp", "ErrandCoreStore", "ErrandStore", "ErrandList", "ErrandSidebar",
                            "ErrandCommands", "ErrandQuickFind", "ErrandCore", "ErrandPlatform", "ErrandIntents",
-                           "ErrandWidgets"],
+                           "ErrandWidgets", "ErrandTestSupport"],
             path: "Tests/ErrandAppTests"
         ),
         .testTarget(
@@ -117,7 +122,8 @@ let package = Package(
         ),
         .testTarget(
             name: "ErrandSidebarTests",
-            dependencies: ["ErrandSidebar", "ErrandList", "ErrandStore", "ErrandCoreStore", "ErrandCommands"],
+            dependencies: ["ErrandSidebar", "ErrandList", "ErrandStore", "ErrandCoreStore", "ErrandCommands",
+                           "ErrandTestSupport"],
             path: "Tests/ErrandSidebarTests"
         ),
         .testTarget(

@@ -7,6 +7,7 @@ import ErrandApp
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandList
 

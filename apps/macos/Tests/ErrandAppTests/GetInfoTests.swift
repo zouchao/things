@@ -6,6 +6,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
@@ -212,9 +213,7 @@ final class GetInfoTests: XCTestCase {
 
     /// 真的按键。锁屏或显示器睡眠时没有窗口能成为 key，AppKit 把发给面板的按键丢掉，测不了（也会误报）。
     func testTheKeysReachTheDialog() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display: no window becomes key otherwise")
+        try requireAwakeDisplay("no window becomes key otherwise")
         let a = try todo("a")
         main.show(.anytime)
         main.list.selectIDs([a])

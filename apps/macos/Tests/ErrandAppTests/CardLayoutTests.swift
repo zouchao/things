@@ -9,6 +9,7 @@ import CoreGraphics
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
@@ -21,13 +22,6 @@ final class CardLayoutTests: XCTestCase {
         main?.window?.close()
         main = nil
         super.tearDown()
-    }
-
-    private func requireAwakeDisplay() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        let locked = (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
-        try XCTSkipIf(locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display: window animations do not run otherwise")
     }
 
     private func open() throws -> (MainWindowController, CoreTaskStore, TaskID, NSTableView) {

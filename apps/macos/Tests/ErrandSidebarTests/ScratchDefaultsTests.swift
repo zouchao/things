@@ -1,6 +1,7 @@
 // N40：测试的临时偏好只在内存里。真的 UserDefaults 套件由 cfprefsd 管，整个用户账户共用一个进程：
 // 用路径命名的套件写完马上读会偶尔读到旧值，套件建多了还会拖坏它（用户所有应用的设置都存不下来）。
 
+import ErrandTestSupport
 import Foundation
 import XCTest
 

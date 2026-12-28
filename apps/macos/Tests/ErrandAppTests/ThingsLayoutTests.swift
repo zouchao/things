@@ -6,6 +6,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
@@ -219,6 +220,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// list-inbox.jpg、when-picker-mac.jpg：卡片里的字和正文一样大；各行的距离。
     func testTheOpenCard() throws {
+        try requireAwakeDisplay()   // 展开动画不跑就量不到卡片高度（N47）
         try show(.upcoming)
         main.list.expandCard(sample.inboxCard)
         try settle()
@@ -243,6 +245,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// 打开的卡片上下让开：上面 30，下面 45。
     func testTheOpenCardMakesRoomAroundIt() throws {
+        try requireAwakeDisplay()
         try show(.inbox)
         main.list.expandCard(try XCTUnwrap(main.list.modelForTesting.rows.first?.id))
         try settle()
@@ -256,6 +259,7 @@ final class ThingsLayoutTests: XCTestCase {
 
     /// checklist-done-mac.png：每项 27，第一项上面也有一条线，线从圆的左边开始；字和标题一样大。
     func testTheChecklistInTheCard() throws {
+        try requireAwakeDisplay()
         try show(.area(try XCTUnwrap(sample.store.sidebar().areas.first { $0.title == "Family" }?.id)))
         main.list.expandCard(sample.passport)
         try settle()

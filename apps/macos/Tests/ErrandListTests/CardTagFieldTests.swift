@@ -13,6 +13,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandList
 
@@ -131,6 +132,7 @@ final class CardTagFieldTests: XCTestCase {
     // MARK: 图标变成输入框
 
     func testTheTagIconTurnsIntoAnInlineFieldWithADropdownInsteadOfAPopover() throws {
+        try requireAwakeDisplay()   // 下面直接等展开动画，没有 click() 那条重载退路（N47）
         let f = try fixture()
         var requested: [String] = []
         f.controller.onRequestCommand = { requested.append($0) }

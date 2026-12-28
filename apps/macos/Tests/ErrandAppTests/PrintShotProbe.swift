@@ -7,6 +7,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import PDFKit
 import XCTest
 @testable import ErrandApp

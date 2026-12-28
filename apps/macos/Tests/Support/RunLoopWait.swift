@@ -2,19 +2,21 @@
 // N46：超时不再当成「等到了」。以前 until 超时后默默返回，rowsSettled 又只等行视图、不等单元格，
 // 于是负载下收起的卡片行已经 28pt、单元格还停在 315pt，断言看到的是旧高度（N44 报告里那次偶发）。
 // 现在等不到就抛错，而且行视图和单元格都到位、连着两轮没再变才算稳定。
+// N47：以前 ErrandAppTests 和 ErrandListTests 各留一份字节相同的副本，改一处要记得改两处。
+// 现在只有这一份，放在 ErrandTestSupport（Tests/Support，不进产品），两个测试目标都依赖它。
 
 import AppKit
 
 @MainActor
-enum RunLoopWait {
+public enum RunLoopWait {
     /// 到了截止时间条件还不成立。抛出来让测试就地失败，而不是拿着没到位的界面继续往下断言。
-    struct TimedOut: Error, CustomStringConvertible {
-        let what: String
-        let timeout: TimeInterval
-        let file: StaticString
-        let line: UInt
+    public struct TimedOut: Error, CustomStringConvertible {
+        public let what: String
+        public let timeout: TimeInterval
+        public let file: StaticString
+        public let line: UInt
 
-        var description: String {
+        public var description: String {
             "RunLoopWait: timed out after \(timeout)s waiting for \(what) (\(file):\(line))"
         }
     }
@@ -27,9 +29,9 @@ enum RunLoopWait {
     /// 否则只是把「静默通过」换成「大声偶发」。实测 3 秒在满载时不够（ImeTypingTests 的存盘等待）。
     /// 真的要断言「必须很快」的地方自己传短的 timeout。
     @discardableResult
-    static func until(_ what: String, timeout: TimeInterval = 10,
-                      file: StaticString = #filePath, line: UInt = #line,
-                      _ done: () throws -> Bool) throws -> Bool {
+    public static func until(_ what: String, timeout: TimeInterval = 10,
+                             file: StaticString = #filePath, line: UInt = #line,
+                             _ done: () throws -> Bool) throws -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if try done() { return true }
@@ -41,7 +43,7 @@ enum RunLoopWait {
 
     /// 故意把 run loop 转满这段时间：用来证明「这段时间里什么都不该发生」。
     /// 不是等条件，所以没有超时失败——要等条件用 until。
-    static func spin(for duration: TimeInterval) {
+    public static func spin(for duration: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(duration))
     }
 
@@ -52,8 +54,8 @@ enum RunLoopWait {
     /// 上限给到 10 秒（不是 2）：它是防挂死的天花板，不是性能指标——整轮另有 SWIFT_TEST_TIMEOUT 兜底。
     /// 实测中等负载下最慢一次 1.411 秒，重负载下 2 秒根本不够（2.4 / 2.7 秒时单元格还停在旧高度），
     /// 机器被占满时 run loop 单次 turn 就能冲过 8.8 秒。等的是条件，不是时间，所以放宽上限不会白等。
-    static func rowsSettled(_ table: NSTableView, timeout: TimeInterval = 10,
-                            file: StaticString = #filePath, line: UInt = #line) throws {
+    public static func rowsSettled(_ table: NSTableView, timeout: TimeInterval = 10,
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
         var last: [CGFloat] = []
         var stable = 0
         var stuck = "no visible rows"

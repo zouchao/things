@@ -10,6 +10,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandPlatform
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 

@@ -8,6 +8,7 @@ import AppKit
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandList
 
@@ -27,16 +28,10 @@ final class ChecklistInteractionTests: XCTestCase {
         super.tearDown()
     }
 
-    /// 鼠标事件和窗口坐标要真窗口：锁屏或屏幕睡着时跳过（和 CardLayoutTests 一样）。
-    private func requireAwakeDisplay() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        let locked = (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
-        try XCTSkipIf(locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display: mouse tracking does not run otherwise")
-    }
-
     /// 窗口里一张打开的卡片，三项清单（`done` 那一项勾掉）。
     private func openCard(done: Int? = 1) throws -> (TaskListController, CoreTaskStore, TaskID) {
+        // 展开的行高动画要走完才好量：锁屏或熄屏时 AppKit 不推进它，行视图停在折叠高度（N47）。
+        try requireAwakeDisplay()
         let store = try CoreTaskStore.inMemory(today: d)
         _ = try store.create(title: "读苏轼传", notes: "", in: .anytime, after: nil)
         let a = try store.create(title: "打包", notes: "清晨出发", in: .anytime, after: nil)
@@ -136,7 +131,7 @@ final class ChecklistInteractionTests: XCTestCase {
     }
 
     func testDraggingTheHandleReordersTheChecklistAndNeverStartsARowDrag() throws {
-        try requireAwakeDisplay()
+        try requireAwakeDisplay("mouse tracking does not run otherwise")
         let (c, store, a) = try openCard(done: nil)
         let cell = try cell(c, a)
         let first = try XCTUnwrap(cell.checklistRows[0].field.superview as? ChecklistRowView)
@@ -165,7 +160,7 @@ final class ChecklistInteractionTests: XCTestCase {
     }
 
     func testEscapeDuringARealDragPutsTheItemBackWithoutACommand() throws {
-        try requireAwakeDisplay()
+        try requireAwakeDisplay("mouse tracking does not run otherwise")
         let (c, store, a) = try openCard(done: nil)
         let cell = try cell(c, a)
         let first = try XCTUnwrap(cell.checklistRows[0].field.superview as? ChecklistRowView)
@@ -187,7 +182,7 @@ final class ChecklistInteractionTests: XCTestCase {
 
     /// 表格开始拖动行之前问 canDragRows：按在打开的卡片的清单里，不能拖行；按在卡片标题上、别的行上照常能拖。
     func testTheTableRefusesARowDragThatStartsInsideTheChecklist() throws {
-        try requireAwakeDisplay()
+        try requireAwakeDisplay("mouse tracking does not run otherwise")
         let (c, _, a) = try openCard()
         let table = c.tableForTesting
         let cell = try cell(c, a)

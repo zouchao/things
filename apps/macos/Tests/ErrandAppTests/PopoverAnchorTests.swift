@@ -10,6 +10,7 @@ import CoreGraphics
 import ErrandCommands
 import ErrandCoreStore
 import ErrandStore
+import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
 @testable import ErrandList
@@ -27,6 +28,8 @@ final class PopoverAnchorTests: XCTestCase {
     /// 收件箱里的任务没有日期，卡片右下角有日历图标；今天的卡片显示「★ 今天」芯片。
     /// 展开动画（0.18s）走完、布局稳定后再读位置。
     private func settleExpansion() throws {
+        // 展开动画（0.18s）锁屏/熄屏时不跑，等不到就没法量位置（N47）。
+        try requireAwakeDisplay()
         if let table = main?.list.tableForFocus as? NSTableView { try RunLoopWait.rowsSettled(table) }
         NSApp.windows.forEach { $0.layoutIfNeeded() }
     }
@@ -179,9 +182,7 @@ final class PopoverAnchorTests: XCTestCase {
 
     /// 真的显示出来时，日期面板贴着那一行（J3：没有箭头的面板，不是 NSPopover；下面放不下时贴在上面）。
     func testOnScreenTheDatePanelTouchesTheSelectedRow() throws {
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
-        try XCTSkipIf((session["CGSSessionScreenIsLocked"] as? Bool) ?? false || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
-                      "needs an awake, unlocked display")
+        try requireAwakeDisplay()
         let (main, _, ids, table) = try open()
         main.list.selectIDs([ids[0]])
         main.handler.perform("when.jump_start")
