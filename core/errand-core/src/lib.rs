@@ -14,6 +14,7 @@ mod find;
 mod migrations;
 pub mod nlp_date;
 mod ops;
+mod ordering;
 mod organize;
 pub mod quick_entry;
 pub mod reminder;

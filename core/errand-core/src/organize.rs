@@ -13,14 +13,12 @@ use crate::domain::{
     ChecklistRow, DeletePreview, HeadingRow, ItemStatus, ListKey, ListPage, ListQuery, PageKey,
     PasteTarget, Remaining, SearchPage, Section, SectionKind, TagRow, TagState, ViewKey, When,
 };
-use crate::ops::{close, conflict, heading_project, invalid, text, Ctx};
+use crate::ops::{close, heading_project, invalid, text, Ctx};
+use crate::ordering;
 use crate::store::index_tag;
 use crate::views;
 use crate::View;
 use crate::{Command, CoreError};
-
-/// 排序值的最小间隔：插值比这更密时重排整个清单或项目的分组标题（与 ops 的 MIN_GAP 一致）。
-const MIN_GAP: f64 = 1e-6;
 
 pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
     match command {
@@ -517,7 +515,7 @@ pub(crate) fn reorder(
 }
 
 /// 在 `rest`（不含被移动的行）里 `after` 与 `before` 之间给 `n` 行取排序值。
-/// 邻居不在列表里或不相邻说明界面的视图已过期，返回冲突；间隔太密时先重排 `rest`。
+/// 算术只有一份，在 `ordering`（任务列表的拖拽用的是同一套）；这里只把重排落到这张表的 `sort_order`。
 fn slot_values(
     ctx: &mut Ctx<'_>,
     table: &'static str,
@@ -526,42 +524,9 @@ fn slot_values(
     before: Option<&str>,
     n: usize,
 ) -> Result<Vec<f64>, CoreError> {
-    let pos = |rest: &[(String, f64)], id: &str| rest.iter().position(|(x, _)| x == id);
-    let (lo, hi) = match (after, before) {
-        (None, None) => (rest.len().checked_sub(1), None),
-        (Some(a), None) => {
-            let i = pos(rest, a).ok_or_else(|| conflict(a))?;
-            (Some(i), (i + 1 < rest.len()).then_some(i + 1))
-        }
-        (None, Some(b)) => {
-            let j = pos(rest, b).ok_or_else(|| conflict(b))?;
-            (j.checked_sub(1), Some(j))
-        }
-        (Some(a), Some(b)) => {
-            let i = pos(rest, a).ok_or_else(|| conflict(a))?;
-            let j = pos(rest, b).ok_or_else(|| conflict(b))?;
-            if j != i + 1 {
-                return Err(conflict(b));
-            }
-            (Some(i), Some(j))
-        }
-    };
-    let n_f = n as f64;
-    if let (Some(i), Some(j)) = (lo, hi) {
-        if (rest[j].1 - rest[i].1) / (n_f + 1.0) <= MIN_GAP {
-            for (k, (id, value)) in rest.iter_mut().enumerate() {
-                *value = (k + 1) as f64;
-                set_row(ctx, table, id, &[("sort_order", Value::Real(*value))])?;
-            }
-        }
-    }
-    let (start, step) = match (lo.map(|i| rest[i].1), hi.map(|j| rest[j].1)) {
-        (Some(l), Some(h)) => (l, (h - l) / (n_f + 1.0)),
-        (Some(l), None) => (l, 1.0),
-        (None, Some(h)) => (h - n_f - 1.0, 1.0),
-        (None, None) => (0.0, 1.0),
-    };
-    Ok((1..=n).map(|k| start + step * k as f64).collect())
+    ordering::slot_values(rest, after, before, n, |id, value| {
+        set_row(ctx, table, id, &[("sort_order", Value::Real(value))])
+    })
 }
 
 /// 粘贴列表变成清单（ui-design.md §5.19、T26 后半句）。返回 `None` 表示照常粘贴文本。
