@@ -29,6 +29,9 @@ public final class JiraService: JiraIssuesProviding {
     private var fetching = false
 
     public private(set) var status: JiraStatus
+    /// 最近一次取数的错误（N51 给设置页用）：`status` 里的 `.error` 只有已拼好的兜底文案，
+    /// 设置页要按 `JiraError` 分支接 en/zh-Hans，所以这里把结构化的错误也留着。成功、关着时为 nil。
+    public private(set) var lastError: JiraError?
     /// 状态变了：设置页据此重画（出错时这里是唯一的真相来源）。
     public var onStatus: (() -> Void)?
     /// 打开浏览器。测试替换掉，不真的启动别的应用、不抢前台。
@@ -128,10 +131,12 @@ public final class JiraService: JiraIssuesProviding {
         do {
             let fetched = try await store.fetchIssues()
             cache = fetched
+            lastError = nil
             status = .ready(count: fetched.count)
             log("jira: \(fetched.count) issues")
         } catch {
-            let message = (error as? JiraError)?.userMessage ?? error.localizedDescription
+            lastError = error as? JiraError
+            let message = lastError?.userMessage ?? error.localizedDescription
             status = .error(message)
             log("jira fetch failed: \(message)")
         }

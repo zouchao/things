@@ -1,6 +1,7 @@
 // 截图探针（不是测试）：设置 ERRAND_JIRA_SHOTS=<目录> 才跑。在和 Errand.app 外观一样的宿主里拍
 // （AppLookHost，N24）；窗口放在最后面（orderBack），不抢前台。N51，浅色、深色各一张：
-// list（Jira 列表：状态色点＋工单号＋摘要＋到期）、empty（一条都没有时的空态）。
+// list（Jira 列表：状态色点＋工单号＋摘要＋到期）、empty（一条都没有时的空态）、
+// settings（设置 › Jira：开关、站点／邮箱／token／JQL、验证按钮、状态行）。
 // 工单全是假的，不出网、不读用户的钥匙串。
 
 import AppKit
@@ -99,6 +100,20 @@ final class JiraShotProbe: XCTestCase {
                 controller.list.tableForTesting.layoutSubtreeIfNeeded()
                 try capture(window, to: "\(dir)/errand-jira-\(empty ? "empty" : "list")-\(label).png")
                 window.close()
+                if !empty {
+                    let settings = SettingsWindowController(store: store,
+                                                            paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                            localizer: Localizer(languages: ["zh-Hans"]),
+                                                            jira: await service(empty: false),
+                                                            secrets: InMemorySecretStore())
+                    settings.select(tab: "settings.tab.jira")
+                    let settingsWindow = try XCTUnwrap(settings.window)
+                    settingsWindow.appearance = appearance
+                    settingsWindow.setFrame(NSRect(x: 120, y: 120, width: 560, height: 520), display: true)
+                    settingsWindow.orderBack(nil)
+                    try capture(settingsWindow, to: "\(dir)/errand-jira-settings-\(label).png")
+                    settingsWindow.close()
+                }
             }
         }
     }
