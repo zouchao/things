@@ -2,6 +2,8 @@
   <PropertyGroup>
     <!-- 契约样例和 Rust / Swift 重放器读的是同一批文件 -->
     <ContractFixtureDir Condition="'$(ContractFixtureDir)' == ''">$(MSBuildThisFileDirectory)../../../core/fixtures/contract/</ContractFixtureDir>
+    <!-- N57：类型化入参的映射 switch 漏一个变体就编译报错（见 TypedInputMappingTests）。 -->
+    <WarningsAsErrors>CS8509</WarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

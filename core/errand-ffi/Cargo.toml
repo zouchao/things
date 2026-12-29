@@ -19,6 +19,9 @@ uniffi = { version = "=0.31.1", features = ["cli"] }
 [dev-dependencies]
 rusqlite = { version = "0.38", features = ["bundled"] }
 tempfile = "3"
+# N57 revert-check：把类型化前的字符串解析原样留在测试里，直接拼核心 Command 对照执行结果。
+# 只是让集成测试能叫到已经是正常依赖的 errand-core，不改分层。
+errand-core = { path = "../errand-core" }
 
 [[bin]]
 name = "uniffi-bindgen"

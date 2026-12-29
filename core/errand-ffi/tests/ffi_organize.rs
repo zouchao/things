@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use errand_ffi::{
-    checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand, FfiError,
-    FfiTextRange,
+    checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand,
+    FfiCreateTarget, FfiError, FfiItemStatus, FfiOrderList, FfiPasteTarget, FfiRemaining,
+    FfiSearchScope, FfiTextRange, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -23,13 +24,13 @@ fn code(result: Result<errand_ffi::FfiOutcome, FfiError>) -> String {
     }
 }
 
-fn todo(core: &ErrandCore, title: &str, target: &str) -> String {
+fn todo(core: &ErrandCore, title: &str, target: FfiCreateTarget) -> String {
     run(
         core,
         FfiCommand::Create {
             title: title.into(),
             notes: String::new(),
-            target: target.into(),
+            target,
             after: None,
         },
     )
@@ -39,8 +40,8 @@ fn todo(core: &ErrandCore, title: &str, target: &str) -> String {
 #[test]
 fn checklist_through_the_binding() {
     let core = core();
-    let t = todo(&core, "打包", "anytime");
-    let lines = checklist_lines_from_paste("- 衣服\n- 电脑".into(), "notes".into()).unwrap();
+    let t = todo(&core, "打包", FfiCreateTarget::Anytime);
+    let lines = checklist_lines_from_paste("- 衣服\n- 电脑".into(), FfiPasteTarget::Notes).unwrap();
     assert_eq!(lines, Some(vec!["衣服".to_string(), "电脑".to_string()]));
     run(
         &core,
@@ -69,7 +70,8 @@ fn checklist_through_the_binding() {
         .unwrap(),
         "checklist.add"
     );
-    assert!(checklist_lines_from_paste("x".into(), "elsewhere".into()).is_err());
+    // 「elsewhere」这种不存在的目标现在写不出来（FfiPasteTarget 只有清单和备注）；
+    // 两个目标的区别见 ffi_typed_params。
 }
 
 #[test]
@@ -111,8 +113,8 @@ fn tags_states_and_list_page_filter() {
         },
     )
     .unwrap();
-    let a = todo(&core, "A", &format!("project:{p}"));
-    let b = todo(&core, "B", &format!("project:{p}"));
+    let a = todo(&core, "A", FfiCreateTarget::Project { id: p.clone() });
+    let b = todo(&core, "B", FfiCreateTarget::Project { id: p.clone() });
     run(
         &core,
         FfiCommand::SetTags {
@@ -185,7 +187,7 @@ fn headings_close_and_empty_trash() {
         },
     )
     .unwrap();
-    let t = todo(&core, "t", &format!("heading:{h1}"));
+    let t = todo(&core, "t", FfiCreateTarget::Heading { id: h1.clone() });
     run(
         &core,
         FfiCommand::ReorderHeading {
@@ -212,7 +214,9 @@ fn headings_close_and_empty_trash() {
         code(core.execute(
             FfiCommand::ArchiveHeading {
                 id: h1.clone(),
-                remaining: Some("maybe".into())
+                // 「maybe」这种不认识的选择现在写不出来（FfiRemaining 是封闭枚举）；
+                // 仍然可表示的错误是还有未关闭子项却没给 remaining。
+                remaining: None
             },
             vec![]
         )),
@@ -222,7 +226,7 @@ fn headings_close_and_empty_trash() {
         &core,
         FfiCommand::ArchiveHeading {
             id: h1.clone(),
-            remaining: Some("complete_all".into()),
+            remaining: Some(FfiRemaining::CompleteAll),
         },
     );
     assert!(core.headings(p.clone()).unwrap()[1].archived);
@@ -231,7 +235,7 @@ fn headings_close_and_empty_trash() {
     assert_eq!(core.item(converted).unwrap().kind, "project");
 
     // 任务转换为项目（N12）：同一个 ID，清单变成里面的任务。
-    let todo = todo(&core, "换护照", "anytime");
+    let todo = todo(&core, "换护照", FfiCreateTarget::Anytime);
     core.execute(
         FfiCommand::AddChecklist {
             item: todo.clone(),
@@ -241,7 +245,7 @@ fn headings_close_and_empty_trash() {
         vec![],
     )
     .unwrap();
-    let second = self::todo(&core, "装修", "inbox");
+    let second = self::todo(&core, "装修", FfiCreateTarget::Inbox);
     let ids = vec![todo.clone(), second.clone()];
     let same = run(&core, FfiCommand::ConvertTodo { ids }).unwrap();
     assert_eq!(same, todo, "the first one");
@@ -262,7 +266,7 @@ fn headings_close_and_empty_trash() {
         code(core.execute(
             FfiCommand::Close {
                 ids: vec![p.clone()],
-                status: "completed".into(),
+                status: FfiItemStatus::Completed,
                 remaining: None
             },
             vec![]
@@ -271,8 +275,8 @@ fn headings_close_and_empty_trash() {
     );
     let close = FfiCommand::Close {
         ids: vec![p.clone()],
-        status: "canceled".into(),
-        remaining: Some("cancel_all".into()),
+        status: FfiItemStatus::Canceled,
+        remaining: Some(FfiRemaining::CancelAll),
     };
     assert_eq!(command_id(close.clone()).unwrap(), "todo.cancel");
     run(&core, close);
@@ -314,7 +318,7 @@ fn search_hits_carry_kind_project_and_highlights() {
             title: "Next Action".into(),
         },
     );
-    let t = todo(&core, "Straße", "anytime");
+    let t = todo(&core, "Straße", FfiCreateTarget::Anytime);
     core.execute(
         FfiCommand::Edit {
             id: t,
@@ -324,12 +328,14 @@ fn search_hits_carry_kind_project_and_highlights() {
         vec![],
     )
     .unwrap();
-    let hit = &core.search("action".into(), "quick_find".into()).unwrap()[0];
+    let hit = &core
+        .search("action".into(), FfiSearchScope::QuickFind)
+        .unwrap()[0];
     assert_eq!(hit.kind, "heading");
     assert_eq!(hit.project_id.as_deref(), Some(p.as_str()));
     assert_eq!(hit.title_ranges, vec![FfiTextRange { start: 5, len: 6 }]);
     assert!(!hit.logged);
-    let hits = core.search("ss".into(), "full".into()).unwrap();
+    let hits = core.search("ss".into(), FfiSearchScope::Full).unwrap();
     assert_eq!(
         hits[0].title_ranges,
         vec![FfiTextRange { start: 4, len: 1 }]
@@ -385,15 +391,18 @@ fn all_projects_through_the_binding() {
     let photo = project("Photo Book", Some(&area));
     let loose = project("Side Quest", None);
     let done = project("Old Launch", None);
-    let t = todo(&core, "Book flights", &format!("project:{rome}"));
-    todo(&core, "Pack", &format!("project:{rome}"));
+    let t = todo(
+        &core,
+        "Book flights",
+        FfiCreateTarget::Project { id: rome.clone() },
+    );
+    todo(&core, "Pack", FfiCreateTarget::Project { id: rome.clone() });
     run(&core, FfiCommand::Complete { ids: vec![t] });
     run(
         &core,
         FfiCommand::SetWhen {
             ids: vec![photo.clone()],
-            when: "someday".into(),
-            date: None,
+            when: FfiWhenInput::Someday,
         },
     );
     run(
@@ -439,8 +448,8 @@ fn deadlines_through_the_binding() {
         },
     )
     .unwrap();
-    let late = todo(&core, "Late", "anytime");
-    let far = todo(&core, "Far", "anytime");
+    let late = todo(&core, "Late", FfiCreateTarget::Anytime);
+    let far = todo(&core, "Far", FfiCreateTarget::Anytime);
     for (id, day) in [
         (&late, "2026-12-17"),
         (&project, "2026-12-19"),
@@ -476,14 +485,26 @@ fn day_pages_and_notes_through_the_binding() {
     // N34：`list_page` 认 `tomorrow`、`day:YYYY-MM-DD`、`notes`；新建的目标认 `day:YYYY-MM-DD`；
     // 快速查找里输入的日期给那一天和它的视图键。
     let core = core();
-    let t = todo(&core, "明天", "day:2026-12-19");
-    let y = todo(&core, "元旦", "day:2027-01-01");
+    let t = todo(
+        &core,
+        "明天",
+        FfiCreateTarget::On {
+            date: "2026-12-19".into(),
+        },
+    );
+    let y = todo(
+        &core,
+        "元旦",
+        FfiCreateTarget::On {
+            date: "2027-01-01".into(),
+        },
+    );
     let n = run(
         &core,
         FfiCommand::CreateNote {
             title: "笔记".into(),
             notes: String::new(),
-            target: "inbox".into(),
+            target: FfiCreateTarget::Inbox,
             after: None,
         },
     )
@@ -497,12 +518,20 @@ fn day_pages_and_notes_through_the_binding() {
             .map(|r| r.id)
             .collect()
     };
-    let t2 = todo(&core, "先做", "day:2026-12-19");
+    let t2 = todo(
+        &core,
+        "先做",
+        FfiCreateTarget::On {
+            date: "2026-12-19".into(),
+        },
+    );
     run(
         &core,
         FfiCommand::Reorder {
             ids: vec![t2.clone()],
-            list: "day:2026-12-19".into(),
+            list: FfiOrderList::On {
+                date: "2026-12-19".into(),
+            },
             after: None,
             before: Some(t.clone()),
         },
@@ -557,7 +586,13 @@ fn areas_and_projects_through_the_binding() {
         },
     )
     .unwrap();
-    let t = todo(&core, "开账号", &format!("project:{project}"));
+    let t = todo(
+        &core,
+        "开账号",
+        FfiCreateTarget::Project {
+            id: project.clone(),
+        },
+    );
     let copy = run(
         &core,
         FfiCommand::DuplicateProject {
@@ -696,21 +731,26 @@ fn area_upcoming_and_someday_through_the_binding() {
     )
     .unwrap();
     let key = format!("area:{area}");
-    let now = todo(&core, "now", &key);
-    let soon = todo(&core, "soon", &key);
-    let idea = todo(&core, "idea", &key);
-    let when = |id: &String, when: &str, date: Option<&str>| {
+    let in_area = || FfiCreateTarget::Area { id: area.clone() };
+    let now = todo(&core, "now", in_area());
+    let soon = todo(&core, "soon", in_area());
+    let idea = todo(&core, "idea", in_area());
+    let when = |id: &String, when: FfiWhenInput| {
         run(
             &core,
             FfiCommand::SetWhen {
                 ids: vec![id.clone()],
-                when: when.into(),
-                date: date.map(Into::into),
+                when,
             },
         );
     };
-    when(&soon, "on", Some("2027-03-18"));
-    when(&idea, "someday", None);
+    when(
+        &soon,
+        FfiWhenInput::On {
+            date: "2027-03-18".into(),
+        },
+    );
+    when(&idea, FfiWhenInput::Someday);
     let shape = |hide: bool| -> Vec<(String, Vec<String>)> {
         core.list_page(key.clone(), vec![], hide)
             .unwrap()
@@ -733,13 +773,13 @@ fn area_upcoming_and_someday_through_the_binding() {
 #[test]
 fn notes_through_the_binding() {
     let core = core();
-    let first = todo(&core, "带伞", "anytime");
+    let first = todo(&core, "带伞", FfiCreateTarget::Anytime);
     let note = run(
         &core,
         FfiCommand::CreateNote {
             title: "航站楼在 T2".into(),
             notes: "提前两小时".into(),
-            target: "anytime".into(),
+            target: FfiCreateTarget::Anytime,
             after: Some(first.clone()),
         },
     )
@@ -794,12 +834,12 @@ fn the_shortcuts_gap_commands_and_find_items_through_the_binding() {
         FfiCommand::Create {
             title: "订纸箱".into(),
             notes: String::new(),
-            target: format!("heading:{h}"),
+            target: FfiCreateTarget::Heading { id: h.clone() },
             after: None,
         },
     )
     .unwrap();
-    let car = todo(&core, "订车", "anytime");
+    let car = todo(&core, "订车", FfiCreateTarget::Anytime);
 
     for (command, id) in [
         (

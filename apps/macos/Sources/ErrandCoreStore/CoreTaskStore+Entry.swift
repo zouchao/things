@@ -103,7 +103,7 @@ public extension CoreTaskStore {
     /// When / 截止日输入框的候选（I3）。日月的先后跟着系统的区域设置（「10-3」在日在前的区域里是 3 月 10 日）。
     func dateCandidates(_ text: String, deadline: Bool) -> [DateCandidate] {
         let list = (try? Self.wrap {
-            try core.parseDateCandidates(text: text, mode: deadline ? "deadline" : "when", dayFirst: Self.dayFirst)
+            try core.parseDateCandidates(text: text, mode: deadline ? .deadline : .when, dayFirst: Self.dayFirst)
         }) ?? []
         let today = self.today
         return list.compactMap { c in

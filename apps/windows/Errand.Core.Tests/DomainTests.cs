@@ -5,15 +5,15 @@ namespace Errand.Core.Tests;
 /// B5 导出的领域接口：带分组的视图、完整行、期望版本、撤销、垃圾箱恢复和新错误码都原样到达 C#。
 public class DomainTests
 {
-    private static string Create(ErrandCore core, string title, string target) =>
+    private static string Create(ErrandCore core, string title, FfiCreateTarget target) =>
         core.Execute(new FfiCommand.Create(title, "", target, null), []).CreatedId!;
 
     [Fact]
     public void ViewReturnsSectionsAndFullRows()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var a = Create(core, "a", "today");
-        var b = Create(core, "b", "evening");
+        var a = Create(core, "a", new FfiCreateTarget.Today());
+        var b = Create(core, "b", new FfiCreateTarget.Evening());
         var today = core.View("today");
         Assert.Equal(["plain", "evening"], today.Select(s => s.Kind));
         var row = today[0].Rows.Single();
@@ -22,7 +22,7 @@ public class DomainTests
         Assert.Equal(b, today[1].Rows.Single().Id);
         // 计划视图只有有任务的日子（G2）：先是空的，明天新建一项后只有明天这一组。
         Assert.Empty(core.View("upcoming"));
-        Create(core, "c", "upcoming");
+        Create(core, "c", new FfiCreateTarget.Upcoming());
         var upcoming = core.View("upcoming");
         Assert.Equal([("day", "2026-12-19")], upcoming.Select(s => (s.Kind, s.Date)));
     }
@@ -51,9 +51,9 @@ public class DomainTests
     public void ItemOrForecastSynthesisesThePlanRow()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var t = Create(core, "交房租", "anytime");
+        var t = Create(core, "交房租", new FfiCreateTarget.Anytime());
         core.Execute(new FfiCommand.SetRepeat(t,
-            new FfiRepeatSpec("schedule", "FREQ=MONTHLY;BYMONTHDAY=15", null, 5, "09:00")), []);
+            new FfiRepeatSpec(FfiRepeatMode.Schedule, "FREQ=MONTHLY;BYMONTHDAY=15", null, 5, "09:00")), []);
         var forecastId = $"{t}@2027-01-15";
         var plan = core.View("upcoming").SelectMany(s => s.Rows).Single(r => r.Id == forecastId);
         var got = core.ItemOrForecast(forecastId);
@@ -75,7 +75,7 @@ public class DomainTests
     public void CopyAsReturnsTheTextToPutOnTheClipboard()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var a = Create(core, "交报告", "inbox");
+        var a = Create(core, "交报告", new FfiCreateTarget.Inbox());
         core.Execute(new FfiCommand.SetDeadline([a], "2026-12-25"), []);
         Assert.Equal("交报告\n截止日期：2026-12-25", core.CopyAsText([a], "截止日期："));
         using var json = System.Text.Json.JsonDocument.Parse(core.CopyAsJson([a]));
@@ -93,10 +93,10 @@ public class DomainTests
         var rome = core.Execute(new FfiCommand.CreateProject("Rome", "", area), []).CreatedId!;
         var photo = core.Execute(new FfiCommand.CreateProject("Photo", "", area), []).CreatedId!;
         var done = core.Execute(new FfiCommand.CreateProject("Done", "", null), []).CreatedId!;
-        var t = Create(core, "t", $"project:{rome}");
-        Create(core, "u", $"project:{rome}");
+        var t = Create(core, "t", new FfiCreateTarget.Project(rome));
+        Create(core, "u", new FfiCreateTarget.Project(rome));
         core.Execute(new FfiCommand.Complete([t]), []);
-        core.Execute(new FfiCommand.SetWhen([photo], "someday", null), []);
+        core.Execute(new FfiCommand.SetWhen([photo], new FfiWhenInput.Someday()), []);
         core.Execute(new FfiCommand.Complete([done]), []);
         var sections = core.AllProjects();
         Assert.Equal([("area", area), ("later", area), ("logged", null)],
@@ -111,7 +111,7 @@ public class DomainTests
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var p = core.Execute(new FfiCommand.CreateProject("Launch", "", null), []).CreatedId!;
-        var t = Create(core, "t", "anytime");
+        var t = Create(core, "t", new FfiCreateTarget.Anytime());
         core.Execute(new FfiCommand.SetDeadline([t], "2026-12-17"), []);
         core.Execute(new FfiCommand.SetDeadline([p], "2027-02-03"), []);
         var sections = core.Deadlines();
@@ -126,8 +126,8 @@ public class DomainTests
     public void DayPagesAndTheNotesPage()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var t = Create(core, "t", "day:2026-12-19");
-        var y = Create(core, "y", "day:2027-01-01");
+        var t = Create(core, "t", new FfiCreateTarget.On("2026-12-19"));
+        var y = Create(core, "y", new FfiCreateTarget.On("2027-01-01"));
         string[] Rows(string key) =>
             core.ListPage(key, Array.Empty<string>(), false).Sections.SelectMany(s => s.Rows).Select(r => r.Id).ToArray();
         Assert.Equal([t], Rows("tomorrow"));
@@ -143,11 +143,11 @@ public class DomainTests
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var area = core.Execute(new FfiCommand.CreateArea("Review"), []).CreatedId!;
-        var now = Create(core, "now", $"area:{area}");
-        var soon = Create(core, "soon", $"area:{area}");
-        var idea = Create(core, "idea", $"area:{area}");
-        core.Execute(new FfiCommand.SetWhen([soon], "on", "2027-03-18"), []);
-        core.Execute(new FfiCommand.SetWhen([idea], "someday", null), []);
+        var now = Create(core, "now", new FfiCreateTarget.Area(area));
+        var soon = Create(core, "soon", new FfiCreateTarget.Area(area));
+        var idea = Create(core, "idea", new FfiCreateTarget.Area(area));
+        core.Execute(new FfiCommand.SetWhen([soon], new FfiWhenInput.On("2027-03-18")), []);
+        core.Execute(new FfiCommand.SetWhen([idea], new FfiWhenInput.Someday()), []);
         var page = core.ListPage($"area:{area}", Array.Empty<string>(), false);
         Assert.Equal([("plain", now), ("upcoming", soon), ("someday", idea)],
                      page.Sections.Select(s => (s.Kind, s.Rows.Single().Id)));
@@ -159,7 +159,7 @@ public class DomainTests
     public void HasUnloggedWhileClosedItemsWait()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var t = Create(core, "t", "anytime");
+        var t = Create(core, "t", new FfiCreateTarget.Anytime());
         Assert.False(core.HasUnlogged());
         core.Execute(new FfiCommand.Complete([t]), []);
         Assert.True(core.HasUnlogged());
@@ -174,8 +174,8 @@ public class DomainTests
         var recorder = new Recorder();
         core.Subscribe(recorder);
         var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
-        var a = Create(core, "a", "inbox");
-        core.Execute(new FfiCommand.Move([a], $"project:{p}"), []);
+        var a = Create(core, "a", new FfiCreateTarget.Inbox());
+        core.Execute(new FfiCommand.Move([a], new FfiListTarget.Project(p)), []);
         Assert.Equal([$"project:{p}"], recorder.Last()!.Lists);
         Assert.Contains("inbox", recorder.Last()!.Views);
     }
@@ -184,7 +184,7 @@ public class DomainTests
     public void StaleExpectedVersionIsAConflictAndCanceledIsReported()
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var a = Create(core, "a", "inbox");
+        var a = Create(core, "a", new FfiCreateTarget.Inbox());
         var version = core.Item(a).Version;
         core.Execute(new FfiCommand.Edit(a, "b", null), [new FfiExpected(a, version)]);
         var err = Assert.Throws<FfiException.Failed>(() =>
@@ -199,7 +199,7 @@ public class DomainTests
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         Assert.Equal("nothing_to_undo", Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Undo(), [])).code);
-        var a = Create(core, "a", "inbox");
+        var a = Create(core, "a", new FfiCreateTarget.Inbox());
         core.Execute(new FfiCommand.Complete([a]), []);
         Assert.Equal("todo.complete", core.History().UndoLabel);
         core.Execute(new FfiCommand.Undo(), []);
@@ -213,12 +213,12 @@ public class DomainTests
     {
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
-        var a = Create(core, "a", $"project:{p}");
+        var a = Create(core, "a", new FfiCreateTarget.Project(p));
         core.Execute(new FfiCommand.Delete([a]), []);
         core.Execute(new FfiCommand.Delete([p]), []);
         var err = Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Restore([a], null), []));
         Assert.Equal("restore_target_missing", err.code);
-        core.Execute(new FfiCommand.Restore([a], "no_list"), []);
+        core.Execute(new FfiCommand.Restore([a], new FfiListTarget.NoList()), []);
         Assert.Equal([a], core.View("anytime").SelectMany(s => s.Rows).Select(r => r.Id));
     }
 
@@ -228,11 +228,11 @@ public class DomainTests
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var recorder = new Recorder();
         core.Subscribe(recorder);
-        var a = Create(core, "a", "today");
+        var a = Create(core, "a", new FfiCreateTarget.Today());
         core.Execute(new FfiCommand.Complete([a]), []);
-        core.NotifySystemEvent("launch");
+        core.NotifySystemEvent(FfiSystemEvent.Launch);
         core.SetToday("2026-12-19");
-        var report = core.NotifySystemEvent("tick");
+        var report = core.NotifySystemEvent(FfiSystemEvent.Tick);
         Assert.True(report.DayChanged);
         Assert.Equal([a], report.Archived);
         Assert.Contains("logbook", recorder.Last()!.Views);
@@ -257,7 +257,7 @@ public class DomainTests
         Assert.Equal("m2", catalog.CurrentMilestone);
         Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
-        var a = Create(core, "Buy milk", "inbox");
-        Assert.Equal([a], core.Search("milk", "quick_find").Select(h => h.Id));
+        var a = Create(core, "Buy milk", new FfiCreateTarget.Inbox());
+        Assert.Equal([a], core.Search("milk", FfiSearchScope.QuickFind).Select(h => h.Id));
     }
 }

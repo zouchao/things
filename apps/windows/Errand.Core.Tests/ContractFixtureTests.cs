@@ -4,6 +4,7 @@
 
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Errand.Core;
 
 namespace Errand.Core.Tests;
@@ -28,7 +29,16 @@ public class ContractFixtureTests
         var dir = typeof(ContractFixtureTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == "ContractFixtureDir").Value!;
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, file)));
-        new Replayer(file, doc.RootElement).Run();
+        var replayer = new Replayer(file, doc.RootElement);
+        replayer.Run();
+        // N57 语义核对：设了 ERRAND_CONTRACT_TRACE=<目录> 就把这一份 fixture 的执行轨迹写进去，
+        // 类型化前后各跑一次、逐字节对照（scripts/contract-trace.sh）。不设时什么都不写。
+        var traceDir = Environment.GetEnvironmentVariable("ERRAND_CONTRACT_TRACE");
+        if (!string.IsNullOrEmpty(traceDir))
+        {
+            Directory.CreateDirectory(traceDir);
+            File.WriteAllLines(Path.Combine(traceDir, file + ".trace"), replayer.Trace);
+        }
     }
 
     private sealed class Replayer(string name, JsonElement fixture)
@@ -36,6 +46,28 @@ public class ContractFixtureTests
         private readonly Dictionary<string, string> _aliases = new();
         /// 模拟的系统待触发预约（C4 的 plan_reminders 步骤）。
         private readonly List<FfiPendingReminder> _system = new();
+
+        /// 执行轨迹（N57 语义核对）：命令 ID、outcome、变更通知、错误码，一步一行。
+        private readonly List<string> _trace = new();
+        /// ID 是随机 UUID：按首次出现顺序换成 id1、id2…，两次运行才可比。
+        private readonly Dictionary<string, string> _idNames = new();
+
+        public IReadOnlyList<string> Trace => _trace;
+
+        private static readonly Regex IdPattern =
+            new("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.Compiled);
+
+        private void Note(string line) => _trace.Add(IdPattern.Replace(line, m =>
+        {
+            if (!_idNames.TryGetValue(m.Value, out var name))
+            {
+                name = $"id{_idNames.Count + 1}";
+                _idNames[m.Value] = name;
+            }
+            return name;
+        }));
+
+        private static string List(IEnumerable<string> items) => "[" + string.Join(",", items) + "]";
 
         public void Run()
         {
@@ -50,6 +82,7 @@ public class ContractFixtureTests
                 var at = $"{name} step {n++}";
                 var before = recorder.Count;
                 var failed = false;
+                Note($"step {n - 1} {step.EnumerateObject().First().Name}");
                 if (step.TryGetProperty("do", out var action))
                     failed = Do(core, step, action, at);
                 else if (step.TryGetProperty("query", out var view))
@@ -123,7 +156,7 @@ public class ContractFixtureTests
                 }
                 else if (step.TryGetProperty("date_candidates", out var candidateInput))
                 {
-                    var candidates = core.ParseDateCandidates(Str(candidateInput, "text"), Str(candidateInput, "mode"),
+                    var candidates = core.ParseDateCandidates(Str(candidateInput, "text"), TypedInputs.CandidateMode(Str(candidateInput, "mode")),
                         candidateInput.TryGetProperty("day_first", out var dayFirst) && dayFirst.GetBoolean());
                     CheckCandidates(candidates, step, at);
                 }
@@ -195,12 +228,12 @@ public class ContractFixtureTests
                         Same(Resolve(pageTags), page.Tags, $"{at}: page tags");
                 }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
-                    core.SetLogMode(mode.GetString()!);
+                    core.SetLogMode(TypedInputs.LogMode(mode.GetString()!));
                 else if (step.TryGetProperty("set_today", out var day))
                     core.SetToday(day.GetString()!);
                 else if (step.TryGetProperty("system_event", out var ev))
                 {
-                    var report = core.NotifySystemEvent(ev.GetString()!);
+                    var report = core.NotifySystemEvent(TypedInputs.SystemEvent(ev.GetString()!));
                     if (step.TryGetProperty("expect_report", out var want))
                         foreach (var field in want.EnumerateObject())
                         {
@@ -235,11 +268,14 @@ public class ContractFixtureTests
             }
             catch (FfiException.Failed err)
             {
+                Note($"  cmd {Str(action, "command")} error={err.code} retryable={(err.retryable ? 1 : 0)}");
                 Assert.True(step.TryGetProperty("expect_error", out var want), $"{at}: unexpected error {err.code}: {err.message}");
                 Assert.True(Str(want, "code") == err.code, $"{at}: error code `{err.code}`, expected `{Str(want, "code")}`");
                 Assert.True(want.GetProperty("retryable").GetBoolean() == err.retryable, $"{at}: retryable = {err.retryable}");
                 return true;
             }
+            Note($"  cmd {Str(action, "command")} created={outcome.CreatedId ?? "-"} unchanged={(outcome.Unchanged ? 1 : 0)}" +
+                $" rev={outcome.Change.Revision} ids={List(outcome.Change.Ids)} views={List(outcome.Change.Views)} lists={List(outcome.Change.Lists)}");
             Assert.False(step.TryGetProperty("expect_error", out _), $"{at}: expected an error, command succeeded");
             if (step.TryGetProperty("save_created_as", out var alias))
                 _aliases[alias.GetString()!] = outcome.CreatedId ?? throw new Xunit.Sdk.XunitException($"{at}: command created nothing");
@@ -314,6 +350,8 @@ public class ContractFixtureTests
         /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
         private void CheckChanges(JsonElement step, FfiChange[] got, bool failed, string at)
         {
+            foreach (var c in got)
+                Note($"  notify rev={c.Revision} ids={List(c.Ids)} views={List(c.Views)} lists={List(c.Lists)}");
             if (failed || step.TryGetProperty("expect_no_change", out _))
             {
                 Assert.True(got.Length == 0, $"{at}: {got.Length} change notifications, expected none");
@@ -368,13 +406,14 @@ public class ContractFixtureTests
                     // A0：没有目标时走收件箱新建。
                     var created = core.CreateTodo(Text("title"));
                     return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
-                case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), Opt("target")!, Opt("after")); break;
-                case "note.create": command = new FfiCommand.CreateNote(Text("title"), Text("notes"), Text("target"), Opt("after")); break;
+                case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), TypedInputs.CreateTarget(Opt("target")!), Opt("after")); break;
+                case "note.create": command = new FfiCommand.CreateNote(Text("title"), Text("notes"), TypedInputs.CreateTarget(Text("target")), Opt("after")); break;
                 case "project.create" when a.TryGetProperty("ids", out _): command = new FfiCommand.CreateProjectWith(Text("title"), Ids()); break;
                 case "project.create": command = new FfiCommand.CreateProject(Text("title"), Text("notes"), Opt("area")); break;
                 case "todo.complete" or "todo.cancel" when a.TryGetProperty("remaining", out var remaining):
                     // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
-                    command = new FfiCommand.Close(Ids(), id == "todo.cancel" ? "canceled" : "completed", remaining.GetString());
+                    command = new FfiCommand.Close(Ids(), TypedInputs.ItemStatus(id == "todo.cancel" ? "canceled" : "completed"),
+                        TypedInputs.Remaining(remaining.ValueKind == JsonValueKind.String ? remaining.GetString() : null));
                     break;
                 case "todo.complete": command = new FfiCommand.Complete(Ids()); break;
                 case "checklist.add":
@@ -391,11 +430,11 @@ public class ContractFixtureTests
                 case "reminder.clear": command = new FfiCommand.ClearReminder(Ids()); break;
                 case "repeat.materialise": command = new FfiCommand.MaterialiseOccurrence(Text("id"), Text("date")); break;
                 case "repeat.reschedule": command = new FfiCommand.RescheduleRule(Ids(), RescheduleTo(a)); break;
-                case "when.next_day": command = new FfiCommand.ShiftWhen(Ids(), "next_day"); break;
-                case "when.today": command = new FfiCommand.SetWhen(Ids(), "today", null); break;
-                case "when.evening": command = new FfiCommand.SetWhen(Ids(), "evening", null); break;
-                case "when.anytime": command = new FfiCommand.SetWhen(Ids(), "anytime", null); break;
-                case "when.someday": command = new FfiCommand.SetWhen(Ids(), "someday", null); break;
+                case "when.next_day": command = new FfiCommand.ShiftWhen(Ids(), FfiDayStep.NextDay); break;
+                case "when.today": command = new FfiCommand.SetWhen(Ids(), new FfiWhenInput.Today()); break;
+                case "when.evening": command = new FfiCommand.SetWhen(Ids(), new FfiWhenInput.Evening()); break;
+                case "when.anytime": command = new FfiCommand.SetWhen(Ids(), new FfiWhenInput.Anytime()); break;
+                case "when.someday": command = new FfiCommand.SetWhen(Ids(), new FfiWhenInput.Someday()); break;
                 case "area.create": command = new FfiCommand.CreateArea(Text("title")); break;
                 case "heading.move": command = new FfiCommand.MoveHeading(Text("id"), Text("project")); break;
                 case "area.rename": command = new FfiCommand.RenameArea(Text("id"), Text("title")); break;
@@ -411,14 +450,14 @@ public class ContractFixtureTests
                 case "todo.set_completion_date": command = new FfiCommand.SetCompletionDate(Ids(), a.GetProperty("at").GetInt64(), Text("day")); break;
                 case "todo.set_creation_date": command = new FfiCommand.SetCreationDate(Ids(), a.GetProperty("at").GetInt64()); break;
                 case "heading.create": command = new FfiCommand.CreateHeading(Text("project"), Text("title")); break;
-                case "todo.reorder": command = new FfiCommand.Reorder(Ids(), Text("list"), Opt("after"), Opt("before")); break;
+                case "todo.reorder": command = new FfiCommand.Reorder(Ids(), TypedInputs.OrderList(Text("list")), Opt("after"), Opt("before")); break;
                 case "todo.delete": command = new FfiCommand.Delete(Ids()); break;
-                case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to")); break;
+                case "todo.restore": command = new FfiCommand.Restore(Ids(), Opt("to") is { } to ? TypedInputs.ListTarget(to) : null); break;
                 case "todo.log_completed": command = new FfiCommand.LogCompleted(); break;
-                case "when.set": command = new FfiCommand.SetWhen(Ids(), "on", Opt("date")); break;
+                case "when.set": command = new FfiCommand.SetWhen(Ids(), new FfiWhenInput.On(Opt("date") ?? throw new Xunit.Sdk.XunitException($"{at}: when.set needs a date"))); break;
                 case "repeat.set" or "repeat.edit":
                     long? lead = a.TryGetProperty("lead_days", out var l) ? l.GetInt64() : null;
-                    var spec = new FfiRepeatSpec(Text("mode"), Text("rrule"), Opt("anchor"), lead, Opt("reminder_time"));
+                    var spec = new FfiRepeatSpec(TypedInputs.RepeatMode(Text("mode")), Text("rrule"), Opt("anchor"), lead, Opt("reminder_time"));
                     command = id == "repeat.set" ? new FfiCommand.SetRepeat(Text("id"), spec) : new FfiCommand.EditRepeat(Text("id"), spec);
                     break;
                 case "repeat.pause": command = new FfiCommand.PauseRepeat(Ids()); break;
@@ -428,7 +467,7 @@ public class ContractFixtureTests
                 case "repeat.skip": command = new FfiCommand.SkipOccurrence(Text("id"), Text("date")); break;
                 case "repeat.complete_occurrence": command = new FfiCommand.CompleteOccurrence(Text("id"), Text("date")); break;
                 case "when.jump_start": command = new FfiCommand.JumpStart(Ids(), Text("text")); break;
-                case "edit.paste": command = new FfiCommand.CreateTodos(Text("text"), Text("target"), Opt("after")); break;
+                case "edit.paste": command = new FfiCommand.CreateTodos(Text("text"), TypedInputs.CreateTarget(Text("target")), Opt("after")); break;
                 case "edit.undo": command = new FfiCommand.Undo(); break;
                 case "edit.redo": command = new FfiCommand.Redo(); break;
                 default: throw new Xunit.Sdk.XunitException($"{at}: unknown command id `{id}`");
@@ -440,10 +479,10 @@ public class ContractFixtureTests
         /// N27：改到哪一天，`date`、`text`、`step` 或 `when`。
         private static FfiRescheduleTo RescheduleTo(JsonElement a)
         {
-            if (a.TryGetProperty("date", out var day)) return new FfiRescheduleTo.When("on", day.GetString());
+            if (a.TryGetProperty("date", out var day)) return new FfiRescheduleTo.When(new FfiWhenInput.On(day.GetString()!));
             if (a.TryGetProperty("text", out var text)) return new FfiRescheduleTo.Text(text.GetString()!);
-            if (a.TryGetProperty("step", out var by)) return new FfiRescheduleTo.Step(by.GetString()!);
-            return new FfiRescheduleTo.When(Str(a, "when"), null);
+            if (a.TryGetProperty("step", out var by)) return new FfiRescheduleTo.Step(TypedInputs.DayStep(by.GetString()!));
+            return new FfiRescheduleTo.When(TypedInputs.WhenInput(Str(a, "when"), null));
         }
 
         private void CheckRows(FfiTodoRow[] rows, JsonElement expected, string at)

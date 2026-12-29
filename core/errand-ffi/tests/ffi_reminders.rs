@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use errand_ffi::{
-    command_id, ErrandCore, FfiCommand, FfiError, FfiPendingReminder, FfiRepeatSpec, FfiTimeZone,
-    FfiTzTransition,
+    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiError, FfiPendingReminder,
+    FfiRepeatMode, FfiRepeatSpec, FfiTimeZone, FfiTzTransition, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -24,7 +24,7 @@ fn today(core: &ErrandCore, title: &str) -> String {
         FfiCommand::Create {
             title: title.into(),
             notes: String::new(),
-            target: "today".into(),
+            target: FfiCreateTarget::Today,
             after: None,
         },
         vec![],
@@ -131,8 +131,9 @@ fn time_zone_transitions_cross_the_boundary() {
     core.execute(
         FfiCommand::SetWhen {
             ids: vec![a.clone()],
-            when: "on".into(),
-            date: Some("2027-03-28".into()),
+            when: FfiWhenInput::On {
+                date: "2027-03-28".into(),
+            },
         },
         vec![],
     )
@@ -166,7 +167,7 @@ fn materialise_returns_the_copy_and_occurrence_entries_carry_the_key() {
             FfiCommand::Create {
                 title: "例会".into(),
                 notes: String::new(),
-                target: "anytime".into(),
+                target: FfiCreateTarget::Anytime,
                 after: None,
             },
             vec![],
@@ -178,7 +179,7 @@ fn materialise_returns_the_copy_and_occurrence_entries_carry_the_key() {
         FfiCommand::SetRepeat {
             id: t.clone(),
             spec: FfiRepeatSpec {
-                mode: "schedule".into(),
+                mode: FfiRepeatMode::Schedule,
                 rrule: "FREQ=WEEKLY;BYDAY=MO".into(),
                 anchor: None,
                 lead_days: None,
