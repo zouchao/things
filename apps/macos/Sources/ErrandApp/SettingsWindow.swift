@@ -154,12 +154,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             }
         }
         calendar?.onStatus = { [weak self] in self?.refreshCalendar() }
-        // onStatus 只有一个槽：把原来挂着的（侧边栏的）链上，两边都要收到。
-        let jiraStatusBefore = jira?.onStatus
-        jira?.onStatus = { [weak self] in
-            jiraStatusBefore?()
-            self?.refreshJira()
-        }
+        // 状态行是 onStatus 的唯一消费者（侧边栏走多路订阅，不占这个槽）。
+        jira?.onStatus = { [weak self] in self?.refreshJira() }
     }
 
     @available(*, unavailable)

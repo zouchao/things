@@ -10,15 +10,25 @@ import ErrandTestSupport
 import XCTest
 @testable import ErrandSidebar
 
-/// 侧边栏要的两件事：开关状态、状态变更通知。真的 JiraService 已经有这两个成员。
+/// 侧边栏要的三件事：开关状态、订阅、退订。真的 JiraService 都已经有。
 @MainActor
 private final class FakeJiraSource: JiraSidebarSource {
     var isEnabled = false
+    /// 设置页挂的那个单槽回调：侧边栏不该碰它。
     var onStatus: (() -> Void)?
+    private var handlers: [UInt64: () -> Void] = [:]
+    private var next: UInt64 = 1
+
+    func subscribe(_ handler: @escaping () -> Void) -> UInt64 {
+        let token = next; next += 1; handlers[token] = handler; return token
+    }
+    func unsubscribe(_ token: UInt64) { handlers[token] = nil }
+    var subscriberCount: Int { handlers.count }
 
     func setEnabled(_ on: Bool) {
         isEnabled = on
         onStatus?()
+        for handler in handlers.values { handler() }
     }
 }
 
@@ -127,26 +137,45 @@ final class SidebarJiraTests: XCTestCase {
         let jira = FakeJiraSource()
         jira.isEnabled = true
         sidebar.jira = jira
-        XCTAssertNotNil(jira.onStatus)
+        XCTAssertEqual(jira.subscriberCount, 1)
         XCTAssertTrue(sidebar.items.contains { $0.view == .jira })
         sidebar.detach()
         jira.setEnabled(false)
         XCTAssertTrue(sidebar.items.contains { $0.view == .jira }, "退订以后不再跟着变")
     }
 
-    /// 状态回调是**追加**的：设置页也挂 onStatus，两边都要收到（不能互相覆盖）。
-    func testTheStatusCallbackIsAppendedNotReplaced() throws {
+    /// 设置页挂的是 `onStatus` 那个单槽：侧边栏走订阅，不碰它。
+    func testTheSidebarLeavesTheSettingsCallbackAlone() throws {
         let (_, store, _) = try snapshot()
         let jira = FakeJiraSource()
         var settingsSaw = 0
         jira.onStatus = { settingsSaw += 1 }
         let sidebar = SidebarController(store: store, defaults: scratchDefaults(), jira: jira)
         jira.setEnabled(true)
-        XCTAssertEqual(settingsSaw, 1, "原来挂着的回调照样收到")
+        XCTAssertEqual(settingsSaw, 1, "设置页的回调照样收到")
         XCTAssertTrue(sidebar.items.contains { $0.view == .jira })
         sidebar.detach()
         jira.setEnabled(false)
-        XCTAssertEqual(settingsSaw, 2, "退订以后只剩原来那个")
+        XCTAssertEqual(settingsSaw, 2, "退订以后设置页那个还在")
+    }
+
+    /// 多窗口（M2）：两个侧边栏都跟着开关变，关掉一个窗口不影响另一个。
+    /// 挂同一个 `onStatus` 单槽会在这里出错：后挂的覆盖先挂的，先退订的把别人的回调抹掉。
+    func testTwoSidebarsBothFollowTheSwitchAndDetachingOneKeepsTheOther() throws {
+        let (_, store, _) = try snapshot()
+        let jira = FakeJiraSource()
+        let first = SidebarController(store: store, defaults: scratchDefaults(), jira: jira)
+        let second = SidebarController(store: store, defaults: scratchDefaults(), jira: jira)
+        XCTAssertEqual(jira.subscriberCount, 2)
+        jira.setEnabled(true)
+        XCTAssertTrue(first.items.contains { $0.view == .jira })
+        XCTAssertTrue(second.items.contains { $0.view == .jira })
+        first.detach()
+        jira.setEnabled(false)
+        XCTAssertFalse(second.items.contains { $0.view == .jira }, "另一个窗口的侧边栏还在跟着变")
+        jira.setEnabled(true)
+        XCTAssertTrue(second.items.contains { $0.view == .jira })
+        XCTAssertEqual(jira.subscriberCount, 1)
     }
 
     /// Jira 不是拖放目标：任务拖不到它上面（只读）。

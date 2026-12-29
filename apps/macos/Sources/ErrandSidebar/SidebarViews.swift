@@ -5,13 +5,18 @@ import ErrandCommands
 import ErrandList
 import ErrandStore
 
-/// 侧边栏要的 Jira 输入（N51）：只读开关状态 ＋ 状态变更通知。
-/// ErrandSidebar 不依赖 ErrandApp，所以这里只要这两个能力；应用层的 `JiraService` 本来就都有。
+/// 侧边栏要的 Jira 输入（N51）：只读开关状态 ＋ 变更订阅。
+/// ErrandSidebar 不依赖 ErrandApp，所以这里只要这三个成员；应用层的 `JiraService` 本来就都有
+/// （后两个来自 `JiraIssuesProviding`）。
+///
+/// **用 subscribe/unsubscribe，不用 `onStatus`**：`onStatus` 只有一个槽，而主窗口可以开好几个（M2），
+/// 每个侧边栏都要跟着开关变。挂同一个槽的话，后挂的覆盖先挂的，先关的那个窗口还会把别人的回调抹掉。
+/// 订阅是多路的、按 token 退订，和这里订阅数据源的方式一致。
 @MainActor
 public protocol JiraSidebarSource: AnyObject {
     var isEnabled: Bool { get }
-    /// 只有一个槽：接线时**追加**（把原来的回调链上），设置页也挂它，两边都要收到。
-    var onStatus: (() -> Void)? { get set }
+    func subscribe(_ handler: @escaping () -> Void) -> UInt64
+    func unsubscribe(_ token: UInt64)
 }
 
 /// 侧边栏：一个单列 NSTableView，底部固定一条「+ 新建列表 / 设置」栏（H2，Things）。
@@ -80,8 +85,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
             reload()
         }
     }
-    /// 接上 Jira 之前挂着的那个状态回调（设置页的）：退订时原样还回去。
-    private var jiraStatusBefore: (() -> Void)?
+    private var jiraToken: UInt64?
 
     public init(store: TaskStore, defaults: UserDefaults = .standard, jira: JiraSidebarSource? = nil) {
         self.store = store
@@ -98,18 +102,12 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
 
     private func attachJira() {
         guard let jira else { return }
-        let previous = jira.onStatus
-        jiraStatusBefore = previous
-        jira.onStatus = { [weak self] in
-            previous?()
-            self?.reload()
-        }
+        jiraToken = jira.subscribe { [weak self] in self?.reload() }
     }
 
     private func detachJira(from source: JiraSidebarSource?) {
-        guard let source else { return }
-        source.onStatus = jiraStatusBefore
-        jiraStatusBefore = nil
+        if let jiraToken { source?.unsubscribe(jiraToken) }
+        jiraToken = nil
     }
 
     @available(*, unavailable)
