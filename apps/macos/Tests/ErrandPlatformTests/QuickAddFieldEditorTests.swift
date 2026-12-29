@@ -21,7 +21,7 @@ final class QuickAddFieldEditorTests: XCTestCase {
                 guard let p = try? core.parseDate(text: text, ignored: ignored) else { return nil }
                 return QuickAddPreview(spans: p.spans.map { NSRange(location: Int($0.start), length: Int($0.end - $0.start)) },
                                        rejected: p.rejected.map { NSRange(location: Int($0.start), length: Int($0.end - $0.start)) },
-                                       summary: p.date ?? p.when ?? "inbox")
+                                       summary: quickAddSummary(p.when))
             })
         c.onHide = { [unowned self] in self.hidden += 1 }
         return c
@@ -238,5 +238,16 @@ final class QuickAddFieldEditorTests: XCTestCase {
         XCTAssertTrue(created.isEmpty, "Return in the notes does not save")
         XCTAssertEqual(hidden, 0)
         XCTAssertEqual(c.notes.string, "第一行\n", "it inserts a line break")
+    }
+}
+
+/// N58 3b：预览摘要仍用类型化前的扁平写法（日子，或种类名，没识别出就是 inbox）。
+private func quickAddSummary(_ w: FfiParsedWhen?) -> String {
+    switch w {
+    case .on(let date): return date
+    case .evening: return "evening"
+    case .someday: return "someday"
+    case .anytime: return "anytime"
+    case nil: return "inbox"
     }
 }

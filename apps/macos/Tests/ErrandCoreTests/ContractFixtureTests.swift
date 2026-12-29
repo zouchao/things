@@ -318,8 +318,10 @@ private final class Replayer {
 
     /// I3：候选的字段，和 Rust 重放器的 candidate_json 一致。
     private static func json(_ c: FfiDateCandidate) -> [String: Any] {
-        ["when": c.when, "day": c.day ?? NSNull(), "time": c.time ?? NSNull(), "label": c.labelKind,
-         "text": c.text, "time_ignored": c.timeIgnored]
+        let (when, day) = flat(c.when)
+        let (label, _, _) = flat(c.label)
+        return ["when": when, "day": day ?? NSNull(), "time": c.time ?? NSNull(), "label": label,
+                "text": c.text, "time_ignored": c.timeIgnored]
     }
 
     /// `expect` 逐个比较（个数相同），`expect_first` 只比较第一个列出的字段。
@@ -707,6 +709,37 @@ private final class Replayer {
         case .year(let d): return ("year", d, nil, nil, nil, nil, false)
         case .container(let kind, let id, let title, let isEvening):
             return (spelling(kind), nil, nil, nil, id, title, isEvening)
+        }
+    }
+
+    /// N58 3b：When / 建议行写法回到样例的扁平字段。
+    private static func flat(_ w: FfiParsedWhen) -> (when: String, day: String?) {
+        switch w {
+        case .on(let date): return ("on", date)
+        case .evening: return ("evening", nil)
+        case .someday: return ("someday", nil)
+        case .anytime: return ("anytime", nil)
+        }
+    }
+
+    private static func flat(_ l: FfiCandidateLabel) -> (label: String, count: Int64?, unit: String?) {
+        switch l {
+        case .today: return ("today", nil, nil)
+        case .tomorrow: return ("tomorrow", nil, nil)
+        case .evening: return ("evening", nil, nil)
+        case .someday: return ("someday", nil, nil)
+        case .anytime: return ("anytime", nil, nil)
+        case .date: return ("date", nil, nil)
+        case .offset(let count, let unit): return ("offset", count, spelling(unit))
+        }
+    }
+
+    private static func spelling(_ u: FfiOffsetUnit) -> String {
+        switch u {
+        case .day: return "day"
+        case .week: return "week"
+        case .month: return "month"
+        case .year: return "year"
         }
     }
 

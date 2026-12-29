@@ -10,10 +10,11 @@
 use std::sync::Arc;
 
 use errand_ffi::{
-    command_catalog, ErrandCore, FfiCommand, FfiCreateTarget, FfiFindKind, FfiFindQuery,
-    FfiFindSort, FfiFindStart, FfiGroup, FfiItemKind, FfiItemStatus, FfiLogMode, FfiMilestone,
-    FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiScope, FfiSearchHitKind,
-    FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiUrlOutcome,
+    command_catalog, ErrandCore, FfiCandidateMode, FfiCommand, FfiCreateTarget, FfiFindKind,
+    FfiFindQuery, FfiFindSort, FfiFindStart, FfiGroup, FfiItemKind, FfiItemStatus, FfiLogMode,
+    FfiMilestone, FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiScope,
+    FfiSearchHitKind, FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent,
+    FfiUrlOutcome,
 };
 
 const TODAY: &str = "2026-12-18";
@@ -829,4 +830,142 @@ fn view_sections_carry_kind_and_rows() {
             ..
         }
     )));
+}
+
+/// N58 Stage 3b：日期预览的 When 收成 payload（`On` 必带日子），候选的建议行写法 likewise。
+#[test]
+fn parsed_when_and_candidate_label_carry_their_payload() {
+    use errand_core::nlp_date::{CandidateLabel, OffsetUnit, ParsedWhen};
+    use errand_ffi::{FfiCandidateLabel, FfiOffsetUnit, FfiParsedWhen};
+    for (core, want) in [
+        (
+            ParsedWhen::On("2026-12-25".into()),
+            FfiParsedWhen::On {
+                date: "2026-12-25".into(),
+            },
+        ),
+        (ParsedWhen::Evening, FfiParsedWhen::Evening),
+        (ParsedWhen::Someday, FfiParsedWhen::Someday),
+        (ParsedWhen::Anytime, FfiParsedWhen::Anytime),
+    ] {
+        assert_eq!(FfiParsedWhen::from(core.clone()), want, "{core:?}");
+    }
+    for (core, want) in [
+        (OffsetUnit::Day, FfiOffsetUnit::Day),
+        (OffsetUnit::Week, FfiOffsetUnit::Week),
+        (OffsetUnit::Month, FfiOffsetUnit::Month),
+        (OffsetUnit::Year, FfiOffsetUnit::Year),
+    ] {
+        assert_eq!(FfiOffsetUnit::from(core), want);
+    }
+    for (core, want) in [
+        (CandidateLabel::Today, FfiCandidateLabel::Today),
+        (CandidateLabel::Tomorrow, FfiCandidateLabel::Tomorrow),
+        (CandidateLabel::Evening, FfiCandidateLabel::Evening),
+        (CandidateLabel::Someday, FfiCandidateLabel::Someday),
+        (CandidateLabel::Anytime, FfiCandidateLabel::Anytime),
+        (CandidateLabel::Date, FfiCandidateLabel::Date),
+        (
+            CandidateLabel::Offset {
+                count: 10,
+                unit: OffsetUnit::Week,
+            },
+            FfiCandidateLabel::Offset {
+                count: 10,
+                unit: FfiOffsetUnit::Week,
+            },
+        ),
+    ] {
+        assert_eq!(FfiCandidateLabel::from(core), want);
+    }
+}
+
+/// 真实解析：预览的 When 带着日子，「on 没有 date」这个非法态没了。
+#[test]
+fn date_parse_carries_the_when_payload() {
+    use errand_ffi::FfiParsedWhen;
+    let core = core();
+    let p = core
+        .parse_date("买牛奶 明天 下午3点".into(), vec![])
+        .unwrap();
+    assert_eq!(
+        p.when,
+        Some(FfiParsedWhen::On {
+            date: "2026-12-19".into()
+        })
+    );
+    assert_eq!(p.reminder_time.as_deref(), Some("15:00"));
+    assert_eq!(
+        core.parse_date("tonight".into(), vec![]).unwrap().when,
+        Some(FfiParsedWhen::Evening)
+    );
+    assert_eq!(
+        core.parse_date("someday".into(), vec![]).unwrap().when,
+        Some(FfiParsedWhen::Someday)
+    );
+    // `Anytime` 只在整段解析（Jump Start）里出现，预览走的是片段识别：
+    // 它的映射在上面逐变体核对，候选里也真的出现（date_candidates_carry_when_and_label_payload）。
+    // 写法像日期但不存在：没有 When，片段留在 rejected 里。
+    assert_eq!(
+        core.parse_date("2月30日交报告".into(), vec![])
+            .unwrap()
+            .when,
+        None
+    );
+}
+
+/// 候选：When 和「10 周后」的数量单位都跟着变体走。
+#[test]
+fn date_candidates_carry_when_and_label_payload() {
+    use errand_ffi::{FfiCandidateLabel, FfiOffsetUnit, FfiParsedWhen};
+    let core = core();
+    let list = core
+        .parse_date_candidates("10w".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(
+        list[0].when,
+        FfiParsedWhen::On {
+            date: "2027-02-26".into()
+        }
+    );
+    assert_eq!(
+        list[0].label,
+        FfiCandidateLabel::Offset {
+            count: 10,
+            unit: FfiOffsetUnit::Week
+        }
+    );
+    let today = core
+        .parse_date_candidates("today".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(today[0].label, FfiCandidateLabel::Today);
+    let tomorrow = core
+        .parse_date_candidates("tomorrow".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(tomorrow[0].label, FfiCandidateLabel::Tomorrow);
+    let evening = core
+        .parse_date_candidates("tonight".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(evening[0].label, FfiCandidateLabel::Evening);
+    assert_eq!(evening[0].when, FfiParsedWhen::Evening);
+    let someday = core
+        .parse_date_candidates("someday".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(someday[0].label, FfiCandidateLabel::Someday);
+    assert_eq!(someday[0].when, FfiParsedWhen::Someday);
+    let anytime = core
+        .parse_date_candidates("anytime".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(anytime[0].label, FfiCandidateLabel::Anytime);
+    assert_eq!(anytime[0].when, FfiParsedWhen::Anytime);
+    let dated = core
+        .parse_date_candidates("2027-03-10".into(), FfiCandidateMode::When, false)
+        .unwrap();
+    assert_eq!(dated[0].label, FfiCandidateLabel::Date);
+    // 截止日模式：时间被丢掉，旗标照旧。
+    let deadline = core
+        .parse_date_candidates("tues 8am".into(), FfiCandidateMode::Deadline, false)
+        .unwrap();
+    assert_eq!(deadline[0].time, None);
+    assert!(deadline[0].time_ignored);
 }

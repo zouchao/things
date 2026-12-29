@@ -143,7 +143,7 @@ fn typed_candidate_mode_keeps_or_drops_the_time() {
     assert_eq!(deadline[0].time, None);
     assert!(deadline[0].time_ignored);
     // 两种模式给同一个日子。
-    assert_eq!(when[0].day, deadline[0].day);
+    assert_eq!(when[0].when, deadline[0].when);
 }
 
 #[test]

@@ -601,7 +601,8 @@ public class ContractFixtureTests
         /// I3：候选的字段，和 Rust 重放器的 candidate_json 一致。
         private static string? CandidateField(FfiDateCandidate c, string field) => field switch
         {
-            "when" => c.When, "day" => c.Day, "time" => c.Time, "label" => c.LabelKind, "text" => c.Text,
+            "when" => TypedOutputs.Flat(c.When).When, "day" => TypedOutputs.Flat(c.When).Day,
+            "time" => c.Time, "label" => TypedOutputs.Flat(c.Label).Label, "text" => c.Text,
             "time_ignored" => B(c.TimeIgnored),
             _ => throw new Xunit.Sdk.XunitException($"unknown candidate field {field}"),
         };
@@ -611,12 +612,17 @@ public class ContractFixtureTests
         {
             bool Matches(JsonElement want, FfiDateCandidate c) =>
                 want.EnumerateObject().All(f => CandidateField(c, f.Name) == Expected(f.Value));
-            string Show() => string.Join("; ", got.Select(c => $"{c.When} {c.Day} {c.Time} {c.LabelKind}"));
+            string Show() => string.Join("; ", got.Select(c =>
+                $"{TypedOutputs.Flat(c.When).When} {TypedOutputs.Flat(c.When).Day} {c.Time} {TypedOutputs.Flat(c.Label).Label}"));
             var n = 0;
             foreach (var c in got)
-                Note($"  candidate {n++} when={c.When} day={c.Day ?? "-"} time={c.Time ?? "-"} label={c.LabelKind}" +
-                    $" offset_count={c.OffsetCount?.ToString() ?? "-"} offset_unit={c.OffsetUnit ?? "-"}" +
+            {
+                var (when, day) = TypedOutputs.Flat(c.When);
+                var (label, count, unit) = TypedOutputs.Flat(c.Label);
+                Note($"  candidate {n++} when={when} day={day ?? "-"} time={c.Time ?? "-"} label={label}" +
+                    $" offset_count={count?.ToString() ?? "-"} offset_unit={unit ?? "-"}" +
                     $" text={c.Text} time_ignored={B(c.TimeIgnored)}");
+            }
             if (step.TryGetProperty("expect", out var want))
             {
                 var items = want.EnumerateArray().ToArray();

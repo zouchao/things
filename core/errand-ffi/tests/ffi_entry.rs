@@ -164,8 +164,12 @@ fn parse_date_reports_utf16_ranges() {
         .parse_date("买牛奶 明天 下午3点".into(), vec![])
         .unwrap();
     assert_eq!(p.title, "买牛奶");
-    assert_eq!(p.when.as_deref(), Some("on"));
-    assert_eq!(p.date.as_deref(), Some("2026-12-19"));
+    assert_eq!(
+        p.when,
+        Some(errand_ffi::FfiParsedWhen::On {
+            date: "2026-12-19".into()
+        })
+    );
     assert_eq!(p.reminder_time.as_deref(), Some("15:00"));
     let spans: Vec<(u32, u32, &str)> = p
         .spans
@@ -182,8 +186,7 @@ fn parse_date_reports_utf16_ranges() {
     let p = core.parse_date("tom".into(), vec!["tom".into()]).unwrap();
     assert_eq!((p.when, p.title.as_str()), (None, "tom"));
     let p = core.parse_date("tonight".into(), vec![]).unwrap();
-    assert_eq!(p.when.as_deref(), Some("evening"));
-    assert_eq!(p.date, None);
+    assert_eq!(p.when, Some(errand_ffi::FfiParsedWhen::Evening));
 }
 
 #[test]
@@ -332,11 +335,19 @@ fn date_candidates_cross_the_ffi() {
     let list = core
         .parse_date_candidates("10w".into(), FfiCandidateMode::When, false)
         .unwrap();
-    assert_eq!(list[0].when, "on");
-    assert_eq!(list[0].day.as_deref(), Some("2027-02-26"));
-    assert_eq!(list[0].label_kind, "offset");
-    assert_eq!(list[0].offset_count, Some(10));
-    assert_eq!(list[0].offset_unit.as_deref(), Some("week"));
+    assert_eq!(
+        list[0].when,
+        errand_ffi::FfiParsedWhen::On {
+            date: "2027-02-26".into()
+        }
+    );
+    assert_eq!(
+        list[0].label,
+        errand_ffi::FfiCandidateLabel::Offset {
+            count: 10,
+            unit: errand_ffi::FfiOffsetUnit::Week
+        }
+    );
     let list = core
         .parse_date_candidates("tues 8am".into(), FfiCandidateMode::Deadline, false)
         .unwrap();
@@ -345,7 +356,12 @@ fn date_candidates_cross_the_ffi() {
     let list = core
         .parse_date_candidates("10-3".into(), FfiCandidateMode::When, true)
         .unwrap();
-    assert_eq!(list[0].day.as_deref(), Some("2027-03-10"));
+    assert_eq!(
+        list[0].when,
+        errand_ffi::FfiParsedWhen::On {
+            date: "2027-03-10".into()
+        }
+    );
     // 「later」这种不存在的模式现在写不出来（FfiCandidateMode 只有 When 和 Deadline）；
     // 两个模式的区别见 ffi_typed_params。
 }

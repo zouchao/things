@@ -45,6 +45,37 @@ internal static class TypedOutputs
         _ => throw Unmapped(k),
     };
 
+    public static string Spelling(FfiOffsetUnit u) => u switch
+    {
+        FfiOffsetUnit.Day => "day",
+        FfiOffsetUnit.Week => "week",
+        FfiOffsetUnit.Month => "month",
+        FfiOffsetUnit.Year => "year",
+    };
+
+    /// 识别出的 When 回到 (when, day)。
+    public static (string When, string? Day) Flat(FfiParsedWhen w) => w switch
+    {
+        FfiParsedWhen.On v => ("on", v.Date),
+        FfiParsedWhen.Evening => ("evening", null),
+        FfiParsedWhen.Someday => ("someday", null),
+        FfiParsedWhen.Anytime => ("anytime", null),
+        _ => throw Unmapped(w),
+    };
+
+    /// 建议行的写法回到 (label_kind, offset_count, offset_unit)。
+    public static (string Label, long? Count, string? Unit) Flat(FfiCandidateLabel l) => l switch
+    {
+        FfiCandidateLabel.Today => ("today", null, null),
+        FfiCandidateLabel.Tomorrow => ("tomorrow", null, null),
+        FfiCandidateLabel.Evening => ("evening", null, null),
+        FfiCandidateLabel.Someday => ("someday", null, null),
+        FfiCandidateLabel.Anytime => ("anytime", null, null),
+        FfiCandidateLabel.Date => ("date", null, null),
+        FfiCandidateLabel.Offset v => ("offset", v.Count, Spelling(v.Unit)),
+        _ => throw Unmapped(l),
+    };
+
     /// N58 3b：`errand://` 的结果回到类型化前的扁平写法 (kind, id, view)。
     public static (string Kind, string? Id, string? View) Flat(FfiUrlOutcome o) => o switch
     {

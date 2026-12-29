@@ -482,6 +482,78 @@ impl From<SectionKind> for FfiSectionKind {
     }
 }
 
+/// 识别出的 When（N58 Stage 3b）：`On` 必带日子，「on 没有 date」这个非法态写不出来。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiParsedWhen {
+    On {
+        date: String,
+    },
+    /// 今天的今晚组。
+    Evening,
+    Someday,
+    Anytime,
+}
+
+/// 偏移的单位（「10 周后」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiOffsetUnit {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+/// 建议行左边怎么写：词、「10 周后」，或者日期本身。数量与单位只在 `Offset` 上。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiCandidateLabel {
+    Today,
+    Tomorrow,
+    Evening,
+    Someday,
+    Anytime,
+    Date,
+    Offset { count: i64, unit: FfiOffsetUnit },
+}
+
+impl From<ParsedWhen> for FfiParsedWhen {
+    fn from(w: ParsedWhen) -> Self {
+        match w {
+            ParsedWhen::On(date) => FfiParsedWhen::On { date },
+            ParsedWhen::Evening => FfiParsedWhen::Evening,
+            ParsedWhen::Someday => FfiParsedWhen::Someday,
+            ParsedWhen::Anytime => FfiParsedWhen::Anytime,
+        }
+    }
+}
+
+impl From<OffsetUnit> for FfiOffsetUnit {
+    fn from(u: OffsetUnit) -> Self {
+        match u {
+            OffsetUnit::Day => FfiOffsetUnit::Day,
+            OffsetUnit::Week => FfiOffsetUnit::Week,
+            OffsetUnit::Month => FfiOffsetUnit::Month,
+            OffsetUnit::Year => FfiOffsetUnit::Year,
+        }
+    }
+}
+
+impl From<CandidateLabel> for FfiCandidateLabel {
+    fn from(l: CandidateLabel) -> Self {
+        match l {
+            CandidateLabel::Today => FfiCandidateLabel::Today,
+            CandidateLabel::Tomorrow => FfiCandidateLabel::Tomorrow,
+            CandidateLabel::Evening => FfiCandidateLabel::Evening,
+            CandidateLabel::Someday => FfiCandidateLabel::Someday,
+            CandidateLabel::Anytime => FfiCandidateLabel::Anytime,
+            CandidateLabel::Date => FfiCandidateLabel::Date,
+            CandidateLabel::Offset { count, unit } => FfiCandidateLabel::Offset {
+                count,
+                unit: unit.into(),
+            },
+        }
+    }
+}
+
 /// 输出 record 的封闭集合（N58 Stage 3a）：同 N57 的入参侧，Ffi 枚举镜像核心枚举，
 /// 转换留在这一层，errand-core 保持免 UniFFI。消费端由此得到穷尽 switch。
 ///
@@ -2793,9 +2865,8 @@ pub struct FfiSpan {
 pub struct FfiDateParse {
     /// 去掉识别片段后的标题。
     pub title: String,
-    /// `on`（带 `date`）/ `evening` / `someday` / `anytime`；没有识别出日期为空。
-    pub when: Option<String>,
-    pub date: Option<String>,
+    /// 识别出的 When（`On` 自带日子）；没识别出为空。
+    pub when: Option<FfiParsedWhen>,
     pub reminder_time: Option<String>,
     /// 识别出的片段：界面高亮，用户可以逐段撤回（放进 `ignored` 重新解析）。
     pub spans: Vec<FfiSpan>,
@@ -2812,19 +2883,13 @@ pub struct FfiDayPage {
     pub view: String,
 }
 
-/// When / 截止日输入框的一个候选（I3，只追加）。
+/// When / 截止日输入框的一个候选（I3，只追加）。When 和建议行的写法都带着自己的数据。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiDateCandidate {
-    /// `on`（带 `day`）/ `evening` / `someday` / `anytime`。
-    pub when: String,
-    pub day: Option<String>,
+    pub when: FfiParsedWhen,
     /// `HH:MM`：When 模式下的提醒。
     pub time: Option<String>,
-    /// 建议行左边怎么写：`today` / `tomorrow` / `evening` / `someday` / `anytime` / `date` / `offset`。
-    pub label_kind: String,
-    /// `offset` 的数量和单位（`day` / `week` / `month` / `year`）。
-    pub offset_count: Option<i64>,
-    pub offset_unit: Option<String>,
+    pub label: FfiCandidateLabel,
     /// 交给 `when.jump_start` 的规范写法：应用这个候选仍是一条命令、一次撤销。
     pub text: String,
     /// 截止日模式里输入带了时间、被丢掉了。
@@ -2833,36 +2898,10 @@ pub struct FfiDateCandidate {
 
 impl From<DateCandidate> for FfiDateCandidate {
     fn from(c: DateCandidate) -> Self {
-        let (when, day) = match c.when {
-            ParsedWhen::On(d) => ("on", Some(d)),
-            ParsedWhen::Evening => ("evening", None),
-            ParsedWhen::Someday => ("someday", None),
-            ParsedWhen::Anytime => ("anytime", None),
-        };
-        let (label_kind, offset) = match c.label {
-            CandidateLabel::Today => ("today", None),
-            CandidateLabel::Tomorrow => ("tomorrow", None),
-            CandidateLabel::Evening => ("evening", None),
-            CandidateLabel::Someday => ("someday", None),
-            CandidateLabel::Anytime => ("anytime", None),
-            CandidateLabel::Date => ("date", None),
-            CandidateLabel::Offset { count, unit } => ("offset", Some((count, unit))),
-        };
         FfiDateCandidate {
-            when: when.into(),
-            day,
+            when: c.when.into(),
             time: c.time,
-            label_kind: label_kind.into(),
-            offset_count: offset.map(|(n, _)| n),
-            offset_unit: offset.map(|(_, u)| {
-                match u {
-                    OffsetUnit::Day => "day",
-                    OffsetUnit::Week => "week",
-                    OffsetUnit::Month => "month",
-                    OffsetUnit::Year => "year",
-                }
-                .into()
-            }),
+            label: c.label.into(),
             text: c.text,
             time_ignored: c.time_ignored,
         }
@@ -2993,17 +3032,9 @@ fn utf16_span(text: &str, s: &Span) -> FfiSpan {
 }
 
 fn date_parse(text: &str, p: DateParse) -> FfiDateParse {
-    let (when, date) = match p.when {
-        Some(ParsedWhen::On(d)) => (Some("on"), Some(d)),
-        Some(ParsedWhen::Evening) => (Some("evening"), None),
-        Some(ParsedWhen::Someday) => (Some("someday"), None),
-        Some(ParsedWhen::Anytime) => (Some("anytime"), None),
-        None => (None, None),
-    };
     FfiDateParse {
         title: p.title,
-        when: when.map(Into::into),
-        date,
+        when: p.when.map(Into::into),
         reminder_time: p.reminder_time,
         spans: p.spans.iter().map(|s| utf16_span(text, s)).collect(),
         rejected: p.rejected.iter().map(|s| utf16_span(text, s)).collect(),

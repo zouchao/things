@@ -2275,3 +2275,179 @@ fn output_sections_match_the_legacy_flat_record() {
         }
     }
 }
+
+/// 类型化之前 `date_parse()` / `From<DateCandidate>` 的拍平写法（原样）：
+/// (when, day) 和 (label_kind, offset_count, offset_unit)。
+fn legacy_parsed_when(w: &errand_ffi::FfiParsedWhen) -> (&'static str, Option<String>) {
+    match w {
+        errand_ffi::FfiParsedWhen::On { date } => ("on", Some(date.clone())),
+        errand_ffi::FfiParsedWhen::Evening => ("evening", None),
+        errand_ffi::FfiParsedWhen::Someday => ("someday", None),
+        errand_ffi::FfiParsedWhen::Anytime => ("anytime", None),
+    }
+}
+
+fn legacy_candidate_label(
+    l: errand_ffi::FfiCandidateLabel,
+) -> (&'static str, Option<i64>, Option<&'static str>) {
+    use errand_ffi::{FfiCandidateLabel, FfiOffsetUnit};
+    match l {
+        FfiCandidateLabel::Today => ("today", None, None),
+        FfiCandidateLabel::Tomorrow => ("tomorrow", None, None),
+        FfiCandidateLabel::Evening => ("evening", None, None),
+        FfiCandidateLabel::Someday => ("someday", None, None),
+        FfiCandidateLabel::Anytime => ("anytime", None, None),
+        FfiCandidateLabel::Date => ("date", None, None),
+        FfiCandidateLabel::Offset { count, unit } => (
+            "offset",
+            Some(count),
+            Some(match unit {
+                FfiOffsetUnit::Day => "day",
+                FfiOffsetUnit::Week => "week",
+                FfiOffsetUnit::Month => "month",
+                FfiOffsetUnit::Year => "year",
+            }),
+        ),
+    }
+}
+
+/// 日期预览与候选：类型化后的 payload 还原成扁平字段，和核心 `ParsedWhen` / `CandidateLabel`
+/// 的旧写法逐字段相同（同一批输入，两个库各跑一遍）。
+#[test]
+fn output_dates_match_the_legacy_flat_fields() {
+    use errand_core::nlp_date::{CandidateLabel, OffsetUnit, ParsedWhen};
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let core_when = |w: &ParsedWhen| -> (&'static str, Option<String>) {
+        match w {
+            ParsedWhen::On(d) => ("on", Some(d.clone())),
+            ParsedWhen::Evening => ("evening", None),
+            ParsedWhen::Someday => ("someday", None),
+            ParsedWhen::Anytime => ("anytime", None),
+        }
+    };
+    for text in [
+        "买牛奶 明天 下午3点",
+        "tonight",
+        "someday",
+        "2月30日交报告",
+        "tom",
+    ] {
+        let typed = ffi.parse_date(text.into(), vec![]).unwrap();
+        let legacy = plain.parse_date(text, &[]).unwrap();
+        assert_eq!(
+            typed.when.as_ref().map(legacy_parsed_when),
+            legacy.when.as_ref().map(core_when),
+            "{text}"
+        );
+        assert_eq!(typed.title, legacy.title, "{text}");
+        assert_eq!(typed.reminder_time, legacy.reminder_time, "{text}");
+    }
+    let core_label = |l: CandidateLabel| -> (&'static str, Option<i64>, Option<&'static str>) {
+        match l {
+            CandidateLabel::Today => ("today", None, None),
+            CandidateLabel::Tomorrow => ("tomorrow", None, None),
+            CandidateLabel::Evening => ("evening", None, None),
+            CandidateLabel::Someday => ("someday", None, None),
+            CandidateLabel::Anytime => ("anytime", None, None),
+            CandidateLabel::Date => ("date", None, None),
+            CandidateLabel::Offset { count, unit } => (
+                "offset",
+                Some(count),
+                Some(match unit {
+                    OffsetUnit::Day => "day",
+                    OffsetUnit::Week => "week",
+                    OffsetUnit::Month => "month",
+                    OffsetUnit::Year => "year",
+                }),
+            ),
+        }
+    };
+    for (text, mode, core_mode, day_first) in [
+        (
+            "10w",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "today",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "tonight",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "someday",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "anytime",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "2027-03-10",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "10-3",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            true,
+        ),
+        (
+            "tues 8am",
+            errand_ffi::FfiCandidateMode::Deadline,
+            errand_core::nlp_date::CandidateMode::Deadline,
+            false,
+        ),
+        (
+            "3 months",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "2y",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "5d",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+    ] {
+        let typed = ffi
+            .parse_date_candidates(text.into(), mode, day_first)
+            .unwrap();
+        let legacy = plain
+            .parse_date_candidates(text, core_mode, day_first)
+            .unwrap();
+        assert_eq!(typed.len(), legacy.len(), "{text}");
+        for (t, l) in typed.iter().zip(&legacy) {
+            assert_eq!(legacy_parsed_when(&t.when), core_when(&l.when), "{text}");
+            assert_eq!(
+                legacy_candidate_label(t.label),
+                core_label(l.label),
+                "{text}"
+            );
+            assert_eq!(t.time, l.time, "{text}");
+            assert_eq!(t.text, l.text, "{text}");
+            assert_eq!(t.time_ignored, l.time_ignored, "{text}");
+        }
+    }
+}
