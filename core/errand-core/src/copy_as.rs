@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::date::{utc_iso, Day};
 use crate::quick_entry;
 use crate::views::{self, Loaded};
-use crate::{queries, repeat, CoreError, ItemRow, ItemStatus, RepeatKind, TagRow, When};
+use crate::{queries, repeat, CoreError, ItemKind, ItemRow, ItemStatus, RepeatKind, TagRow, When};
 
 #[derive(Serialize)]
 #[serde(tag = "type", content = "attributes", rename_all = "kebab-case")]
@@ -207,7 +207,7 @@ impl Reader<'_> {
         let info = views::item_info(self.conn, &row.id)?;
         Ok(Item {
             title: row.title.clone(),
-            note: row.kind == "note",
+            note: row.kind == ItemKind::Note,
             notes: row.notes.clone(),
             when: when_text(&when, reminder.as_deref(), self.today),
             deadline,

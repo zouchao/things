@@ -7,7 +7,7 @@
 mod support;
 
 use errand_core::{
-    Command, Core, CreateTarget, ListPage, ListQuery, ManualClock, PageKey, SectionKind,
+    Command, Core, CreateTarget, ItemKind, ListPage, ListQuery, ManualClock, PageKey, SectionKind,
     SystemEvent, WhenInput,
 };
 use support::*;
@@ -137,7 +137,7 @@ fn rows_carry_progress_open_count_and_notes() {
     let rows: Vec<_> = result.rows().collect();
     let rome = rows.iter().find(|r| r.id == p).unwrap();
     assert_eq!((rome.project_open, rome.project_completed), (1, 2));
-    assert_eq!(rome.kind, "project");
+    assert_eq!(rome.kind, ItemKind::Project);
     assert!(
         !rome.notes.is_empty(),
         "has_notes comes from the notes text"

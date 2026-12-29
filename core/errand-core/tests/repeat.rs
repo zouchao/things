@@ -5,9 +5,9 @@
 mod support;
 
 use errand_core::{
-    Command, ContainerKind, Core, CreateTarget, ErrorCode, ItemRow, ItemStatus, ListKey, LogMode,
-    ManualClock, RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind, SystemEvent, View,
-    ViewKey, When,
+    Command, ContainerKind, Core, CreateTarget, ErrorCode, ItemKind, ItemRow, ItemStatus, ListKey,
+    LogMode, ManualClock, RepeatKind, RepeatMode, RepeatSpec, RepeatState, SectionKind,
+    SystemEvent, View, ViewKey, When,
 };
 use support::*;
 
@@ -299,7 +299,7 @@ fn a_repeating_project_copies_its_subtree_with_new_ids() {
     let made = wake(&core, &clock, "2027-01-01");
     assert_eq!(made.len(), 1, "generated lists the copy, not its children");
     let copy = row(&core, &made[0]);
-    assert_eq!(copy.kind, "project");
+    assert_eq!(copy.kind, ItemKind::Project);
     let view = core
         .view(&ViewKey::List(ListKey::Project(copy.id.clone())))
         .unwrap();

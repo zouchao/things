@@ -11,8 +11,9 @@
 mod support;
 
 use errand_core::{
-    Command, CreateTarget, ErrorCode, ItemStatus, ListKey, ListQuery, ListTarget, LogMode, PageKey,
-    Remaining, RepeatMode, RepeatSpec, SearchScope, SectionKind, View, ViewKey, When, WhenInput,
+    Command, CreateTarget, ErrorCode, ItemKind, ItemStatus, ListKey, ListQuery, ListTarget,
+    LogMode, PageKey, Remaining, RepeatMode, RepeatSpec, SearchHitKind, SearchScope, SectionKind,
+    View, ViewKey, When, WhenInput,
 };
 use support::*;
 
@@ -99,7 +100,8 @@ fn renaming_an_area_changes_the_sidebar_search_and_container_titles_and_undoes()
     assert_eq!(row(&core, &t).container_title.as_deref(), Some("教英语"));
     let hits = core.search("英语", SearchScope::QuickFind).unwrap();
     assert!(
-        hits.iter().any(|h| h.id == a && h.kind == "area"),
+        hits.iter()
+            .any(|h| h.id == a && h.kind == SearchHitKind::Area),
         "{hits:?}"
     );
     assert!(out.change().lists.contains(&ListKey::Area(a.clone())));
@@ -403,7 +405,7 @@ fn duplicating_a_project_copies_headings_to_dos_checklists_notes_and_tags() {
     let copy = out.created_id().expect("copy id");
     assert_ne!(copy, p);
     let r = row(&core, &copy);
-    assert_eq!(r.kind, "project");
+    assert_eq!(r.kind, ItemKind::Project);
     assert_eq!(r.title, "新同事入职");
     assert_eq!(r.notes, "照着做");
     assert_eq!(r.area_id.as_deref(), Some(a.as_str()));
@@ -809,6 +811,6 @@ fn duplicating_a_project_row_with_cmd_d_duplicates_the_whole_project() {
     let copy = run(&core, Command::Duplicate { ids: vec![p] })
         .created_id()
         .unwrap();
-    assert_eq!(row(&core, &copy).kind, "project");
+    assert_eq!(row(&core, &copy).kind, ItemKind::Project);
     assert_eq!(project_page(&core, &copy).len(), 3);
 }

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use errand_ffi::{
     checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand,
-    FfiCreateTarget, FfiError, FfiItemStatus, FfiOrderList, FfiPasteTarget, FfiRemaining,
-    FfiSearchScope, FfiTextRange, FfiWhenInput,
+    FfiCreateTarget, FfiError, FfiFindKind, FfiFindSort, FfiItemKind, FfiItemStatus, FfiOrderList,
+    FfiPasteTarget, FfiRemaining, FfiSearchHitKind, FfiSearchScope, FfiTextRange, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -232,7 +232,7 @@ fn headings_close_and_empty_trash() {
     assert!(core.headings(p.clone()).unwrap()[1].archived);
     run(&core, FfiCommand::RestoreHeading { id: h1.clone() });
     let converted = run(&core, FfiCommand::ConvertHeading { id: h2 }).unwrap();
-    assert_eq!(core.item(converted).unwrap().kind, "project");
+    assert_eq!(core.item(converted).unwrap().kind, FfiItemKind::Project);
 
     // 任务转换为项目（N12）：同一个 ID，清单变成里面的任务。
     let todo = todo(&core, "换护照", FfiCreateTarget::Anytime);
@@ -249,8 +249,8 @@ fn headings_close_and_empty_trash() {
     let ids = vec![todo.clone(), second.clone()];
     let same = run(&core, FfiCommand::ConvertTodo { ids }).unwrap();
     assert_eq!(same, todo, "the first one");
-    assert_eq!(core.item(todo.clone()).unwrap().kind, "project");
-    assert_eq!(core.item(second).unwrap().kind, "project");
+    assert_eq!(core.item(todo.clone()).unwrap().kind, FfiItemKind::Project);
+    assert_eq!(core.item(second).unwrap().kind, FfiItemKind::Project);
     assert!(core.checklist(todo).unwrap().is_empty());
 
     // 关闭项目：先查数量，再带剩余处理关闭。
@@ -280,8 +280,14 @@ fn headings_close_and_empty_trash() {
     };
     assert_eq!(command_id(close.clone()).unwrap(), "todo.cancel");
     run(&core, close);
-    assert_eq!(core.item(t.clone()).unwrap().status, "canceled");
-    assert_eq!(core.item(p.clone()).unwrap().status, "canceled");
+    assert_eq!(
+        core.item(t.clone()).unwrap().status,
+        FfiItemStatus::Canceled
+    );
+    assert_eq!(
+        core.item(p.clone()).unwrap().status,
+        FfiItemStatus::Canceled
+    );
 
     core.execute(
         FfiCommand::Delete {
@@ -331,7 +337,7 @@ fn search_hits_carry_kind_project_and_highlights() {
     let hit = &core
         .search("action".into(), FfiSearchScope::QuickFind)
         .unwrap()[0];
-    assert_eq!(hit.kind, "heading");
+    assert_eq!(hit.kind, FfiSearchHitKind::Heading);
     assert_eq!(hit.project_id.as_deref(), Some(p.as_str()));
     assert_eq!(hit.title_ranges, vec![FfiTextRange { start: 5, len: 6 }]);
     assert!(!hit.logged);
@@ -786,13 +792,13 @@ fn notes_through_the_binding() {
     .unwrap();
     let row = core.item(note.clone()).unwrap();
     assert_eq!(
-        (row.kind.as_str(), row.notes.as_str()),
-        ("note", "提前两小时")
+        (row.kind, row.notes.as_str()),
+        (FfiItemKind::Note, "提前两小时")
     );
 
     let ids = vec![first.clone()];
     run(&core, FfiCommand::ConvertToNote { ids: ids.clone() });
-    assert_eq!(core.item(first.clone()).unwrap().kind, "note");
+    assert_eq!(core.item(first.clone()).unwrap().kind, FfiItemKind::Note);
     // 笔记没有截止日期。
     assert_eq!(
         code(core.execute(
@@ -805,7 +811,7 @@ fn notes_through_the_binding() {
         "invalid_argument"
     );
     run(&core, FfiCommand::ConvertToTodo { ids });
-    assert_eq!(core.item(first).unwrap().kind, "todo");
+    assert_eq!(core.item(first).unwrap().kind, FfiItemKind::Todo);
 }
 
 /// N43：快捷指令补齐的四件事从绑定层看：命令 ID、彻底删除、复制分组标题、两个时间命令、Find Items。
@@ -874,7 +880,7 @@ fn the_shortcuts_gap_commands_and_find_items_through_the_binding() {
         core.find_items(query.clone()).unwrap(),
         vec![box_.clone(), car.clone()]
     );
-    query.sort = Some("title".into());
+    query.sort = Some(FfiFindSort::Title);
     assert_eq!(
         core.find_items(query.clone()).unwrap(),
         vec![box_.clone(), car.clone()]
@@ -882,14 +888,10 @@ fn the_shortcuts_gap_commands_and_find_items_through_the_binding() {
     query.limit = 1;
     assert_eq!(core.find_items(query.clone()).unwrap(), vec![box_.clone()]);
     let mut headings = empty_find();
-    headings.kind = Some("heading".into());
+    headings.kind = Some(FfiFindKind::Heading);
     assert_eq!(core.find_items(headings).unwrap(), vec![h.clone()]);
-    let mut bad = empty_find();
-    bad.sort = Some("nope".into());
-    assert!(matches!(
-        core.find_items(bad),
-        Err(FfiError::Failed { code, .. }) if code == "invalid_argument"
-    ));
+    // N58：`sort: "nope"` 这种写法在类型里就写不出来了，原来的 invalid_argument 路径没了；
+    // 八种排序的逐变体覆盖在 ffi_typed_outputs::find_query_filters_are_typed_enums。
 
     // 创建时间的区间。
     run(

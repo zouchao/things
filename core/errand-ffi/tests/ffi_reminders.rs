@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use errand_ffi::{
-    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiError, FfiPendingReminder,
-    FfiRepeatMode, FfiRepeatSpec, FfiTimeZone, FfiTzTransition, FfiWhenInput,
+    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiError, FfiItemStatus,
+    FfiPendingReminder, FfiRepeatMode, FfiRepeatSpec, FfiTimeZone, FfiTzTransition, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -208,7 +208,7 @@ fn materialise_returns_the_copy_and_occurrence_entries_carry_the_key() {
         )
         .unwrap();
     let copy = out.created_id.unwrap();
-    assert_eq!(core.item(copy).unwrap().status, "open");
+    assert_eq!(core.item(copy).unwrap().status, FfiItemStatus::Open);
 }
 
 #[test]

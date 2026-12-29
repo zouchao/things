@@ -25,12 +25,58 @@ pub enum SearchScope {
     Full,
 }
 
+/// 搜索投影的种类（N58）：`search_docs.kind` 的封闭集，schema 的 CHECK 约束就是这六个
+/// （migrations.rs：`kind IN ('todo','project','note','area','heading','tag')`）。
+/// 比 `ItemKind` 多了领域、分组标题、标签：它们不是 `items` 的行，但 Quick Find 找得到。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SearchHitKind {
+    Todo,
+    Project,
+    Note,
+    Area,
+    Heading,
+    Tag,
+}
+
+impl SearchHitKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SearchHitKind::Todo => "todo",
+            SearchHitKind::Project => "project",
+            SearchHitKind::Note => "note",
+            SearchHitKind::Area => "area",
+            SearchHitKind::Heading => "heading",
+            SearchHitKind::Tag => "tag",
+        }
+    }
+
+    /// 读库：投影的种类由 `index_item`（items.kind）和 `index_named`（area / heading / tag）写入，
+    /// 列上的 CHECK 约束保证只有这六个值。
+    pub(crate) fn parse(s: &str) -> SearchHitKind {
+        match s {
+            "project" => SearchHitKind::Project,
+            "note" => SearchHitKind::Note,
+            "area" => SearchHitKind::Area,
+            "heading" => SearchHitKind::Heading,
+            "tag" => SearchHitKind::Tag,
+            _ => SearchHitKind::Todo,
+        }
+    }
+
+    /// 是不是 `items` 的一行（任务、项目、注）：Quick Find 的任务配额和正文片段都只看这三种。
+    pub(crate) fn is_item(self) -> bool {
+        matches!(
+            self,
+            SearchHitKind::Todo | SearchHitKind::Project | SearchHitKind::Note
+        )
+    }
+}
+
 /// 一条搜索结果：原文标题，不是规范化文本。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchHit {
     pub id: String,
-    /// `area`、`project`、`heading`、`tag` 或 `todo`。
-    pub kind: String,
+    pub kind: SearchHitKind,
     pub title: String,
     pub status: Status,
     /// 命中在标题（否则只在备注、清单或标签名）。
@@ -95,4 +141,33 @@ pub fn highlight_ranges(original: &str, query: &str) -> Vec<TextRange> {
         from = e;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// N58：`SearchHitKind` 的六个变体和 `search_docs.kind` 的写法一一对应
+    /// （migrations.rs 的 CHECK 约束；写入点只有 index_item 和 index_named）。
+    #[test]
+    fn search_hit_kind_spelling_round_trips() {
+        for (kind, spelling) in [
+            (SearchHitKind::Todo, "todo"),
+            (SearchHitKind::Project, "project"),
+            (SearchHitKind::Note, "note"),
+            (SearchHitKind::Area, "area"),
+            (SearchHitKind::Heading, "heading"),
+            (SearchHitKind::Tag, "tag"),
+        ] {
+            assert_eq!(kind.as_str(), spelling);
+            assert_eq!(SearchHitKind::parse(spelling), kind);
+        }
+        // 任务配额和正文片段只看 items 的三种。
+        assert!(SearchHitKind::Todo.is_item());
+        assert!(SearchHitKind::Project.is_item());
+        assert!(SearchHitKind::Note.is_item());
+        assert!(!SearchHitKind::Area.is_item());
+        assert!(!SearchHitKind::Heading.is_item());
+        assert!(!SearchHitKind::Tag.is_item());
+    }
 }

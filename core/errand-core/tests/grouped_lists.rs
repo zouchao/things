@@ -5,8 +5,8 @@
 mod support;
 
 use errand_core::{
-    Command, ContainerKind, CreateTarget, ListKey, NewTodo, Nudge, OrderList, SectionKind, View,
-    ViewKey, WhenInput,
+    Command, ContainerKind, CreateTarget, ItemKind, ListKey, NewTodo, Nudge, OrderList,
+    SectionKind, View, ViewKey, WhenInput,
 };
 use support::*;
 
@@ -363,7 +363,7 @@ fn projects_are_group_headers_not_rows_but_stay_members() {
     let w = world();
     let anytime = w.core.view(&ViewKey::System(View::Anytime)).unwrap();
     assert!(
-        anytime.rows().all(|r| r.kind != "project"),
+        anytime.rows().all(|r| r.kind != ItemKind::Project),
         "no project rows in grouped Anytime"
     );
     // 呈现以外不变：侧栏、成员推导里项目照旧属于随时（只看分组标题也能找到它）。

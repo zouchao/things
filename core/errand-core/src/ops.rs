@@ -8,8 +8,8 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::date::Day;
 use crate::domain::{
-    CreateTarget, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ViewKey,
-    WhenInput,
+    CreateTarget, ItemKind, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList,
+    ViewKey, WhenInput,
 };
 use crate::ordering;
 use crate::quick_entry;
@@ -828,7 +828,7 @@ fn create(ctx: &mut Ctx<'_>, kind: &str, new: &NewTodo) -> Result<Option<String>
     {
         let row = ctx.item(after)?.row;
         group = views::group_of(&row);
-        if row.kind == "project" {
+        if row.kind == ItemKind::Project {
             area = row.area_id;
         } else {
             (area, project, heading) = (row.area_id, row.project_id, row.heading_id);

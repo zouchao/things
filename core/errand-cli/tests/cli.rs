@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use errand_cli::{args, client, server, Reply, Request};
-use errand_core::{Core, ManualClock};
+use errand_core::{Core, ItemKind, ManualClock};
 
 fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_errand"))
@@ -331,7 +331,10 @@ fn todo_convert_becomes_a_url_and_reaches_the_app() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), t);
-    assert_eq!(core.lock().unwrap().item(&t).unwrap().kind, "project");
+    assert_eq!(
+        core.lock().unwrap().item(&t).unwrap().kind,
+        ItemKind::Project
+    );
     server.stop();
 }
 

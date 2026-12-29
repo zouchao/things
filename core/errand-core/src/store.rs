@@ -9,7 +9,8 @@ use crate::date::Day;
 use crate::migrations;
 use crate::ops;
 use crate::search::{
-    highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, NORMALIZATION_VERSION,
+    highlight_ranges, normalize_for_search, SearchHit, SearchHitKind, SearchScope, Snippet,
+    NORMALIZATION_VERSION,
 };
 use crate::undo;
 use crate::views;
@@ -480,7 +481,7 @@ impl Store {
         let rows = stmt.query_map(params![needle, filter.1, SEARCH_LIMIT as i64], |r| {
             Ok(SearchHit {
                 id: r.get(0)?,
-                kind: r.get(1)?,
+                kind: SearchHitKind::parse(&r.get::<_, String>(1)?),
                 title: r.get(2)?,
                 status: status_of(&r.get::<_, String>(3)?),
                 in_title: r.get(4)?,
@@ -494,7 +495,7 @@ impl Store {
         if !in_body {
             let mut todos = 0;
             hits.retain(|h| {
-                if !matches!(h.kind.as_str(), "todo" | "note") {
+                if !matches!(h.kind, SearchHitKind::Todo | SearchHitKind::Note) {
                     return true;
                 }
                 todos += 1;
@@ -503,8 +504,7 @@ impl Store {
         }
         for hit in &mut hits {
             hit.title_ranges = highlight_ranges(&hit.title, query);
-            if in_body && !hit.in_title && matches!(hit.kind.as_str(), "todo" | "project" | "note")
-            {
+            if in_body && !hit.in_title && hit.kind.is_item() {
                 hit.snippet = snippet(&self.conn, &hit.id, query)?;
             }
         }

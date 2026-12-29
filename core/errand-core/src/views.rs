@@ -10,8 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::date::Day;
 use crate::domain::{
-    AreaRow, ContainerKind, ItemInfo, ItemRow, ItemStatus, ListKey, OrderList, ProjectRow, Section,
-    SectionKind, Sidebar, ViewKey, ViewResult, When,
+    AreaRow, ContainerKind, ItemInfo, ItemKind, ItemRow, ItemStatus, ListKey, OrderList,
+    ProjectRow, Section, SectionKind, Sidebar, ViewKey, ViewResult, When,
 };
 use crate::{CoreError, View};
 
@@ -408,12 +408,12 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     let deadline: Option<String> = r.get(9)?;
     let closed_day: Option<String> = r.get(13)?;
     let trashed_at: Option<i64> = r.get(15)?;
-    let kind: String = r.get(1)?;
+    let kind = ItemKind::parse(&r.get::<_, String>(1)?);
     let id: String = r.get(0)?;
     let repeat = crate::repeat::info(&id, r.get(26)?, r.get(23)?, r.get(24)?, r.get(25)?);
     Ok(Loaded {
-        project: kind == "project",
-        note: kind == "note",
+        project: kind == ItemKind::Project,
+        note: kind == ItemKind::Note,
         heading_archived: r.get(27)?,
         deleted: r.get(16)?,
         template: r.get(17)?,
@@ -770,7 +770,7 @@ pub(crate) fn item_info(conn: &Connection, id: &str) -> Result<ItemInfo, CoreErr
         |r| {
             Ok(ItemInfo {
                 id: r.get(0)?,
-                kind: r.get(1)?,
+                kind: ItemKind::parse(&r.get::<_, String>(1)?),
                 title: r.get(2)?,
                 status: ItemStatus::parse(&r.get::<_, String>(3)?),
                 created_at: r.get(4)?,
@@ -1451,8 +1451,9 @@ fn grouped(
             _ => None,
         })
         .collect();
-    let shown =
-        |r: &ItemRow| r.kind != "project" || (view == View::Someday && !has_group.contains(&r.id));
+    let shown = |r: &ItemRow| {
+        r.kind != ItemKind::Project || (view == View::Someday && !has_group.contains(&r.id))
+    };
     loose.retain(shown);
     for rows in groups.values_mut() {
         rows.retain(shown);

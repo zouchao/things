@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     ChangeListener, ErrandCore, FfiCandidateMode, FfiChange, FfiCommand, FfiCreateTarget, FfiError,
+    FfiStartBucket,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -56,7 +57,7 @@ fn quick_entry_creates_with_the_parsed_date() {
         .unwrap();
     let row = core.item(out.created_id.unwrap()).unwrap();
     assert_eq!(row.title, "写周报");
-    assert_eq!(row.start_bucket, "dated");
+    assert_eq!(row.start_bucket, FfiStartBucket::Dated);
     assert_eq!(row.start_date.as_deref(), Some("2026-12-25"));
     assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
     assert_eq!(core.history().undo_label.as_deref(), Some("todo.create"));

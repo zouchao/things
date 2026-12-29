@@ -71,13 +71,13 @@ fn typed_search_scope_picks_titles_or_everything() {
 #[test]
 fn typed_log_mode_sets_every_mode() {
     let core = core();
-    for (mode, want) in [
-        (FfiLogMode::Immediate, "immediate"),
-        (FfiLogMode::NextDay, "next_day"),
-        (FfiLogMode::Manual, "manual"),
+    for mode in [
+        FfiLogMode::Immediate,
+        FfiLogMode::NextDay,
+        FfiLogMode::Manual,
     ] {
         core.set_log_mode(mode).unwrap();
-        assert_eq!(core.log_mode().unwrap(), want);
+        assert_eq!(core.log_mode().unwrap(), mode);
     }
 }
 

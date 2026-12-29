@@ -1,0 +1,626 @@
+//! N58 Stage 3a：输出 record 的 C-style 字段类型化。每个枚举逐变体核对到核心的对应值，
+//! 消费端由此得到穷尽 switch，不再各自写 string switch ＋ 静默兜底。
+//!
+//! 三个皱褶在这里钉住：
+//! - `FfiItemKind` 是三值（含 N31 的注），不是注释里写的两值；
+//! - `FfiSearchHitKind` 是六值（搜索投影 `search_docs.kind`），比 `FfiItemKind` 多领域、分组标题、标签；
+//! - `FfiStatus` 是两值（`Status`：取消已折叠成完成），和 `FfiItemStatus`（三值）不是一回事，
+//!   `FfiSearchHit.status` 与 `FfiTodoRow.status` 用的都是两值的那个。
+
+use std::sync::Arc;
+
+use errand_ffi::{
+    command_catalog, ErrandCore, FfiCommand, FfiCreateTarget, FfiFindKind, FfiFindQuery,
+    FfiFindSort, FfiFindStart, FfiGroup, FfiItemKind, FfiItemStatus, FfiLogMode, FfiMilestone,
+    FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiScope, FfiSearchHitKind,
+    FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent,
+};
+
+const TODAY: &str = "2026-12-18";
+
+fn core() -> Arc<ErrandCore> {
+    ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap()
+}
+
+fn create(core: &ErrandCore, title: &str, target: FfiCreateTarget) -> String {
+    core.execute(
+        FfiCommand::Create {
+            title: title.into(),
+            notes: String::new(),
+            target,
+            after: None,
+        },
+        vec![],
+    )
+    .unwrap()
+    .created_id
+    .unwrap()
+}
+
+fn run(core: &ErrandCore, command: FfiCommand) {
+    core.execute(command, vec![]).unwrap();
+}
+
+fn empty_find() -> FfiFindQuery {
+    FfiFindQuery {
+        kind: None,
+        title: None,
+        notes: None,
+        parent_id: None,
+        is_inbox: None,
+        start: None,
+        start_date: None,
+        evening: None,
+        reminder_from: None,
+        reminder_to: None,
+        deadline: None,
+        tag: None,
+        all_matching_tags: None,
+        status: None,
+        completion_from: None,
+        completion_to: None,
+        is_logged: None,
+        creation_from: None,
+        creation_to: None,
+        modification_from: None,
+        modification_to: None,
+        id: None,
+        sort: None,
+        limit: 500,
+    }
+}
+
+#[test]
+fn item_rows_carry_typed_kind_status_bucket_and_repeat_kind() {
+    let core = core();
+    let inbox = create(&core, "收件箱里的", FfiCreateTarget::Inbox);
+    let anytime = create(&core, "随时的", FfiCreateTarget::Anytime);
+    let someday = create(&core, "某天的", FfiCreateTarget::Someday);
+    let dated = create(
+        &core,
+        "有日子的",
+        FfiCreateTarget::On {
+            date: "2026-12-25".into(),
+        },
+    );
+    let project = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "装修".into(),
+                notes: String::new(),
+                area: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let note = core
+        .execute(
+            FfiCommand::CreateNote {
+                title: "一段说明".into(),
+                notes: String::new(),
+                target: FfiCreateTarget::Anytime,
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+
+    // 四个桶各自一个变体，日期只在 Dated 上有值。
+    for (id, bucket, date) in [
+        (&inbox, FfiStartBucket::Inbox, None),
+        (&anytime, FfiStartBucket::Anytime, None),
+        (&someday, FfiStartBucket::Someday, None),
+        (&dated, FfiStartBucket::Dated, Some("2026-12-25")),
+    ] {
+        let row = core.item(id.clone()).unwrap();
+        assert_eq!(row.start_bucket, bucket);
+        assert_eq!(row.start_date.as_deref(), date);
+        assert_eq!(row.kind, FfiItemKind::Todo);
+        assert_eq!(row.status, FfiItemStatus::Open);
+        assert_eq!(row.repeat_kind, None);
+    }
+    assert_eq!(
+        core.item(project.clone()).unwrap().kind,
+        FfiItemKind::Project
+    );
+    assert_eq!(core.item(note.clone()).unwrap().kind, FfiItemKind::Note);
+
+    // 三个状态各自一个变体。
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![anytime.clone()],
+        },
+    );
+    assert_eq!(core.item(anytime).unwrap().status, FfiItemStatus::Completed);
+    run(
+        &core,
+        FfiCommand::Cancel {
+            ids: vec![someday.clone()],
+        },
+    );
+    assert_eq!(core.item(someday).unwrap().status, FfiItemStatus::Canceled);
+
+    // 重复的三种身份：模板、副本、计划视图里的预测行。
+    let template = create(&core, "每周例会", FfiCreateTarget::Anytime);
+    run(
+        &core,
+        FfiCommand::SetRepeat {
+            id: template.clone(),
+            spec: FfiRepeatSpec {
+                mode: FfiRepeatMode::Schedule,
+                rrule: "FREQ=WEEKLY".into(),
+                anchor: Some(TODAY.into()),
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    assert_eq!(
+        core.item(template.clone()).unwrap().repeat_kind,
+        Some(FfiRepeatKind::Template)
+    );
+    let rule_id = core.item(template.clone()).unwrap().repeat_rule_id.unwrap();
+    core.set_today("2026-12-25".into()).unwrap();
+    core.notify_system_event(FfiSystemEvent::Tick).unwrap();
+    let copies = core.repeat_copies(rule_id).unwrap();
+    assert!(!copies.is_empty(), "a copy");
+    assert!(copies
+        .iter()
+        .all(|r| r.repeat_kind == Some(FfiRepeatKind::Copy)));
+    let upcoming = core.view("upcoming".into()).unwrap();
+    assert!(upcoming
+        .iter()
+        .flat_map(|s| &s.rows)
+        .any(|r| r.repeat_kind == Some(FfiRepeatKind::Forecast)));
+}
+
+#[test]
+fn item_info_carries_typed_kind_and_status() {
+    let core = core();
+    let t = create(&core, "一件事", FfiCreateTarget::Inbox);
+    let info = core.item_info(t.clone()).unwrap();
+    assert_eq!(info.kind, FfiItemKind::Todo);
+    assert_eq!(info.status, FfiItemStatus::Open);
+    run(
+        &core,
+        FfiCommand::ConvertToNote {
+            ids: vec![t.clone()],
+        },
+    );
+    assert_eq!(core.item_info(t.clone()).unwrap().kind, FfiItemKind::Note);
+    run(
+        &core,
+        FfiCommand::ConvertToTodo {
+            ids: vec![t.clone()],
+        },
+    );
+    run(
+        &core,
+        FfiCommand::ConvertTodo {
+            ids: vec![t.clone()],
+        },
+    );
+    let info = core.item_info(t.clone()).unwrap();
+    assert_eq!(info.kind, FfiItemKind::Project);
+    run(
+        &core,
+        FfiCommand::Cancel {
+            ids: vec![t.clone()],
+        },
+    );
+    assert_eq!(core.item_info(t).unwrap().status, FfiItemStatus::Canceled);
+}
+
+#[test]
+fn search_hits_carry_six_kinds_and_the_two_valued_status() {
+    let core = core();
+    let area = core
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let project = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "装修".into(),
+                notes: String::new(),
+                area: Some(area.clone()),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let heading = core
+        .execute(
+            FfiCommand::CreateHeading {
+                project: project.clone(),
+                title: "第一步".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let todo = create(
+        &core,
+        "买猫粮",
+        FfiCreateTarget::Project {
+            id: project.clone(),
+        },
+    );
+    let note = core
+        .execute(
+            FfiCommand::CreateNote {
+                title: "备注一条".into(),
+                notes: String::new(),
+                target: FfiCreateTarget::Project {
+                    id: project.clone(),
+                },
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let tag = core
+        .execute(
+            FfiCommand::CreateTag {
+                title: "家里".into(),
+                parent: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+
+    let hit = |query: &str, id: &str| {
+        core.search(query.into(), FfiSearchScope::Full)
+            .unwrap()
+            .into_iter()
+            .find(|h| h.id == *id)
+            .unwrap_or_else(|| panic!("no hit for {query}"))
+    };
+    assert_eq!(hit("生活", &area).kind, FfiSearchHitKind::Area);
+    assert_eq!(hit("装修", &project).kind, FfiSearchHitKind::Project);
+    assert_eq!(hit("第一步", &heading).kind, FfiSearchHitKind::Heading);
+    assert_eq!(hit("买猫粮", &todo).kind, FfiSearchHitKind::Todo);
+    assert_eq!(hit("备注", &note).kind, FfiSearchHitKind::Note);
+    assert_eq!(hit("家里", &tag).kind, FfiSearchHitKind::Tag);
+
+    // 两值状态：完成和取消都报 Completed（`Status`，不是三值的 `ItemStatus`）。
+    assert_eq!(hit("买猫粮", &todo).status, FfiStatus::Open);
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![todo.clone()],
+        },
+    );
+    assert_eq!(hit("买猫粮", &todo).status, FfiStatus::Completed);
+    let other = create(&core, "买狗粮", FfiCreateTarget::Anytime);
+    run(
+        &core,
+        FfiCommand::Cancel {
+            ids: vec![other.clone()],
+        },
+    );
+    assert_eq!(hit("买狗粮", &other).status, FfiStatus::Completed);
+    assert_eq!(core.item(other).unwrap().status, FfiItemStatus::Canceled);
+}
+
+#[test]
+fn legacy_query_rows_use_the_two_valued_status() {
+    let core = core();
+    let a = create(&core, "完成的", FfiCreateTarget::Inbox);
+    let b = create(&core, "取消的", FfiCreateTarget::Inbox);
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![a.clone()],
+        },
+    );
+    run(
+        &core,
+        FfiCommand::Cancel {
+            ids: vec![b.clone()],
+        },
+    );
+    let rows = core.query("inbox".into()).unwrap();
+    for row in rows {
+        assert_eq!(row.status, FfiStatus::Completed, "{}", row.title);
+    }
+}
+
+#[test]
+fn repeat_rules_carry_typed_state_and_mode() {
+    let core = core();
+    let schedule = create(&core, "固定日程", FfiCreateTarget::Anytime);
+    run(
+        &core,
+        FfiCommand::SetRepeat {
+            id: schedule.clone(),
+            spec: FfiRepeatSpec {
+                mode: FfiRepeatMode::Schedule,
+                rrule: "FREQ=DAILY".into(),
+                anchor: Some(TODAY.into()),
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    let rule_id = core.item(schedule.clone()).unwrap().repeat_rule_id.unwrap();
+    let rule = core.repeat_rule(schedule.clone()).unwrap();
+    assert_eq!(rule.mode, FfiRepeatMode::Schedule);
+    assert_eq!(rule.state, FfiRepeatState::Active);
+    run(
+        &core,
+        FfiCommand::PauseRepeat {
+            ids: vec![schedule.clone()],
+        },
+    );
+    assert_eq!(
+        core.repeat_rule(schedule.clone()).unwrap().state,
+        FfiRepeatState::Paused
+    );
+    run(
+        &core,
+        FfiCommand::ResumeRepeat {
+            ids: vec![schedule.clone()],
+            next: None,
+        },
+    );
+    assert_eq!(
+        core.repeat_rule(schedule.clone()).unwrap().state,
+        FfiRepeatState::Active
+    );
+
+    // 完成后模式：首份立即出现，规则在等这一份完成。
+    let after = create(&core, "完成后", FfiCreateTarget::Anytime);
+    run(
+        &core,
+        FfiCommand::SetRepeat {
+            id: after.clone(),
+            spec: FfiRepeatSpec {
+                mode: FfiRepeatMode::AfterCompletion,
+                rrule: "FREQ=DAILY".into(),
+                anchor: Some(TODAY.into()),
+                lead_days: None,
+                reminder_time: None,
+            },
+        },
+    );
+    let rule = core.repeat_rule(after.clone()).unwrap();
+    assert_eq!(rule.mode, FfiRepeatMode::AfterCompletion);
+    assert_eq!(rule.state, FfiRepeatState::Waiting);
+
+    // 停止重复：模板变普通项，已有副本还在，规则从副本上读到 Stopped。
+    core.set_today("2026-12-20".into()).unwrap();
+    core.notify_system_event(FfiSystemEvent::Tick).unwrap();
+    let copy = core.repeat_copies(rule_id).unwrap().pop().expect("a copy");
+    run(
+        &core,
+        FfiCommand::StopRepeat {
+            ids: vec![schedule.clone()],
+        },
+    );
+    assert_eq!(
+        core.repeat_rule(copy.id).unwrap().state,
+        FfiRepeatState::Stopped
+    );
+}
+
+#[test]
+fn snapshots_carry_the_typed_kind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join("errand.sqlite")
+        .to_string_lossy()
+        .into_owned();
+    let core = ErrandCore::open(path, Some(TODAY.into())).unwrap();
+    let report = core.notify_system_event(FfiSystemEvent::Launch).unwrap();
+    let snap = report.snapshot.expect("daily snapshot on launch");
+    assert_eq!(snap.kind, FfiSnapshotKind::Daily);
+    core.restore(snap.path.clone()).unwrap();
+    let kinds: Vec<FfiSnapshotKind> = core
+        .snapshots()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.kind)
+        .collect();
+    assert!(kinds.contains(&FfiSnapshotKind::PreRestore));
+}
+
+#[test]
+fn command_catalog_carries_typed_group_scope_and_milestone() {
+    let catalog = command_catalog();
+    assert_eq!(catalog.current_milestone, FfiMilestone::M2);
+    let groups = [
+        FfiGroup::Create,
+        FfiGroup::Edit,
+        FfiGroup::Select,
+        FfiGroup::Move,
+        FfiGroup::Dates,
+        FfiGroup::Tags,
+        FfiGroup::Navigate,
+        FfiGroup::Window,
+    ];
+    // 目录里现在用到的值（`Popover` 作用域、`M3` / `V1_1` 阶段还没有命令，
+    // 但枚举里有：逐变体的往返在 revert-check 里核对）。
+    let scopes = [FfiScope::TextEditing, FfiScope::List, FfiScope::Window];
+    let milestones = [FfiMilestone::M1, FfiMilestone::M2];
+    for g in groups {
+        assert!(catalog.commands.iter().any(|c| c.group == g), "{g:?}");
+    }
+    for s in scopes {
+        assert!(catalog.commands.iter().any(|c| c.scope == s), "{s:?}");
+    }
+    for m in milestones {
+        assert!(catalog.commands.iter().any(|c| c.milestone == m), "{m:?}");
+    }
+    assert!(!catalog
+        .commands
+        .iter()
+        .any(|c| c.scope == FfiScope::Popover));
+}
+
+#[test]
+fn find_query_filters_are_typed_enums() {
+    let core = core();
+    let area = core
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let project = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "装修".into(),
+                notes: String::new(),
+                area: Some(area.clone()),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let heading = core
+        .execute(
+            FfiCommand::CreateHeading {
+                project: project.clone(),
+                title: "第一步".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let todo = create(
+        &core,
+        "刷墙",
+        FfiCreateTarget::Project {
+            id: project.clone(),
+        },
+    );
+    let someday = create(&core, "某天的", FfiCreateTarget::Someday);
+    let dated = create(
+        &core,
+        "有日子的",
+        FfiCreateTarget::On {
+            date: "2026-12-25".into(),
+        },
+    );
+
+    for (kind, want) in [
+        (
+            FfiFindKind::Todo,
+            vec![todo.clone(), someday.clone(), dated.clone()],
+        ),
+        (FfiFindKind::Project, vec![project.clone()]),
+        (FfiFindKind::Area, vec![area.clone()]),
+        (FfiFindKind::Heading, vec![heading.clone()]),
+    ] {
+        let mut got = core
+            .find_items(FfiFindQuery {
+                kind: Some(kind),
+                ..empty_find()
+            })
+            .unwrap();
+        got.sort();
+        let mut want = want;
+        want.sort();
+        assert_eq!(got, want, "{kind:?}");
+    }
+    for (start, want) in [
+        (FfiFindStart::Anytime, vec![todo.clone()]),
+        (FfiFindStart::Someday, vec![someday.clone()]),
+        (FfiFindStart::OnDate, vec![dated.clone()]),
+    ] {
+        assert_eq!(
+            core.find_items(FfiFindQuery {
+                kind: Some(FfiFindKind::Todo),
+                start: Some(start),
+                ..empty_find()
+            })
+            .unwrap(),
+            want,
+            "{start:?}"
+        );
+    }
+    run(
+        &core,
+        FfiCommand::Complete {
+            ids: vec![todo.clone()],
+        },
+    );
+    for (status, want) in [
+        (FfiItemStatus::Open, vec![someday.clone(), dated.clone()]),
+        (FfiItemStatus::Completed, vec![todo.clone()]),
+        (FfiItemStatus::Canceled, vec![]),
+    ] {
+        let mut got = core
+            .find_items(FfiFindQuery {
+                kind: Some(FfiFindKind::Todo),
+                status: Some(status),
+                ..empty_find()
+            })
+            .unwrap();
+        got.sort();
+        let mut want = want;
+        want.sort();
+        assert_eq!(got, want, "{status:?}");
+    }
+    // 八种排序都接受，结果集不变（这里只钉住映射不丢值）。
+    for sort in [
+        FfiFindSort::Title,
+        FfiFindSort::Start,
+        FfiFindSort::Reminder,
+        FfiFindSort::Deadline,
+        FfiFindSort::Completion,
+        FfiFindSort::Creation,
+        FfiFindSort::Modification,
+        FfiFindSort::Random,
+    ] {
+        let mut got = core
+            .find_items(FfiFindQuery {
+                kind: Some(FfiFindKind::Todo),
+                sort: Some(sort),
+                ..empty_find()
+            })
+            .unwrap();
+        got.sort();
+        let mut want = vec![todo.clone(), someday.clone(), dated.clone()];
+        want.sort();
+        assert_eq!(got, want, "{sort:?}");
+    }
+}
+
+#[test]
+fn log_mode_round_trips_as_an_enum() {
+    let core = core();
+    for mode in [
+        FfiLogMode::Immediate,
+        FfiLogMode::NextDay,
+        FfiLogMode::Manual,
+    ] {
+        core.set_log_mode(mode).unwrap();
+        assert_eq!(core.log_mode().unwrap(), mode);
+    }
+}
