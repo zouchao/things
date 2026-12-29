@@ -101,7 +101,7 @@ public extension CoreTaskStore {
 
     /// 分组里还有未关闭任务时必须给 `remaining`。
     func archiveHeading(_ id: String, remaining: RemainingChoice?) throws {
-        try execute(.archiveHeading(id: id, remaining: remaining?.rawValue))
+        try execute(.archiveHeading(id: id, remaining: remaining.map(Self.remaining)))
     }
 
     func restoreHeading(_ id: String) throws { try execute(.restoreHeading(id: id)) }
@@ -134,7 +134,7 @@ public extension CoreTaskStore {
 
     /// 完成或取消，带上剩余子项的处理；整个关闭是一个撤销组。
     func close(_ ids: [TaskID], _ status: TaskStatus, remaining: RemainingChoice?) throws {
-        try execute(.close(ids: ids, status: status.rawValue, remaining: remaining?.rawValue))
+        try execute(.close(ids: ids, status: Self.itemStatus(status), remaining: remaining.map(Self.remaining)))
     }
 
     // MARK: 垃圾箱（T21）
@@ -197,13 +197,13 @@ extension CoreTaskStore: TargetMoving {
     /// 建项目和移进去是同一个撤销组，返回项目 ID。
     @discardableResult
     public func move(_ ids: [TaskID], toTarget target: MoveTarget) throws -> String? {
-        let to: String
+        let to: FfiListTarget
         switch target {
-        case .inbox: to = "inbox"
-        case .noProject: to = "no_list"
-        case .area(let a): to = "area:\(a)"
-        case .project(let p): to = "project:\(p)"
-        case .heading(let h, _): to = "heading:\(h)"
+        case .inbox: to = .inbox
+        case .noProject: to = .noList
+        case .area(let a): to = .area(id: a)
+        case .project(let p): to = .project(id: p)
+        case .heading(let h, _): to = .heading(id: h)
         case .newProject(let title):
             guard let id = try execute(.createProjectWith(title: title, ids: ids)).createdId else {
                 throw StoreError.invalid("blank project title")

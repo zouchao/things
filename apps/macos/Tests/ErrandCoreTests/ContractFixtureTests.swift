@@ -367,14 +367,14 @@ private final class Replayer {
                 let id = try core.createTodo(title: text("title"))
                 return FfiOutcome(createdId: id, unchanged: false, change: FfiChange(revision: 0, ids: [id], views: [], lists: []))
             }
-            command = .create(title: text("title"), notes: text("notes"), target: target, after: opt("after"))
-        case "note.create": command = .createNote(title: text("title"), notes: text("notes"), target: text("target"), after: opt("after"))
+            command = .create(title: text("title"), notes: text("notes"), target: try createTarget(target), after: opt("after"))
+        case "note.create": command = .createNote(title: text("title"), notes: text("notes"), target: try createTarget(text("target")), after: opt("after"))
         case "project.create" where a["ids"] != nil: command = .createProjectWith(title: text("title"), ids: ids)
         case "project.create": command = .createProject(title: text("title"), notes: text("notes"), area: opt("area"))
         case "todo.complete" where a.keys.contains("remaining"), "todo.cancel" where a.keys.contains("remaining"):
             // 带剩余子项处理的关闭（requirements §2.3 末尾）；`remaining` 为 null 表示没选。
             let status = a["command"] as! String == "todo.cancel" ? "canceled" : "completed"
-            command = .close(ids: ids, status: status, remaining: a["remaining"] as? String)
+            command = .close(ids: ids, status: try itemStatus(status), remaining: try remaining(a["remaining"] as? String))
         case "todo.complete": command = .complete(ids: ids)
         case "todo.cancel": command = .cancel(ids: ids)
         case "checklist.add": command = .addChecklist(item: text("item"), after: opt("after"), titles: a["titles"] as! [String])
@@ -386,12 +386,12 @@ private final class Replayer {
         case "reminder.set": command = .setReminder(ids: ids, time: text("time"))
         case "reminder.clear": command = .clearReminder(ids: ids)
         case "repeat.materialise": command = .materialiseOccurrence(id: text("id"), date: text("date"))
-        case "repeat.reschedule": command = .rescheduleRule(ids: ids, to: rescheduleTo(a))
-        case "when.next_day": command = .shiftWhen(ids: ids, step: "next_day")
-        case "when.today": command = .setWhen(ids: ids, when: "today", date: nil)
-        case "when.evening": command = .setWhen(ids: ids, when: "evening", date: nil)
-        case "when.anytime": command = .setWhen(ids: ids, when: "anytime", date: nil)
-        case "when.someday": command = .setWhen(ids: ids, when: "someday", date: nil)
+        case "repeat.reschedule": command = .rescheduleRule(ids: ids, to: try rescheduleTo(a))
+        case "when.next_day": command = .shiftWhen(ids: ids, step: .nextDay)
+        case "when.today": command = .setWhen(ids: ids, when: .today)
+        case "when.evening": command = .setWhen(ids: ids, when: .evening)
+        case "when.anytime": command = .setWhen(ids: ids, when: .anytime)
+        case "when.someday": command = .setWhen(ids: ids, when: .someday)
         case "area.create": command = .createArea(title: text("title"))
         case "heading.move": command = .moveHeading(id: text("id"), project: text("project"))
         case "area.rename": command = .renameArea(id: text("id"), title: text("title"))
@@ -410,13 +410,15 @@ private final class Replayer {
         case "todo.set_creation_date":
             command = .setCreationDate(ids: ids, at: (a["at"] as! NSNumber).int64Value)
         case "heading.create": command = .createHeading(project: text("project"), title: text("title"))
-        case "todo.reorder": command = .reorder(ids: ids, list: text("list"), after: opt("after"), before: opt("before"))
+        case "todo.reorder": command = .reorder(ids: ids, list: try orderList(text("list")), after: opt("after"), before: opt("before"))
         case "todo.delete": command = .delete(ids: ids)
-        case "todo.restore": command = .restore(ids: ids, to: opt("to"))
+        case "todo.restore": command = .restore(ids: ids, to: try opt("to").map(listTarget))
         case "todo.log_completed": command = .logCompleted
-        case "when.set": command = .setWhen(ids: ids, when: "on", date: opt("date"))
+        case "when.set":
+            guard let day = opt("date") else { throw unknown("when.set date", "nil") }
+            command = .setWhen(ids: ids, when: .on(date: day))
         case "repeat.set", "repeat.edit":
-            let spec = FfiRepeatSpec(mode: text("mode"), rrule: text("rrule"), anchor: opt("anchor"),
+            let spec = FfiRepeatSpec(mode: try repeatMode(text("mode")), rrule: text("rrule"), anchor: opt("anchor"),
                                      leadDays: (a["lead_days"] as? NSNumber)?.int64Value, reminderTime: opt("reminder_time"))
             command = a["command"] as? String == "repeat.set" ? .setRepeat(id: text("id"), spec: spec) : .editRepeat(id: text("id"), spec: spec)
         case "repeat.pause": command = .pauseRepeat(ids: ids)
@@ -426,7 +428,7 @@ private final class Replayer {
         case "repeat.skip": command = .skipOccurrence(id: text("id"), date: text("date"))
         case "repeat.complete_occurrence": command = .completeOccurrence(id: text("id"), date: text("date"))
         case "when.jump_start": command = .jumpStart(ids: ids, text: text("text"))
-        case "edit.paste": command = .createTodos(text: text("text"), target: text("target"), after: opt("after"))
+        case "edit.paste": command = .createTodos(text: text("text"), target: try createTarget(text("target")), after: opt("after"))
         case "edit.undo": command = .undo
         case "edit.redo": command = .redo
         case let other:
@@ -438,11 +440,138 @@ private final class Replayer {
     }
 
     /// N27：改到哪一天，`date`、`text`、`step` 或 `when`。
-    private func rescheduleTo(_ a: [String: Any]) -> FfiRescheduleTo {
-        if let day = a["date"] as? String { return .when(when: "on", date: day) }
+    private func rescheduleTo(_ a: [String: Any]) throws -> FfiRescheduleTo {
+        if let day = a["date"] as? String { return .when(when: .on(date: day)) }
         if let text = a["text"] as? String { return .text(text: text) }
-        if let step = a["step"] as? String { return .step(step: step) }
-        return .when(when: a["when"] as? String ?? "", date: nil)
+        if let step = a["step"] as? String { return .step(step: try dayStep(step)) }
+        return .when(when: try whenInput(a["when"] as? String ?? "", nil))
+    }
+
+
+    // MARK: 字符串 → 类型化入参（N57）
+    // JSON fixture 保持字符串基不动；映射只在这一层。认不出的值直接让测试失败，
+    // 不静默兜底：fixture 里出现新写法必须在这里补一条，否则这条测试红。
+
+    private func unknown(_ what: String, _ value: String) -> Error {
+        XCTFail("\(name): unknown \(what) `\(value)`")
+        return FfiError.Failed(code: "unknown_fixture_value", message: "\(what): \(value)", retryable: false)
+    }
+
+    private func createTarget(_ s: String) throws -> FfiCreateTarget {
+        switch s {
+        case "inbox": return .inbox
+        case "today": return .today
+        case "evening": return .evening
+        case "upcoming": return .upcoming
+        case "anytime": return .anytime
+        case "someday": return .someday
+        default:
+            if s.hasPrefix("day:") { return .on(date: String(s.dropFirst(4))) }
+            switch try container(s) {
+            case .area(let id): return .area(id: id)
+            case .project(let id): return .project(id: id)
+            case .heading(let id): return .heading(id: id)
+            }
+        }
+    }
+
+    private func listTarget(_ s: String) throws -> FfiListTarget {
+        switch s {
+        case "inbox": return .inbox
+        case "no_list": return .noList
+        default:
+            switch try container(s) {
+            case .area(let id): return .area(id: id)
+            case .project(let id): return .project(id: id)
+            case .heading(let id): return .heading(id: id)
+            }
+        }
+    }
+
+    private func orderList(_ s: String) throws -> FfiOrderList {
+        switch s {
+        case "today": return .today
+        case "evening": return .evening
+        case "inbox": return .inbox
+        case "anytime": return .anytime
+        case "someday": return .someday
+        default:
+            if s.hasPrefix("day:") { return .on(date: String(s.dropFirst(4))) }
+            // 随时、某天里的一个分组（F1）：`anytime:none`、`someday:project:<id>`。
+            for (prefix, group) in [("anytime:", true), ("someday:", false)] where s.hasPrefix(prefix) {
+                let rest = String(s.dropFirst(prefix.count))
+                let key: String? = rest == "none" ? nil : rest
+                return group ? .anytimeGroup(group: key) : .somedayGroup(group: key)
+            }
+            switch try container(s) {
+            case .area(let id): return .area(id: id)
+            case .project(let id): return .project(id: id)
+            case .heading(let id): return .heading(id: id)
+            }
+        }
+    }
+
+    /// `area:<id>` / `project:<id>` / `heading:<id>`：三个封闭变体，映射到各入参枚举时 switch 穷尽。
+    private enum Container {
+        case area(String), project(String), heading(String)
+    }
+
+    private func container(_ s: String) throws -> Container {
+        let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, !parts[1].isEmpty else { throw unknown("container key", s) }
+        switch parts[0] {
+        case "area": return .area(parts[1])
+        case "project": return .project(parts[1])
+        case "heading": return .heading(parts[1])
+        default: throw unknown("container key", s)
+        }
+    }
+
+    private func whenInput(_ when: String, _ date: String?) throws -> FfiWhenInput {
+        switch (when, date) {
+        case ("today", _): return .today
+        case ("evening", _): return .evening
+        case ("anytime", _): return .anytime
+        case ("someday", _): return .someday
+        case ("on", let day?): return .on(date: day)
+        default: throw unknown("when", when)
+        }
+    }
+
+    private func dayStep(_ s: String) throws -> FfiDayStep {
+        switch s {
+        case "next_day": return .nextDay
+        case "prev_day": return .prevDay
+        case "next_week": return .nextWeek
+        case "prev_week": return .prevWeek
+        default: throw unknown("day step", s)
+        }
+    }
+
+    private func itemStatus(_ s: String) throws -> FfiItemStatus {
+        switch s {
+        case "open": return .open
+        case "completed": return .completed
+        case "canceled": return .canceled
+        default: throw unknown("item status", s)
+        }
+    }
+
+    private func remaining(_ s: String?) throws -> FfiRemaining? {
+        guard let s else { return nil }
+        switch s {
+        case "complete_all": return .completeAll
+        case "cancel_all": return .cancelAll
+        default: throw unknown("remaining choice", s)
+        }
+    }
+
+    private func repeatMode(_ s: String) throws -> FfiRepeatMode {
+        switch s {
+        case "schedule": return .schedule
+        case "after_completion": return .afterCompletion
+        default: throw unknown("repeat mode", s)
+        }
     }
 
     /// N43 的 Find Items：字段同 `FfiFindQuery`，`*_from` / `*_to` 是区间两端。

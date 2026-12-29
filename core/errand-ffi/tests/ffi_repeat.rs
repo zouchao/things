@@ -3,15 +3,18 @@
 
 use std::sync::Arc;
 
-use errand_ffi::{command_id, ErrandCore, FfiCommand, FfiError, FfiRepeatSpec, FfiRescheduleTo};
+use errand_ffi::{
+    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiRepeatMode,
+    FfiRepeatSpec, FfiRescheduleTo, FfiWhenInput,
+};
 
 fn core() -> Arc<ErrandCore> {
     ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
-fn spec(mode: &str, rrule: &str, lead_days: Option<i64>) -> FfiRepeatSpec {
+fn spec(mode: FfiRepeatMode, rrule: &str, lead_days: Option<i64>) -> FfiRepeatSpec {
     FfiRepeatSpec {
-        mode: mode.into(),
+        mode,
         rrule: rrule.into(),
         anchor: None,
         lead_days,
@@ -24,7 +27,7 @@ fn anytime(core: &ErrandCore, title: &str) -> String {
         FfiCommand::Create {
             title: title.into(),
             notes: String::new(),
-            target: "anytime".into(),
+            target: FfiCreateTarget::Anytime,
             after: None,
         },
         vec![],
@@ -42,7 +45,7 @@ fn code(err: FfiError) -> String {
 
 #[test]
 fn repeat_commands_map_to_stable_ids() {
-    let s = || spec("schedule", "FREQ=DAILY", None);
+    let s = || spec(FfiRepeatMode::Schedule, "FREQ=DAILY", None);
     for (command, id) in [
         (
             FfiCommand::SetRepeat {
@@ -88,11 +91,9 @@ fn repeat_commands_map_to_stable_ids() {
     ] {
         assert_eq!(command_id(command).unwrap(), id);
     }
-    let bad = FfiCommand::SetRepeat {
-        id: "x".into(),
-        spec: spec("hourly", "FREQ=DAILY", None),
-    };
-    assert_eq!(code(command_id(bad).unwrap_err()), "invalid_argument");
+    // 「hourly」这种不存在的模式现在写不出来（FfiRepeatMode 只有两个变体），
+    // 所以这里不再有「不认识的 repeat mode」这条运行时路径。
+    // 规则本身写错仍然是 invalid_argument，见下面 repeat_preview 的 FREQ=NOPE。
 }
 
 #[test]
@@ -102,7 +103,7 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
     core.execute(
         FfiCommand::SetRepeat {
             id: t.clone(),
-            spec: spec("schedule", "FREQ=WEEKLY;BYDAY=MO", Some(0)),
+            spec: spec(FfiRepeatMode::Schedule, "FREQ=WEEKLY;BYDAY=MO", Some(0)),
         },
         vec![],
     )
@@ -154,20 +155,24 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
 fn preview_and_occurrences_for_the_picker_and_reminders() {
     let core = core();
     let p = core
-        .repeat_preview(spec("schedule", "FREQ=MONTHLY;BYMONTHDAY=15", Some(5)))
+        .repeat_preview(spec(
+            FfiRepeatMode::Schedule,
+            "FREQ=MONTHLY;BYMONTHDAY=15",
+            Some(5),
+        ))
         .unwrap();
     assert_eq!(p.len(), 4);
     assert_eq!(p[0].appear, "2027-01-10");
     assert_eq!(p[0].deadline.as_deref(), Some("2027-01-15"));
     assert_eq!(p[0].occurrence_date, "2027-01-15");
     let a = core
-        .repeat_preview(spec("after_completion", "FREQ=WEEKLY", None))
+        .repeat_preview(spec(FfiRepeatMode::AfterCompletion, "FREQ=WEEKLY", None))
         .unwrap();
     assert_eq!(a.len(), 1);
     assert_eq!(a[0].appear, "2026-12-25");
     assert_eq!(
         code(
-            core.repeat_preview(spec("schedule", "FREQ=NOPE", None))
+            core.repeat_preview(spec(FfiRepeatMode::Schedule, "FREQ=NOPE", None))
                 .unwrap_err()
         ),
         "invalid_argument"
@@ -179,7 +184,7 @@ fn preview_and_occurrences_for_the_picker_and_reminders() {
             id: t.clone(),
             spec: FfiRepeatSpec {
                 reminder_time: Some("09:30".into()),
-                ..spec("schedule", "FREQ=WEEKLY;BYDAY=MO", None)
+                ..spec(FfiRepeatMode::Schedule, "FREQ=WEEKLY;BYDAY=MO", None)
             },
         },
         vec![],
@@ -203,7 +208,7 @@ fn day_report_lists_generated_copies() {
     core.execute(
         FfiCommand::SetRepeat {
             id: t,
-            spec: spec("schedule", "FREQ=DAILY", None),
+            spec: spec(FfiRepeatMode::Schedule, "FREQ=DAILY", None),
         },
         vec![],
     )
@@ -221,15 +226,14 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
     core.execute(
         FfiCommand::SetRepeat {
             id: t.clone(),
-            spec: spec("schedule", "FREQ=WEEKLY;BYDAY=MO", None),
+            spec: spec(FfiRepeatMode::Schedule, "FREQ=WEEKLY;BYDAY=MO", None),
         },
         vec![],
     )
     .unwrap();
     let ids = vec![format!("{t}@2026-12-21")];
     let on = |day: &str| FfiRescheduleTo::When {
-        when: "on".into(),
-        date: Some(day.into()),
+        when: FfiWhenInput::On { date: day.into() },
     };
     let q = core
         .reschedule_question(ids.clone(), on("2026-12-22"))
@@ -241,7 +245,7 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
     for to in [
         on("2026-12-28"),
         FfiRescheduleTo::Step {
-            step: "next_week".into(),
+            step: FfiDayStep::NextWeek,
         },
         FfiRescheduleTo::Text {
             text: "someday".into(),
@@ -253,7 +257,7 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
     let update = FfiCommand::RescheduleRule {
         ids: ids.clone(),
         to: FfiRescheduleTo::Step {
-            step: "next_day".into(),
+            step: FfiDayStep::NextDay,
         },
     };
     assert_eq!(command_id(update.clone()).unwrap(), "repeat.reschedule");
@@ -267,8 +271,9 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
         .execute(
             FfiCommand::SetWhen {
                 ids,
-                when: "on".into(),
-                date: Some("2026-12-22".into()),
+                when: FfiWhenInput::On {
+                    date: "2026-12-22".into(),
+                },
             },
             vec![],
         )
@@ -276,9 +281,22 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
     let copy = core.item(out.created_id.unwrap()).unwrap();
     assert_eq!(copy.start_date.as_deref(), Some("2026-12-22"));
     assert_eq!(core.repeat_rule(t).unwrap().rrule, "FREQ=WEEKLY;BYDAY=MO");
-    let bad = FfiRescheduleTo::Step { step: "x".into() };
+    // 「x」这种不认识的步长现在写不出来（FfiDayStep 是封闭枚举）；
+    // 仍然可表示的错误是这一项没有规则可更新。
+    let plain = anytime(&core, "普通项");
     assert_eq!(
-        code(core.reschedule_question(vec![], bad).unwrap_err()),
+        code(
+            core.execute(
+                FfiCommand::RescheduleRule {
+                    ids: vec![plain],
+                    to: FfiRescheduleTo::Step {
+                        step: FfiDayStep::NextDay,
+                    },
+                },
+                vec![]
+            )
+            .unwrap_err()
+        ),
         "invalid_argument"
     );
 }
@@ -294,7 +312,11 @@ fn item_or_forecast_and_next_appear_read_one_row() {
             id: t.clone(),
             spec: FfiRepeatSpec {
                 reminder_time: Some("09:00".into()),
-                ..spec("schedule", "FREQ=MONTHLY;BYMONTHDAY=15", Some(5))
+                ..spec(
+                    FfiRepeatMode::Schedule,
+                    "FREQ=MONTHLY;BYMONTHDAY=15",
+                    Some(5),
+                )
             },
         },
         vec![],

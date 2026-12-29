@@ -113,11 +113,43 @@ public final class CoreTaskStore: TaskStore {
         try create(.createNote(title: title, notes: notes, target: try createTarget(view), after: Self.neighbour(after)))
     }
 
-    func createTarget(_ view: ViewID) throws -> String {
+    /// 新建目标（N57：类型化，不再拼 `day:<日期>` / `project:<id>` 字符串交给核心解析）。
+    func createTarget(_ view: ViewID) throws -> FfiCreateTarget {
         switch view {
-        case .logbook, .trash, .tag, .notes, .items: throw StoreError.invalid("cannot create in \(view)")
-        default: view.day(today: today).map { "day:\($0)" } ?? view.description
+        case .inbox: return .inbox
+        case .today: return .today
+        case .upcoming: return .upcoming
+        case .anytime: return .anytime
+        case .someday: return .someday
+        case .project(let id): return .project(id: id)
+        case .area(let id): return .area(id: id)
+        case .heading(let id): return .heading(id: id)
+        case .tomorrow, .day:
+            guard let day = view.day(today: today) else { break }
+            return .on(date: day.description)
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira:
+            break
         }
+        throw StoreError.invalid("cannot create in \(view)")
+    }
+
+    /// 手动排序的列表（N57）。和 `createTarget` 是两套封闭集合：计划、日志、标签结果等不能排序。
+    func orderList(_ view: ViewID) throws -> FfiOrderList {
+        switch view {
+        case .inbox: return .inbox
+        case .today: return .today
+        case .anytime: return .anytime
+        case .someday: return .someday
+        case .project(let id): return .project(id: id)
+        case .area(let id): return .area(id: id)
+        case .heading(let id): return .heading(id: id)
+        case .tomorrow, .day:
+            guard let day = view.day(today: today) else { break }
+            return .on(date: day.description)
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira:
+            break
+        }
+        throw StoreError.invalid("cannot reorder in \(view)")
     }
 
     /// 重复的下一期（`模板ID@期次`）没有对应的任务，不能当邻居；它总在一天的最后，没有邻居就是放在它前面。
@@ -176,22 +208,24 @@ public final class CoreTaskStore: TaskStore {
         // 今天只给一个邻居（K4）：分组的今天里，组内相邻的两行在今天的整体顺序里不一定相邻；
         // 「放在它前面 / 后面」在不分组时也一样。拖进别的领域、项目组只改今天的顺序，不改归属。
         case (.today, .evening), (.today, .eveningGroup):
-            try execute(.reorder(ids: ids, list: "evening", after: before == nil ? after : nil, before: before))
+            try execute(.reorder(ids: ids, list: .evening, after: before == nil ? after : nil, before: before))
         case (.today, .plain), (.today, .container):
-            try execute(.reorder(ids: ids, list: "today", after: before == nil ? after : nil, before: before))
+            try execute(.reorder(ids: ids, list: .today, after: before == nil ? after : nil, before: before))
         case (.anytime, .plain), (.someday, .plain):
             // 随时、某天按领域和项目分组（F1）：每组单独排序，从别的组拖进来就移到那个领域或项目。
-            try execute(.reorder(ids: ids, list: "\(view):none", after: after, before: before))
+            let list: FfiOrderList = view == .anytime ? .anytimeGroup(group: nil) : .somedayGroup(group: nil)
+            try execute(.reorder(ids: ids, list: list, after: after, before: before))
         case (.anytime, .container(let kind, let id, _)), (.someday, .container(let kind, let id, _)):
             let group = kind == .area ? "area:\(id)" : "project:\(id)"
-            try execute(.reorder(ids: ids, list: "\(view):\(group)", after: after, before: before))
+            let list: FfiOrderList = view == .anytime ? .anytimeGroup(group: group) : .somedayGroup(group: group)
+            try execute(.reorder(ids: ids, list: list, after: after, before: before))
         case (.project, .heading(let id, _)):
-            try execute(.reorder(ids: ids, list: "heading:\(id)", after: after, before: before))
+            try execute(.reorder(ids: ids, list: .heading(id: id), after: after, before: before))
         case (.tomorrow, .plain), (.day, .plain):
             // 从别的列表拖来的由核心改成这一天（N34），同一个撤销组。
-            try execute(.reorder(ids: ids, list: try createTarget(view), after: Self.neighbour(after), before: Self.neighbour(before)))
+            try execute(.reorder(ids: ids, list: try orderList(view), after: Self.neighbour(after), before: Self.neighbour(before)))
         case (_, .plain) where view.allowsManualOrder:
-            try execute(.reorder(ids: ids, list: view.description, after: after, before: before))
+            try execute(.reorder(ids: ids, list: try orderList(view), after: after, before: before))
         default:
             throw StoreError.invalid("cannot reorder in \(view)")
         }
@@ -199,13 +233,13 @@ public final class CoreTaskStore: TaskStore {
 
     public func move(_ ids: [TaskID], to destination: MoveDestination) throws {
         switch destination {
-        case .inbox: try execute(.move(ids: ids, to: "inbox"))
+        case .inbox: try execute(.move(ids: ids, to: .inbox))
         case .today: try setWhen(ids, .on(today, evening: false))
         case .anytime: try setWhen(ids, .anytime)
         case .someday: try setWhen(ids, .someday)
         case .trash: try execute(.delete(ids: ids))
-        case .project(let id): try execute(.move(ids: ids, to: "project:\(id)"))
-        case .area(let id): try execute(.move(ids: ids, to: "area:\(id)"))
+        case .project(let id): try execute(.move(ids: ids, to: .project(id: id)))
+        case .area(let id): try execute(.move(ids: ids, to: .area(id: id)))
         }
     }
 
@@ -264,7 +298,7 @@ public final class CoreTaskStore: TaskStore {
 
     /// 移到项目里的某个分组标题下（放在末尾）。
     public func move(_ ids: [TaskID], toHeading heading: String) throws {
-        try execute(.move(ids: ids, to: "heading:\(heading)"))
+        try execute(.move(ids: ids, to: .heading(id: heading)))
     }
 
     /// 截止日期 ±1 天 / ±1 周（⌃. ⌃, ⌃⇧. ⌃⇧,）。
@@ -272,12 +306,12 @@ public final class CoreTaskStore: TaskStore {
         try execute(.shiftDeadline(ids: ids, step: Self.step(days)))
     }
 
-    private static func step(_ days: Int) -> String {
+    private static func step(_ days: Int) -> FfiDayStep {
         switch days {
-        case 1: "next_day"
-        case -1: "prev_day"
-        case 7: "next_week"
-        default: "prev_week"
+        case 1: .nextDay
+        case -1: .prevDay
+        case 7: .nextWeek
+        default: .prevWeek
         }
     }
 
@@ -317,12 +351,12 @@ public final class CoreTaskStore: TaskStore {
 
     /// 从垃圾箱放回。`to` 为 nil 时回原归属；原归属不存在时抛 `restore_target_missing`（UX08）。
     public func restore(_ ids: [TaskID], to target: RestoreTarget?) throws {
-        let to: String? = switch target {
+        let to: FfiListTarget? = switch target {
         case nil: nil
-        case .inbox: "inbox"
-        case .noList: "no_list"
-        case .project(let id): "project:\(id)"
-        case .area(let id): "area:\(id)"
+        case .inbox: .inbox
+        case .noList: .noList
+        case .project(let id): .project(id: id)
+        case .area(let id): .area(id: id)
         }
         try execute(.restore(ids: ids, to: to))
     }
@@ -502,10 +536,10 @@ public final class CoreTaskStore: TaskStore {
         case .text(let text): return .text(text: text)
         case .when(let when):
             switch when {
-            case .inbox, .anytime: return .when(when: "anytime", date: nil)
-            case .someday: return .when(when: "someday", date: nil)
-            case .on(let day, let evening) where day == today: return .when(when: evening ? "evening" : "today", date: nil)
-            case .on(let day, _): return .when(when: "on", date: day.description)
+            case .inbox, .anytime: return .when(when: .anytime)
+            case .someday: return .when(when: .someday)
+            case .on(let day, let evening) where day == today: return .when(when: evening ? .evening : .today)
+            case .on(let day, _): return .when(when: .on(date: day.description))
             }
         }
     }
@@ -557,7 +591,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     private static func spec(_ s: RepeatSetting) -> FfiRepeatSpec {
-        FfiRepeatSpec(mode: s.mode.rawValue, rrule: s.rule, anchor: s.anchor?.description,
+        FfiRepeatSpec(mode: Self.repeatMode(s.mode), rrule: s.rule, anchor: s.anchor?.description,
                       leadDays: s.leadDays.map(Int64.init), reminderTime: s.reminderTime)
     }
 
@@ -599,12 +633,38 @@ public final class CoreTaskStore: TaskStore {
 
     static func setWhen(_ ids: [TaskID], _ when: When, today: LocalDay) -> FfiCommand {
         switch when {
-        case .inbox: .move(ids: ids, to: "inbox")
-        case .anytime: .setWhen(ids: ids, when: "anytime", date: nil)
-        case .someday: .setWhen(ids: ids, when: "someday", date: nil)
-        case .on(let day, true) where day == today: .setWhen(ids: ids, when: "evening", date: nil)
-        case .on(let day, _) where day == today: .setWhen(ids: ids, when: "today", date: nil)
-        case .on(let day, _): .setWhen(ids: ids, when: "on", date: day.description)
+        case .inbox: .move(ids: ids, to: .inbox)
+        case .anytime: .setWhen(ids: ids, when: .anytime)
+        case .someday: .setWhen(ids: ids, when: .someday)
+        case .on(let day, true) where day == today: .setWhen(ids: ids, when: .evening)
+        case .on(let day, _) where day == today: .setWhen(ids: ids, when: .today)
+        case .on(let day, _): .setWhen(ids: ids, when: .on(date: day.description))
+        }
+    }
+
+    // MARK: DTO → FFI 枚举（N57）
+    // ErrandStore 的 DTO 保持免 FFI（mock 可测），映射只在这个适配器里，穷尽 switch：
+    // DTO 加一个 case 这里就编译报错，不会悄悄落到 default。
+
+    static func repeatMode(_ mode: RepeatMode) -> FfiRepeatMode {
+        switch mode {
+        case .schedule: .schedule
+        case .afterCompletion: .afterCompletion
+        }
+    }
+
+    static func itemStatus(_ status: TaskStatus) -> FfiItemStatus {
+        switch status {
+        case .open: .open
+        case .completed: .completed
+        case .canceled: .canceled
+        }
+    }
+
+    static func remaining(_ choice: RemainingChoice) -> FfiRemaining {
+        switch choice {
+        case .completeAll: .completeAll
+        case .cancelAll: .cancelAll
         }
     }
 

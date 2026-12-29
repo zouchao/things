@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
-    FfiError, FfiExpected,
+    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiListTarget, FfiNudge, FfiOrderList,
+    FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -32,12 +33,12 @@ fn core() -> Arc<ErrandCore> {
     ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
 }
 
-fn create(core: &ErrandCore, title: &str, target: &str) -> String {
+fn create(core: &ErrandCore, title: &str, target: FfiCreateTarget) -> String {
     core.execute(
         FfiCommand::Create {
             title: title.into(),
             notes: String::new(),
-            target: target.into(),
+            target,
             after: None,
         },
         vec![],
@@ -77,13 +78,12 @@ fn view_returns_sections_and_full_rows() {
         .unwrap()
         .created_id
         .unwrap();
-    let a = create(&core, "打包", &format!("project:{p}"));
-    let b = create(&core, "读书", "evening");
+    let a = create(&core, "打包", FfiCreateTarget::Project { id: p.clone() });
+    let b = create(&core, "读书", FfiCreateTarget::Evening);
     core.execute(
         FfiCommand::SetWhen {
             ids: vec![a.clone()],
-            when: "today".into(),
-            date: None,
+            when: FfiWhenInput::Today,
         },
         vec![],
     )
@@ -118,13 +118,14 @@ fn view_returns_sections_and_full_rows() {
 
     // 计划视图只有有任务的日子和月份（G2）。
     assert!(core.view("upcoming".into()).unwrap().is_empty());
-    let soon = create(&core, "明天", "upcoming");
-    let later = create(&core, "以后", "anytime");
+    let soon = create(&core, "明天", FfiCreateTarget::Upcoming);
+    let later = create(&core, "以后", FfiCreateTarget::Anytime);
     core.execute(
         FfiCommand::SetWhen {
             ids: vec![later.clone()],
-            when: "on".into(),
-            date: Some("2027-02-14".into()),
+            when: FfiWhenInput::On {
+                date: "2027-02-14".into(),
+            },
         },
         vec![],
     )
@@ -154,7 +155,7 @@ fn view_returns_sections_and_full_rows() {
         .unwrap()
         .created_id
         .unwrap();
-    create(&core, "碗", &format!("heading:{h}"));
+    create(&core, "碗", FfiCreateTarget::Heading { id: h.clone() });
     let project = core.view(format!("project:{p}")).unwrap();
     let heading = project.iter().find(|s| s.kind == "heading").unwrap();
     assert_eq!(heading.heading_id.as_deref(), Some(h.as_str()));
@@ -174,7 +175,7 @@ fn view_returns_sections_and_full_rows() {
 #[test]
 fn status_carries_canceled_and_reopen_clears_it() {
     let core = core();
-    let a = create(&core, "A", "today");
+    let a = create(&core, "A", FfiCreateTarget::Today);
     core.execute(
         FfiCommand::Cancel {
             ids: vec![a.clone()],
@@ -214,11 +215,11 @@ fn change_names_views_and_lists() {
         .unwrap()
         .created_id
         .unwrap();
-    let a = create(&core, "A", "inbox");
+    let a = create(&core, "A", FfiCreateTarget::Inbox);
     core.execute(
         FfiCommand::Move {
             ids: vec![a.clone()],
-            to: format!("project:{p}"),
+            to: FfiListTarget::Project { id: p.clone() },
         },
         vec![],
     )
@@ -233,7 +234,7 @@ fn change_names_views_and_lists() {
 #[test]
 fn stale_expected_version_is_a_conflict() {
     let core = core();
-    let a = create(&core, "A", "inbox");
+    let a = create(&core, "A", FfiCreateTarget::Inbox);
     let version = core.item(a.clone()).unwrap().version;
     let edit = |title: &str, version: i64| {
         core.execute(
@@ -256,13 +257,13 @@ fn stale_expected_version_is_a_conflict() {
 #[test]
 fn reorder_nudge_and_move_targets_parse() {
     let core = core();
-    let a = create(&core, "A", "inbox");
-    let b = create(&core, "B", "inbox");
-    let c = create(&core, "C", "inbox");
+    let a = create(&core, "A", FfiCreateTarget::Inbox);
+    let b = create(&core, "B", FfiCreateTarget::Inbox);
+    let c = create(&core, "C", FfiCreateTarget::Inbox);
     core.execute(
         FfiCommand::Reorder {
             ids: vec![c.clone()],
-            list: "inbox".into(),
+            list: FfiOrderList::Inbox,
             after: None,
             before: Some(a.clone()),
         },
@@ -273,8 +274,8 @@ fn reorder_nudge_and_move_targets_parse() {
     core.execute(
         FfiCommand::Nudge {
             ids: vec![c.clone()],
-            list: "inbox".into(),
-            direction: "bottom".into(),
+            list: FfiOrderList::Inbox,
+            direction: FfiNudge::Bottom,
         },
         vec![],
     )
@@ -283,7 +284,7 @@ fn reorder_nudge_and_move_targets_parse() {
     core.execute(
         FfiCommand::ShiftWhen {
             ids: vec![a.clone()],
-            step: "next_week".into(),
+            step: FfiDayStep::NextWeek,
         },
         vec![],
     )
@@ -292,14 +293,18 @@ fn reorder_nudge_and_move_targets_parse() {
         core.item(a.clone()).unwrap().start_date.as_deref(),
         Some("2026-12-25")
     );
+    // 「mars」这种不认识的目标现在写不出来（FfiListTarget 是封闭枚举）；
+    // 仍然可表示的错误是目标不存在：照旧 not_found。
     let bad = core.execute(
         FfiCommand::Move {
             ids: vec![b],
-            to: "mars".into(),
+            to: FfiListTarget::Project {
+                id: "missing".into(),
+            },
         },
         vec![],
     );
-    assert_eq!(code(bad.unwrap_err()), "invalid_argument");
+    assert_eq!(code(bad.unwrap_err()), "not_found");
 }
 
 #[test]
@@ -317,7 +322,7 @@ fn trash_restore_and_delete_preview() {
         .unwrap()
         .created_id
         .unwrap();
-    let a = create(&core, "A", &format!("project:{p}"));
+    let a = create(&core, "A", FfiCreateTarget::Project { id: p.clone() });
     let preview = core.delete_preview(vec![p.clone()]).unwrap();
     assert_eq!((preview.items, preview.headings), (2, 0));
     core.execute(
@@ -347,7 +352,7 @@ fn trash_restore_and_delete_preview() {
     core.execute(
         FfiCommand::Restore {
             ids: vec![a.clone()],
-            to: Some("no_list".into()),
+            to: Some(FfiListTarget::NoList),
         },
         vec![],
     )
@@ -362,7 +367,7 @@ fn undo_redo_and_history() {
         code(core.execute(FfiCommand::Undo, vec![]).unwrap_err()),
         "nothing_to_undo"
     );
-    let a = create(&core, "A", "inbox");
+    let a = create(&core, "A", FfiCreateTarget::Inbox);
     core.execute(
         FfiCommand::Complete {
             ids: vec![a.clone()],
@@ -398,7 +403,7 @@ fn log_mode_and_day_clock_tick_notify() {
     );
     core.set_log_mode("next_day".into()).unwrap();
 
-    let a = create(&core, "A", "today");
+    let a = create(&core, "A", FfiCreateTarget::Today);
     core.execute(
         FfiCommand::Complete {
             ids: vec![a.clone()],
@@ -439,7 +444,7 @@ fn listener_can_reenter_the_core_from_a_day_change() {
         }
     }
     let core = core();
-    create(&core, "A", "upcoming");
+    create(&core, "A", FfiCreateTarget::Upcoming);
     let listener = Arc::new(Reentrant(core.clone(), Mutex::new(0)));
     core.subscribe(listener.clone());
     core.set_today("2026-12-19".into()).unwrap();
@@ -453,13 +458,13 @@ fn disk_library_snapshots_and_restores() {
     let path = dir.path().join("errand.sqlite");
     let path_str = path.to_string_lossy().into_owned();
     let core = ErrandCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
-    let a = create(&core, "留着", "inbox");
+    let a = create(&core, "留着", FfiCreateTarget::Inbox);
     let report = core.notify_system_event("launch".into()).unwrap();
     let snap = report.snapshot.expect("daily snapshot on launch");
     assert_eq!(snap.kind, "daily");
     assert_eq!(snap.local_day.as_deref(), Some("2026-12-18"));
     assert!(core.snapshot_if_due().unwrap().is_none(), "once a day");
-    create(&core, "之后", "inbox");
+    create(&core, "之后", FfiCreateTarget::Inbox);
     assert_eq!(ids(&core, "inbox").len(), 2);
 
     let recorder = Recorder::new();
@@ -504,7 +509,7 @@ fn incompatible_library_is_set_aside_and_reported() {
     {
         let core = ErrandCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
         assert_eq!(core.set_aside_library(), None);
-        create(&core, "旧库里的", "inbox");
+        create(&core, "旧库里的", FfiCreateTarget::Inbox);
     }
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -516,7 +521,7 @@ fn incompatible_library_is_set_aside_and_reported() {
     assert!(aside.contains("errand.incompatible-"), "{aside}");
     assert!(std::path::Path::new(&aside).exists());
     assert!(ids(&core, "inbox").is_empty(), "a fresh library");
-    create(&core, "新库", "inbox");
+    create(&core, "新库", FfiCreateTarget::Inbox);
     assert_eq!(ids(&core, "inbox").len(), 1);
 }
 
@@ -558,7 +563,7 @@ fn catalog_search_and_command_ids() {
     );
 
     let core = core();
-    let a = create(&core, "Buy milk", "inbox");
+    let a = create(&core, "Buy milk", FfiCreateTarget::Inbox);
     let hits = core.search("milk".into(), "quick_find".into()).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(
@@ -576,8 +581,9 @@ fn catalog_search_and_command_ids() {
     assert_eq!(
         command_id(FfiCommand::SetWhen {
             ids: vec![],
-            when: "on".into(),
-            date: Some("2026-12-20".into()),
+            when: FfiWhenInput::On {
+                date: "2026-12-20".into(),
+            },
         })
         .unwrap(),
         "when.set"
@@ -585,8 +591,8 @@ fn catalog_search_and_command_ids() {
     assert_eq!(
         command_id(FfiCommand::Nudge {
             ids: vec![],
-            list: "inbox".into(),
-            direction: "up".into(),
+            list: FfiOrderList::Inbox,
+            direction: FfiNudge::Up,
         })
         .unwrap(),
         "todo.move_up"
@@ -603,7 +609,7 @@ fn unchanged_command_reports_no_change_and_does_not_notify() {
             FfiCommand::Create {
                 title: "  ".into(),
                 notes: String::new(),
-                target: "inbox".into(),
+                target: FfiCreateTarget::Inbox,
                 after: None,
             },
             vec![],
@@ -637,8 +643,8 @@ fn error_codes_list_every_stable_code() {
 fn sidebar_reports_todays_due_count() {
     let core = core();
     assert_eq!(core.sidebar().unwrap().today_due, 0);
-    let a = create(&core, "a", "today");
-    let _b = create(&core, "b", "today");
+    let a = create(&core, "a", FfiCreateTarget::Today);
+    let _b = create(&core, "b", FfiCreateTarget::Today);
     core.execute(
         FfiCommand::SetDeadline {
             ids: vec![a],
@@ -660,7 +666,7 @@ fn item_info_crosses_the_binding_with_every_time() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("errand.sqlite");
     let core = ErrandCore::open(path.to_string_lossy().into(), Some("2026-12-18".into())).unwrap();
-    let a = create(&core, "交报告", "anytime");
+    let a = create(&core, "交报告", FfiCreateTarget::Anytime);
     let open = core.item_info(a.clone()).unwrap();
     assert_eq!(
         (open.id.as_str(), open.kind.as_str(), open.title.as_str()),
@@ -701,7 +707,7 @@ fn item_info_crosses_the_binding_with_every_time() {
 #[test]
 fn copy_as_and_list_links_cross_the_binding() {
     let core = core();
-    let a = create(&core, "交报告", "inbox");
+    let a = create(&core, "交报告", FfiCreateTarget::Inbox);
     let json = core.copy_as_json(vec![a.clone()]).unwrap();
     assert!(json.contains("\"title\": \"交报告\""), "{json}");
     core.execute(

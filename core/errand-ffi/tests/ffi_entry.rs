@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiCommand, FfiError};
+use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiCommand, FfiCreateTarget, FfiError};
 
 fn core() -> Arc<ErrandCore> {
     ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
@@ -18,7 +18,7 @@ fn create(core: &ErrandCore, title: &str) -> String {
     let command = FfiCommand::Create {
         title: title.into(),
         notes: String::new(),
-        target: "inbox".into(),
+        target: FfiCreateTarget::Inbox,
         after: None,
     };
     core.execute(command, vec![]).unwrap().created_id.unwrap()
@@ -106,7 +106,7 @@ fn jump_start_and_paste_are_single_commands() {
         .execute(
             FfiCommand::CreateTodos {
                 text: "- a\n- b".into(),
-                target: "today".into(),
+                target: FfiCreateTarget::Today,
                 after: None,
             },
             vec![],
@@ -145,7 +145,7 @@ fn jump_start_and_paste_are_single_commands() {
     assert_eq!(
         errand_ffi::command_id(FfiCommand::CreateTodos {
             text: String::new(),
-            target: "inbox".into(),
+            target: FfiCreateTarget::Inbox,
             after: None
         })
         .unwrap(),

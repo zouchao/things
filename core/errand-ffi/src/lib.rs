@@ -351,20 +351,209 @@ impl From<DeletePreview> for FfiDeletePreview {
     }
 }
 
+/// 命令入参的封闭集合（N57 Stage 2a）：Ffi 枚举镜像核心枚举，转换留在这一层，
+/// errand-core 保持免 UniFFI。消费端（Swift / C#）由此得到穷尽 switch，漏分支编译报错，
+/// 不再各自写 string switch ＋ 静默兜底。
+///
+/// 非法态在类型里就写不出来：`FfiWhenInput::On` 必带日期（旧写法 `when: "on", date: nil` 没了）、
+/// 移动目标只能是这几个、排序列表的组变体只带一个可选的容器键。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiItemStatus {
+    Open,
+    Completed,
+    Canceled,
+}
+
+/// 开始日 / 截止日按天、按周微调。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiDayStep {
+    NextDay,
+    PrevDay,
+    NextWeek,
+    PrevWeek,
+}
+
+/// 键盘挪动（⌘↑ ⌘↓ ⌥⌘↑ ⌥⌘↓）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiNudge {
+    Up,
+    Down,
+    Top,
+    Bottom,
+}
+
+/// 关闭项目 / 归档分组时剩余未关闭子项怎么处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiRemaining {
+    CompleteAll,
+    CancelAll,
+}
+
+/// 重复模式（入参侧；`FfiRepeatRule` 的输出字段留给 Stage 3）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiRepeatMode {
+    Schedule,
+    AfterCompletion,
+}
+
+/// 设置 When。`On` 必带 `YYYY-MM-DD`；今晚用 `Evening`，今天用 `Today`。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiWhenInput {
+    Today,
+    Evening,
+    Anytime,
+    Someday,
+    On { date: String },
+}
+
+/// 移动目标。垃圾箱不是目标：删除用 `FfiCommand::Delete`。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiListTarget {
+    Inbox,
+    NoList,
+    Area { id: String },
+    Project { id: String },
+    Heading { id: String },
+}
+
+/// 新建任务放在哪个列表，属性取该列表的默认值。`On` 是某一天的页（N34）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiCreateTarget {
+    Inbox,
+    Today,
+    Evening,
+    Upcoming,
+    Anytime,
+    Someday,
+    On { date: String },
+    Area { id: String },
+    Project { id: String },
+    Heading { id: String },
+}
+
+/// 可以手动排序的列表。`AnytimeGroup` / `SomedayGroup` 是随时、某天里的一个分组（F1）：
+/// `group` 为 `None` 是最前面不属于任何领域或项目的那一组，否则是容器键
+/// `area:<id>` / `project:<id>`（`ListKey` 本身的类型化在 Stage 4，这里先携字符串）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiOrderList {
+    Today,
+    Evening,
+    Inbox,
+    Anytime,
+    Someday,
+    Area { id: String },
+    Project { id: String },
+    Heading { id: String },
+    On { date: String },
+    AnytimeGroup { group: Option<String> },
+    SomedayGroup { group: Option<String> },
+}
+
+impl From<FfiItemStatus> for ItemStatus {
+    fn from(s: FfiItemStatus) -> Self {
+        match s {
+            FfiItemStatus::Open => ItemStatus::Open,
+            FfiItemStatus::Completed => ItemStatus::Completed,
+            FfiItemStatus::Canceled => ItemStatus::Canceled,
+        }
+    }
+}
+
+impl From<FfiDayStep> for DayStep {
+    fn from(s: FfiDayStep) -> Self {
+        match s {
+            FfiDayStep::NextDay => DayStep::NextDay,
+            FfiDayStep::PrevDay => DayStep::PrevDay,
+            FfiDayStep::NextWeek => DayStep::NextWeek,
+            FfiDayStep::PrevWeek => DayStep::PrevWeek,
+        }
+    }
+}
+
+impl From<FfiNudge> for Nudge {
+    fn from(n: FfiNudge) -> Self {
+        match n {
+            FfiNudge::Up => Nudge::Up,
+            FfiNudge::Down => Nudge::Down,
+            FfiNudge::Top => Nudge::Top,
+            FfiNudge::Bottom => Nudge::Bottom,
+        }
+    }
+}
+
+impl From<FfiRemaining> for Remaining {
+    fn from(r: FfiRemaining) -> Self {
+        match r {
+            FfiRemaining::CompleteAll => Remaining::CompleteAll,
+            FfiRemaining::CancelAll => Remaining::CancelAll,
+        }
+    }
+}
+
+impl From<FfiRepeatMode> for RepeatMode {
+    fn from(m: FfiRepeatMode) -> Self {
+        match m {
+            FfiRepeatMode::Schedule => RepeatMode::Schedule,
+            FfiRepeatMode::AfterCompletion => RepeatMode::AfterCompletion,
+        }
+    }
+}
+
+impl From<FfiWhenInput> for WhenInput {
+    fn from(w: FfiWhenInput) -> Self {
+        match w {
+            FfiWhenInput::Today => WhenInput::Today,
+            FfiWhenInput::Evening => WhenInput::Evening,
+            FfiWhenInput::Anytime => WhenInput::Anytime,
+            FfiWhenInput::Someday => WhenInput::Someday,
+            FfiWhenInput::On { date } => WhenInput::On(date),
+        }
+    }
+}
+
+impl From<FfiListTarget> for ListTarget {
+    fn from(t: FfiListTarget) -> Self {
+        match t {
+            FfiListTarget::Inbox => ListTarget::Inbox,
+            FfiListTarget::NoList => ListTarget::NoList,
+            FfiListTarget::Area { id } => ListTarget::Area(id),
+            FfiListTarget::Project { id } => ListTarget::Project(id),
+            FfiListTarget::Heading { id } => ListTarget::Heading(id),
+        }
+    }
+}
+
+impl From<FfiCreateTarget> for CreateTarget {
+    fn from(t: FfiCreateTarget) -> Self {
+        match t {
+            FfiCreateTarget::Inbox => CreateTarget::Inbox,
+            FfiCreateTarget::Today => CreateTarget::Today,
+            FfiCreateTarget::Evening => CreateTarget::Evening,
+            FfiCreateTarget::Upcoming => CreateTarget::Upcoming,
+            FfiCreateTarget::Anytime => CreateTarget::Anytime,
+            FfiCreateTarget::Someday => CreateTarget::Someday,
+            FfiCreateTarget::On { date } => CreateTarget::On(date),
+            FfiCreateTarget::Area { id } => CreateTarget::Area(id),
+            FfiCreateTarget::Project { id } => CreateTarget::Project(id),
+            FfiCreateTarget::Heading { id } => CreateTarget::Heading(id),
+        }
+    }
+}
+
 /// 写命令。每个变体对应核心的一个 `Command`，命令 ID 见 `command_id`。
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiCommand {
     Create {
         title: String,
         notes: String,
-        target: String,
+        target: FfiCreateTarget,
         after: Option<String>,
     },
     /// 新建笔记：参数同 `Create`。笔记没有勾选框、截止日期、提醒和清单。
     CreateNote {
         title: String,
         notes: String,
-        target: String,
+        target: FfiCreateTarget,
         after: Option<String>,
     },
     CreateProject {
@@ -401,16 +590,13 @@ pub enum FfiCommand {
         ids: Vec<String>,
     },
     LogCompleted,
-    /// `when`：`today` / `evening` / `anytime` / `someday` / `on`（带 `date`）。
     SetWhen {
         ids: Vec<String>,
-        when: String,
-        date: Option<String>,
+        when: FfiWhenInput,
     },
-    /// `step`：`next_day` / `prev_day` / `next_week` / `prev_week`。
     ShiftWhen {
         ids: Vec<String>,
-        step: String,
+        step: FfiDayStep,
     },
     SetDeadline {
         ids: Vec<String>,
@@ -421,23 +607,22 @@ pub enum FfiCommand {
     },
     ShiftDeadline {
         ids: Vec<String>,
-        step: String,
+        step: FfiDayStep,
     },
     Move {
         ids: Vec<String>,
-        to: String,
+        to: FfiListTarget,
     },
     Reorder {
         ids: Vec<String>,
-        list: String,
+        list: FfiOrderList,
         after: Option<String>,
         before: Option<String>,
     },
-    /// `direction`：`up` / `down` / `top` / `bottom`。
     Nudge {
         ids: Vec<String>,
-        list: String,
-        direction: String,
+        list: FfiOrderList,
+        direction: FfiNudge,
     },
     Delete {
         ids: Vec<String>,
@@ -445,7 +630,7 @@ pub enum FfiCommand {
     /// `to` 为空时回原归属；原归属不存在返回 `restore_target_missing`。
     Restore {
         ids: Vec<String>,
-        to: Option<String>,
+        to: Option<FfiListTarget>,
     },
     /// 设置重复：任务或项目变成模板。
     SetRepeat {
@@ -507,7 +692,7 @@ pub enum FfiCommand {
     /// 列表中粘贴多行：每行一个任务，`target` 同 `Create`；一个撤销组。
     CreateTodos {
         text: String,
-        target: String,
+        target: FfiCreateTarget,
         after: Option<String>,
     },
     Undo,
@@ -569,10 +754,10 @@ pub enum FfiCommand {
         id: String,
         title: String,
     },
-    /// `remaining`：`complete_all` / `cancel_all`；分组里还有未关闭任务时必须给。
+    /// 分组里还有未关闭任务时 `remaining` 必须给。
     ArchiveHeading {
         id: String,
-        remaining: Option<String>,
+        remaining: Option<FfiRemaining>,
     },
     RestoreHeading {
         id: String,
@@ -592,11 +777,12 @@ pub enum FfiCommand {
     ConvertToTodo {
         ids: Vec<String>,
     },
-    /// `status`：`completed` / `canceled`；`remaining` 同 `ArchiveHeading`，先用 `open_children` 查数量。
+    /// `status` 只能是 `Completed` / `Canceled`（`Open` 由核心拒绝）；`remaining` 同
+    /// `ArchiveHeading`，先用 `open_children` 查数量。
     Close {
         ids: Vec<String>,
-        status: String,
-        remaining: Option<String>,
+        status: FfiItemStatus,
+        remaining: Option<FfiRemaining>,
     },
     EmptyTrash,
     /// 提醒（C4）：批量设置 `HH:MM`；没有 When 日期的项同时安排到今天。
@@ -685,11 +871,12 @@ pub enum FfiCommand {
     },
 }
 
-/// RepeatPicker 的内容。`mode`：`schedule` / `after_completion`；`rrule` 是 RFC 5545 子集，
-/// 可含 `UNTIL` 或 `COUNT`；`lead_days` 仅固定日程（有值时重复日是截止日）。
+/// RepeatPicker 的内容（只作入参：`SetRepeat` / `EditRepeat` / `repeat_preview`）。
+/// `rrule` 是 RFC 5545 子集，可含 `UNTIL` 或 `COUNT`；`lead_days` 仅固定日程
+/// （有值时重复日是截止日）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiRepeatSpec {
-    pub mode: String,
+    pub mode: FfiRepeatMode,
     pub rrule: String,
     pub anchor: Option<String>,
     pub lead_days: Option<i64>,
@@ -748,12 +935,12 @@ impl From<RepeatPreview> for FfiRepeatPreview {
     }
 }
 
-/// 重复任务改到哪一天（N27），写法和日期命令一样：`when` / `date` 同 `SetWhen`，`step` 同 `ShiftWhen`，
+/// 重复任务改到哪一天（N27），写法和日期命令一样：`when` 同 `SetWhen`，`step` 同 `ShiftWhen`，
 /// `text` 同 `JumpStart`。
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum FfiRescheduleTo {
-    When { when: String, date: Option<String> },
-    Step { step: String },
+    When { when: FfiWhenInput },
+    Step { step: FfiDayStep },
     Text { text: String },
 }
 
@@ -806,14 +993,14 @@ impl From<Occurrence> for FfiOccurrence {
     }
 }
 
-fn repeat_spec(spec: FfiRepeatSpec) -> Result<RepeatSpec, FfiError> {
-    Ok(RepeatSpec {
-        mode: RepeatMode::parse(&spec.mode).ok_or_else(|| unknown("repeat mode", &spec.mode))?,
+fn repeat_spec(spec: FfiRepeatSpec) -> RepeatSpec {
+    RepeatSpec {
+        mode: spec.mode.into(),
         rrule: spec.rrule,
         anchor: spec.anchor,
         lead_days: spec.lead_days,
         reminder_time: spec.reminder_time,
-    })
+    }
 }
 
 /// 命令期望的对象版本（design.md §2.1）：界面读到的 `FfiItemRow.version`。
@@ -1730,7 +1917,7 @@ impl ErrandCore {
 
     /// RepeatPicker 实时预览：固定日程最多 4 次；完成后模式一次（今天完成 → 下次）。
     pub fn repeat_preview(&self, spec: FfiRepeatSpec) -> Result<Vec<FfiRepeatPreview>, FfiError> {
-        let spec = repeat_spec(spec)?;
+        let spec = repeat_spec(spec);
         let p = self.core.lock().expect("core lock").repeat_preview(&spec)?;
         Ok(p.into_iter().map(Into::into).collect())
     }
@@ -1741,7 +1928,7 @@ impl ErrandCore {
         ids: Vec<String>,
         to: FfiRescheduleTo,
     ) -> Result<Option<FfiRescheduleQuestion>, FfiError> {
-        let to = reschedule_to(to)?;
+        let to = reschedule_to(to);
         let q = self
             .core
             .lock()
@@ -1863,119 +2050,40 @@ fn view_key(s: &str) -> Result<ViewKey, FfiError> {
         .ok_or_else(|| unknown("view", s))
 }
 
-fn create_target(s: &str) -> Result<CreateTarget, FfiError> {
-    Ok(match s {
-        "inbox" => CreateTarget::Inbox,
-        "today" => CreateTarget::Today,
-        "evening" => CreateTarget::Evening,
-        "upcoming" => CreateTarget::Upcoming,
-        "anytime" => CreateTarget::Anytime,
-        "someday" => CreateTarget::Someday,
-        // 某一天的页里新建（N34）。
-        _ if s.starts_with("day:") => CreateTarget::On(s["day:".len()..].into()),
-        _ => match list_key(s) {
-            Some(ListKey::Area(id)) => CreateTarget::Area(id),
-            Some(ListKey::Project(id)) => CreateTarget::Project(id),
-            Some(ListKey::Heading(id)) => CreateTarget::Heading(id),
-            None => return Err(unknown("create target", s)),
-        },
+/// 排序列表：只有组变体的容器键还要解析（`ListKey` 的类型化在 Stage 4）。
+/// 别的变体是穷尽映射，没有「不认识的值」这条路。
+fn order_list(list: FfiOrderList) -> Result<OrderList, FfiError> {
+    Ok(match list {
+        FfiOrderList::Today => OrderList::Today,
+        FfiOrderList::Evening => OrderList::Evening,
+        FfiOrderList::Inbox => OrderList::Inbox,
+        FfiOrderList::Anytime => OrderList::Anytime,
+        FfiOrderList::Someday => OrderList::Someday,
+        FfiOrderList::Area { id } => OrderList::Area(id),
+        FfiOrderList::Project { id } => OrderList::Project(id),
+        FfiOrderList::Heading { id } => OrderList::Heading(id),
+        FfiOrderList::On { date } => OrderList::On(date),
+        FfiOrderList::AnytimeGroup { group } => OrderList::AnytimeGroup(order_group(group)?),
+        FfiOrderList::SomedayGroup { group } => OrderList::SomedayGroup(order_group(group)?),
     })
 }
 
-fn list_target(s: &str) -> Result<ListTarget, FfiError> {
-    Ok(match s {
-        "inbox" => ListTarget::Inbox,
-        "no_list" => ListTarget::NoList,
-        _ => match list_key(s) {
-            Some(ListKey::Area(id)) => ListTarget::Area(id),
-            Some(ListKey::Project(id)) => ListTarget::Project(id),
-            Some(ListKey::Heading(id)) => ListTarget::Heading(id),
-            None => return Err(unknown("move target", s)),
-        },
-    })
+/// 随时、某天里的一个分组：`None` 是最前面没有容器的那一组，否则只接受领域或项目
+/// （分组标题不是分组，核心也不接受）。
+fn order_group(group: Option<String>) -> Result<Option<ListKey>, FfiError> {
+    let Some(key) = group else { return Ok(None) };
+    match list_key(&key) {
+        Some(k @ (ListKey::Area(_) | ListKey::Project(_))) => Ok(Some(k)),
+        _ => Err(unknown("ordered list group", &key)),
+    }
 }
 
-fn order_list(s: &str) -> Result<OrderList, FfiError> {
-    Ok(match s {
-        "today" => OrderList::Today,
-        "evening" => OrderList::Evening,
-        "inbox" => OrderList::Inbox,
-        "anytime" => OrderList::Anytime,
-        "someday" => OrderList::Someday,
-        // 某一天的页（N34）。
-        _ if s.starts_with("day:") => OrderList::On(s["day:".len()..].into()),
-        // 随时、某天里的一个分组（F1）：`anytime:none`、`anytime:area:<id>`、`someday:project:<id>`。
-        _ if s.starts_with("anytime:") || s.starts_with("someday:") => {
-            let (view, group) = s.split_once(':').expect("checked");
-            let group = match group {
-                "none" => None,
-                g => match list_key(g) {
-                    Some(k @ (ListKey::Area(_) | ListKey::Project(_))) => Some(k),
-                    _ => return Err(unknown("ordered list", s)),
-                },
-            };
-            if view == "anytime" {
-                OrderList::AnytimeGroup(group)
-            } else {
-                OrderList::SomedayGroup(group)
-            }
-        }
-        _ => match list_key(s) {
-            Some(ListKey::Area(id)) => OrderList::Area(id),
-            Some(ListKey::Project(id)) => OrderList::Project(id),
-            Some(ListKey::Heading(id)) => OrderList::Heading(id),
-            None => return Err(unknown("ordered list", s)),
-        },
-    })
-}
-
-fn when_input(when: &str, date: Option<String>) -> Result<WhenInput, FfiError> {
-    Ok(match (when, date) {
-        ("today", None) => WhenInput::Today,
-        ("evening", None) => WhenInput::Evening,
-        ("anytime", None) => WhenInput::Anytime,
-        ("someday", None) => WhenInput::Someday,
-        ("on", Some(date)) => WhenInput::On(date),
-        ("on", None) => return Err(invalid_argument("`on` needs a date".into())),
-        (other, _) => return Err(unknown("when", other)),
-    })
-}
-
-fn reschedule_to(to: FfiRescheduleTo) -> Result<RescheduleTo, FfiError> {
-    Ok(match to {
-        FfiRescheduleTo::When { when, date } => RescheduleTo::When(when_input(&when, date)?),
-        FfiRescheduleTo::Step { step } => RescheduleTo::Step(day_step(&step)?),
+fn reschedule_to(to: FfiRescheduleTo) -> RescheduleTo {
+    match to {
+        FfiRescheduleTo::When { when } => RescheduleTo::When(when.into()),
+        FfiRescheduleTo::Step { step } => RescheduleTo::Step(step.into()),
         FfiRescheduleTo::Text { text } => RescheduleTo::Text(text),
-    })
-}
-
-fn day_step(s: &str) -> Result<DayStep, FfiError> {
-    Ok(match s {
-        "next_day" => DayStep::NextDay,
-        "prev_day" => DayStep::PrevDay,
-        "next_week" => DayStep::NextWeek,
-        "prev_week" => DayStep::PrevWeek,
-        _ => return Err(unknown("day step", s)),
-    })
-}
-
-fn nudge(s: &str) -> Result<Nudge, FfiError> {
-    Ok(match s {
-        "up" => Nudge::Up,
-        "down" => Nudge::Down,
-        "top" => Nudge::Top,
-        "bottom" => Nudge::Bottom,
-        _ => return Err(unknown("nudge direction", s)),
-    })
-}
-
-fn remaining(s: Option<String>) -> Result<Option<Remaining>, FfiError> {
-    s.map(|s| match s.as_str() {
-        "complete_all" => Ok(Remaining::CompleteAll),
-        "cancel_all" => Ok(Remaining::CancelAll),
-        other => Err(unknown("remaining choice", other)),
-    })
-    .transpose()
+    }
 }
 
 fn is_calendar_day(s: &str) -> bool {
@@ -1997,7 +2105,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         } => Command::Create(NewTodo {
             title,
             notes,
-            target: create_target(&target)?,
+            target: target.into(),
             after,
         }),
         FfiCommand::CreateNote {
@@ -2008,7 +2116,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         } => Command::CreateNote(NewTodo {
             title,
             notes,
-            target: create_target(&target)?,
+            target: target.into(),
             after,
         }),
         FfiCommand::CreateProject { title, notes, area } => {
@@ -2032,24 +2140,21 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::Cancel { ids } => Command::Cancel { ids },
         FfiCommand::Reopen { ids } => Command::Reopen { ids },
         FfiCommand::LogCompleted => Command::LogCompleted,
-        FfiCommand::SetWhen { ids, when, date } => Command::SetWhen {
+        FfiCommand::SetWhen { ids, when } => Command::SetWhen {
             ids,
-            when: when_input(&when, date)?,
+            when: when.into(),
         },
         FfiCommand::ShiftWhen { ids, step } => Command::ShiftWhen {
             ids,
-            step: day_step(&step)?,
+            step: step.into(),
         },
         FfiCommand::SetDeadline { ids, deadline } => Command::SetDeadline { ids, deadline },
         FfiCommand::ClearDeadline { ids } => Command::ClearDeadline { ids },
         FfiCommand::ShiftDeadline { ids, step } => Command::ShiftDeadline {
             ids,
-            step: day_step(&step)?,
+            step: step.into(),
         },
-        FfiCommand::Move { ids, to } => Command::Move {
-            ids,
-            to: list_target(&to)?,
-        },
+        FfiCommand::Move { ids, to } => Command::Move { ids, to: to.into() },
         FfiCommand::Reorder {
             ids,
             list,
@@ -2057,7 +2162,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             before,
         } => Command::Reorder {
             ids,
-            list: order_list(&list)?,
+            list: order_list(list)?,
             after,
             before,
         },
@@ -2067,21 +2172,21 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             direction,
         } => Command::Nudge {
             ids,
-            list: order_list(&list)?,
-            direction: nudge(&direction)?,
+            list: order_list(list)?,
+            direction: direction.into(),
         },
         FfiCommand::Delete { ids } => Command::Delete { ids },
         FfiCommand::Restore { ids, to } => Command::Restore {
             ids,
-            to: to.as_deref().map(list_target).transpose()?,
+            to: to.map(Into::into),
         },
         FfiCommand::SetRepeat { id, spec } => Command::SetRepeat {
             id,
-            spec: repeat_spec(spec)?,
+            spec: repeat_spec(spec),
         },
         FfiCommand::EditRepeat { id, spec } => Command::EditRepeat {
             id,
-            spec: repeat_spec(spec)?,
+            spec: repeat_spec(spec),
         },
         FfiCommand::PauseRepeat { ids } => Command::PauseRepeat { ids },
         FfiCommand::ResumeRepeat { ids, next } => Command::ResumeRepeat { ids, next },
@@ -2119,7 +2224,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             after,
         } => Command::CreateTodos {
             text,
-            target: create_target(&target)?,
+            target: target.into(),
             after,
         },
         FfiCommand::Undo => Command::Undo,
@@ -2152,7 +2257,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         FfiCommand::RenameHeading { id, title } => Command::RenameHeading { id, title },
         FfiCommand::ArchiveHeading { id, remaining: r } => Command::ArchiveHeading {
             id,
-            remaining: remaining(r)?,
+            remaining: r.map(Into::into),
         },
         FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
         FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
@@ -2165,12 +2270,8 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
             remaining: r,
         } => Command::Close {
             ids,
-            status: match status.as_str() {
-                "completed" => ItemStatus::Completed,
-                "canceled" => ItemStatus::Canceled,
-                other => return Err(unknown("close status", other)),
-            },
-            remaining: remaining(r)?,
+            status: status.into(),
+            remaining: r.map(Into::into),
         },
         FfiCommand::EmptyTrash => Command::EmptyTrash,
         FfiCommand::SetReminder { ids, time } => Command::SetReminder { ids, time },
@@ -2180,7 +2281,7 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
         }
         FfiCommand::RescheduleRule { ids, to } => Command::RescheduleRule {
             ids,
-            to: reschedule_to(to)?,
+            to: reschedule_to(to),
         },
         FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
         FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
