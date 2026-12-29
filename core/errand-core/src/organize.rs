@@ -1,6 +1,9 @@
-//! 组织（C3）：清单（T15）、标签（T16）、分组标题（T07、design.md §4.9）、
-//! 关闭项目时的剩余子项（requirements.md §2.3 末尾）、清空垃圾箱（T21）、列表页的标签筛选与
-//! 隐藏以后的项（T26d）、粘贴列表变成清单（ui-design.md §5.19）。
+//! 组织（C3）的写命令：清单（T15）、标签（T16）、分组标题（T07、design.md §4.9）、
+//! 关闭项目时的剩余子项（requirements.md §2.3 末尾）、清空垃圾箱（T21）、
+//! 粘贴列表变成清单（ui-design.md §5.19）。
+//!
+//! 只读的那一面在 `queries`（N49）：清单、标签、分组标题、垃圾箱、列表页和继续搜索的查询都在那里。
+//! 这里留的是写命令，以及只有写命令用得到的读助手（校验归属、取排序邻居、算受影响的成员）。
 //!
 //! 写命令都在 `ops::run` 的同一个事务和撤销组里执行。清单和标签的改动会给所属任务的
 //! `version` 加一：任务行的「2/5」和标签跟着刷新，撤销时任务也在撤销组里，搜索投影随之重算。
@@ -8,16 +11,12 @@
 use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::date::Day;
-use crate::domain::{
-    ChecklistRow, DeletePreview, HeadingRow, ItemStatus, ListKey, ListPage, ListQuery, PageKey,
-    PasteTarget, Remaining, SearchPage, Section, SectionKind, TagRow, TagState, ViewKey, When,
-};
+use crate::domain::{ItemStatus, ListKey, PasteTarget, Remaining};
 use crate::ops::{close, heading_project, invalid, text, Ctx};
 use crate::ordering;
+use crate::queries;
 use crate::store::index_tag;
 use crate::views;
-use crate::View;
 use crate::{Command, CoreError};
 
 pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<String>, CoreError> {
@@ -100,7 +99,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(Some(id))
         }
         Command::RenameTag { id, title } => {
-            live_tag(ctx.conn, id)?;
+            queries::live_tag(ctx.conn, id)?;
             let title = tag_title(ctx.conn, title, Some(id))?;
             set_row(ctx, "tags", id, &[("title", text(&title))])?;
             index_tag(ctx.conn, id)?;
@@ -110,7 +109,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::SetTagParent { id, parent } => {
-            live_tag(ctx.conn, id)?;
+            queries::live_tag(ctx.conn, id)?;
             if let Some(p) = parent {
                 check_parent(ctx.conn, Some(id), p)?;
             }
@@ -126,7 +125,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::SetTagShortcut { id, shortcut } => {
-            live_tag(ctx.conn, id)?;
+            queries::live_tag(ctx.conn, id)?;
             let value = match shortcut {
                 None => Value::Null,
                 Some(s) => {
@@ -152,7 +151,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::DeleteTag { id } => {
-            live_tag(ctx.conn, id)?;
+            queries::live_tag(ctx.conn, id)?;
             // 父标签连同子标签一起删除；打过这些标签的项去掉标签。软删除，撤销原样回来。
             let mut doomed = vec![id.clone()];
             doomed.extend(
@@ -221,7 +220,7 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             Ok(None)
         }
         Command::ToggleTag { ids, tag } => {
-            live_tag(ctx.conn, tag)?;
+            queries::live_tag(ctx.conn, tag)?;
             let mut all_have = !ids.is_empty();
             for id in ids {
                 let table = taggable(ctx, id)?;
@@ -328,9 +327,9 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
             close(ctx, ids, status)
         }
         Command::EmptyTrash => {
-            let trashed = trash_contents(ctx.conn)?;
+            let trashed = queries::trash_contents(ctx.conn)?;
             let mut doomed = trashed.clone();
-            doomed.extend(children_of(ctx.conn, &trashed)?);
+            doomed.extend(queries::children_of(ctx.conn, &trashed)?);
             for id in &doomed {
                 ctx.set(id, &[("deleted_at", Value::Integer(ctx.now))])?;
             }
@@ -433,32 +432,6 @@ fn checklist_order(conn: &Connection, item: &str) -> Result<Vec<(String, f64)>, 
              WHERE item_id = ?1 AND deleted_at IS NULL ORDER BY sort_order, id",
         )?
         .query_map([item], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?)
-}
-
-pub(crate) fn checklist(conn: &Connection, item: &str) -> Result<Vec<ChecklistRow>, CoreError> {
-    let exists: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM items WHERE id = ?1 AND deleted_at IS NULL)",
-        [item],
-        |r| r.get(0),
-    )?;
-    if !exists {
-        return Err(CoreError::NotFound {
-            id: item.to_owned(),
-        });
-    }
-    Ok(conn
-        .prepare_cached(
-            "SELECT id, title, done FROM checklist_items
-             WHERE item_id = ?1 AND deleted_at IS NULL ORDER BY sort_order, id",
-        )?
-        .query_map([item], |r| {
-            Ok(ChecklistRow {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                done: r.get(2)?,
-            })
-        })?
         .collect::<Result<_, _>>()?)
 }
 
@@ -659,16 +632,6 @@ pub(crate) fn resolve_tags(conn: &Connection, names: &[String]) -> Result<Vec<St
     Ok(out)
 }
 
-fn live_tag(conn: &Connection, id: &str) -> Result<Option<String>, CoreError> {
-    conn.query_row(
-        "SELECT parent_id FROM tags WHERE id = ?1 AND deleted_at IS NULL",
-        [id],
-        |r| r.get(0),
-    )
-    .optional()?
-    .ok_or_else(|| CoreError::NotFound { id: id.to_owned() })
-}
-
 /// 去掉首尾空白后不能为空；未删除的标签名唯一（`live_tag_name`），这里先查，返回参数错误而不是存储错误。
 fn tag_title(conn: &Connection, title: &str, except: Option<&str>) -> Result<String, CoreError> {
     let title = title.trim();
@@ -692,7 +655,7 @@ fn check_parent(conn: &Connection, child: Option<&str>, parent: &str) -> Result<
     if child == Some(parent) {
         return Err(invalid("a tag cannot be its own parent".into()));
     }
-    if live_tag(conn, parent)?.is_some() {
+    if queries::live_tag(conn, parent)?.is_some() {
         return Err(invalid(format!(
             "`{parent}` is already nested; tags nest one level"
         )));
@@ -785,7 +748,7 @@ fn set_tags(
         owners.push(taggable(ctx, id)?);
     }
     for tag in add.iter().chain(remove) {
-        live_tag(ctx.conn, tag)?;
+        queries::live_tag(ctx.conn, tag)?;
     }
     for (id, t) in ids.iter().zip(owners) {
         let (table, owner) = (t.table(), t.owner());
@@ -852,58 +815,6 @@ fn set_tags(
         }
     }
     Ok(())
-}
-
-/// 全部未删除的标签，按标签窗口的顺序：父标签在前，子标签紧跟其后。
-pub(crate) fn tags(conn: &Connection) -> Result<Vec<TagRow>, CoreError> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT t.id, t.title, t.parent_id, t.shortcut FROM tags t
-             LEFT JOIN tags p ON p.id = t.parent_id
-             WHERE t.deleted_at IS NULL
-             ORDER BY COALESCE(p.sort_order, t.sort_order), t.parent_id IS NOT NULL,
-                      t.sort_order, t.id",
-        )?
-        .query_map([], |r| {
-            Ok(TagRow {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                parent_id: r.get(2)?,
-                shortcut: r.get(3)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?)
-}
-
-/// 多选编辑标签时的状态（UX09）：选中项里出现过的标签，部分有的是混合态。
-pub(crate) fn tag_states(
-    conn: &Connection,
-    ids: &[String],
-    today: Day,
-) -> Result<Vec<TagState>, CoreError> {
-    let rows = views::load_ids(conn, ids, today)?;
-    // 领域也能打标签（K4）：它的标签按同一个顺序放进来。
-    let areas = views::sidebar_areas(conn)?;
-    let mut owned: Vec<&[String]> = Vec::with_capacity(ids.len());
-    for id in ids {
-        if let Some(r) = rows.iter().find(|r| &r.row.id == id && !r.deleted()) {
-            owned.push(&r.row.tag_ids);
-        } else if let Some(a) = areas.iter().find(|a| &a.id == id) {
-            owned.push(&a.tag_ids);
-        } else {
-            return Err(CoreError::NotFound { id: id.clone() });
-        }
-    }
-    Ok(tags(conn)?
-        .into_iter()
-        .filter_map(|t| {
-            let n = owned.iter().filter(|tags| tags.contains(&t.id)).count();
-            (n > 0).then_some(TagState {
-                tag_id: t.id,
-                mixed: n < owned.len(),
-            })
-        })
-        .collect())
 }
 
 // MARK: 分组标题
@@ -973,33 +884,6 @@ fn bump_heading_notes(ctx: &mut Ctx<'_>, heading: &str) -> Result<(), CoreError>
         bump_item(ctx, &id)?;
     }
     Ok(())
-}
-
-/// 项目的分组标题，含已归档的，按 `sort_order`；带未关闭与全部任务数（不含垃圾箱和注）。
-pub(crate) fn headings(conn: &Connection, project: &str) -> Result<Vec<HeadingRow>, CoreError> {
-    views::ensure_list_exists(conn, &ListKey::Project(project.to_owned()))?;
-    Ok(conn
-        .prepare_cached(
-            "SELECT h.id, h.project_id, h.title, h.archived_at IS NOT NULL, h.version,
-                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id AND i.status = 'open' AND i.kind != 'note'
-                       AND i.trashed_at IS NULL AND i.deleted_at IS NULL),
-                    (SELECT COUNT(*) FROM items i WHERE i.heading_id = h.id AND i.kind != 'note'
-                       AND i.trashed_at IS NULL AND i.deleted_at IS NULL)
-             FROM headings h WHERE h.project_id = ?1 AND h.deleted_at IS NULL
-             ORDER BY h.sort_order, h.id",
-        )?
-        .query_map([project], |r| {
-            Ok(HeadingRow {
-                id: r.get(0)?,
-                project_id: r.get(1)?,
-                title: r.get(2)?,
-                archived: r.get(3)?,
-                version: r.get(4)?,
-                open: r.get::<_, i64>(5)? as usize,
-                total: r.get::<_, i64>(6)? as usize,
-            })
-        })?
-        .collect::<Result<_, _>>()?)
 }
 
 /// 分组标题转换为项目（design.md §4.9）：同一事务里新建项目（保留所属领域）、
@@ -1199,7 +1083,7 @@ fn convert_to_note(ctx: &mut Ctx<'_>, ids: &[String]) -> Result<(), CoreError> {
         if item.row.status != ItemStatus::Open {
             return Err(invalid(format!("`{id}` is closed; reopen it first")));
         }
-        let lines = checklist(ctx.conn, id)?;
+        let lines = queries::checklist(ctx.conn, id)?;
         let mut parts = Vec::with_capacity(lines.len() + 1);
         let notes = item.row.notes.trim_end();
         if !notes.is_empty() {
@@ -1265,28 +1149,6 @@ pub(crate) fn remaining_children(
              ORDER BY p.sort_order, c.sort_order, c.id",
         )?
         .query_map([json], |r| r.get(0))?
-        .collect::<Result<_, _>>()?)
-}
-
-/// 垃圾箱里的行（未永久删除）。清空垃圾箱前取它们的视图成员，通知里才有垃圾箱。
-pub(crate) fn trash_contents(conn: &Connection) -> Result<Vec<String>, CoreError> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT id FROM items WHERE trashed_at IS NOT NULL AND deleted_at IS NULL
-             ORDER BY trashed_at, id",
-        )?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?)
-}
-
-/// 回收项目里随项目一起不可见的子项（自己没有单独回收的）。
-fn children_of(conn: &Connection, projects: &[String]) -> Result<Vec<String>, CoreError> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT id FROM items WHERE project_id IN (SELECT value FROM json_each(?1))
-               AND trashed_at IS NULL AND deleted_at IS NULL ORDER BY sort_order, id",
-        )?
-        .query_map([views::serde_json_array(projects)], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
 }
 
@@ -1372,235 +1234,4 @@ fn project_headings(conn: &Connection, project: &str) -> Result<Vec<String>, Cor
         )?
         .query_map([project], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
-}
-
-/// 「清空垃圾箱」确认框里的数量：回收的项、随项目一起删除的子项和分组标题。只读。
-pub(crate) fn empty_trash_preview(conn: &Connection) -> Result<DeletePreview, CoreError> {
-    let trashed = trash_contents(conn)?;
-    let children = children_of(conn, &trashed)?;
-    let headings: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM headings WHERE deleted_at IS NULL
-           AND project_id IN (SELECT value FROM json_each(?1))",
-        [views::serde_json_array(&trashed)],
-        |r| r.get(0),
-    )?;
-    Ok(DeletePreview {
-        items: trashed.len() + children.len(),
-        headings: headings as usize,
-    })
-}
-
-// MARK: 列表页：标签筛选与隐藏以后的项
-
-/// 以后的项（ui-design.md §5.18）：未关闭、开始日期在未来或标记为某天。
-fn is_later(row: &crate::ItemRow, today: &str) -> bool {
-    row.status == ItemStatus::Open
-        && match &row.when {
-            When::Someday => true,
-            When::On { date, .. } => date.as_str() > today,
-            _ => false,
-        }
-}
-
-pub(crate) fn list_page(
-    conn: &Connection,
-    query: &ListQuery,
-    today: Day,
-) -> Result<ListPage, CoreError> {
-    // 标签页的筛选条是全部活动的项出现过的标签，候选行只是带这个标签（含继承）的那些（N11）。
-    let mut tag_page_shown = None;
-    let mut sections = match &query.key {
-        PageKey::View(key) => views::query(conn, key, today)?.sections,
-        PageKey::Deadlines => views::deadlines(conn, today)?,
-        PageKey::Tomorrow => views::day_rows(conn, today.add_days(1), today)?,
-        PageKey::On(day) => views::day_rows(conn, views::parse_day(day)?, today)?,
-        PageKey::Notes => views::notes(conn, today)?,
-        PageKey::LoggedProjects => views::logged_projects(conn, today)?,
-        // 特殊列表（N44）：成员是显式给的，按给定顺序；重复的 ID 只留第一次，不存在的跳过。
-        // 不是成员查询，所以垃圾箱、日志里的项照样在（调用方点名要它们）。
-        PageKey::Items(ids) => {
-            let mut seen = std::collections::BTreeSet::new();
-            let wanted: Vec<String> = ids
-                .iter()
-                .filter(|id| seen.insert((*id).clone()))
-                .cloned()
-                .collect();
-            let loaded = views::load_ids(conn, &wanted, today)?;
-            let rows = wanted
-                .iter()
-                .filter_map(|id| loaded.iter().find(|l| &l.row.id == id))
-                .map(|l| l.row.clone())
-                .collect();
-            vec![Section {
-                kind: SectionKind::Plain,
-                rows,
-            }]
-        }
-        PageKey::Tag(tag) => {
-            live_tag(conn, tag)?;
-            let (mut rows, shown) = views::tag_page(conn, &family(&tags(conn)?, tag), today)?;
-            tag_page_shown = Some(shown);
-            rows.sort_by(|a, b| {
-                a.sort_order
-                    .total_cmp(&b.sort_order)
-                    .then_with(|| a.row.id.cmp(&b.row.id))
-            });
-            vec![Section {
-                kind: SectionKind::Plain,
-                rows: rows.into_iter().map(|l| l.row).collect(),
-            }]
-        }
-    };
-    let all_tags = tags(conn)?;
-    let mut filter_tags: Vec<String> = Vec::new();
-    if let PageKey::Tag(tag) = &query.key {
-        filter_tags.extend(family(&all_tags, tag));
-    }
-    let shown: std::collections::BTreeSet<String> = match tag_page_shown {
-        Some(shown) => shown,
-        None => sections
-            .iter()
-            .flat_map(|s| s.rows.iter())
-            .flat_map(all_tags_of)
-            .map(str::to_owned)
-            .collect(),
-    };
-    let page_tags: Vec<String> = all_tags
-        .iter()
-        .filter(|t| shown.contains(&t.id))
-        .map(|t| t.id.clone())
-        .collect();
-    // 交集（N44，Things：「items that contain all the tags you've selected」）：每个标签展开成
-    // 「它和它的子标签」一组，行要每一组里都命中一个。不认识的标签那一组是空的，谁也命中不了。
-    let selected: Vec<Vec<String>> = query.tags.iter().map(|t| family(&all_tags, t)).collect();
-    let matches_filter = |row: &crate::ItemRow| {
-        let mine: Vec<&str> = all_tags_of(row).collect();
-        (filter_tags.is_empty() || filter_tags.iter().any(|t| mine.contains(&t.as_str())))
-            && selected
-                .iter()
-                .all(|group| group.iter().any(|t| mine.contains(&t.as_str())))
-    };
-    let today_s = today.to_string();
-    let container = matches!(
-        query.key,
-        PageKey::View(ViewKey::List(ListKey::Project(_) | ListKey::Area(_)))
-    );
-    let mut hidden_later = 0;
-    for section in &mut sections {
-        section.rows.retain(&matches_filter);
-        if container {
-            hidden_later += section
-                .rows
-                .iter()
-                .filter(|r| is_later(r, &today_s))
-                .count();
-            if query.hide_later {
-                section.rows.retain(|r| !is_later(r, &today_s));
-            }
-        }
-    }
-    // 未关闭的项目页最后的已归档任务（L3）：照样按标签筛选，不算「以后的项」。已关闭的项目里它们已经在行里（L2）。
-    if let PageKey::View(ViewKey::List(ListKey::Project(p))) = &query.key {
-        let logged: Vec<_> = if views::project_closed(conn, p)? {
-            Vec::new()
-        } else {
-            views::logged_in_project(conn, p, today)?
-        }
-        .into_iter()
-        .map(|l| l.row)
-        .filter(|r| matches_filter(r))
-        .collect();
-        if !logged.is_empty() {
-            sections.push(Section {
-                kind: SectionKind::Logged,
-                rows: logged,
-            });
-        }
-    }
-    // 特殊列表（N44）和标签页一样只有一个普通组：空了也留着，界面才有地方显示「空」。
-    // 分组的今天（K4）：筛掉以后没有行的领域、项目分组不显示；普通组总在（界面在它末尾新建）。
-    // 领域页的 Upcoming、Someday（N8）也一样：筛掉、隐藏以后的项之后空了就不要。
-    // 「有截止日期」（N17）、「已归档项目」（N34）、日志（N34c）只有有行的组。
-    let rows_only = matches!(
-        query.key,
-        PageKey::Deadlines
-            | PageKey::LoggedProjects
-            | PageKey::View(ViewKey::System(View::Logbook))
-    );
-    sections.retain(|s| {
-        !s.rows.is_empty()
-            || !(rows_only
-                || matches!(
-                    s.kind,
-                    SectionKind::Container { .. } | SectionKind::Upcoming | SectionKind::Someday
-                ))
-    });
-    Ok(ListPage {
-        sections,
-        tags: page_tags,
-        hidden_later,
-    })
-}
-
-/// 一行算有的全部标签：自己的和继承的（K4）。筛选、筛选条都看它；行上只显示自己的。
-fn all_tags_of(row: &crate::ItemRow) -> impl Iterator<Item = &str> {
-    row.tag_ids
-        .iter()
-        .chain(&row.inherited_tag_ids)
-        .map(String::as_str)
-}
-
-/// 继续搜索的结果页（K4）：任务和项目的标签（含继承的）组成筛选条；`tags` 非空时只留同时带这些标签
-/// （每个都算上它的子标签）的任务、项目（N44，和列表的筛选条一样是交集）。
-pub(crate) fn search_page(
-    conn: &Connection,
-    hits: Vec<crate::SearchHit>,
-    filter: &[String],
-    today: Day,
-) -> Result<SearchPage, CoreError> {
-    let all_tags = tags(conn)?;
-    let ids: Vec<String> = hits
-        .iter()
-        .filter(|h| matches!(h.kind.as_str(), "todo" | "project" | "note"))
-        .map(|h| h.id.clone())
-        .collect();
-    let rows = views::load_ids(conn, &ids, today)?;
-    let tags_of = |id: &str| -> Vec<String> {
-        rows.iter()
-            .find(|r| r.row.id == id)
-            .map(|r| all_tags_of(&r.row).map(str::to_owned).collect())
-            .unwrap_or_default()
-    };
-    let shown: Vec<String> = ids.iter().flat_map(|id| tags_of(id)).collect();
-    let page_tags = all_tags
-        .iter()
-        .filter(|t| shown.contains(&t.id))
-        .map(|t| t.id.clone())
-        .collect();
-    let mut wanted = Vec::new();
-    for tag in filter {
-        live_tag(conn, tag)?;
-        wanted.push(family(&all_tags, tag));
-    }
-    let hits = hits
-        .into_iter()
-        .filter(|h| {
-            let mine = tags_of(&h.id);
-            wanted
-                .iter()
-                .all(|group| mine.iter().any(|t| group.contains(t)))
-        })
-        .collect();
-    Ok(SearchPage {
-        tags: page_tags,
-        hits,
-    })
-}
-
-/// 一个标签和它的子标签：按父标签筛选时也包括子标签。
-fn family(all: &[TagRow], tag: &str) -> Vec<String> {
-    all.iter()
-        .filter(|t| t.id == tag || t.parent_id.as_deref() == Some(tag))
-        .map(|t| t.id.clone())
-        .collect()
 }

@@ -1,8 +1,6 @@
 //! 领域命令（T03–T11、T21、§2.3）。每个命令一个写事务：校验期望版本 → 写入 → 记撤销组 →
 //! 重算搜索投影 → 递增 revision；受影响的视图由命令前后的成员差异得出（design.md §2.1）。
 
-use std::collections::HashMap;
-
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 
@@ -220,7 +218,7 @@ pub(crate) fn run(
     // ⇧⌘Y 不带 ID：变更前成员要取将被归档的项，否则通知漏掉它们离开的今天、随时和项目。
     let watched = match command {
         Command::LogCompleted => pending_log(conn)?,
-        Command::EmptyTrash => crate::organize::trash_contents(conn)?,
+        Command::EmptyTrash => crate::queries::trash_contents(conn)?,
         Command::DeleteForever { ids } => crate::organize::delete_forever_items(conn, ids)?,
         Command::DeleteArea { id } => crate::containers::area_members(conn, id)?,
         Command::ArchiveHeading { id, .. } | Command::RestoreHeading { id } => {
@@ -1395,51 +1393,4 @@ pub(crate) fn archivable(conn: &Connection, today: Day) -> Result<Vec<String>, C
     )?;
     let ids = stmt.query_map([today.to_string()], |r| r.get(0))?;
     Ok(ids.collect::<Result<_, _>>()?)
-}
-
-/// 删除前的影响：选中项、随项目回收的子任务与分组标题（UX07）。只读。
-pub(crate) fn delete_preview(
-    conn: &Connection,
-    ids: &[String],
-    today: Day,
-) -> Result<crate::DeletePreview, CoreError> {
-    let mut preview = crate::DeletePreview::default();
-    let mut seen: HashMap<String, ()> = HashMap::new();
-    // 领域（L2）：数它里面的项目（连同子项）和直接的任务。
-    let mut expanded = Vec::new();
-    for id in ids {
-        if views::ensure_list_exists(conn, &ListKey::Area(id.clone())).is_ok() {
-            expanded.extend(crate::containers::area_members(conn, id)?);
-        } else {
-            expanded.push(id.clone());
-        }
-    }
-    for id in &expanded {
-        let item = views::load_one(conn, id, today)?;
-        if item.deleted() {
-            return Err(CoreError::NotFound { id: id.clone() });
-        }
-        if seen.insert(id.clone(), ()).is_none() {
-            preview.items += 1;
-        }
-        if item.project() {
-            let children: Vec<String> = conn
-                .prepare_cached(
-                    "SELECT id FROM items WHERE project_id = ?1 AND deleted_at IS NULL AND trashed_at IS NULL",
-                )?
-                .query_map([id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            for c in children {
-                if seen.insert(c, ()).is_none() {
-                    preview.items += 1;
-                }
-            }
-            preview.headings += conn.query_row(
-                "SELECT COUNT(*) FROM headings WHERE project_id = ?1 AND deleted_at IS NULL",
-                [id],
-                |r| r.get::<_, i64>(0),
-            )? as usize;
-        }
-    }
-    Ok(preview)
 }

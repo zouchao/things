@@ -16,6 +16,7 @@ pub mod nlp_date;
 mod ops;
 mod ordering;
 mod organize;
+mod queries;
 pub mod quick_entry;
 pub mod reminder;
 mod repeat;
@@ -1149,7 +1150,7 @@ impl Core {
 
     /// 删除前的影响说明（UX07）：只读，界面据此确认；取消就不发 `Delete`。
     pub fn delete_preview(&self, ids: &[String]) -> Result<DeletePreview, CoreError> {
-        ops::delete_preview(self.store.conn(), ids, self.today()?)
+        queries::delete_preview(self.store.conn(), ids, self.today()?)
     }
 
     /// 设置「移入日志」（§2.3）。只影响之后关闭的项；偏好不进撤销栈、不发变更通知。
@@ -1331,22 +1332,22 @@ impl Core {
 
     /// 一个任务的清单子项，按顺序（T15）。
     pub fn checklist(&self, item: &str) -> Result<Vec<ChecklistRow>, CoreError> {
-        organize::checklist(self.store.conn(), item)
+        queries::checklist(self.store.conn(), item)
     }
 
     /// 全部标签，父标签在前、子标签紧随（T16）。
     pub fn tags(&self) -> Result<Vec<TagRow>, CoreError> {
-        organize::tags(self.store.conn())
+        queries::tags(self.store.conn())
     }
 
     /// 多选编辑标签时的勾选状态：选中项里部分有的标签为混合态（UX09）。只读。
     pub fn tag_states(&self, ids: &[String]) -> Result<Vec<TagState>, CoreError> {
-        organize::tag_states(self.store.conn(), ids, self.today()?)
+        queries::tag_states(self.store.conn(), ids, self.today()?)
     }
 
     /// 项目的分组标题，含已归档的，带任务数（ui-design.md §5.16）。
     pub fn headings(&self, project: &str) -> Result<Vec<HeadingRow>, CoreError> {
-        organize::headings(self.store.conn(), project)
+        queries::headings(self.store.conn(), project)
     }
 
     /// 关闭这些项会留下多少未关闭子项（requirements.md §2.3 末尾）：批量时是合计，
@@ -1357,7 +1358,7 @@ impl Core {
 
     /// 「清空垃圾箱」确认框的数量。只读。
     pub fn empty_trash_preview(&self) -> Result<DeletePreview, CoreError> {
-        organize::empty_trash_preview(self.store.conn())
+        queries::empty_trash_preview(self.store.conn())
     }
 
     /// Find Items（N43，Things 文章 9596775）：按筛选找项，按指定方式排序，最多 `FIND_LIMIT` 个。
@@ -1368,7 +1369,7 @@ impl Core {
 
     /// 列表页：视图或全应用标签视图，加上顶部标签筛选和隐藏以后的项（T16、T26d）。
     pub fn list_page(&self, query: &ListQuery) -> Result<ListPage, CoreError> {
-        organize::list_page(self.store.conn(), query, self.today()?)
+        queries::list_page(self.store.conn(), query, self.today()?)
     }
 
     /// 「隐藏以后的项」偏好（⇧⌘E）：全局，所有项目和领域共用；不进撤销栈、不发变更通知。
@@ -1401,7 +1402,7 @@ impl Core {
         tags: &[String],
     ) -> Result<SearchPage, CoreError> {
         let hits = self.store.search(query, scope)?;
-        organize::search_page(self.store.conn(), hits, tags, self.today()?)
+        queries::search_page(self.store.conn(), hits, tags, self.today()?)
     }
 
     /// 存窗口布局（N2）：整体替换，`windows` 从后到前、key 窗口在最后。本机的界面状态：
