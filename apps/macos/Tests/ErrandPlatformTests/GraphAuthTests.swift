@@ -52,7 +52,8 @@ final class GraphAuthTests: XCTestCase {
     }
 
     private func client(_ http: HTTPPerforming) -> GraphTokenClient {
-        GraphTokenClient(http: http, config: config, now: { self.now })
+        let now = self.now
+        return GraphTokenClient(http: http, config: config, now: { now })
     }
 
     private func query(_ url: URL) -> [String: String] {

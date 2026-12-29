@@ -117,12 +117,13 @@ public enum GraphTokenError: Error, Equatable {
 }
 
 /// 换取和刷新 token。form-encoded POST 到 `login.microsoftonline.com/<authority>/oauth2/v2.0/token`。
-public final class GraphTokenClient {
+public final class GraphTokenClient: Sendable {
     private let http: HTTPPerforming
     private let config: OAuthConfig
-    private let now: () -> Date
+    /// @Sendable（计划里没标）：Swift 6 严格并发下这个类要能跨隔离域传，时钟闭包也得是 Sendable。
+    private let now: @Sendable () -> Date
 
-    public init(http: HTTPPerforming, config: OAuthConfig, now: @escaping () -> Date = Date.init) {
+    public init(http: HTTPPerforming, config: OAuthConfig, now: @escaping @Sendable () -> Date = Date.init) {
         self.http = http
         self.config = config
         self.now = now
