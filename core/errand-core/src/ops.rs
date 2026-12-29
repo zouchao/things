@@ -1,5 +1,7 @@
 //! 领域命令（T03–T11、T21、§2.3）。每个命令一个写事务：校验期望版本 → 写入 → 记撤销组 →
 //! 重算搜索投影 → 递增 revision；受影响的视图由命令前后的成员差异得出（design.md §2.1）。
+//!
+//! 删除前的影响说明（`delete_preview`）是只读的，N49 起在 `queries`；这里只留写命令。
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
