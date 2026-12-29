@@ -9,7 +9,7 @@ N50 的 Task 1–5 文件基本原样不动（唯一的例外见下面「与计�
 `git diff --name-only … -- Sources/ErrandPlatform/` 为空）。外部工单不入库、不同步、不算计数/角标、不进小组件、
 不进核心查询/搜索/撤销——它们连核心都进不去：`loadPage` 对 `.jira` 在碰核心之前短路。
 
-提交（6 个，一个任务一个，最后一个是补的侧边栏外观测量）：
+提交（7 个，一个任务一个，另外两个是补的侧边栏外观测量和自查发现的多窗口修正）：
 
 | 提交 | 任务 |
 |---|---|
@@ -19,8 +19,9 @@ N50 的 Task 1–5 文件基本原样不动（唯一的例外见下面「与计�
 | `b1fc0f5` | Task 9 设置 › Jira（站点/邮箱/token→Keychain/JQL ＋ 本地化状态行） |
 | `c722db5` | Task 10 应用接线（工厂/构造/注入/DayClock/设置页） |
 | `2ad8605` | 补：在 Errand.app 的外观里量侧边栏那一项（16pt 图标、23pt 行） |
+| `8faf5cd` | 修正：侧边栏改用多路订阅，不再占 `onStatus` 单槽（多窗口安全，见下） |
 
-提交范围：`c3a184b..2ad8605`。
+提交范围：`c3a184b..8faf5cd`。
 
 ## 先查 Things 怎么做的
 
@@ -88,11 +89,17 @@ N50 的 Task 1–5 文件基本原样不动（唯一的例外见下面「与计�
   `Item(view: .jira, title: L10n["view.jira"], count: nil, depth: 0, progress: nil, isCollapsed: false, icon: .jira)`。
   **不走 `system(_:)`**——那条路的 `systemTitles[view]!` / `ListIcon(view)!` 只认七个系统视图。
   位置：收件箱 · 今天/计划/随时/某天 · 日志/垃圾箱 · **Jira** ──横线── 自己的项目/领域。
-- `SidebarViews`：新增两能力协议 `JiraSidebarSource{isEnabled, onStatus}`（ErrandSidebar 不依赖 ErrandApp，
-  见「与计划的差别」第 3 条）；`SidebarController.init(…jira:)` ＋ `public var jira`（可后接），
+- `SidebarViews`：新增三成员协议 `JiraSidebarSource{isEnabled, subscribe, unsubscribe}`
+  （ErrandSidebar 不依赖 ErrandApp，见「与计划的差别」第 3 条）；
+  `SidebarController.init(…jira:)` ＋ `public var jira`（可后接），订阅 → `reload()`，`detach()` 按 token 退订；
   `reload()` 每次读 `jira?.isEnabled ?? false` 传给模型。
-  **`onStatus` 只有一个槽，所以接线是「追加」**：把原来挂着的回调链上再 `reload()`，
-  `detach()` 时原样还回去——设置页也挂它，两边都要收到（`testTheStatusCallbackIsAppendedNotReplaced`）。
+- **自查发现并修掉的一个真问题（`8faf5cd`）**：第一版按计划挂 `JiraService.onStatus`，
+  那是**单槽**回调，而主窗口可以开好几个（M2）。两个窗口各挂一次就会后挂的覆盖先挂的；
+  更糟的是先关的那个窗口 `detach()` 时把槽还原成自己记下的旧值，**另一个窗口的侧边栏从此不再跟着开关变**。
+  改成用 N50 本来就有的多路 `subscribe`/`unsubscribe`（`setEnabled` 走 `notify()`，订阅者照样收到），
+  和这里订阅数据源的方式一致，不用改 N50 的任何代码。
+  `testTwoSidebarsBothFollowTheSwitchAndDetachingOneKeepsTheOther` 钉住这一条。
+  设置页仍是 `onStatus` 的唯一消费者（一个应用只有一个设置窗口），那处的链式追加也就去掉了。
 - 这是**本地偏好 → 侧边栏**的新接线：拨动开关只写 `JiraPreferences.enabled`，
   `testToggleRebuildsSidebar` 断言全程 `store.sidebar()` 快照相等（一个字节的核心变更都没有）。
 
@@ -141,7 +148,8 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
 | `testTheTableReloadsWhenTheSwitchFlips` | 表格行数 +2（空行＋Jira 行）、选中跟着走；关掉后不选中任何一行 |
 | `testJiraSitsAfterTheFixedListsAndBeforeOwnLists` | 在日志之后、自己的领域之前，横线还在它后面 |
 | `testAttachingJiraLaterWorksAndDetachingStopsTheSubscription` | 启动后才接上也能用；`detach()` 后不再跟着变 |
-| `testTheStatusCallbackIsAppendedNotReplaced` | 设置页挂的回调照样收到，退订后只剩原来那个 |
+| `testTheSidebarLeavesTheSettingsCallbackAlone` | 设置页挂的 `onStatus` 照样收到，侧边栏不碰那个槽 |
+| `testTwoSidebarsBothFollowTheSwitchAndDetachingOneKeepsTheOther` | 多窗口：两个侧边栏都跟着变，关掉一个不影响另一个 |
 | `testJiraIsNotADropTarget` | `destination(for: .jira) == nil`，拖放插不进去 |
 | `JiraWiringTests.testTheSidebarEntryFollowsTheSwitchInTheRealApp` | 真的应用里拨动开关，侧边栏跟着显隐 |
 | `JiraWiringTests.testSettingsGetsTheSameService` | 在设置页拨动开关 → 服务 ＋ 侧边栏一起变 |
@@ -154,8 +162,9 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
 | `rebuild` 里去掉条件插入（`if false, jiraEnabled`） | **`testJiraShownWhenEnabled` 红**（`XCTAssertFalse failed` → `items` 里没有 `.jira`），另外 8 个用例共 11 处断言红 |
 | 反过来：无条件插入（`if true \|\| jiraEnabled`） | `testJiraHiddenWhenDisabled`、`testJiraIsOffByDefault`、`testToggleRebuildsSidebar`（「关掉就消失」）红，共 7 处 |
 | `wire` 里去掉 `window.sidebar.jira = jira` ＋ `dayClockEvent` 里不转给 Jira | `JiraWiringTests` 9 个里 8 处红（注入、端到端显隐、DayClock、设置页传开关） |
+| `attachJira` 不订阅 | `SidebarJiraTests` 10 个里 11 处红（`subscriberCount 0 ≠ 2`、开关拨了侧边栏不动） |
 
-每次都原样恢复并重新跑绿（`SidebarJiraTests` 9、`JiraWiringTests` 9），恢复后的绿在下面的全套里。
+每次都原样恢复并重新跑绿（`SidebarJiraTests` 10、`JiraWiringTests` 9），恢复后的绿在下面的全套里。
 
 其他任务的 revert-check：
 
@@ -169,7 +178,8 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
 ## 界面长什么样（AppLookHost 量的）
 
 截图：`ERRAND_JIRA_SHOTS=<目录> swift test --filter JiraShotProbe`，在 AppLookHost 里拍，
-浅色/深色各一张：`errand-jira-{list,empty,settings,sidebar-off}-{light,dark}.png`（共 8 张）。
+浅色/深色各一张：`errand-jira-{list,empty,settings,sidebar-off}-{light,dark}.png`（共 8 张，
+已按仓库惯例放进 `docs/things-reference/`，并在它的 README 里加了一节说明哪些照 Things、哪些是 Errand 自己的）。
 窗口 `orderBack`，不抢前台；工单全是假的，不出网、不碰用户的钥匙串。
 
 **列表行**（`JiraLookTests`，浅深各一遍）：
@@ -227,10 +237,12 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
    （`KeyDispatcher` 只有 `ListKind` 枚举和 `onlyIn`/`notIn`/`cannotTakeItems` 表，`.filtered` 已在表里）。
    所以改的是 `MainWindowController`；另外 `AppCommandHandler.takesCopiedItems` 和
    `Model.MoveDestination.init?` 是对 `ViewID` 穷尽的 switch，加了 case 必须补上（都补成「不接受」）。
-3. **`SidebarController` 收的是 `JiraSidebarSource`（两能力协议），不是 `JiraService`**。
-   ErrandSidebar 不能依赖 ErrandApp（会成环，而且 `ErrandSidebarTests` 也不依赖 ErrandApp）。
+3. **`SidebarController` 收的是 `JiraSidebarSource`（三成员协议），不是 `JiraService`**；
+   而且**用 `subscribe`/`unsubscribe`，不是计划写的 `onStatus`**。
+   前半条是分层：ErrandSidebar 不能依赖 ErrandApp（会成环，`ErrandSidebarTests` 也不依赖 ErrandApp）；
    协议放在 ErrandSidebar，`extension JiraService: JiraSidebarSource {}` 放在 ErrandApp——
-   `JiraService` 本来就有 `isEnabled` 和 `onStatus`，conformance 是空的。
+   三个成员 `JiraService` 本来就都有（后两个来自 `JiraIssuesProviding`），conformance 是空的。
+   后半条是修 bug：`onStatus` 单槽在多窗口下会互相覆盖／抹掉，详见 Task 8 那一段。
 4. **`JiraService` 加了一个 `public private(set) var lastError: JiraError?`**（成功/关着时 nil）。
    这是这一轮唯一改到 N50 文件的地方，**纯追加、不改任何既有行为**（N50 的 19 个服务用例照旧全绿）。
    原因：任务书要求设置页状态行按 `JiraStatus`/`JiraError` 分支接 en/zh-Hans，而 `status` 里的
@@ -254,7 +266,7 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
 显示空态文案（「请在设置 › Jira 里检查…」）。Things 的垃圾箱也是「正开着就留着」，
 这里保持严格的「启用后才显示」，没有自动跳走。
 
-## 测试清单（新增 56 个用例）
+## 测试清单（新增 57 个用例）
 
 | 文件 | 用例数 | 覆盖 |
 |---|---|---|
@@ -262,36 +274,50 @@ tab identifier `settings.tab.jira`、SF Symbol `ticket`，`jiraPane()` 照 `cale
 | `Tests/ErrandListTests/ListIconJiraTests.swift` | 4 | 图标映射/颜色/无官方符号、浅深都画出东西、标题本地化、`.jira` 归 `.filtered` 且命令置灰 |
 | `Tests/ErrandListTests/JiraListControllerTests.swift` | 13 | loadPage 短路、标题回退（核心真的抛错）、只读（不能选/不能拖）、key/摘要/状态/到期、过期标红、点开跳浏览器、空态、⌘A 拿不到、计数不变、变更重查、打开通知服务、别的列表不显示、退订、不打印不复制 |
 | `Tests/ErrandListTests/JiraLookTests.swift` | 4 | 行高 16/字号 13、状态色点位置与颜色（浅深）、到期靠右且摘要让位（900/420pt）、侧边栏 23/15/16/13 |
-| `Tests/ErrandSidebarTests/SidebarJiraTests.swift` | 9 | 见上面 Review Focus 5 那张表 |
+| `Tests/ErrandSidebarTests/SidebarJiraTests.swift` | 10 | 见上面 Review Focus 5 那张表 |
 | `Tests/ErrandAppTests/JiraSettingsTests.swift` | 12 | tab 存在、开关落盘、字段落偏好、JQL 真的排出来、token 进 Keychain 不进 defaults、token 不回显、状态行五种、400 透传、英文也本地化、验证按钮取数、改字段刷一次、没接服务也不崩 |
 | `Tests/ErrandAppTests/JiraWiringTests.swift` | 9 | 工厂、注入列表＋侧边栏（含多窗口）、端到端显隐、取数后显示行、tick 间隔/wake 强制、关着不取、跨日、设置页同一个服务、`--smoke` 不构造 |
 | `Tests/ErrandAppTests/JiraShotProbe.swift` | 1（探针，默认跳过） | 8 张截图 |
 
 ## 验证
 
-全部命令都实际跑过。
+全部命令都在**最终代码**（`8faf5cd`）上实际跑过。
 
 | 命令 | 结果 |
 |---|---|
 | `cd core && cargo test --no-fail-fast` | **753 passed / 0 failed**（63 个测试二进制），核心零改动 |
 | `cargo clippy --all-targets -- -D warnings` | 干净，无警告 |
 | `cargo fmt --check` | 干净，无输出 |
-| `scripts/swift-test.sh`（第 1 次） | **1758 tests, 0 failures, 68 skipped** |
-| `scripts/swift-test.sh`（第 2 次） | **1758 tests, 0 failures, 68 skipped**，跳过名单与第一次逐条相同 |
+| `scripts/swift-test.sh`（第 1 次） | **1759 tests, 0 failures, 68 skipped** |
+| `scripts/swift-test.sh`（第 2 次） | **1759 tests, 0 failures, 68 skipped**，跳过名单与第一次逐条相同 |
 | `scripts/csharp-binding-smoke.sh` | **58 passed / 58**，契约样例零改动 |
 | `scripts/app-smoke.sh` | `app smoke: ok`（签名校验、写入/复跑、后台启动、第二实例交接、并排两个库、重启恢复窗口） |
 | `scripts/unused-l10n-keys.py --check` | 干净（无死键，两种语言键集合一致） |
 
 两次全套都按要求每 10 秒 `caffeinate -u -t 1` 保持显示器唤醒（`caffeinate -d` 无效这条照办）。
-分目标（两次相同）：ErrandAppTests 763、ErrandListTests 493、ErrandPlatformTests 165、
-ErrandCoreStoreTests 86、ErrandSidebarTests 74、ErrandIntentsTests 58、ErrandCommandsTests 46、
+分目标（两次相同）：ErrandAppTests 762、ErrandListTests 493、ErrandPlatformTests 165、
+ErrandCoreStoreTests 86、ErrandSidebarTests 75、ErrandIntentsTests 58、ErrandCommandsTests 46、
 ErrandWidgetsTests 38、ErrandQuickFindTests 21、ErrandStoreTests 10、ErrandCoreTests 5。
+基线（N50）是 1702/67，这一轮 +57 个用例、+1 个截图探针。
 
 **跳过的 68 个（按名字）**：66 个是 `*ShotProbe` 截图探针（含这一轮新增的
 `ErrandAppTests.JiraShotProbe.testCaptureLightAndDark`），只有设了对应环境变量才跑；另外两个是
 `ErrandAppTests.DisplayGuardTests.testTheSkipCarriesTheReason`（**反过来**的守卫：只有显示器不可用时才检查，
-这次显示器一直醒着所以跳过）和 `ErrandAppTests.JumpStartScreenshot.testCaptureLightAndDark`（要 `ERRAND_SCREENSHOT_DIR`）。
-**没有任何等行高/动画的用例被跳过。**
+这两次显示器一直醒着所以跳过）和 `ErrandAppTests.JumpStartScreenshot.testCaptureLightAndDark`（要 `ERRAND_SCREENSHOT_DIR`）。
+**这两次没有任何等行高/动画的用例被跳过。**
+
+**中间几轮的插曲（如实记一笔）**：改动过程中还跑过四轮全套，都是 0 failures，但其中三轮撞上了**锁屏**
+（`caffeinate -u` 能防熄屏，防不了锁屏），`requireAwakeDisplay` 的用例按契约**自己跳过**而不是假红。
+被跳过的显示用例按名字是：`ErrandAppTests.GetInfoTests.testTheKeysReachTheDialog`、
+`ErrandAppTests.NewTaskUserPathTests.testNewTasksEndedBySidebarClickOrReturnKeepTheirCellsFullHeight`、
+`ErrandAppTests.PopoverAnchorTests.{testOnScreenTheDatePanelTouchesTheSelectedRow,
+testReminderOnTheOpenCardEditsTheCardsDateField, testTheCardDateIconsTurnIntoFieldsAndTheDropdownHangsBelowThem}`、
+`ErrandAppTests.TagEditorTests.testApplyingATagInTheEditorShowsItInTheOpenCardRightAway`、
+`ErrandAppTests.ThingsLayoutTests.{testTheOpenCard, testTheOpenCardMakesRoomAroundIt, testTheChecklistInTheCard}`、
+`ErrandListTests.CardTagFieldTests.testTheTagIconTurnsIntoAnInlineFieldWithADropdownInsteadOfAPopover`、
+`ErrandListTests.ChecklistInteractionTests`（8 个）、
+`ErrandPlatformTests.QuickEntryLayoutTests.testPressingTheStripTracksUntilTheMouseIsReleased`。
+屏幕恢复后重跑，上面这些全部真的跑到并通过——最后两次全绿就是在这种情况下拿到的。
 
 ### 没碰用户数据
 
