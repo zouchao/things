@@ -175,7 +175,12 @@ final class TeamsLookTests: XCTestCase {
             }
             // 色标本身也钉住（在 sRGB 里比，和显示器的 ICC 无关）：改了 GraphCalendar.color 不会两边一起变还照样绿。
             if name == .aqua {
-                let srgb = Theme.calendarInk(GraphCalendar.color).usingColorSpace(.sRGB)!
+                // 动态色要在这一页窗口的外观里解析（同上面取 teams/apple/block 的写法）：放在闭包外面时
+                // 解析用的是系统外观，深色系统下会拿到深色变体却和浅色 hex 比，假红（N54）。
+                var srgb = NSColor.black
+                table.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    srgb = Theme.calendarInk(GraphCalendar.color).usingColorSpace(.sRGB)!
+                }
                 let want = Theme.rgb(teamsLightHex)
                 XCTAssertEqual(srgb.redComponent, want.redComponent, accuracy: 0.005)
                 XCTAssertEqual(srgb.greenComponent, want.greenComponent, accuracy: 0.005)
