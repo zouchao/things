@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["errand-core", "errand-ffi", "errand-cli"]
+members = ["errand-core", "errand-ffi", "errand-ffi-macros", "errand-cli"]
 
 [workspace.package]
 edition = "2021"

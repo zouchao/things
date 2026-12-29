@@ -2671,6 +2671,8 @@ fn is_calendar_day(s: &str) -> bool {
 }
 
 #[cfg(test)]
+mod to_command_probe;
+#[cfg(test)]
 mod to_command_tests;
 
 fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
