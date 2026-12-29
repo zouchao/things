@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use errand_ffi::{
     command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiRepeatMode,
-    FfiRepeatSpec, FfiRescheduleTo, FfiWhenInput,
+    FfiRepeatSpec, FfiRescheduleTo, FfiSystemEvent, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -203,7 +203,7 @@ fn preview_and_occurrences_for_the_picker_and_reminders() {
 #[test]
 fn day_report_lists_generated_copies() {
     let core = core();
-    core.notify_system_event("launch".into()).unwrap();
+    core.notify_system_event(FfiSystemEvent::Launch).unwrap();
     let t = anytime(&core, "每天");
     core.execute(
         FfiCommand::SetRepeat {
@@ -214,7 +214,7 @@ fn day_report_lists_generated_copies() {
     )
     .unwrap();
     core.set_today("2026-12-20".into()).unwrap();
-    let report = core.notify_system_event("tick".into()).unwrap();
+    let report = core.notify_system_event(FfiSystemEvent::Tick).unwrap();
     assert_eq!(report.generated.len(), 2);
 }
 

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
-    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiListTarget, FfiNudge, FfiOrderList,
-    FfiWhenInput,
+    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiListTarget, FfiLogMode, FfiNudge,
+    FfiOrderList, FfiSearchScope, FfiSystemEvent, FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -395,13 +395,11 @@ fn log_mode_and_day_clock_tick_notify() {
     let recorder = Recorder::new();
     core.subscribe(recorder.clone());
     assert_eq!(core.log_mode().unwrap(), "next_day");
-    core.set_log_mode("manual".into()).unwrap();
+    core.set_log_mode(FfiLogMode::Manual).unwrap();
     assert_eq!(core.log_mode().unwrap(), "manual");
-    assert_eq!(
-        code(core.set_log_mode("never".into()).unwrap_err()),
-        "invalid_argument"
-    );
-    core.set_log_mode("next_day".into()).unwrap();
+    // 「never」这种不存在的模式现在写不出来（FfiLogMode 是封闭枚举），
+    // 对应的运行时 invalid_argument 路径删掉了；三个合法模式见 ffi_typed_params。
+    core.set_log_mode(FfiLogMode::NextDay).unwrap();
 
     let a = create(&core, "A", FfiCreateTarget::Today);
     core.execute(
@@ -412,13 +410,13 @@ fn log_mode_and_day_clock_tick_notify() {
     )
     .unwrap();
     assert!(core.has_unlogged().unwrap());
-    let launch = core.notify_system_event("launch".into()).unwrap();
+    let launch = core.notify_system_event(FfiSystemEvent::Launch).unwrap();
     assert_eq!(launch.today, "2026-12-18");
     assert_eq!(core.today(), "2026-12-18");
     let before = recorder.count();
 
     core.set_today("2026-12-19".into()).unwrap();
-    let report = core.notify_system_event("tick".into()).unwrap();
+    let report = core.notify_system_event(FfiSystemEvent::Tick).unwrap();
     assert!(report.day_changed);
     assert_eq!(report.previous_day.as_deref(), Some("2026-12-18"));
     assert_eq!(report.archived, vec![a.clone()]);
@@ -429,10 +427,8 @@ fn log_mode_and_day_clock_tick_notify() {
     );
     assert!(recorder.last().views.contains(&"logbook".to_string()));
     assert_eq!(ids(&core, "logbook"), [a]);
-    assert_eq!(
-        code(core.notify_system_event("reboot".into()).unwrap_err()),
-        "invalid_argument"
-    );
+    // 「reboot」这种不存在的事件现在写不出来（FfiSystemEvent 是封闭枚举）；
+    // 四个合法事件见 ffi_typed_params。
 }
 
 #[test]
@@ -448,7 +444,7 @@ fn listener_can_reenter_the_core_from_a_day_change() {
     let listener = Arc::new(Reentrant(core.clone(), Mutex::new(0)));
     core.subscribe(listener.clone());
     core.set_today("2026-12-19".into()).unwrap();
-    core.notify_system_event("tick".into()).unwrap();
+    core.notify_system_event(FfiSystemEvent::Tick).unwrap();
     assert!(*listener.1.lock().unwrap() > 0);
 }
 
@@ -459,7 +455,7 @@ fn disk_library_snapshots_and_restores() {
     let path_str = path.to_string_lossy().into_owned();
     let core = ErrandCore::open(path_str.clone(), Some("2026-12-18".into())).unwrap();
     let a = create(&core, "留着", FfiCreateTarget::Inbox);
-    let report = core.notify_system_event("launch".into()).unwrap();
+    let report = core.notify_system_event(FfiSystemEvent::Launch).unwrap();
     let snap = report.snapshot.expect("daily snapshot on launch");
     assert_eq!(snap.kind, "daily");
     assert_eq!(snap.local_day.as_deref(), Some("2026-12-18"));
@@ -564,7 +560,9 @@ fn catalog_search_and_command_ids() {
 
     let core = core();
     let a = create(&core, "Buy milk", FfiCreateTarget::Inbox);
-    let hits = core.search("milk".into(), "quick_find".into()).unwrap();
+    let hits = core
+        .search("milk".into(), FfiSearchScope::QuickFind)
+        .unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(
         (hits[0].id.as_str(), hits[0].kind.as_str()),
@@ -572,10 +570,8 @@ fn catalog_search_and_command_ids() {
     );
     assert!(hits[0].in_title);
     assert_eq!(hits[0].status, "open");
-    assert_eq!(
-        code(core.search("x".into(), "web".into()).unwrap_err()),
-        "invalid_argument"
-    );
+    // 「web」这种不存在的范围现在写不出来（FfiSearchScope 只有两个变体）；
+    // 两个范围的区别见 ffi_typed_params。
 
     assert_eq!(command_id(FfiCommand::Undo).unwrap(), "edit.undo");
     assert_eq!(

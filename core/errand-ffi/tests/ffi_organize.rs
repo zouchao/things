@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use errand_ffi::{
     checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand,
-    FfiCreateTarget, FfiError, FfiItemStatus, FfiOrderList, FfiRemaining, FfiTextRange,
-    FfiWhenInput,
+    FfiCreateTarget, FfiError, FfiItemStatus, FfiOrderList, FfiPasteTarget, FfiRemaining,
+    FfiSearchScope, FfiTextRange, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -41,7 +41,7 @@ fn todo(core: &ErrandCore, title: &str, target: FfiCreateTarget) -> String {
 fn checklist_through_the_binding() {
     let core = core();
     let t = todo(&core, "打包", FfiCreateTarget::Anytime);
-    let lines = checklist_lines_from_paste("- 衣服\n- 电脑".into(), "notes".into()).unwrap();
+    let lines = checklist_lines_from_paste("- 衣服\n- 电脑".into(), FfiPasteTarget::Notes).unwrap();
     assert_eq!(lines, Some(vec!["衣服".to_string(), "电脑".to_string()]));
     run(
         &core,
@@ -70,7 +70,8 @@ fn checklist_through_the_binding() {
         .unwrap(),
         "checklist.add"
     );
-    assert!(checklist_lines_from_paste("x".into(), "elsewhere".into()).is_err());
+    // 「elsewhere」这种不存在的目标现在写不出来（FfiPasteTarget 只有清单和备注）；
+    // 两个目标的区别见 ffi_typed_params。
 }
 
 #[test]
@@ -327,12 +328,14 @@ fn search_hits_carry_kind_project_and_highlights() {
         vec![],
     )
     .unwrap();
-    let hit = &core.search("action".into(), "quick_find".into()).unwrap()[0];
+    let hit = &core
+        .search("action".into(), FfiSearchScope::QuickFind)
+        .unwrap()[0];
     assert_eq!(hit.kind, "heading");
     assert_eq!(hit.project_id.as_deref(), Some(p.as_str()));
     assert_eq!(hit.title_ranges, vec![FfiTextRange { start: 5, len: 6 }]);
     assert!(!hit.logged);
-    let hits = core.search("ss".into(), "full".into()).unwrap();
+    let hits = core.search("ss".into(), FfiSearchScope::Full).unwrap();
     assert_eq!(
         hits[0].title_ranges,
         vec![FfiTextRange { start: 4, len: 1 }]

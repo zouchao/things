@@ -351,6 +351,96 @@ impl From<DeletePreview> for FfiDeletePreview {
     }
 }
 
+/// 方法参数的封闭集合（N57 Stage 2b）：同 2a，Ffi 枚举镜像核心枚举，转换留在这一层。
+/// 搜索范围。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSearchScope {
+    /// 活动标题：领域、项目、分组标题、标签，最多 8 条任务。
+    QuickFind,
+    /// 继续搜索：标题、备注、清单、标签名，含日志；不含垃圾箱。
+    Full,
+}
+
+/// 「移入日志」的模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiLogMode {
+    Immediate,
+    NextDay,
+    Manual,
+}
+
+/// 界面层转交的 DayClock 事件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSystemEvent {
+    Launch,
+    /// 每分钟的定时检查：只在本地日变化时做事。
+    Tick,
+    Wake,
+    TimeZoneChanged,
+}
+
+/// 日期候选的输入框是 When（带提醒）还是截止日（只有日子）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiCandidateMode {
+    When,
+    Deadline,
+}
+
+/// 粘贴到哪里：清单里每行一项；备注里只有带列表符号的多行才转换。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPasteTarget {
+    Checklist,
+    Notes,
+}
+
+impl From<FfiSearchScope> for SearchScope {
+    fn from(s: FfiSearchScope) -> Self {
+        match s {
+            FfiSearchScope::QuickFind => SearchScope::QuickFind,
+            FfiSearchScope::Full => SearchScope::Full,
+        }
+    }
+}
+
+impl From<FfiLogMode> for LogMode {
+    fn from(m: FfiLogMode) -> Self {
+        match m {
+            FfiLogMode::Immediate => LogMode::Immediate,
+            FfiLogMode::NextDay => LogMode::NextDay,
+            FfiLogMode::Manual => LogMode::Manual,
+        }
+    }
+}
+
+impl From<FfiSystemEvent> for SystemEvent {
+    fn from(e: FfiSystemEvent) -> Self {
+        match e {
+            FfiSystemEvent::Launch => SystemEvent::Launch,
+            FfiSystemEvent::Tick => SystemEvent::Tick,
+            FfiSystemEvent::Wake => SystemEvent::Wake,
+            FfiSystemEvent::TimeZoneChanged => SystemEvent::TimeZoneChanged,
+        }
+    }
+}
+
+impl From<FfiCandidateMode> for CandidateMode {
+    fn from(m: FfiCandidateMode) -> Self {
+        match m {
+            FfiCandidateMode::When => CandidateMode::When,
+            FfiCandidateMode::Deadline => CandidateMode::Deadline,
+        }
+    }
+}
+
+impl From<FfiPasteTarget> for PasteTarget {
+    fn from(t: FfiPasteTarget) -> Self {
+        match t {
+            FfiPasteTarget::Checklist => PasteTarget::Checklist,
+            FfiPasteTarget::Notes => PasteTarget::Notes,
+        }
+    }
+}
+
 /// 命令入参的封闭集合（N57 Stage 2a）：Ffi 枚举镜像核心枚举，转换留在这一层，
 /// errand-core 保持免 UniFFI。消费端（Swift / C#）由此得到穷尽 switch，漏分支编译报错，
 /// 不再各自写 string switch ＋ 静默兜底。
@@ -1274,19 +1364,16 @@ pub struct FfiSearchPage {
     pub hits: Vec<FfiSearchHit>,
 }
 
-/// 粘贴列表变成清单（ui-design.md §5.19）。`target`：`checklist` 或 `notes`。
-/// 返回 `None` 表示照常粘贴文本。
+/// 粘贴列表变成清单（ui-design.md §5.19）。返回 `None` 表示照常粘贴文本。
 #[uniffi::export]
 pub fn checklist_lines_from_paste(
     text: String,
-    target: String,
+    target: FfiPasteTarget,
 ) -> Result<Option<Vec<String>>, FfiError> {
-    let target = match target.as_str() {
-        "checklist" => PasteTarget::Checklist,
-        "notes" => PasteTarget::Notes,
-        other => return Err(unknown("paste target", other)),
-    };
-    Ok(errand_core::checklist_lines_from_paste(&text, target))
+    Ok(errand_core::checklist_lines_from_paste(
+        &text,
+        target.into(),
+    ))
 }
 
 /// 查询在原文里的高亮（UTF-16 偏移、字素边界），界面高亮自己的文本时用。
@@ -1596,14 +1683,17 @@ impl ErrandCore {
             .into())
     }
 
-    /// 搜索。`scope`：`quick_find`（标题，最多 8 条任务）或 `full`（标题、备注、清单）。
-    pub fn search(&self, query: String, scope: String) -> Result<Vec<FfiSearchHit>, FfiError> {
-        let scope = match scope.as_str() {
-            "quick_find" => SearchScope::QuickFind,
-            "full" => SearchScope::Full,
-            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
-        };
-        let hits = self.core.lock().expect("core lock").search(&query, scope)?;
+    /// 搜索。`QuickFind` 只看标题（最多 8 条任务），`Full` 连备注、清单一起看。
+    pub fn search(
+        &self,
+        query: String,
+        scope: FfiSearchScope,
+    ) -> Result<Vec<FfiSearchHit>, FfiError> {
+        let hits = self
+            .core
+            .lock()
+            .expect("core lock")
+            .search(&query, scope.into())?;
         Ok(hits.into_iter().map(Into::into).collect())
     }
 
@@ -1611,19 +1701,14 @@ impl ErrandCore {
     pub fn search_page(
         &self,
         query: String,
-        scope: String,
+        scope: FfiSearchScope,
         tags: Vec<String>,
     ) -> Result<FfiSearchPage, FfiError> {
-        let scope = match scope.as_str() {
-            "quick_find" => SearchScope::QuickFind,
-            "full" => SearchScope::Full,
-            other => return Err(invalid_argument(format!("unknown search scope `{other}`"))),
-        };
         let page = self
             .core
             .lock()
             .expect("core lock")
-            .search_page(&query, scope, &tags)?;
+            .search_page(&query, scope.into(), &tags)?;
         Ok(FfiSearchPage {
             tags: page.tags,
             hits: page.hits.into_iter().map(Into::into).collect(),
@@ -1778,11 +1863,13 @@ impl ErrandCore {
             .seed_default_tags(&titles)?)
     }
 
-    /// `immediate` / `next_day` / `manual`。只影响之后关闭的项，不发变更通知。
-    pub fn set_log_mode(&self, mode: String) -> Result<(), FfiError> {
-        let mode = LogMode::parse(&mode)
-            .ok_or_else(|| invalid_argument(format!("unknown log mode `{mode}`")))?;
-        Ok(self.core.lock().expect("core lock").set_log_mode(mode)?)
+    /// 只影响之后关闭的项，不发变更通知。
+    pub fn set_log_mode(&self, mode: FfiLogMode) -> Result<(), FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .set_log_mode(mode.into())?)
     }
 
     /// 有没有已关闭、还等在列表里没入日志的项（N39）。
@@ -1800,17 +1887,12 @@ impl ErrandCore {
             .into())
     }
 
-    /// DayClock：`launch` / `tick` / `wake` / `time_zone_changed`。界面层在启动、每分钟、
-    /// 系统唤醒和时区变化时调用；日期变化时通过监听器通知受影响的视图。
-    pub fn notify_system_event(&self, event: String) -> Result<FfiDayReport, FfiError> {
-        let event = match event.as_str() {
-            "launch" => SystemEvent::Launch,
-            "tick" => SystemEvent::Tick,
-            "wake" => SystemEvent::Wake,
-            "time_zone_changed" => SystemEvent::TimeZoneChanged,
-            other => return Err(invalid_argument(format!("unknown system event `{other}`"))),
-        };
-        Ok(self.writing(|core| core.notify_system_event(event))?.into())
+    /// DayClock：界面层在启动、每分钟、系统唤醒和时区变化时调用；
+    /// 日期变化时通过监听器通知受影响的视图。
+    pub fn notify_system_event(&self, event: FfiSystemEvent) -> Result<FfiDayReport, FfiError> {
+        Ok(self
+            .writing(|core| core.notify_system_event(event.into()))?
+            .into())
     }
 
     /// 时钟眼里的今天（`YYYY-MM-DD`）。
@@ -2652,30 +2734,19 @@ impl ErrandCore {
         Ok(date_parse(&text, p))
     }
 
-    /// When / 截止日输入框的候选（I3，只追加），只读。`mode`：`when` / `deadline`；
+    /// When / 截止日输入框的候选（I3，只追加），只读。
     /// `day_first`：区域设置里日在月前（「10-3」是 3 月 10 日）。
     pub fn parse_date_candidates(
         &self,
         text: String,
-        mode: String,
+        mode: FfiCandidateMode,
         day_first: bool,
     ) -> Result<Vec<FfiDateCandidate>, FfiError> {
-        let mode = match mode.as_str() {
-            "when" => CandidateMode::When,
-            "deadline" => CandidateMode::Deadline,
-            other => {
-                return Err(FfiError::Failed {
-                    code: "invalid_argument".into(),
-                    message: format!("unknown candidate mode `{other}`"),
-                    retryable: false,
-                })
-            }
-        };
-        let list = self
-            .core
-            .lock()
-            .expect("core lock")
-            .parse_date_candidates(&text, mode, day_first)?;
+        let list = self.core.lock().expect("core lock").parse_date_candidates(
+            &text,
+            mode.into(),
+            day_first,
+        )?;
         Ok(list.into_iter().map(Into::into).collect())
     }
 

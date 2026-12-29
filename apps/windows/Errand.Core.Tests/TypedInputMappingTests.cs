@@ -124,6 +124,39 @@ public class TypedInputMappingTests
         FfiRepeatMode.AfterCompletion => "after_completion",
     };
 
+    private static string Spelling(FfiSearchScope t) => t switch
+    {
+        FfiSearchScope.QuickFind => "quick_find",
+        FfiSearchScope.Full => "full",
+    };
+
+    private static string Spelling(FfiLogMode t) => t switch
+    {
+        FfiLogMode.Immediate => "immediate",
+        FfiLogMode.NextDay => "next_day",
+        FfiLogMode.Manual => "manual",
+    };
+
+    private static string Spelling(FfiSystemEvent t) => t switch
+    {
+        FfiSystemEvent.Launch => "launch",
+        FfiSystemEvent.Tick => "tick",
+        FfiSystemEvent.Wake => "wake",
+        FfiSystemEvent.TimeZoneChanged => "time_zone_changed",
+    };
+
+    private static string Spelling(FfiCandidateMode t) => t switch
+    {
+        FfiCandidateMode.When => "when",
+        FfiCandidateMode.Deadline => "deadline",
+    };
+
+    private static string Spelling(FfiPasteTarget t) => t switch
+    {
+        FfiPasteTarget.Checklist => "checklist",
+        FfiPasteTarget.Notes => "notes",
+    };
+
     [Fact]
     public void EveryCreateTargetVariantRoundTripsThroughTheFixtureSpelling()
     {
@@ -158,6 +191,11 @@ public class TypedInputMappingTests
         foreach (var v in Enum.GetValues<FfiItemStatus>()) Assert.Equal(v, TypedInputs.ItemStatus(Spelling(v)));
         foreach (var v in Enum.GetValues<FfiRemaining>()) Assert.Equal(v, TypedInputs.Remaining(Spelling(v)));
         foreach (var v in Enum.GetValues<FfiRepeatMode>()) Assert.Equal(v, TypedInputs.RepeatMode(Spelling(v)));
+        foreach (var v in Enum.GetValues<FfiSearchScope>()) Assert.Equal(v, TypedInputs.SearchScope(Spelling(v)));
+        foreach (var v in Enum.GetValues<FfiLogMode>()) Assert.Equal(v, TypedInputs.LogMode(Spelling(v)));
+        foreach (var v in Enum.GetValues<FfiSystemEvent>()) Assert.Equal(v, TypedInputs.SystemEvent(Spelling(v)));
+        foreach (var v in Enum.GetValues<FfiCandidateMode>()) Assert.Equal(v, TypedInputs.CandidateMode(Spelling(v)));
+        foreach (var v in Enum.GetValues<FfiPasteTarget>()) Assert.Equal(v, TypedInputs.PasteTarget(Spelling(v)));
         Assert.Null(TypedInputs.Remaining(null));
     }
 
@@ -190,5 +228,10 @@ public class TypedInputMappingTests
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.Remaining("maybe"));
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.RepeatMode("hourly"));
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.WhenInput("someday-ish", null));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.SearchScope("web"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.LogMode("never"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.SystemEvent("reboot"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.CandidateMode("later"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.PasteTarget("elsewhere"));
     }
 }

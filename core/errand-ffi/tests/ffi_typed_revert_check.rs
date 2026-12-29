@@ -987,3 +987,201 @@ fn order_list_group_keys_match_the_legacy_string_parse() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Stage 2b：方法参数。同样把类型化前的字符串 match 原样抄下来对照。
+// ---------------------------------------------------------------------------
+
+fn legacy_search_scope(s: &str) -> Result<errand_core::SearchScope, String> {
+    match s {
+        "quick_find" => Ok(errand_core::SearchScope::QuickFind),
+        "full" => Ok(errand_core::SearchScope::Full),
+        other => Err(format!("unknown search scope `{other}`")),
+    }
+}
+
+fn legacy_log_mode(s: &str) -> Result<errand_core::LogMode, String> {
+    errand_core::LogMode::parse(s).ok_or_else(|| format!("unknown log mode `{s}`"))
+}
+
+fn legacy_system_event(s: &str) -> Result<errand_core::SystemEvent, String> {
+    match s {
+        "launch" => Ok(errand_core::SystemEvent::Launch),
+        "tick" => Ok(errand_core::SystemEvent::Tick),
+        "wake" => Ok(errand_core::SystemEvent::Wake),
+        "time_zone_changed" => Ok(errand_core::SystemEvent::TimeZoneChanged),
+        other => Err(format!("unknown system event `{other}`")),
+    }
+}
+
+fn legacy_candidate_mode(s: &str) -> Result<errand_core::nlp_date::CandidateMode, String> {
+    match s {
+        "when" => Ok(errand_core::nlp_date::CandidateMode::When),
+        "deadline" => Ok(errand_core::nlp_date::CandidateMode::Deadline),
+        other => Err(format!("unknown candidate mode `{other}`")),
+    }
+}
+
+fn legacy_paste_target(s: &str) -> Result<errand_core::PasteTarget, String> {
+    match s {
+        "checklist" => Ok(errand_core::PasteTarget::Checklist),
+        "notes" => Ok(errand_core::PasteTarget::Notes),
+        other => Err(format!("unknown paste target `{other}`")),
+    }
+}
+
+#[test]
+fn search_scope_matches_the_legacy_string_parse() {
+    use errand_ffi::FfiSearchScope;
+    let (ffi, plain) = cores();
+    for (title, notes) in [("Buy milk", "from the corner shop"), ("读书", "")] {
+        plain
+            .execute(Command::Create(NewTodo {
+                title: title.into(),
+                notes: notes.into(),
+                target: CreateTarget::Inbox,
+                after: None,
+            }))
+            .unwrap();
+        ffi.execute(
+            FfiCommand::Create {
+                title: title.into(),
+                notes: notes.into(),
+                target: FfiCreateTarget::Inbox,
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap();
+    }
+    for query in ["milk", "corner", "读"] {
+        for (legacy, typed) in [
+            ("quick_find", FfiSearchScope::QuickFind),
+            ("full", FfiSearchScope::Full),
+        ] {
+            let scope = legacy_search_scope(legacy).unwrap();
+            let want: Vec<(String, bool, bool)> = plain
+                .search(query, scope)
+                .unwrap()
+                .into_iter()
+                .map(|h| (h.title, h.in_title, h.logged))
+                .collect();
+            let got: Vec<(String, bool, bool)> = ffi
+                .search(query.into(), typed)
+                .unwrap()
+                .into_iter()
+                .map(|h| (h.title, h.in_title, h.logged))
+                .collect();
+            assert_eq!(got, want, "{query} {legacy}");
+            let want_page = plain.search_page(query, scope, &[]).unwrap();
+            let got_page = ffi.search_page(query.into(), typed, vec![]).unwrap();
+            assert_eq!(got_page.tags, want_page.tags, "{query} {legacy}");
+            assert_eq!(
+                got_page.hits.len(),
+                want_page.hits.len(),
+                "{query} {legacy}"
+            );
+        }
+    }
+}
+
+#[test]
+fn log_mode_and_system_event_match_the_legacy_string_parse() {
+    use errand_ffi::{FfiLogMode, FfiSystemEvent};
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let clock = ManualClock::at(TODAY, "09:00");
+    let plain = Core::open_in_memory(clock.clone()).unwrap();
+    for (legacy, typed) in [
+        ("immediate", FfiLogMode::Immediate),
+        ("next_day", FfiLogMode::NextDay),
+        ("manual", FfiLogMode::Manual),
+    ] {
+        ffi.set_log_mode(typed).unwrap();
+        plain
+            .set_log_mode(legacy_log_mode(legacy).unwrap())
+            .unwrap();
+        assert_eq!(ffi.log_mode().unwrap(), plain.log_mode().unwrap().as_str());
+    }
+    ffi.set_log_mode(FfiLogMode::NextDay).unwrap();
+    plain
+        .set_log_mode(legacy_log_mode("next_day").unwrap())
+        .unwrap();
+    for (legacy, typed) in [
+        ("launch", FfiSystemEvent::Launch),
+        ("wake", FfiSystemEvent::Wake),
+        ("time_zone_changed", FfiSystemEvent::TimeZoneChanged),
+        ("tick", FfiSystemEvent::Tick),
+    ] {
+        let got = ffi.notify_system_event(typed).unwrap();
+        let want = plain
+            .notify_system_event(legacy_system_event(legacy).unwrap())
+            .unwrap();
+        assert_eq!(
+            (
+                got.today,
+                got.day_changed,
+                got.previous_day,
+                got.reconcile_reminders
+            ),
+            (
+                want.today,
+                want.day_changed,
+                want.previous_day,
+                want.reconcile_reminders
+            ),
+            "{legacy}"
+        );
+    }
+    ffi.set_today("2026-12-19".into()).unwrap();
+    clock.set("2026-12-19");
+    let got = ffi.notify_system_event(FfiSystemEvent::Tick).unwrap();
+    let want = plain
+        .notify_system_event(legacy_system_event("tick").unwrap())
+        .unwrap();
+    assert_eq!(
+        (got.today, got.day_changed, got.previous_day),
+        (want.today, want.day_changed, want.previous_day)
+    );
+}
+
+#[test]
+fn candidate_mode_and_paste_target_match_the_legacy_string_parse() {
+    use errand_ffi::{checklist_lines_from_paste, FfiCandidateMode, FfiPasteTarget};
+    let (ffi, plain) = cores();
+    for text in ["tues 8am", "10w", "10-3", "tod"] {
+        for day_first in [false, true] {
+            for (legacy, typed) in [
+                ("when", FfiCandidateMode::When),
+                ("deadline", FfiCandidateMode::Deadline),
+            ] {
+                let want = plain
+                    .parse_date_candidates(text, legacy_candidate_mode(legacy).unwrap(), day_first)
+                    .unwrap();
+                let got = ffi
+                    .parse_date_candidates(text.into(), typed, day_first)
+                    .unwrap();
+                assert_eq!(got.len(), want.len(), "{text} {legacy}");
+                for (g, w) in got.iter().zip(want.iter()) {
+                    // `text` 是交给 Jump Start 的规范写法，日子和时刻都在里面。
+                    assert_eq!(
+                        (&g.text, &g.time, g.time_ignored),
+                        (&w.text, &w.time, w.time_ignored),
+                        "{text} {legacy}"
+                    );
+                }
+            }
+        }
+    }
+    for text in ["衣服\n电脑", "- 衣服\n- 电脑", "x"] {
+        for (legacy, typed) in [
+            ("checklist", FfiPasteTarget::Checklist),
+            ("notes", FfiPasteTarget::Notes),
+        ] {
+            assert_eq!(
+                checklist_lines_from_paste(text.into(), typed).unwrap(),
+                errand_core::checklist_lines_from_paste(text, legacy_paste_target(legacy).unwrap()),
+                "{text} {legacy}"
+            );
+        }
+    }
+}

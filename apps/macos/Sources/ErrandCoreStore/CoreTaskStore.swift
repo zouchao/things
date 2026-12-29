@@ -409,7 +409,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     public func setLogMode(_ mode: LogMode) throws {
-        try Self.wrap { try core.setLogMode(mode: mode.rawValue) }
+        try Self.wrap { try core.setLogMode(mode: Self.logMode(mode)) }
     }
 
     public func logMode() throws -> LogMode {
@@ -431,7 +431,7 @@ public final class CoreTaskStore: TaskStore {
     /// DayClock（design.md §4.2）：启动、每分钟、唤醒、时区变化时由应用调用。
     @discardableResult
     public func notify(_ event: SystemEvent) throws -> DayReport {
-        let r = try Self.wrap { try core.notifySystemEvent(event: event.rawValue) }
+        let r = try Self.wrap { try core.notifySystemEvent(event: Self.systemEvent(event)) }
         var report = DayReport(today: LocalDay(r.today) ?? today, dayChanged: r.dayChanged, archived: r.archived,
                                snapshot: r.snapshot.map(Self.snapshot), snapshotError: r.snapshotError)
         report.generated = r.generated
@@ -665,6 +665,31 @@ public final class CoreTaskStore: TaskStore {
         switch choice {
         case .completeAll: .completeAll
         case .cancelAll: .cancelAll
+        }
+    }
+
+    static func logMode(_ mode: LogMode) -> FfiLogMode {
+        switch mode {
+        case .immediate: .immediate
+        case .nextDay: .nextDay
+        case .manual: .manual
+        }
+    }
+
+    static func systemEvent(_ event: SystemEvent) -> FfiSystemEvent {
+        switch event {
+        case .launch: .launch
+        case .tick: .tick
+        case .wake: .wake
+        case .timeZoneChanged: .timeZoneChanged
+        }
+    }
+
+    /// 纯映射：粘贴解析可以在后台线程调用。
+    nonisolated static func pasteTarget(_ target: PasteTarget) -> FfiPasteTarget {
+        switch target {
+        case .checklist: .checklist
+        case .notes: .notes
         }
     }
 

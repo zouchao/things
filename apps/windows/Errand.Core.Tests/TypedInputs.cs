@@ -120,4 +120,42 @@ internal static class TypedInputs
         "after_completion" => FfiRepeatMode.AfterCompletion,
         _ => throw Unknown("repeat mode", s),
     };
+
+    public static FfiSearchScope SearchScope(string s) => s switch
+    {
+        "quick_find" => FfiSearchScope.QuickFind,
+        "full" => FfiSearchScope.Full,
+        _ => throw Unknown("search scope", s),
+    };
+
+    public static FfiLogMode LogMode(string s) => s switch
+    {
+        "immediate" => FfiLogMode.Immediate,
+        "next_day" => FfiLogMode.NextDay,
+        "manual" => FfiLogMode.Manual,
+        _ => throw Unknown("log mode", s),
+    };
+
+    public static FfiSystemEvent SystemEvent(string s) => s switch
+    {
+        "launch" => FfiSystemEvent.Launch,
+        "tick" => FfiSystemEvent.Tick,
+        "wake" => FfiSystemEvent.Wake,
+        "time_zone_changed" => FfiSystemEvent.TimeZoneChanged,
+        _ => throw Unknown("system event", s),
+    };
+
+    public static FfiCandidateMode CandidateMode(string s) => s switch
+    {
+        "when" => FfiCandidateMode.When,
+        "deadline" => FfiCandidateMode.Deadline,
+        _ => throw Unknown("candidate mode", s),
+    };
+
+    public static FfiPasteTarget PasteTarget(string s) => s switch
+    {
+        "checklist" => FfiPasteTarget.Checklist,
+        "notes" => FfiPasteTarget.Notes,
+        _ => throw Unknown("paste target", s),
+    };
 }

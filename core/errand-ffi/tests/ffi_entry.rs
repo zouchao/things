@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiCommand, FfiCreateTarget, FfiError};
+use errand_ffi::{
+    ChangeListener, ErrandCore, FfiCandidateMode, FfiChange, FfiCommand, FfiCreateTarget, FfiError,
+};
 
 fn core() -> Arc<ErrandCore> {
     ErrandCore::open_in_memory("2026-12-18".into(), "09:00".into()).unwrap()
@@ -319,7 +321,7 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
 fn date_candidates_cross_the_ffi() {
     let core = core();
     let list = core
-        .parse_date_candidates("10w".into(), "when".into(), false)
+        .parse_date_candidates("10w".into(), FfiCandidateMode::When, false)
         .unwrap();
     assert_eq!(list[0].when, "on");
     assert_eq!(list[0].day.as_deref(), Some("2027-02-26"));
@@ -327,16 +329,14 @@ fn date_candidates_cross_the_ffi() {
     assert_eq!(list[0].offset_count, Some(10));
     assert_eq!(list[0].offset_unit.as_deref(), Some("week"));
     let list = core
-        .parse_date_candidates("tues 8am".into(), "deadline".into(), false)
+        .parse_date_candidates("tues 8am".into(), FfiCandidateMode::Deadline, false)
         .unwrap();
     assert_eq!(list[0].time, None);
     assert!(list[0].time_ignored);
     let list = core
-        .parse_date_candidates("10-3".into(), "when".into(), true)
+        .parse_date_candidates("10-3".into(), FfiCandidateMode::When, true)
         .unwrap();
     assert_eq!(list[0].day.as_deref(), Some("2027-03-10"));
-    let err = core
-        .parse_date_candidates("tod".into(), "later".into(), false)
-        .unwrap_err();
-    assert_eq!(code(err), "invalid_argument");
+    // 「later」这种不存在的模式现在写不出来（FfiCandidateMode 只有 When 和 Deadline）；
+    // 两个模式的区别见 ffi_typed_params。
 }

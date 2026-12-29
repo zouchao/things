@@ -156,7 +156,7 @@ public class ContractFixtureTests
                 }
                 else if (step.TryGetProperty("date_candidates", out var candidateInput))
                 {
-                    var candidates = core.ParseDateCandidates(Str(candidateInput, "text"), Str(candidateInput, "mode"),
+                    var candidates = core.ParseDateCandidates(Str(candidateInput, "text"), TypedInputs.CandidateMode(Str(candidateInput, "mode")),
                         candidateInput.TryGetProperty("day_first", out var dayFirst) && dayFirst.GetBoolean());
                     CheckCandidates(candidates, step, at);
                 }
@@ -228,12 +228,12 @@ public class ContractFixtureTests
                         Same(Resolve(pageTags), page.Tags, $"{at}: page tags");
                 }
                 else if (step.TryGetProperty("set_log_mode", out var mode))
-                    core.SetLogMode(mode.GetString()!);
+                    core.SetLogMode(TypedInputs.LogMode(mode.GetString()!));
                 else if (step.TryGetProperty("set_today", out var day))
                     core.SetToday(day.GetString()!);
                 else if (step.TryGetProperty("system_event", out var ev))
                 {
-                    var report = core.NotifySystemEvent(ev.GetString()!);
+                    var report = core.NotifySystemEvent(TypedInputs.SystemEvent(ev.GetString()!));
                     if (step.TryGetProperty("expect_report", out var want))
                         foreach (var field in want.EnumerateObject())
                         {

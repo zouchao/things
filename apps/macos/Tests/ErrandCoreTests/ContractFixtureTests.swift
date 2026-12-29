@@ -132,7 +132,7 @@ private final class Replayer {
                 try checkPlan(plan, step, at)
                 handToSystem(plan, accept: (input["accept"] as? NSNumber)?.intValue ?? .max)
             } else if let input = step["date_candidates"] as? [String: Any] {
-                let list = try core.parseDateCandidates(text: input["text"] as! String, mode: input["mode"] as! String,
+                let list = try core.parseDateCandidates(text: input["text"] as! String, mode: try candidateMode(input["mode"] as! String),
                                                         dayFirst: input["day_first"] as? Bool ?? false)
                 checkCandidates(list.map(Self.json), step, at)
             } else if let windows = step["save_window_layout"] as? [[String: Any]] {
@@ -179,11 +179,11 @@ private final class Replayer {
                 }
                 if step["expect_tags"] != nil { XCTAssertEqual(page.tags, strings(step["expect_tags"]), "\(at): page tags") }
             } else if let mode = step["set_log_mode"] as? String {
-                try core.setLogMode(mode: mode)
+                try core.setLogMode(mode: try logMode(mode))
             } else if let day = step["set_today"] as? String {
                 try core.setToday(day: day)
             } else if let event = step["system_event"] as? String {
-                let report = try core.notifySystemEvent(event: event)
+                let report = try core.notifySystemEvent(event: try systemEvent(event))
                 let got: [String: Any] = [
                     "day_changed": report.dayChanged, "previous_day": report.previousDay ?? NSNull(),
                     "today": report.today, "archived": report.archived,
@@ -571,6 +571,33 @@ private final class Replayer {
         case "schedule": return .schedule
         case "after_completion": return .afterCompletion
         default: throw unknown("repeat mode", s)
+        }
+    }
+
+    private func candidateMode(_ s: String) throws -> FfiCandidateMode {
+        switch s {
+        case "when": return .when
+        case "deadline": return .deadline
+        default: throw unknown("candidate mode", s)
+        }
+    }
+
+    private func logMode(_ s: String) throws -> FfiLogMode {
+        switch s {
+        case "immediate": return .immediate
+        case "next_day": return .nextDay
+        case "manual": return .manual
+        default: throw unknown("log mode", s)
+        }
+    }
+
+    private func systemEvent(_ s: String) throws -> FfiSystemEvent {
+        switch s {
+        case "launch": return .launch
+        case "tick": return .tick
+        case "wake": return .wake
+        case "time_zone_changed": return .timeZoneChanged
+        default: throw unknown("system event", s)
         }
     }
 

@@ -34,7 +34,7 @@ public extension CoreTaskStore {
 
     /// 粘贴列表变成清单（ui-design.md §5.19）；nil 表示照常粘贴文本。
     nonisolated static func checklistLines(fromPaste text: String, into target: PasteTarget) -> [String]? {
-        (try? checklistLinesFromPaste(text: text, target: target.rawValue)) ?? nil
+        (try? checklistLinesFromPaste(text: text, target: Self.pasteTarget(target))) ?? nil
     }
 
     // MARK: 标签（T16）
@@ -165,17 +165,17 @@ public extension CoreTaskStore {
 
     /// Quick Find：活动标题，领域、项目、分组标题、标签、最多 8 条任务。可在后台线程调用。
     nonisolated func search(_ query: String) throws -> [SearchResult] {
-        try Self.wrap { try core.search(query: query, scope: "quick_find") }.map(Self.result)
+        try Self.wrap { try core.search(query: query, scope: .quickFind) }.map(Self.result)
     }
 
     /// 继续搜索：标题、备注、清单、标签名和日志，不含垃圾箱。可在后台线程调用。
     nonisolated func fullSearch(_ query: String) throws -> [SearchResult] {
-        try Self.wrap { try core.search(query: query, scope: "full") }.map(Self.result)
+        try Self.wrap { try core.search(query: query, scope: .full) }.map(Self.result)
     }
 
     /// 继续搜索的结果页（K4）：筛选条里的标签（含从领域、项目继承的）和按 `tags` 交集筛过的结果（N44）。
     func searchPage(_ query: String, tags: [String]) throws -> (tags: [String], results: [SearchResult]) {
-        let page = try Self.wrap { try core.searchPage(query: query, scope: "full", tags: tags) }
+        let page = try Self.wrap { try core.searchPage(query: query, scope: .full, tags: tags) }
         return (page.tags, page.hits.map(Self.result))
     }
 

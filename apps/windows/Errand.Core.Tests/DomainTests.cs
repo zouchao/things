@@ -230,9 +230,9 @@ public class DomainTests
         core.Subscribe(recorder);
         var a = Create(core, "a", new FfiCreateTarget.Today());
         core.Execute(new FfiCommand.Complete([a]), []);
-        core.NotifySystemEvent("launch");
+        core.NotifySystemEvent(FfiSystemEvent.Launch);
         core.SetToday("2026-12-19");
-        var report = core.NotifySystemEvent("tick");
+        var report = core.NotifySystemEvent(FfiSystemEvent.Tick);
         Assert.True(report.DayChanged);
         Assert.Equal([a], report.Archived);
         Assert.Contains("logbook", recorder.Last()!.Views);
@@ -258,6 +258,6 @@ public class DomainTests
         Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "Buy milk", new FfiCreateTarget.Inbox());
-        Assert.Equal([a], core.Search("milk", "quick_find").Select(h => h.Id));
+        Assert.Equal([a], core.Search("milk", FfiSearchScope.QuickFind).Select(h => h.Id));
     }
 }
