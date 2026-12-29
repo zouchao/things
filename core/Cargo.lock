@@ -297,11 +297,21 @@ version = "0.1.0"
 dependencies = [
  "errand-cli",
  "errand-core",
+ "errand-ffi-macros",
  "libc",
  "rusqlite",
  "tempfile",
  "thiserror",
  "uniffi",
+]
+
+[[package]]
+name = "errand-ffi-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

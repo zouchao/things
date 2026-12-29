@@ -12,6 +12,7 @@ name = "errand_ffi"
 [dependencies]
 errand-core = { path = "../errand-core" }
 errand-cli = { path = "../errand-cli" }
+errand-ffi-macros = { path = "../errand-ffi-macros" }
 libc = "0.2"
 thiserror = "2"
 uniffi = { version = "=0.31.1", features = ["cli"] }
