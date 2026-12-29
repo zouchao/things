@@ -175,14 +175,24 @@ final class TeamsLookTests: XCTestCase {
             }
             // 色标本身也钉住（在 sRGB 里比，和显示器的 ICC 无关）：改了 GraphCalendar.color 不会两边一起变还照样绿。
             if name == .aqua {
-                let srgb = Theme.calendarInk(GraphCalendar.color).usingColorSpace(.sRGB)!
+                // 动态色要在这一页窗口的外观里解析（同上面取 teams/apple/block 的写法）：放在闭包外面时
+                // 解析用的是系统外观，深色系统下会拿到深色变体却和浅色 hex 比，假红（N54）。
+                var srgb = NSColor.black
+                table.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    srgb = Theme.calendarInk(GraphCalendar.color).usingColorSpace(.sRGB)!
+                }
                 let want = Theme.rgb(teamsLightHex)
                 XCTAssertEqual(srgb.redComponent, want.redComponent, accuracy: 0.005)
                 XCTAssertEqual(srgb.greenComponent, want.greenComponent, accuracy: 0.005)
                 XCTAssertEqual(srgb.blueComponent, want.blueComponent, accuracy: 0.005)
             }
+            // 位图是按窗口 backingScaleFactor 放大的（Retina 上 2×），下面这些坐标都是**点**，
+            // 取像素前要换算到像素，否则读的是左上角四分之一那块（N54；写法照 ChecklistDesignTests）。
+            // 1× 时 sx=sy=1，换算就是恒等，锁屏/非 Retina 下行为不变。
+            let sx = CGFloat(rep.pixelsWide) / table.bounds.width
+            let sy = CGFloat(rep.pixelsHigh) / table.bounds.height
             func same(_ x: Int, _ y: Int, _ want: NSColor, _ label: String) {
-                guard let got = rep.colorAt(x: x, y: y) else { return XCTFail("取不到像素 (\(x),\(y))") }
+                guard let got = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy)) else { return XCTFail("取不到像素 (\(x),\(y))") }
                 XCTAssertEqual(got.redComponent, want.redComponent, accuracy: 0.02, "\(label) 红（\(name.rawValue)）")
                 XCTAssertEqual(got.greenComponent, want.greenComponent, accuracy: 0.02, "\(label) 绿（\(name.rawValue)）")
                 XCTAssertEqual(got.blueComponent, want.blueComponent, accuracy: 0.02, "\(label) 蓝（\(name.rawValue)）")

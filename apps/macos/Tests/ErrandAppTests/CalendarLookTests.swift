@@ -115,8 +115,13 @@ final class CalendarLookTests: XCTestCase {
             XCTAssertEqual(bg, Theme.rgb(want.bg), "正文底是量到的那个（\(name.rawValue)）")
             let y = 4 // 第一行的上内边距里：只有底色，没有字
             /// 位图里的分量就是画进去的 sRGB 数字，不转空间（见上面第 1 条）。
+            // 位图是按窗口 backingScaleFactor 放大的（Retina 上 2×），下面这些坐标都是**点**，
+            // 取像素前要换算到像素，否则读的是左上角四分之一那块（N54；写法照 ChecklistDesignTests）。
+            // 1× 时 sx=sy=1，换算就是恒等，锁屏/非 Retina 下行为不变。
+            let sx = CGFloat(rep.pixelsWide) / table.bounds.width
+            let sy = CGFloat(rep.pixelsHigh) / table.bounds.height
             func same(_ x: Int, _ y: Int, _ want: NSColor) -> Bool {
-                guard let got = rep.colorAt(x: x, y: y) else { return false }
+                guard let got = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy)) else { return false }
                 return abs(got.redComponent - want.redComponent) < 0.02
                     && abs(got.greenComponent - want.greenComponent) < 0.02
                     && abs(got.blueComponent - want.blueComponent) < 0.02

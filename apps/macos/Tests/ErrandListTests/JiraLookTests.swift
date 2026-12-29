@@ -125,8 +125,13 @@ final class JiraLookTests: XCTestCase {
             for (i, hex) in try XCTUnwrap(measured[name]).enumerated() {
                 XCTAssertEqual(srgb[i], Theme.rgb(hex), "状态色是量到的那个（\(name.rawValue) 第 \(i) 行）")
             }
+            // 位图是按窗口 backingScaleFactor 放大的（Retina 上 2×），下面这些坐标都是**点**，
+            // 取像素前要换算到像素，否则读的是左上角四分之一那块（N54；写法照 ChecklistDesignTests）。
+            // 1× 时 sx=sy=1，换算就是恒等，锁屏/非 Retina 下行为不变。
+            let sx = CGFloat(rep.pixelsWide) / table.bounds.width
+            let sy = CGFloat(rep.pixelsHigh) / table.bounds.height
             func same(_ x: Int, _ y: Int, _ color: NSColor) -> Bool {
-                guard let got = rep.colorAt(x: x, y: y) else { return false }
+                guard let got = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy)) else { return false }
                 return abs(got.redComponent - color.redComponent) < 0.02
                     && abs(got.greenComponent - color.greenComponent) < 0.02
                     && abs(got.blueComponent - color.blueComponent) < 0.02
@@ -162,8 +167,13 @@ final class JiraLookTests: XCTestCase {
             let space = try XCTUnwrap(rep.colorSpace)
             var bg = NSColor.black
             table.effectiveAppearance.performAsCurrentDrawingAppearance { bg = Theme.bg.usingColorSpace(space)! }
+            // 位图是按窗口 backingScaleFactor 放大的（Retina 上 2×），下面这些坐标都是**点**，
+            // 取像素前要换算到像素，否则读的是左上角四分之一那块（N54；写法照 ChecklistDesignTests）。
+            // 1× 时 sx=sy=1，换算就是恒等，锁屏/非 Retina 下行为不变。
+            let sx = CGFloat(rep.pixelsWide) / table.bounds.width
+            let sy = CGFloat(rep.pixelsHigh) / table.bounds.height
             func painted(_ x: Int, _ y: Int) -> Bool {
-                guard let got = rep.colorAt(x: x, y: y) else { return false }
+                guard let got = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy)) else { return false }
                 return abs(got.redComponent - bg.redComponent) > 0.02
                     || abs(got.greenComponent - bg.greenComponent) > 0.02
                     || abs(got.blueComponent - bg.blueComponent) > 0.02
