@@ -34,6 +34,46 @@ public class TypedOutputPayloadTests
             Assert.Equal((kind, id, view), TypedOutputs.Flat(value));
     }
 
+    /// 分组的 15 个变体（＋容器组的两种容器）都在扁平表里，七个字段逐条相同。
+    private static readonly (FfiSectionKind Value, TypedOutputs.FlatSection Flat)[] SectionKinds =
+    [
+        (new FfiSectionKind.Plain(), new("plain", null, null, null, null, null, false)),
+        (new FfiSectionKind.Evening(), new("evening", null, null, null, null, null, false)),
+        (new FfiSectionKind.Day("2026-12-25"), new("day", "2026-12-25", null, null, null, null, false)),
+        (new FfiSectionKind.Month("2027-02-01"), new("month", "2027-02-01", null, null, null, null, false)),
+        (new FfiSectionKind.ClosedOn("2026-12-18"), new("closed_on", "2026-12-18", null, null, null, null, false)),
+        (new FfiSectionKind.Heading("h", "第一步"), new("heading", null, "h", "第一步", null, null, false)),
+        (new FfiSectionKind.Paused(), new("paused", null, null, null, null, null, false)),
+        (new FfiSectionKind.Later(null), new("later", null, null, null, null, null, false)),
+        (new FfiSectionKind.Later("a"), new("later", null, null, null, "a", null, false)),
+        (new FfiSectionKind.Logged(), new("logged", null, null, null, null, null, false)),
+        (new FfiSectionKind.ActiveProjects(), new("active_projects", null, null, null, null, null, false)),
+        (new FfiSectionKind.Upcoming(), new("upcoming", null, null, null, null, null, false)),
+        (new FfiSectionKind.Someday(), new("someday", null, null, null, null, null, false)),
+        (new FfiSectionKind.Overdue(), new("overdue", null, null, null, null, null, false)),
+        (new FfiSectionKind.Year("2028-01-01"), new("year", "2028-01-01", null, null, null, null, false)),
+        (new FfiSectionKind.Container(FfiContainerKind.Area, "a", "生活", false),
+            new("area", null, null, null, "a", "生活", false)),
+        (new FfiSectionKind.Container(FfiContainerKind.Project, "p", "装修", true),
+            new("project", null, null, null, "p", "装修", true)),
+    ];
+
+    [Fact]
+    public void EverySectionKindVariantIsInTheFlatTable()
+    {
+        Covered(SectionKinds.Select(x => x.Value));
+        foreach (var (value, flat) in SectionKinds)
+            Assert.Equal(flat, TypedOutputs.Flat(value));
+    }
+
+    [Fact]
+    public void EveryContainerKindVariantIsInTheSpellingTable()
+    {
+        Assert.Equal("area", TypedOutputs.Spelling(FfiContainerKind.Area));
+        Assert.Equal("project", TypedOutputs.Spelling(FfiContainerKind.Project));
+        Assert.Equal(2, Enum.GetValues<FfiContainerKind>().Length);
+    }
+
     /// 六个变体在真实调用里各自出现一次（ID / 视图键跟着变体走）。
     [Fact]
     public void UrlOutcomesCarryTheirPayload()

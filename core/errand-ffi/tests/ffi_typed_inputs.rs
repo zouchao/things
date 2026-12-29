@@ -108,7 +108,15 @@ fn group_ids(core: &ErrandCore, key: &str, container: Option<&str>) -> Vec<Strin
         .unwrap()
         .sections
         .into_iter()
-        .filter(|s| s.container_id.as_deref() == container)
+        .filter(|s| {
+            // 类型化前的 container_id：只有容器组和「以后的项目」组带它。
+            let id = match &s.kind {
+                errand_ffi::FfiSectionKind::Container { id, .. } => Some(id.as_str()),
+                errand_ffi::FfiSectionKind::Later { area } => area.as_deref(),
+                _ => None,
+            };
+            id == container
+        })
         .flat_map(|s| s.rows)
         .map(|r| r.id)
         .collect()

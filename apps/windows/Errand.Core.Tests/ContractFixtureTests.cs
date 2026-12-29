@@ -85,9 +85,10 @@ public class ContractFixtureTests
 
         private void NoteSection(string where, FfiSection s)
         {
-            Note($"  {where} kind={s.Kind} date={s.Date ?? "-"} heading_id={s.HeadingId ?? "-"}" +
-                $" heading_title={s.HeadingTitle ?? "-"} container_id={s.ContainerId ?? "-"}" +
-                $" container_title={s.ContainerTitle ?? "-"} container_evening={B(s.ContainerEvening)}");
+            var f = TypedOutputs.Flat(s.Kind);
+            Note($"  {where} kind={f.Kind} date={f.Date ?? "-"} heading_id={f.HeadingId ?? "-"}" +
+                $" heading_title={f.HeadingTitle ?? "-"} container_id={f.ContainerId ?? "-"}" +
+                $" container_title={f.ContainerTitle ?? "-"} container_evening={B(f.ContainerEvening)}");
             var i = 0;
             foreach (var r in s.Rows) NoteRow($"{where} row {i++}", r);
         }
@@ -550,16 +551,17 @@ public class ContractFixtureTests
             {
                 var where = $"{at}: section {i++}";
                 NoteSection($"section {i - 1}", section);
-                Assert.True(Str(want, "kind") == section.Kind, $"{where} kind {section.Kind}");
+                var flat = TypedOutputs.Flat(section.Kind);
+                Assert.True(Str(want, "kind") == flat.Kind, $"{where} kind {flat.Kind}");
                 var date = want.TryGetProperty("date", out var d) ? d.GetString() : null;
-                Assert.True(date == section.Date, $"{where} date {section.Date}");
+                Assert.True(date == flat.Date, $"{where} date {flat.Date}");
                 // F1：领域、项目分组带 container_id / container_title。
                 if (want.TryGetProperty("container_id", out var cid))
-                    Assert.True(Resolve(cid.GetString()!) == section.ContainerId, $"{where} container_id {section.ContainerId}");
+                    Assert.True(Resolve(cid.GetString()!) == flat.ContainerId, $"{where} container_id {flat.ContainerId}");
                 if (want.TryGetProperty("container_title", out var ctitle))
-                    Assert.True(ctitle.GetString() == section.ContainerTitle, $"{where} container_title {section.ContainerTitle}");
+                    Assert.True(ctitle.GetString() == flat.ContainerTitle, $"{where} container_title {flat.ContainerTitle}");
                 if (want.TryGetProperty("container_evening", out var cevening))
-                    Assert.True(cevening.GetBoolean() == section.ContainerEvening, $"{where} container_evening {section.ContainerEvening}");
+                    Assert.True(cevening.GetBoolean() == flat.ContainerEvening, $"{where} container_evening {flat.ContainerEvening}");
                 var rows = want.GetProperty("rows");
                 Assert.True(rows.GetArrayLength() == section.Rows.Length,
                     $"{where} rows [{string.Join(", ", section.Rows.Select(r => r.Id))}], expected {rows.GetArrayLength()}");

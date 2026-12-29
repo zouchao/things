@@ -195,72 +195,18 @@ impl From<ItemRow> for FfiItemRow {
     }
 }
 
-/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
-/// `area` / `project` / `paused`（「重复」列表最后的已暂停组）；`date` 用于 day、month（该月 1 日）、closed_on。
-/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`；
-/// 分组的今天（K4）里今晚之后的领域、项目组 `container_evening` 为真。
+/// 列表里的分组：种类带着自己的日子 / 分组标题 / 容器（N58 Stage 3b）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSection {
-    pub kind: String,
-    pub date: Option<String>,
-    pub heading_id: Option<String>,
-    pub heading_title: Option<String>,
+    pub kind: FfiSectionKind,
     pub rows: Vec<FfiItemRow>,
-    pub container_id: Option<String>,
-    pub container_title: Option<String>,
-    /// 只追加（K4）。
-    pub container_evening: bool,
 }
 
 impl From<Section> for FfiSection {
     fn from(s: Section) -> Self {
-        let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
-        let (kind, date, heading_id, heading_title) = match s.kind {
-            SectionKind::Plain => ("plain", None, None, None),
-            SectionKind::Evening => ("evening", None, None, None),
-            SectionKind::Day(d) => ("day", Some(d), None, None),
-            SectionKind::Month(d) => ("month", Some(d), None, None),
-            SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
-            SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
-            SectionKind::Paused => ("paused", None, None, None),
-            // 「所有项目」（K3）：某个领域以后的项目，`container_id` 是领域（不在领域里的为空）。
-            SectionKind::Later { area } => {
-                container_id = area;
-                ("later", None, None, None)
-            }
-            SectionKind::Logged => ("logged", None, None, None),
-            // 某天里「活动项目里的项」的标记（L3），没有行。
-            SectionKind::ActiveProjects => ("active_projects", None, None, None),
-            // 领域页（N8）：开始日在以后的、某天的两组。
-            SectionKind::Upcoming => ("upcoming", None, None, None),
-            SectionKind::Someday => ("someday", None, None, None),
-            // 「有截止日期」（N17）：已过期一组；12 个月以后按年，`date` 是那年 1 月 1 日。
-            SectionKind::Overdue => ("overdue", None, None, None),
-            SectionKind::Year(d) => ("year", Some(d), None, None),
-            SectionKind::Container {
-                kind,
-                id,
-                title,
-                evening,
-            } => {
-                (container_id, container_title, container_evening) =
-                    (Some(id), Some(title), evening);
-                let kind = match kind {
-                    ContainerKind::Area => "area",
-                    ContainerKind::Project => "project",
-                };
-                (kind, None, None, None)
-            }
-        };
         FfiSection {
-            kind: kind.into(),
-            date,
-            heading_id,
-            heading_title,
+            kind: s.kind.into(),
             rows: s.rows.into_iter().map(Into::into).collect(),
-            container_id,
-            container_title,
-            container_evening,
         }
     }
 }
@@ -437,6 +383,101 @@ impl From<FfiPasteTarget> for PasteTarget {
         match t {
             FfiPasteTarget::Checklist => PasteTarget::Checklist,
             FfiPasteTarget::Notes => PasteTarget::Notes,
+        }
+    }
+}
+
+/// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiContainerKind {
+    Area,
+    Project,
+}
+
+/// 列表里的分组（N58 Stage 3b）：镜像核心 `SectionKind`，日子、分组标题、容器都跟着变体走，
+/// 不再是「kind 字符串 ＋ 一堆此时才有值的可选字段」。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSectionKind {
+    /// 不分组的列表、今天的普通组、项目里不在分组标题下的任务。
+    Plain,
+    /// 今天的今晚组。
+    Evening,
+    /// 计划视图未来 7 天中的一天（`YYYY-MM-DD`）。
+    Day { date: String },
+    /// 一个月（值为该月 1 日）。
+    Month { date: String },
+    /// 日志里今天或昨天关闭的项（N34c）。
+    ClosedOn { date: String },
+    /// 项目里的一个分组标题。
+    Heading { id: String, title: String },
+    /// 随时、某天里的一个领域或项目（F1）；分组的今天（K4）里 `is_evening` 的组属于今晚。
+    /// 字段叫 `is_evening` 而不是 `evening`：C# 生成器把它变成位置属性 `Evening`，
+    /// 会和同一层的 `Evening` 变体撞名（CS8866）。
+    Container {
+        kind: FfiContainerKind,
+        id: String,
+        title: String,
+        is_evening: bool,
+    },
+    /// 「重复」列表最后的灰色「已暂停」组。
+    Paused,
+    /// 「所有项目」（K3）：一个领域（`None` 是不在领域里的）以后的项目。
+    Later { area: Option<String> },
+    /// 已归档项目 / 项目页最后的已归档任务。
+    Logged,
+    /// 某天里「活动项目里的项」的标记（L3），没有行。
+    ActiveProjects,
+    /// 领域页里开始日在以后的项（N8）。
+    Upcoming,
+    /// 领域页最后的某天的项（N8）。
+    Someday,
+    /// 「有截止日期」最前面：截止日已经过去的项。
+    Overdue,
+    /// 「有截止日期」里 12 个月以后的一年（值为该年 1 月 1 日）。
+    Year { date: String },
+}
+
+impl From<ContainerKind> for FfiContainerKind {
+    fn from(k: ContainerKind) -> Self {
+        match k {
+            ContainerKind::Area => FfiContainerKind::Area,
+            ContainerKind::Project => FfiContainerKind::Project,
+        }
+    }
+}
+
+impl From<SectionKind> for FfiSectionKind {
+    fn from(k: SectionKind) -> Self {
+        match k {
+            SectionKind::Plain => FfiSectionKind::Plain,
+            SectionKind::Evening => FfiSectionKind::Evening,
+            SectionKind::Day(date) => FfiSectionKind::Day { date },
+            SectionKind::Month(date) => FfiSectionKind::Month { date },
+            SectionKind::ClosedOn(date) => FfiSectionKind::ClosedOn { date },
+            SectionKind::Heading { id, title } => FfiSectionKind::Heading { id, title },
+            SectionKind::Paused => FfiSectionKind::Paused,
+            // 「所有项目」（K3）：某个领域以后的项目，`area` 是领域（不在领域里的为空）。
+            SectionKind::Later { area } => FfiSectionKind::Later { area },
+            SectionKind::Logged => FfiSectionKind::Logged,
+            // 某天里「活动项目里的项」的标记（L3），没有行。
+            SectionKind::ActiveProjects => FfiSectionKind::ActiveProjects,
+            // 领域页（N8）：开始日在以后的、某天的两组。
+            SectionKind::Upcoming => FfiSectionKind::Upcoming,
+            SectionKind::Someday => FfiSectionKind::Someday,
+            // 「有截止日期」（N17）：已过期一组；12 个月以后按年。
+            SectionKind::Overdue => FfiSectionKind::Overdue,
+            SectionKind::Year(date) => FfiSectionKind::Year { date },
+            SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening,
+            } => FfiSectionKind::Container {
+                kind: kind.into(),
+                id,
+                title,
+                is_evening: evening,
+            },
         }
     }
 }

@@ -7,7 +7,7 @@ use errand_ffi::{
     command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
     FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiItemKind, FfiItemStatus, FfiListTarget,
     FfiLogMode, FfiMilestone, FfiNudge, FfiOrderList, FfiScope, FfiSearchHitKind, FfiSearchScope,
-    FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiWhenInput,
+    FfiSectionKind, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -100,8 +100,8 @@ fn view_returns_sections_and_full_rows() {
 
     let today = core.view("today".into()).unwrap();
     assert_eq!(
-        today.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(),
-        ["plain", "evening"]
+        today.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+        [FfiSectionKind::Plain, FfiSectionKind::Evening]
     );
     let row = &today[0].rows[0];
     assert_eq!(row.id, a);
@@ -134,13 +134,23 @@ fn view_returns_sections_and_full_rows() {
     let upcoming = core.view("upcoming".into()).unwrap();
     let shape: Vec<_> = upcoming
         .iter()
-        .map(|s| (s.kind.as_str(), s.date.as_deref(), s.rows.len()))
+        .map(|s| (s.kind.clone(), s.rows.len()))
         .collect();
     assert_eq!(
         shape,
         [
-            ("day", Some("2026-12-19"), 1),
-            ("month", Some("2027-02-01"), 1)
+            (
+                FfiSectionKind::Day {
+                    date: "2026-12-19".into()
+                },
+                1
+            ),
+            (
+                FfiSectionKind::Month {
+                    date: "2027-02-01".into()
+                },
+                1
+            )
         ]
     );
     assert_eq!(upcoming[0].rows[0].id, soon);
@@ -158,9 +168,17 @@ fn view_returns_sections_and_full_rows() {
         .unwrap();
     create(&core, "碗", FfiCreateTarget::Heading { id: h.clone() });
     let project = core.view(format!("project:{p}")).unwrap();
-    let heading = project.iter().find(|s| s.kind == "heading").unwrap();
-    assert_eq!(heading.heading_id.as_deref(), Some(h.as_str()));
-    assert_eq!(heading.heading_title.as_deref(), Some("厨房"));
+    let heading = project
+        .iter()
+        .find(|s| matches!(s.kind, FfiSectionKind::Heading { .. }))
+        .unwrap();
+    assert_eq!(
+        heading.kind,
+        FfiSectionKind::Heading {
+            id: h.clone(),
+            title: "厨房".into()
+        }
+    );
     assert_eq!(ids(&core, &format!("heading:{h}")).len(), 1);
 
     assert_eq!(

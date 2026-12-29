@@ -15,7 +15,7 @@ public class DomainTests
         var a = Create(core, "a", new FfiCreateTarget.Today());
         var b = Create(core, "b", new FfiCreateTarget.Evening());
         var today = core.View("today");
-        Assert.Equal(["plain", "evening"], today.Select(s => s.Kind));
+        Assert.Equal<FfiSectionKind>([new FfiSectionKind.Plain(), new FfiSectionKind.Evening()], today.Select(s => s.Kind));
         var row = today[0].Rows.Single();
         Assert.Equal((a, FfiStartBucket.Dated, "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
         Assert.True(row.InToday);
@@ -24,7 +24,7 @@ public class DomainTests
         Assert.Empty(core.View("upcoming"));
         Create(core, "c", new FfiCreateTarget.Upcoming());
         var upcoming = core.View("upcoming");
-        Assert.Equal([("day", "2026-12-19")], upcoming.Select(s => (s.Kind, s.Date)));
+        Assert.Equal<FfiSectionKind>([new FfiSectionKind.Day("2026-12-19")], upcoming.Select(s => s.Kind));
     }
 
     /// N26（显示简介）：创建、完成的时间是 UTC 毫秒；没有发生的是 null。
@@ -100,7 +100,7 @@ public class DomainTests
         core.Execute(new FfiCommand.Complete([done]), []);
         var sections = core.AllProjects();
         Assert.Equal([("area", area), ("later", area), ("logged", null)],
-                     sections.Select(s => (s.Kind, s.ContainerId)));
+                     sections.Select(s => { var f = TypedOutputs.Flat(s.Kind); return (f.Kind, f.ContainerId); }));
         var row = sections[0].Rows.Single();
         Assert.Equal((rome, 1UL, 1UL), (row.Id, row.ProjectOpen, row.ProjectCompleted));
     }
@@ -115,7 +115,8 @@ public class DomainTests
         core.Execute(new FfiCommand.SetDeadline([t], "2026-12-17"), []);
         core.Execute(new FfiCommand.SetDeadline([p], "2027-02-03"), []);
         var sections = core.Deadlines();
-        Assert.Equal([("overdue", null), ("month", "2027-02-01")], sections.Select(s => (s.Kind, s.Date)));
+        Assert.Equal([("overdue", null), ("month", "2027-02-01")],
+                     sections.Select(s => { var f = TypedOutputs.Flat(s.Kind); return (f.Kind, f.Date); }));
         Assert.Equal(FfiItemKind.Project, sections[1].Rows.Single().Kind);
         var page = core.ListPage("deadlines", Array.Empty<string>(), false);
         Assert.Equal(2, page.Sections.Length);
@@ -150,8 +151,9 @@ public class DomainTests
         core.Execute(new FfiCommand.SetWhen([idea], new FfiWhenInput.Someday()), []);
         var page = core.ListPage($"area:{area}", Array.Empty<string>(), false);
         Assert.Equal([("plain", now), ("upcoming", soon), ("someday", idea)],
-                     page.Sections.Select(s => (s.Kind, s.Rows.Single().Id)));
-        Assert.Equal(["plain"], core.ListPage($"area:{area}", Array.Empty<string>(), true).Sections.Select(s => s.Kind));
+                     page.Sections.Select(s => (TypedOutputs.Flat(s.Kind).Kind, s.Rows.Single().Id)));
+        Assert.Equal<FfiSectionKind>([new FfiSectionKind.Plain()],
+            core.ListPage($"area:{area}", Array.Empty<string>(), true).Sections.Select(s => s.Kind));
     }
 
     /// N39：日志上面的「移入日志」按钮只在有关闭的项还等在列表里时出现。

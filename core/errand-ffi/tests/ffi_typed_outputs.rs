@@ -684,3 +684,149 @@ fn url_outcomes_carry_their_payload() {
     );
     server.stop();
 }
+
+/// N58 Stage 3b：分组种类收成 payload 枚举，日子 / 分组标题 / 容器跟着变体走。
+/// 核心的 15 个 `SectionKind` 逐个映射一遍。
+#[test]
+fn section_kinds_carry_their_payload() {
+    use errand_core::{ContainerKind, SectionKind};
+    use errand_ffi::{FfiContainerKind, FfiSectionKind};
+    let day = "2026-12-25".to_string();
+    for (core, want) in [
+        (SectionKind::Plain, FfiSectionKind::Plain),
+        (SectionKind::Evening, FfiSectionKind::Evening),
+        (
+            SectionKind::Day(day.clone()),
+            FfiSectionKind::Day { date: day.clone() },
+        ),
+        (
+            SectionKind::Month(day.clone()),
+            FfiSectionKind::Month { date: day.clone() },
+        ),
+        (
+            SectionKind::ClosedOn(day.clone()),
+            FfiSectionKind::ClosedOn { date: day.clone() },
+        ),
+        (
+            SectionKind::Heading {
+                id: "h".into(),
+                title: "第一步".into(),
+            },
+            FfiSectionKind::Heading {
+                id: "h".into(),
+                title: "第一步".into(),
+            },
+        ),
+        (SectionKind::Paused, FfiSectionKind::Paused),
+        (
+            SectionKind::Later { area: None },
+            FfiSectionKind::Later { area: None },
+        ),
+        (
+            SectionKind::Later {
+                area: Some("a".into()),
+            },
+            FfiSectionKind::Later {
+                area: Some("a".into()),
+            },
+        ),
+        (SectionKind::Logged, FfiSectionKind::Logged),
+        (SectionKind::ActiveProjects, FfiSectionKind::ActiveProjects),
+        (SectionKind::Upcoming, FfiSectionKind::Upcoming),
+        (SectionKind::Someday, FfiSectionKind::Someday),
+        (SectionKind::Overdue, FfiSectionKind::Overdue),
+        (
+            SectionKind::Year(day.clone()),
+            FfiSectionKind::Year { date: day.clone() },
+        ),
+        (
+            SectionKind::Container {
+                kind: ContainerKind::Area,
+                id: "a".into(),
+                title: "生活".into(),
+                evening: false,
+            },
+            FfiSectionKind::Container {
+                kind: FfiContainerKind::Area,
+                id: "a".into(),
+                title: "生活".into(),
+                is_evening: false,
+            },
+        ),
+        (
+            SectionKind::Container {
+                kind: ContainerKind::Project,
+                id: "p".into(),
+                title: "装修".into(),
+                evening: true,
+            },
+            FfiSectionKind::Container {
+                kind: FfiContainerKind::Project,
+                id: "p".into(),
+                title: "装修".into(),
+                is_evening: true,
+            },
+        ),
+    ] {
+        assert_eq!(FfiSectionKind::from(core.clone()), want, "{core:?}");
+    }
+}
+
+/// 真实的分组查询：每个分组带着自己的 payload，行还在。
+#[test]
+fn view_sections_carry_kind_and_rows() {
+    let core = core();
+    let a = core
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let p = core
+        .execute(
+            FfiCommand::CreateProject {
+                title: "装修".into(),
+                notes: String::new(),
+                area: Some(a.clone()),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    create(&core, "刷墙", FfiCreateTarget::Project { id: p.clone() });
+    create(&core, "买猫粮", FfiCreateTarget::Area { id: a.clone() });
+    create(&core, "今天的", FfiCreateTarget::Today);
+    create(&core, "今晚的", FfiCreateTarget::Evening);
+    create(
+        &core,
+        "有日子的",
+        FfiCreateTarget::On {
+            date: "2026-12-25".into(),
+        },
+    );
+
+    let today = core.view("today".into()).unwrap();
+    assert_eq!(today[0].kind, errand_ffi::FfiSectionKind::Plain);
+    assert_eq!(today[1].kind, errand_ffi::FfiSectionKind::Evening);
+    assert!(!today[0].rows.is_empty());
+    let upcoming = core.view("upcoming".into()).unwrap();
+    assert_eq!(
+        upcoming[0].kind,
+        errand_ffi::FfiSectionKind::Day {
+            date: "2026-12-25".into()
+        }
+    );
+    let anytime = core.view("anytime".into()).unwrap();
+    assert!(anytime.iter().any(|s| matches!(
+        s.kind,
+        errand_ffi::FfiSectionKind::Container {
+            kind: errand_ffi::FfiContainerKind::Area,
+            ..
+        }
+    )));
+}

@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use errand_ffi::{
     checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand,
-    FfiCreateTarget, FfiError, FfiFindKind, FfiFindSort, FfiItemKind, FfiItemStatus, FfiOrderList,
-    FfiPasteTarget, FfiRemaining, FfiSearchHitKind, FfiSearchScope, FfiTextRange, FfiWhenInput,
+    FfiContainerKind, FfiCreateTarget, FfiError, FfiFindKind, FfiFindSort, FfiItemKind,
+    FfiItemStatus, FfiOrderList, FfiPasteTarget, FfiRemaining, FfiSearchHitKind, FfiSearchScope,
+    FfiSectionKind, FfiTextRange, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -418,12 +419,11 @@ fn all_projects_through_the_binding() {
         },
     );
     let sections = core.all_projects().unwrap();
-    let shape: Vec<(String, Option<String>, Vec<String>)> = sections
+    let shape: Vec<(FfiSectionKind, Vec<String>)> = sections
         .iter()
         .map(|s| {
             (
                 s.kind.clone(),
-                s.container_id.clone(),
                 s.rows.iter().map(|r| r.id.clone()).collect(),
             )
         })
@@ -431,10 +431,18 @@ fn all_projects_through_the_binding() {
     assert_eq!(
         shape,
         vec![
-            ("plain".into(), None, vec![loose]),
-            ("area".into(), Some(area.clone()), vec![rome.clone()]),
-            ("later".into(), Some(area), vec![photo]),
-            ("logged".into(), None, vec![done]),
+            (FfiSectionKind::Plain, vec![loose]),
+            (
+                FfiSectionKind::Container {
+                    kind: FfiContainerKind::Area,
+                    id: area.clone(),
+                    title: "Family".into(),
+                    is_evening: false,
+                },
+                vec![rome.clone()]
+            ),
+            (FfiSectionKind::Later { area: Some(area) }, vec![photo]),
+            (FfiSectionKind::Logged, vec![done]),
         ]
     );
     let row = &sections[1].rows[0];
@@ -469,17 +477,26 @@ fn deadlines_through_the_binding() {
             },
         );
     }
-    let shape =
-        |sections: Vec<errand_ffi::FfiSection>| -> Vec<(String, Option<String>, Vec<String>)> {
-            sections
-                .into_iter()
-                .map(|s| (s.kind, s.date, s.rows.into_iter().map(|r| r.id).collect()))
-                .collect()
-        };
+    let shape = |sections: Vec<errand_ffi::FfiSection>| -> Vec<(FfiSectionKind, Vec<String>)> {
+        sections
+            .into_iter()
+            .map(|s| (s.kind, s.rows.into_iter().map(|r| r.id).collect()))
+            .collect()
+    };
     let want = vec![
-        ("overdue".into(), None, vec![late]),
-        ("day".into(), Some("2026-12-19".into()), vec![project]),
-        ("year".into(), Some("2028-01-01".into()), vec![far]),
+        (FfiSectionKind::Overdue, vec![late]),
+        (
+            FfiSectionKind::Day {
+                date: "2026-12-19".into(),
+            },
+            vec![project],
+        ),
+        (
+            FfiSectionKind::Year {
+                date: "2028-01-01".into(),
+            },
+            vec![far],
+        ),
     ];
     assert_eq!(shape(core.deadlines().unwrap()), want);
     let page = core.list_page("deadlines".into(), vec![], false).unwrap();
@@ -757,7 +774,7 @@ fn area_upcoming_and_someday_through_the_binding() {
         },
     );
     when(&idea, FfiWhenInput::Someday);
-    let shape = |hide: bool| -> Vec<(String, Vec<String>)> {
+    let shape = |hide: bool| -> Vec<(FfiSectionKind, Vec<String>)> {
         core.list_page(key.clone(), vec![], hide)
             .unwrap()
             .sections
@@ -768,12 +785,12 @@ fn area_upcoming_and_someday_through_the_binding() {
     assert_eq!(
         shape(false),
         vec![
-            ("plain".into(), vec![now.clone()]),
-            ("upcoming".into(), vec![soon]),
-            ("someday".into(), vec![idea]),
+            (FfiSectionKind::Plain, vec![now.clone()]),
+            (FfiSectionKind::Upcoming, vec![soon]),
+            (FfiSectionKind::Someday, vec![idea]),
         ]
     );
-    assert_eq!(shape(true), vec![("plain".into(), vec![now])]);
+    assert_eq!(shape(true), vec![(FfiSectionKind::Plain, vec![now])]);
 }
 
 #[test]

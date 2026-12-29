@@ -267,12 +267,13 @@ private final class Replayer {
     private func checkSections(_ sections: [FfiSection], _ expected: [[String: Any]], _ at: String) {
         XCTAssertEqual(sections.count, expected.count, "\(at): section count")
         for (i, (section, want)) in zip(sections, expected).enumerated() {
-            XCTAssertEqual(section.kind, want["kind"] as? String, "\(at): section \(i) kind")
-            XCTAssertEqual(section.date, want["date"] as? String, "\(at): section \(i) date")
+            let flat = Self.flat(section.kind)
+            XCTAssertEqual(flat.kind, want["kind"] as? String, "\(at): section \(i) kind")
+            XCTAssertEqual(flat.date, want["date"] as? String, "\(at): section \(i) date")
             // F1：领域、项目分组带 container_id / container_title。
-            if let id = want["container_id"] as? String { XCTAssertEqual(section.containerId, resolve(id), "\(at): section \(i) container_id") }
-            if let title = want["container_title"] as? String { XCTAssertEqual(section.containerTitle, title, "\(at): section \(i) container_title") }
-            if let evening = want["container_evening"] as? Bool { XCTAssertEqual(section.containerEvening, evening, "\(at): section \(i) container_evening") }
+            if let id = want["container_id"] as? String { XCTAssertEqual(flat.containerId, resolve(id), "\(at): section \(i) container_id") }
+            if let title = want["container_title"] as? String { XCTAssertEqual(flat.containerTitle, title, "\(at): section \(i) container_title") }
+            if let evening = want["container_evening"] as? Bool { XCTAssertEqual(flat.containerEvening, evening, "\(at): section \(i) container_evening") }
             let rows = want["rows"] as! [[String: Any]]
             XCTAssertEqual(section.rows.count, rows.count, "\(at): section \(i) rows \(section.rows.map(\.id))")
             for (row, fields) in zip(section.rows, rows) {
@@ -682,6 +683,37 @@ private final class Replayer {
         case .anytime: return "anytime"
         case .someday: return "someday"
         case .dated: return "dated"
+        }
+    }
+
+    /// N58 3b：分组种类回到样例的扁平字段（穷尽 switch，绑定加变体这里就编译报错）。
+    private static func flat(_ k: FfiSectionKind)
+        -> (kind: String, date: String?, headingId: String?, headingTitle: String?,
+            containerId: String?, containerTitle: String?, containerEvening: Bool) {
+        switch k {
+        case .plain: return ("plain", nil, nil, nil, nil, nil, false)
+        case .evening: return ("evening", nil, nil, nil, nil, nil, false)
+        case .day(let d): return ("day", d, nil, nil, nil, nil, false)
+        case .month(let d): return ("month", d, nil, nil, nil, nil, false)
+        case .closedOn(let d): return ("closed_on", d, nil, nil, nil, nil, false)
+        case .heading(let id, let title): return ("heading", nil, id, title, nil, nil, false)
+        case .paused: return ("paused", nil, nil, nil, nil, nil, false)
+        case .later(let area): return ("later", nil, nil, nil, area, nil, false)
+        case .logged: return ("logged", nil, nil, nil, nil, nil, false)
+        case .activeProjects: return ("active_projects", nil, nil, nil, nil, nil, false)
+        case .upcoming: return ("upcoming", nil, nil, nil, nil, nil, false)
+        case .someday: return ("someday", nil, nil, nil, nil, nil, false)
+        case .overdue: return ("overdue", nil, nil, nil, nil, nil, false)
+        case .year(let d): return ("year", d, nil, nil, nil, nil, false)
+        case .container(let kind, let id, let title, let isEvening):
+            return (spelling(kind), nil, nil, nil, id, title, isEvening)
+        }
+    }
+
+    private static func spelling(_ k: FfiContainerKind) -> String {
+        switch k {
+        case .area: return "area"
+        case .project: return "project"
         }
     }
 

@@ -14,6 +14,37 @@ internal static class TypedOutputs
     private static Exception Unmapped(object v) =>
         new Xunit.Sdk.XunitException($"unmapped variant {v.GetType().Name}");
 
+    public static string Spelling(FfiContainerKind k) => k switch
+    {
+        FfiContainerKind.Area => "area",
+        FfiContainerKind.Project => "project",
+    };
+
+    /// 分组的七个扁平字段（类型化前 FfiSection 的样子）：样例和轨迹仍按它比。
+    public readonly record struct FlatSection(
+        string Kind, string? Date, string? HeadingId, string? HeadingTitle,
+        string? ContainerId, string? ContainerTitle, bool ContainerEvening);
+
+    public static FlatSection Flat(FfiSectionKind k) => k switch
+    {
+        FfiSectionKind.Plain => new("plain", null, null, null, null, null, false),
+        FfiSectionKind.Evening => new("evening", null, null, null, null, null, false),
+        FfiSectionKind.Day v => new("day", v.Date, null, null, null, null, false),
+        FfiSectionKind.Month v => new("month", v.Date, null, null, null, null, false),
+        FfiSectionKind.ClosedOn v => new("closed_on", v.Date, null, null, null, null, false),
+        FfiSectionKind.Heading v => new("heading", null, v.Id, v.Title, null, null, false),
+        FfiSectionKind.Paused => new("paused", null, null, null, null, null, false),
+        FfiSectionKind.Later v => new("later", null, null, null, v.Area, null, false),
+        FfiSectionKind.Logged => new("logged", null, null, null, null, null, false),
+        FfiSectionKind.ActiveProjects => new("active_projects", null, null, null, null, null, false),
+        FfiSectionKind.Upcoming => new("upcoming", null, null, null, null, null, false),
+        FfiSectionKind.Someday => new("someday", null, null, null, null, null, false),
+        FfiSectionKind.Overdue => new("overdue", null, null, null, null, null, false),
+        FfiSectionKind.Year v => new("year", v.Date, null, null, null, null, false),
+        FfiSectionKind.Container v => new(Spelling(v.Kind), null, null, null, v.Id, v.Title, v.IsEvening),
+        _ => throw Unmapped(k),
+    };
+
     /// N58 3b：`errand://` 的结果回到类型化前的扁平写法 (kind, id, view)。
     public static (string Kind, string? Id, string? View) Flat(FfiUrlOutcome o) => o switch
     {

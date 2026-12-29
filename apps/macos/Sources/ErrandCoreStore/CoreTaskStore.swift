@@ -760,28 +760,35 @@ public final class CoreTaskStore: TaskStore {
     }
 
     static func section(_ s: FfiSection, today: LocalDay) -> TaskSection {
-        let day = s.date.flatMap(LocalDay.init)
+        // 日子仍是 `YYYY-MM-DD` 字符串（设计边界），解析不出来时照旧退回 plain。
+        func day(_ text: String) -> LocalDay? { LocalDay(text) }
         let kind: TaskSection.Kind = switch s.kind {
-        case "evening": .evening
-        case "day": day.map { .day($0) } ?? .plain
-        case "month": day.map { .month($0) } ?? .plain
-        case "closed_on": day.map { .closedOn($0) } ?? .plain
-        case "heading": .heading(id: s.headingId ?? "", title: s.headingTitle ?? "")
-        case "area" where s.containerEvening: .eveningGroup(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
-        case "project" where s.containerEvening: .eveningGroup(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
-        case "area": .container(.area, id: s.containerId ?? "", title: s.containerTitle ?? "")
-        case "project": .container(.project, id: s.containerId ?? "", title: s.containerTitle ?? "")
-        case "paused": .paused
-        case "later": .later(area: s.containerId)
-        case "logged": .logged
-        case "active_projects": .activeProjects
-        case "upcoming": .upcoming
-        case "someday": .someday
-        case "overdue": .overdue
-        case "year": day.map { .year($0) } ?? .plain
-        default: .plain
+        case .plain: .plain
+        case .evening: .evening
+        case .day(let d): day(d).map { .day($0) } ?? .plain
+        case .month(let d): day(d).map { .month($0) } ?? .plain
+        case .closedOn(let d): day(d).map { .closedOn($0) } ?? .plain
+        case .heading(let id, let title): .heading(id: id, title: title)
+        case .container(let k, let id, let title, let isEvening):
+            isEvening ? .eveningGroup(containerKind(k), id: id, title: title)
+                : .container(containerKind(k), id: id, title: title)
+        case .paused: .paused
+        case .later(let area): .later(area: area)
+        case .logged: .logged
+        case .activeProjects: .activeProjects
+        case .upcoming: .upcoming
+        case .someday: .someday
+        case .overdue: .overdue
+        case .year(let d): day(d).map { .year($0) } ?? .plain
         }
         return TaskSection(kind: kind, rows: s.rows.map { row($0, today: today) })
+    }
+
+    static func containerKind(_ k: FfiContainerKind) -> TaskSection.ContainerKind {
+        switch k {
+        case .area: .area
+        case .project: .project
+        }
     }
 
     static func row(_ r: FfiItemRow, today: LocalDay) -> TaskRow {

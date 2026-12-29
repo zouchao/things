@@ -2008,3 +2008,270 @@ fn output_url_outcomes_match_the_legacy_flat_record() {
     assert_eq!(typed.0, "text");
     server.stop();
 }
+
+/// 类型化之前 `From<Section> for FfiSection` 的拍平写法（原样抄下来）：
+/// (kind, date, heading_id, heading_title, container_id, container_title, container_evening)。
+type FlatSection = (
+    &'static str,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+fn legacy_section_kind(k: &errand_core::SectionKind) -> FlatSection {
+    use errand_core::{ContainerKind, SectionKind};
+    let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
+    let (kind, date, heading_id, heading_title) = match k {
+        SectionKind::Plain => ("plain", None, None, None),
+        SectionKind::Evening => ("evening", None, None, None),
+        SectionKind::Day(d) => ("day", Some(d.clone()), None, None),
+        SectionKind::Month(d) => ("month", Some(d.clone()), None, None),
+        SectionKind::ClosedOn(d) => ("closed_on", Some(d.clone()), None, None),
+        SectionKind::Heading { id, title } => {
+            ("heading", None, Some(id.clone()), Some(title.clone()))
+        }
+        SectionKind::Paused => ("paused", None, None, None),
+        SectionKind::Later { area } => {
+            container_id = area.clone();
+            ("later", None, None, None)
+        }
+        SectionKind::Logged => ("logged", None, None, None),
+        SectionKind::ActiveProjects => ("active_projects", None, None, None),
+        SectionKind::Upcoming => ("upcoming", None, None, None),
+        SectionKind::Someday => ("someday", None, None, None),
+        SectionKind::Overdue => ("overdue", None, None, None),
+        SectionKind::Year(d) => ("year", Some(d.clone()), None, None),
+        SectionKind::Container {
+            kind,
+            id,
+            title,
+            evening,
+        } => {
+            (container_id, container_title, container_evening) =
+                (Some(id.clone()), Some(title.clone()), *evening);
+            let kind = match kind {
+                ContainerKind::Area => "area",
+                ContainerKind::Project => "project",
+            };
+            (kind, None, None, None)
+        }
+    };
+    (
+        kind,
+        date,
+        heading_id,
+        heading_title,
+        container_id,
+        container_title,
+        container_evening,
+    )
+}
+
+/// 反方向：类型化后的 payload 还原成同一套扁平字段（测试自己的表，不调用生产映射）。
+fn flat_of_typed(k: &errand_ffi::FfiSectionKind) -> FlatSection {
+    use errand_ffi::{FfiContainerKind, FfiSectionKind};
+    let none = (None, None, None, None, None, false);
+    let (kind, date, hid, htitle, cid, ctitle, cevening) = match k {
+        FfiSectionKind::Plain => ("plain", none.0, none.1, none.2, none.3, none.4, false),
+        FfiSectionKind::Evening => ("evening", None, None, None, None, None, false),
+        FfiSectionKind::Day { date } => ("day", Some(date.clone()), None, None, None, None, false),
+        FfiSectionKind::Month { date } => {
+            ("month", Some(date.clone()), None, None, None, None, false)
+        }
+        FfiSectionKind::ClosedOn { date } => (
+            "closed_on",
+            Some(date.clone()),
+            None,
+            None,
+            None,
+            None,
+            false,
+        ),
+        FfiSectionKind::Heading { id, title } => (
+            "heading",
+            None,
+            Some(id.clone()),
+            Some(title.clone()),
+            None,
+            None,
+            false,
+        ),
+        FfiSectionKind::Paused => ("paused", None, None, None, None, None, false),
+        FfiSectionKind::Later { area } => ("later", None, None, None, area.clone(), None, false),
+        FfiSectionKind::Logged => ("logged", None, None, None, None, None, false),
+        FfiSectionKind::ActiveProjects => ("active_projects", None, None, None, None, None, false),
+        FfiSectionKind::Upcoming => ("upcoming", None, None, None, None, None, false),
+        FfiSectionKind::Someday => ("someday", None, None, None, None, None, false),
+        FfiSectionKind::Overdue => ("overdue", None, None, None, None, None, false),
+        FfiSectionKind::Year { date } => {
+            ("year", Some(date.clone()), None, None, None, None, false)
+        }
+        FfiSectionKind::Container {
+            kind,
+            id,
+            title,
+            is_evening,
+        } => (
+            match kind {
+                FfiContainerKind::Area => "area",
+                FfiContainerKind::Project => "project",
+            },
+            None,
+            None,
+            None,
+            Some(id.clone()),
+            Some(title.clone()),
+            *is_evening,
+        ),
+    };
+    (kind, date, hid, htitle, cid, ctitle, cevening)
+}
+
+/// 七个系统视图 ＋ 几个列表页：每个分组的七个扁平字段和类型化前逐字段相同，行数也相同。
+#[test]
+fn output_sections_match_the_legacy_flat_record() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let f = ffi_fixture(&ffi, FfiCreateTarget::Anytime);
+    let g = core_fixture(&plain, CreateTarget::Anytime);
+    // 让尽可能多的分组种类出现：今晚、某天、截止日、已完成、分组标题。
+    for (fid, cid) in [(&f.first, &g.first), (&f.second, &g.second)] {
+        ffi.execute(
+            FfiCommand::SetDeadline {
+                ids: vec![fid.clone()],
+                deadline: "2026-12-17".into(),
+            },
+            vec![],
+        )
+        .unwrap();
+        plain
+            .execute(Command::SetDeadline {
+                ids: vec![cid.clone()],
+                deadline: "2026-12-17".into(),
+            })
+            .unwrap();
+    }
+    ffi.execute(
+        FfiCommand::Complete {
+            ids: vec![f.second.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::Complete {
+            ids: vec![g.second.clone()],
+        })
+        .unwrap();
+    ffi.execute(
+        FfiCommand::SetWhen {
+            ids: vec![f.first.clone()],
+            when: FfiWhenInput::Evening,
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::SetWhen {
+            ids: vec![g.first.clone()],
+            when: WhenInput::Evening,
+        })
+        .unwrap();
+
+    let pages = [
+        "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
+    ];
+    for key in pages {
+        let typed = ffi.view(key.into()).unwrap();
+        let legacy = plain
+            .view(&ViewKey::System(View::parse(key).expect("system view")))
+            .unwrap();
+        assert_eq!(typed.len(), legacy.sections.len(), "{key}");
+        for (t, l) in typed.iter().zip(&legacy.sections) {
+            assert_eq!(
+                flat_of_typed(&t.kind),
+                legacy_section_kind(&l.kind),
+                "{key}"
+            );
+            assert_eq!(t.rows.len(), l.rows.len(), "{key}");
+        }
+    }
+    // 列表页：领域页（upcoming / someday 组）、所有项目（容器 / later / logged）、有截止日期（overdue / year）。
+    for (fkey, ckey) in [
+        (format!("area:{}", f.area), format!("area:{}", g.area)),
+        ("all_projects".to_string(), "all_projects".to_string()),
+        ("deadlines".to_string(), "deadlines".to_string()),
+        (
+            format!("project:{}", f.project),
+            format!("project:{}", g.project),
+        ),
+    ] {
+        let typed = if fkey == "deadlines" {
+            ffi.deadlines().unwrap()
+        } else if fkey == "all_projects" {
+            ffi.all_projects().unwrap()
+        } else {
+            ffi.list_page(fkey.clone(), vec![], false).unwrap().sections
+        };
+        let legacy = if ckey == "deadlines" {
+            plain.deadlines().unwrap().sections
+        } else if ckey == "all_projects" {
+            plain.all_projects().unwrap().sections
+        } else {
+            let (prefix, id) = ckey.split_once(':').expect("container key");
+            let key = match prefix {
+                "area" => ListKey::Area(id.into()),
+                _ => ListKey::Project(id.into()),
+            };
+            plain
+                .list_page(&errand_core::ListQuery {
+                    key: errand_core::PageKey::View(ViewKey::List(key)),
+                    tags: vec![],
+                    hide_later: false,
+                })
+                .unwrap()
+                .sections
+        };
+        assert_eq!(typed.len(), legacy.len(), "{fkey}");
+        // ID 两个库各自一套：按建立顺序换成同一个别名再比。
+        let alias = |flat: FlatSection, ids: [(&str, &str); 3]| -> FlatSection {
+            let sub = |v: Option<String>| {
+                v.map(|v| {
+                    ids.iter()
+                        .find(|(id, _)| *id == v)
+                        .map(|(_, name)| name.to_string())
+                        .unwrap_or(v)
+                })
+            };
+            (
+                flat.0,
+                flat.1,
+                sub(flat.2),
+                sub(flat.3),
+                sub(flat.4),
+                flat.5,
+                flat.6,
+            )
+        };
+        let fa = [
+            (f.area.as_str(), "area1"),
+            (f.project.as_str(), "project1"),
+            (f.heading.as_str(), "heading1"),
+        ];
+        let ga = [
+            (g.area.as_str(), "area1"),
+            (g.project.as_str(), "project1"),
+            (g.heading.as_str(), "heading1"),
+        ];
+        for (t, l) in typed.iter().zip(&legacy) {
+            assert_eq!(
+                alias(flat_of_typed(&t.kind), fa),
+                alias(legacy_section_kind(&l.kind), ga),
+                "{fkey}"
+            );
+        }
+    }
+}
