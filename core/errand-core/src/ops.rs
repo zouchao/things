@@ -11,6 +11,7 @@ use crate::domain::{
     CreateTarget, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ViewKey,
     WhenInput,
 };
+use crate::ordering;
 use crate::quick_entry;
 use crate::store::{bump_revision, index_item, now_ms};
 use crate::undo;
@@ -26,9 +27,6 @@ pub(crate) struct Applied {
     pub(crate) lists: Vec<ListKey>,
     pub(crate) revision: Option<u64>,
 }
-
-/// 排序值的最小间隔：插值比这更密时重排当前列表（design.md §3）。
-const MIN_GAP: f64 = 1e-6;
 
 pub(crate) struct Ctx<'a> {
     pub(crate) conn: &'a Connection,
@@ -1300,58 +1298,13 @@ pub(crate) fn place(
         .into_iter()
         .filter(|(x, _)| !ids.contains(x))
         .collect();
-    let pos = |rest: &[(String, Option<f64>)], id: &str| rest.iter().position(|(x, _)| x == id);
-    let (lo, hi) = match (after, before) {
-        (None, None) => (rest.len().checked_sub(1), None),
-        (Some(a), None) => {
-            let i = pos(&rest, a).ok_or_else(|| conflict(a))?;
-            (Some(i), (i + 1 < rest.len()).then_some(i + 1))
-        }
-        (None, Some(b)) => {
-            let j = pos(&rest, b).ok_or_else(|| conflict(b))?;
-            (j.checked_sub(1), Some(j))
-        }
-        (Some(a), Some(b)) => {
-            let i = pos(&rest, a).ok_or_else(|| conflict(a))?;
-            let j = pos(&rest, b).ok_or_else(|| conflict(b))?;
-            if j != i + 1 {
-                return Err(conflict(b));
-            }
-            (Some(i), Some(j))
-        }
-    };
     let column = order_column(list);
-    let n = ids.len() as f64;
-    let gap_ok = |rest: &[(String, Option<f64>)]| {
-        let lo_v = lo.and_then(|i| rest[i].1);
-        let hi_v = hi.and_then(|j| rest[j].1);
-        let needs =
-            lo.is_some_and(|i| rest[i].1.is_none()) || hi.is_some_and(|j| rest[j].1.is_none());
-        !needs
-            && match (lo_v, hi_v) {
-                (Some(l), Some(h)) => (h - l) / (n + 1.0) > MIN_GAP,
-                _ => true,
-            }
-    };
-    if !gap_ok(&rest) {
-        // 精度不足或今天组里还有没排过的行：只重排当前列表，保持显示顺序。
-        for (k, (id, value)) in rest.iter_mut().enumerate() {
-            let v = (k + 1) as f64;
-            ctx.set(id, &[(column, Value::Real(v))])?;
-            *value = Some(v);
-        }
-    }
-    let lo_v = lo.and_then(|i| rest[i].1);
-    let hi_v = hi.and_then(|j| rest[j].1);
-    let (start, step) = match (lo_v, hi_v) {
-        (Some(l), Some(h)) => (l, (h - l) / (n + 1.0)),
-        (Some(l), None) => (l, 1.0),
-        (None, Some(h)) => (h - n - 1.0, 1.0),
-        (None, None) => (0.0, 1.0),
-    };
-    for (k, id) in ids.iter().enumerate() {
-        let v = start + step * (k + 1) as f64;
-        ctx.set(id, &[(column, Value::Real(v))])?;
+    // 算术只有一份，在 `ordering`（清单、分组标题、侧边栏用的是同一套）；这里只把重排落到这一列。
+    let values = ordering::slot_values(&mut rest, after, before, ids.len(), |id, value| {
+        ctx.set(id, &[(column, Value::Real(value))])
+    })?;
+    for (id, value) in ids.iter().zip(values) {
+        ctx.set(id, &[(column, Value::Real(value))])?;
     }
     Ok(())
 }
