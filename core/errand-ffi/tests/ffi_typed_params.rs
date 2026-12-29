@@ -71,13 +71,13 @@ fn typed_search_scope_picks_titles_or_everything() {
 #[test]
 fn typed_log_mode_sets_every_mode() {
     let core = core();
-    for (mode, want) in [
-        (FfiLogMode::Immediate, "immediate"),
-        (FfiLogMode::NextDay, "next_day"),
-        (FfiLogMode::Manual, "manual"),
+    for mode in [
+        FfiLogMode::Immediate,
+        FfiLogMode::NextDay,
+        FfiLogMode::Manual,
     ] {
         core.set_log_mode(mode).unwrap();
-        assert_eq!(core.log_mode().unwrap(), want);
+        assert_eq!(core.log_mode().unwrap(), mode);
     }
 }
 
@@ -143,7 +143,7 @@ fn typed_candidate_mode_keeps_or_drops_the_time() {
     assert_eq!(deadline[0].time, None);
     assert!(deadline[0].time_ignored);
     // 两种模式给同一个日子。
-    assert_eq!(when[0].day, deadline[0].day);
+    assert_eq!(when[0].when, deadline[0].when);
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     ChangeListener, ErrandCore, FfiCandidateMode, FfiChange, FfiCommand, FfiCreateTarget, FfiError,
+    FfiStartBucket, FfiUrlOutcome,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -56,7 +57,7 @@ fn quick_entry_creates_with_the_parsed_date() {
         .unwrap();
     let row = core.item(out.created_id.unwrap()).unwrap();
     assert_eq!(row.title, "写周报");
-    assert_eq!(row.start_bucket, "dated");
+    assert_eq!(row.start_bucket, FfiStartBucket::Dated);
     assert_eq!(row.start_date.as_deref(), Some("2026-12-25"));
     assert_eq!(row.reminder_time.as_deref(), Some("20:00"));
     assert_eq!(core.history().undo_label.as_deref(), Some("todo.create"));
@@ -163,8 +164,12 @@ fn parse_date_reports_utf16_ranges() {
         .parse_date("买牛奶 明天 下午3点".into(), vec![])
         .unwrap();
     assert_eq!(p.title, "买牛奶");
-    assert_eq!(p.when.as_deref(), Some("on"));
-    assert_eq!(p.date.as_deref(), Some("2026-12-19"));
+    assert_eq!(
+        p.when,
+        Some(errand_ffi::FfiParsedWhen::On {
+            date: "2026-12-19".into()
+        })
+    );
     assert_eq!(p.reminder_time.as_deref(), Some("15:00"));
     let spans: Vec<(u32, u32, &str)> = p
         .spans
@@ -181,8 +186,7 @@ fn parse_date_reports_utf16_ranges() {
     let p = core.parse_date("tom".into(), vec!["tom".into()]).unwrap();
     assert_eq!((p.when, p.title.as_str()), (None, "tom"));
     let p = core.parse_date("tonight".into(), vec![]).unwrap();
-    assert_eq!(p.when.as_deref(), Some("evening"));
-    assert_eq!(p.date, None);
+    assert_eq!(p.when, Some(errand_ffi::FfiParsedWhen::Evening));
 }
 
 #[test]
@@ -199,8 +203,9 @@ fn open_url_respects_the_setting_and_notifies() {
     let out = core
         .open_url("errand://add?title=x&when=today".into())
         .unwrap();
-    assert_eq!(out.kind, "created");
-    let id = out.id.unwrap();
+    let FfiUrlOutcome::Created { id } = out else {
+        panic!("{out:?}")
+    };
     assert_eq!(rec.0.lock().unwrap().len(), 1);
     assert_eq!(
         core.item(id.clone()).unwrap().start_date.as_deref(),
@@ -208,11 +213,13 @@ fn open_url_respects_the_setting_and_notifies() {
     );
 
     let out = core.open_url(format!("errand://show?id={id}")).unwrap();
-    assert_eq!((out.kind.as_str(), out.id), ("show_item", Some(id)));
+    assert_eq!(out, FfiUrlOutcome::ShowItem { id });
     let out = core.open_url("errand://show?view=upcoming".into()).unwrap();
     assert_eq!(
-        (out.kind.as_str(), out.view.as_deref()),
-        ("show_view", Some("upcoming"))
+        out,
+        FfiUrlOutcome::ShowView {
+            view: "upcoming".into()
+        }
     );
     assert_eq!(
         code(core.open_url("errand://nope".into()).unwrap_err()),
@@ -235,13 +242,9 @@ fn ipc_server_forwards_cli_requests_to_the_open_core() {
         .start_ipc(socket.to_string_lossy().into_owned(), "截止日期：".into())
         .unwrap();
     let reply = errand_cli::client::send(&socket, "errand://add?title=%E5%86%99&when=tom").unwrap();
-    let errand_cli::Reply::Ok {
-        kind, id: Some(id), ..
-    } = reply
-    else {
+    let errand_cli::Reply::Created { id } = reply else {
         panic!("{reply:?}")
     };
-    assert_eq!(kind, "created");
     assert_eq!(
         core.item(id).unwrap().start_date.as_deref(),
         Some("2026-12-19")
@@ -281,8 +284,12 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
         .unwrap();
 
     let outcome = errand_ffi::send_ipc(socket.clone(), "errand://show?view=today".into()).unwrap();
-    assert_eq!(outcome.kind, "show_view");
-    assert_eq!(outcome.view.as_deref(), Some("today"));
+    assert_eq!(
+        outcome,
+        FfiUrlOutcome::ShowView {
+            view: "today".into()
+        }
+    );
     assert_eq!(shown.0.lock().unwrap().clone(), vec![outcome]);
 
     // N37：`errand copy` 的文字，截止日期前面是应用给的字；界面收到的种类它不认得，不会跳出来。
@@ -300,10 +307,15 @@ fn observed_ipc_server_reports_outcomes_and_send_ipc_talks_to_it() {
     let text = "交报告\n截止日期：2026-12-25".to_owned();
     assert_eq!(reply, errand_cli::Reply::Text { text });
     assert_eq!(
-        errand_ffi::send_ipc(socket.clone(), copy).unwrap().kind,
-        "text"
+        errand_ffi::send_ipc(socket.clone(), copy).unwrap(),
+        FfiUrlOutcome::Text
     );
-    assert!(shown.0.lock().unwrap().drain(1..).all(|o| o.kind == "text"));
+    assert!(shown
+        .0
+        .lock()
+        .unwrap()
+        .drain(1..)
+        .all(|o| o == FfiUrlOutcome::Text));
 
     // 应用拒绝的请求照常报错，不通知界面。
     let err = errand_ffi::send_ipc(socket.clone(), "errand://add?title=x".into()).unwrap_err();
@@ -323,11 +335,19 @@ fn date_candidates_cross_the_ffi() {
     let list = core
         .parse_date_candidates("10w".into(), FfiCandidateMode::When, false)
         .unwrap();
-    assert_eq!(list[0].when, "on");
-    assert_eq!(list[0].day.as_deref(), Some("2027-02-26"));
-    assert_eq!(list[0].label_kind, "offset");
-    assert_eq!(list[0].offset_count, Some(10));
-    assert_eq!(list[0].offset_unit.as_deref(), Some("week"));
+    assert_eq!(
+        list[0].when,
+        errand_ffi::FfiParsedWhen::On {
+            date: "2027-02-26".into()
+        }
+    );
+    assert_eq!(
+        list[0].label,
+        errand_ffi::FfiCandidateLabel::Offset {
+            count: 10,
+            unit: errand_ffi::FfiOffsetUnit::Week
+        }
+    );
     let list = core
         .parse_date_candidates("tues 8am".into(), FfiCandidateMode::Deadline, false)
         .unwrap();
@@ -336,7 +356,12 @@ fn date_candidates_cross_the_ffi() {
     let list = core
         .parse_date_candidates("10-3".into(), FfiCandidateMode::When, true)
         .unwrap();
-    assert_eq!(list[0].day.as_deref(), Some("2027-03-10"));
+    assert_eq!(
+        list[0].when,
+        errand_ffi::FfiParsedWhen::On {
+            date: "2027-03-10".into()
+        }
+    );
     // 「later」这种不存在的模式现在写不出来（FfiCandidateMode 只有 When 和 Deadline）；
     // 两个模式的区别见 ffi_typed_params。
 }

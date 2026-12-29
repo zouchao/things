@@ -5,8 +5,8 @@
 mod support;
 
 use errand_core::{
-    Command, CoreError, CreateTarget, ErrorCode, ItemStatus, ListKey, ListTarget, LogMode,
-    RepeatMode, RepeatSpec, SearchScope, View, ViewKey, When, WhenInput,
+    Command, CoreError, CreateTarget, ErrorCode, ItemKind, ItemStatus, ListKey, ListTarget,
+    LogMode, RepeatMode, RepeatSpec, SearchScope, View, ViewKey, When, WhenInput,
 };
 use support::*;
 
@@ -103,7 +103,7 @@ fn the_todo_becomes_a_project_with_the_same_id_and_fields() {
     let out = convert(&core, &t).unwrap();
     assert_eq!(out.created_id(), Some(t.clone()), "same id comes back");
     let p = row(&core, &t);
-    assert_eq!(p.kind, "project");
+    assert_eq!(p.kind, ItemKind::Project);
     assert_eq!(p.title, "换护照");
     assert_eq!(p.notes, "带上旧护照");
     assert_eq!(p.tag_ids, vec![phone]);
@@ -177,7 +177,7 @@ fn checklist_items_become_todos_in_order_and_checked_ones_are_completed() {
     );
     for child in children(&core, &t) {
         assert_eq!(child.project_id.as_deref(), Some(t.as_str()));
-        assert_eq!(child.kind, "todo");
+        assert_eq!(child.kind, ItemKind::Todo);
         assert_eq!(child.when, When::Anytime, "children start in Anytime");
     }
     let p = row(&core, &t);
@@ -203,7 +203,7 @@ fn a_todo_in_a_project_becomes_a_project_in_that_projects_area() {
     let seen = record(&core);
     convert(&core, &t).unwrap();
     let p = row(&core, &t);
-    assert_eq!(p.kind, "project");
+    assert_eq!(p.kind, ItemKind::Project);
     assert_eq!(p.project_id, None);
     assert_eq!(p.heading_id, None);
     assert_eq!(p.area_id.as_deref(), Some(a.as_str()), "parent's area");
@@ -253,7 +253,7 @@ fn a_todo_without_a_checklist_becomes_an_empty_project() {
     let (core, _) = core();
     let t = anytime(&core, "空的");
     convert(&core, &t).unwrap();
-    assert_eq!(row(&core, &t).kind, "project");
+    assert_eq!(row(&core, &t).kind, ItemKind::Project);
     assert!(children(&core, &t).is_empty());
 }
 
@@ -358,7 +358,7 @@ fn undo_restores_the_todo_and_its_checklist_exactly_and_redo_redoes() {
     let seen = record(&core);
     undo(&core);
     let back = row(&core, &t);
-    assert_eq!(back.kind, "todo");
+    assert_eq!(back.kind, ItemKind::Todo);
     assert_eq!(back.project_id.as_deref(), Some(big.as_str()));
     assert_eq!(back.heading_id.as_deref(), Some(h.as_str()));
     assert_eq!(back.area_id, None);
@@ -379,7 +379,7 @@ fn undo_restores_the_todo_and_its_checklist_exactly_and_redo_redoes() {
     let _ = (before_sibling, after_sibling);
 
     run(&core, Command::Redo);
-    assert_eq!(row(&core, &t).kind, "project");
+    assert_eq!(row(&core, &t).kind, ItemKind::Project);
     let redone: Vec<String> = children(&core, &t).into_iter().map(|r| r.id).collect();
     assert_eq!(redone, kids, "redo brings back the same to-dos");
     assert!(core.checklist(&t).unwrap().is_empty());
@@ -410,7 +410,7 @@ fn search_docs_follow_the_conversion_and_its_undo() {
         core.search(q, scope)
             .unwrap()
             .into_iter()
-            .map(|h| (h.kind, h.title))
+            .map(|h| (h.kind.as_str().to_owned(), h.title))
             .collect()
     };
     assert_eq!(

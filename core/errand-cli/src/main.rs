@@ -48,11 +48,15 @@ fn main() -> ExitCode {
         println!("{}", reply.to_line());
     }
     match reply {
-        Reply::Ok { id, view, .. } => {
+        Reply::Created { id } | Reply::ShowItem { id } | Reply::Changed { id } => {
             if !json {
-                if let Some(v) = id.or(view) {
-                    println!("{v}");
-                }
+                println!("{id}");
+            }
+            ExitCode::SUCCESS
+        }
+        Reply::ShowView { view } => {
+            if !json {
+                println!("{view}");
             }
             ExitCode::SUCCESS
         }

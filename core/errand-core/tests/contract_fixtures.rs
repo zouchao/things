@@ -998,7 +998,7 @@ fn row_json(r: &ItemRow) -> Value {
         "repeat_rule_id": repeat.map(|x| x.rule_id.clone()),
         "repeat_template_id": repeat.map(|x| x.template_id.clone()),
         "occurrence_date": repeat.and_then(|x| x.occurrence_date.clone()),
-        "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes,
+        "id": r.id, "kind": r.kind.as_str(), "title": r.title, "notes": r.notes,
         "status": r.status.as_str(), "start_bucket": bucket, "start_date": date,
         "evening": evening, "deadline": r.deadline, "reminder_time": r.reminder_time,
         "area_id": r.area_id,

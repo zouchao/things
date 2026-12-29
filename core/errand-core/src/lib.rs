@@ -33,9 +33,9 @@ pub use backup::{fail_next_restore, RestoreFailpoint};
 pub use clock::{Clock, FixedClock, ManualClock};
 pub use day_clock::{DayReport, SystemEvent};
 pub use domain::{
-    AreaRow, ContainerKind, CreateTarget, DayStep, DeletePreview, Expected, ItemInfo, ItemRow,
-    ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow, Section,
-    SectionKind, Sidebar, ViewKey, ViewResult, When, WhenInput,
+    AreaRow, ContainerKind, CreateTarget, DayStep, DeletePreview, Expected, ItemInfo, ItemKind,
+    ItemRow, ItemStatus, ListKey, ListTarget, LogMode, NewTodo, Nudge, OrderList, ProjectRow,
+    Section, SectionKind, Sidebar, ViewKey, ViewResult, When, WhenInput,
 };
 pub use domain::{
     ChecklistRow, DayPage, HeadingRow, ListPage, ListQuery, PageKey, PasteTarget, Remaining,
@@ -50,8 +50,8 @@ pub use repeat::{
     RepeatSpec, RepeatState, RescheduleQuestion, RescheduleTo,
 };
 pub use search::{
-    highlight_ranges, normalize_for_search, SearchHit, SearchScope, Snippet, TextRange,
-    NORMALIZATION_VERSION,
+    highlight_ranges, normalize_for_search, SearchHit, SearchHitKind, SearchScope, Snippet,
+    TextRange, NORMALIZATION_VERSION,
 };
 pub use undo::{History, UNDO_LIMIT};
 pub use window_state::{WindowState, DEVICE_LOCAL_TABLES, FALLBACK_VIEW};

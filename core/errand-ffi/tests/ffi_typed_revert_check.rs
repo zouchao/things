@@ -152,6 +152,48 @@ fn legacy_repeat_mode(s: &str) -> Result<RepeatMode, String> {
     RepeatMode::parse(s).ok_or_else(|| format!("unknown repeat mode `{s}`"))
 }
 
+fn legacy_repeat_mode_spelling(m: errand_ffi::FfiRepeatMode) -> &'static str {
+    match m {
+        errand_ffi::FfiRepeatMode::Schedule => "schedule",
+        errand_ffi::FfiRepeatMode::AfterCompletion => "after_completion",
+    }
+}
+
+fn legacy_log_mode_spelling(m: errand_ffi::FfiLogMode) -> &'static str {
+    match m {
+        errand_ffi::FfiLogMode::Immediate => "immediate",
+        errand_ffi::FfiLogMode::NextDay => "next_day",
+        errand_ffi::FfiLogMode::Manual => "manual",
+    }
+}
+
+/// N58：输出枚举回到「类型化之前」的字符串写法。这几张表是**测试自己的**投影，
+/// 不调用生产映射，两边对得上才说明 FFI 的枚举映射没改语义。
+fn legacy_item_kind(k: errand_ffi::FfiItemKind) -> &'static str {
+    match k {
+        errand_ffi::FfiItemKind::Todo => "todo",
+        errand_ffi::FfiItemKind::Project => "project",
+        errand_ffi::FfiItemKind::Note => "note",
+    }
+}
+
+fn legacy_item_status(s: errand_ffi::FfiItemStatus) -> &'static str {
+    match s {
+        errand_ffi::FfiItemStatus::Open => "open",
+        errand_ffi::FfiItemStatus::Completed => "completed",
+        errand_ffi::FfiItemStatus::Canceled => "canceled",
+    }
+}
+
+fn legacy_start_bucket(b: errand_ffi::FfiStartBucket) -> &'static str {
+    match b {
+        errand_ffi::FfiStartBucket::Inbox => "inbox",
+        errand_ffi::FfiStartBucket::Anytime => "anytime",
+        errand_ffi::FfiStartBucket::Someday => "someday",
+        errand_ffi::FfiStartBucket::Dated => "dated",
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 两个库、同一套操作、同一套投影
 // ---------------------------------------------------------------------------
@@ -187,9 +229,9 @@ fn ffi_snapshot(core: &ErrandCore) -> Vec<(String, Vec<Row>)> {
                 .flat_map(|s| s.rows)
                 .map(|r| Row {
                     title: r.title,
-                    kind: r.kind,
-                    status: r.status,
-                    bucket: r.start_bucket,
+                    kind: legacy_item_kind(r.kind).into(),
+                    status: legacy_item_status(r.status).into(),
+                    bucket: legacy_start_bucket(r.start_bucket).into(),
                     date: r.start_date,
                     evening: r.evening,
                     deadline: r.deadline,
@@ -223,7 +265,7 @@ fn core_snapshot(core: &Core) -> Vec<(String, Vec<Row>)> {
                     };
                     Row {
                         title: r.title.clone(),
-                        kind: r.kind.clone(),
+                        kind: r.kind.as_str().into(),
                         status: r.status.as_str().into(),
                         bucket: bucket.into(),
                         date,
@@ -866,7 +908,7 @@ fn remaining_and_repeat_mode_match_the_legacy_string_parse() {
             .unwrap();
         assert_eq!(ffi_snapshot(&ffi), core_snapshot(&plain), "{legacy}");
         assert_eq!(
-            ffi.repeat_rule(f.first).unwrap().mode,
+            legacy_repeat_mode_spelling(ffi.repeat_rule(f.first).unwrap().mode),
             legacy_repeat_mode(legacy).unwrap().as_str()
         );
     }
@@ -1100,7 +1142,10 @@ fn log_mode_and_system_event_match_the_legacy_string_parse() {
         plain
             .set_log_mode(legacy_log_mode(legacy).unwrap())
             .unwrap();
-        assert_eq!(ffi.log_mode().unwrap(), plain.log_mode().unwrap().as_str());
+        assert_eq!(
+            legacy_log_mode_spelling(ffi.log_mode().unwrap()),
+            plain.log_mode().unwrap().as_str()
+        );
     }
     ffi.set_log_mode(FfiLogMode::NextDay).unwrap();
     plain
@@ -1182,6 +1227,1227 @@ fn candidate_mode_and_paste_target_match_the_legacy_string_parse() {
                 errand_core::checklist_lines_from_paste(text, legacy_paste_target(legacy).unwrap()),
                 "{text} {legacy}"
             );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// N58 Stage 3a：输出 record 的 revert-check
+//
+// 类型化之前 FFI 直接把核心的字符串（或 `as_str()`）拷进 record。下面每个测试把
+// **类型化之后**的枚举经上面那几张测试自己的拼写表还原成字符串，和另一个只跑核心
+// 的库（或核心自己的 `as_str()`）逐字段对照：相同即证明输出语义没动。
+// ---------------------------------------------------------------------------
+
+fn legacy_search_hit_kind(k: errand_ffi::FfiSearchHitKind) -> &'static str {
+    match k {
+        errand_ffi::FfiSearchHitKind::Todo => "todo",
+        errand_ffi::FfiSearchHitKind::Project => "project",
+        errand_ffi::FfiSearchHitKind::Note => "note",
+        errand_ffi::FfiSearchHitKind::Area => "area",
+        errand_ffi::FfiSearchHitKind::Heading => "heading",
+        errand_ffi::FfiSearchHitKind::Tag => "tag",
+    }
+}
+
+/// 类型化前 ffi/lib.rs 的 `status_str`（原样）：核心 `Status` 的写法。
+fn legacy_status_of(s: errand_core::Status) -> &'static str {
+    match s {
+        errand_core::Status::Open => "open",
+        errand_core::Status::Completed => "completed",
+    }
+}
+
+fn legacy_status(s: errand_ffi::FfiStatus) -> &'static str {
+    match s {
+        errand_ffi::FfiStatus::Open => "open",
+        errand_ffi::FfiStatus::Completed => "completed",
+    }
+}
+
+fn legacy_repeat_kind(k: errand_ffi::FfiRepeatKind) -> &'static str {
+    match k {
+        errand_ffi::FfiRepeatKind::Template => "template",
+        errand_ffi::FfiRepeatKind::Copy => "copy",
+        errand_ffi::FfiRepeatKind::Forecast => "forecast",
+    }
+}
+
+fn legacy_repeat_state(s: errand_ffi::FfiRepeatState) -> &'static str {
+    match s {
+        errand_ffi::FfiRepeatState::Active => "active",
+        errand_ffi::FfiRepeatState::Waiting => "waiting",
+        errand_ffi::FfiRepeatState::Paused => "paused",
+        errand_ffi::FfiRepeatState::Stopped => "stopped",
+    }
+}
+
+fn legacy_snapshot_kind(k: errand_ffi::FfiSnapshotKind) -> &'static str {
+    match k {
+        errand_ffi::FfiSnapshotKind::Daily => "daily",
+        errand_ffi::FfiSnapshotKind::PreMigration => "pre_migration",
+        errand_ffi::FfiSnapshotKind::PreRestore => "pre_restore",
+    }
+}
+
+fn legacy_group(g: errand_ffi::FfiGroup) -> &'static str {
+    match g {
+        errand_ffi::FfiGroup::Create => "create",
+        errand_ffi::FfiGroup::Edit => "edit",
+        errand_ffi::FfiGroup::Select => "select",
+        errand_ffi::FfiGroup::Move => "move",
+        errand_ffi::FfiGroup::Dates => "dates",
+        errand_ffi::FfiGroup::Tags => "tags",
+        errand_ffi::FfiGroup::Navigate => "navigate",
+        errand_ffi::FfiGroup::Window => "window",
+    }
+}
+
+fn legacy_scope(s: errand_ffi::FfiScope) -> &'static str {
+    match s {
+        errand_ffi::FfiScope::TextEditing => "text_editing",
+        errand_ffi::FfiScope::Popover => "popover",
+        errand_ffi::FfiScope::List => "list",
+        errand_ffi::FfiScope::Window => "window",
+    }
+}
+
+fn legacy_milestone(m: errand_ffi::FfiMilestone) -> &'static str {
+    match m {
+        errand_ffi::FfiMilestone::M1 => "m1",
+        errand_ffi::FfiMilestone::M2 => "m2",
+        errand_ffi::FfiMilestone::M3 => "m3",
+        errand_ffi::FfiMilestone::V1_1 => "v1.1",
+    }
+}
+
+/// 两个库都建出六种可搜索的东西加一个注；返回 (领域, 项目, 分组标题, 任务, 注, 标签)。
+struct SearchFixture {
+    area: String,
+    project: String,
+    heading: String,
+    todo: String,
+    note: String,
+    tag: String,
+}
+
+fn ffi_search_fixture(core: &ErrandCore) -> SearchFixture {
+    let made = |command: FfiCommand| core.execute(command, vec![]).unwrap().created_id.unwrap();
+    let area = made(FfiCommand::CreateArea {
+        title: "生活".into(),
+    });
+    let project = made(FfiCommand::CreateProject {
+        title: "装修".into(),
+        notes: String::new(),
+        area: Some(area.clone()),
+    });
+    let heading = made(FfiCommand::CreateHeading {
+        project: project.clone(),
+        title: "第一步".into(),
+    });
+    let todo = made(FfiCommand::Create {
+        title: "买猫粮".into(),
+        notes: String::new(),
+        target: FfiCreateTarget::Project {
+            id: project.clone(),
+        },
+        after: None,
+    });
+    let note = made(FfiCommand::CreateNote {
+        title: "备注一条".into(),
+        notes: String::new(),
+        target: FfiCreateTarget::Project {
+            id: project.clone(),
+        },
+        after: None,
+    });
+    let tag = made(FfiCommand::CreateTag {
+        title: "家里".into(),
+        parent: None,
+    });
+    SearchFixture {
+        area,
+        project,
+        heading,
+        todo,
+        note,
+        tag,
+    }
+}
+
+fn core_search_fixture(core: &Core) -> SearchFixture {
+    let made = |command: Command| core.execute(command).unwrap().created_id().unwrap();
+    let area = made(Command::CreateArea {
+        title: "生活".into(),
+    });
+    let project = made(Command::CreateProject {
+        title: "装修".into(),
+        notes: String::new(),
+        area: Some(area.clone()),
+    });
+    let heading = made(Command::CreateHeading {
+        project: project.clone(),
+        title: "第一步".into(),
+    });
+    let todo = made(Command::Create(NewTodo {
+        title: "买猫粮".into(),
+        target: CreateTarget::Project(project.clone()),
+        ..NewTodo::default()
+    }));
+    let note = made(Command::CreateNote(NewTodo {
+        title: "备注一条".into(),
+        target: CreateTarget::Project(project.clone()),
+        ..NewTodo::default()
+    }));
+    let tag = made(Command::CreateTag {
+        title: "家里".into(),
+        parent: None,
+    });
+    SearchFixture {
+        area,
+        project,
+        heading,
+        todo,
+        note,
+        tag,
+    }
+}
+
+/// 六个搜索种类（含注）＋两值状态：和核心的 `as_str()` 逐条相同。
+#[test]
+fn output_search_hits_match_the_legacy_strings() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let f = ffi_search_fixture(&ffi);
+    let g = core_search_fixture(&plain);
+    for (query, fid, cid) in [
+        ("生活", &f.area, &g.area),
+        ("装修", &f.project, &g.project),
+        ("第一步", &f.heading, &g.heading),
+        ("买猫粮", &f.todo, &g.todo),
+        ("备注", &f.note, &g.note),
+        ("家里", &f.tag, &g.tag),
+    ] {
+        let typed = ffi
+            .search(query.into(), errand_ffi::FfiSearchScope::Full)
+            .unwrap()
+            .into_iter()
+            .find(|h| h.id == *fid)
+            .expect("hit");
+        let legacy = plain
+            .search(query, errand_core::SearchScope::Full)
+            .unwrap()
+            .into_iter()
+            .find(|h| h.id == *cid)
+            .expect("hit");
+        assert_eq!(legacy_search_hit_kind(typed.kind), legacy.kind.as_str());
+        assert_eq!(legacy_status(typed.status), legacy_status_of(legacy.status));
+    }
+    // 取消折叠成完成：两值状态和三值状态各说各的，和类型化前一样。
+    ffi.execute(
+        FfiCommand::Cancel {
+            ids: vec![f.todo.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::Cancel {
+            ids: vec![g.todo.clone()],
+        })
+        .unwrap();
+    let typed = ffi
+        .search("买猫粮".into(), errand_ffi::FfiSearchScope::Full)
+        .unwrap()
+        .remove(0);
+    let legacy = plain
+        .search("买猫粮", errand_core::SearchScope::Full)
+        .unwrap()
+        .remove(0);
+    assert_eq!(legacy_status(typed.status), legacy_status_of(legacy.status));
+    assert_eq!(legacy_status(typed.status), "completed");
+    assert_eq!(
+        legacy_item_status(ffi.item(f.todo).unwrap().status),
+        plain.item(&g.todo).unwrap().status.as_str()
+    );
+    // A0 扁平查询也是两值。
+    assert_eq!(
+        legacy_status(ffi.query("anytime".into()).unwrap()[0].status),
+        legacy_status_of(plain.query(View::Anytime).unwrap()[0].status)
+    );
+}
+
+/// 三种项（含注）的行与显示简介：种类、状态和类型化前的字符串相同。
+#[test]
+fn output_item_kind_and_info_match_the_legacy_strings() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let f = ffi_search_fixture(&ffi);
+    let g = core_search_fixture(&plain);
+    for (fid, cid) in [
+        (&f.todo, &g.todo),
+        (&f.project, &g.project),
+        (&f.note, &g.note),
+    ] {
+        let row = ffi.item(fid.clone()).unwrap();
+        let legacy = plain.item(cid).unwrap();
+        assert_eq!(legacy_item_kind(row.kind), legacy.kind.as_str());
+        assert_eq!(legacy_item_status(row.status), legacy.status.as_str());
+        let info = ffi.item_info(fid.clone()).unwrap();
+        let legacy_info = plain.item_info(cid).unwrap();
+        assert_eq!(legacy_item_kind(info.kind), legacy_info.kind.as_str());
+        assert_eq!(legacy_item_status(info.status), legacy_info.status.as_str());
+    }
+    assert_eq!(legacy_item_kind(ffi.item(f.note).unwrap().kind), "note");
+}
+
+/// 四个开始日桶：`When` 的拍平投影和类型化前逐字段相同（日子、今晚都还在原处）。
+#[test]
+fn output_start_bucket_matches_the_legacy_when_projection() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    for (target, core_target) in [
+        (FfiCreateTarget::Inbox, CreateTarget::Inbox),
+        (FfiCreateTarget::Anytime, CreateTarget::Anytime),
+        (FfiCreateTarget::Someday, CreateTarget::Someday),
+        (
+            FfiCreateTarget::On {
+                date: "2026-12-25".into(),
+            },
+            CreateTarget::On("2026-12-25".into()),
+        ),
+        (FfiCreateTarget::Evening, CreateTarget::Evening),
+    ] {
+        let fid = ffi
+            .execute(
+                FfiCommand::Create {
+                    title: "x".into(),
+                    notes: String::new(),
+                    target,
+                    after: None,
+                },
+                vec![],
+            )
+            .unwrap()
+            .created_id
+            .unwrap();
+        let cid = plain
+            .execute(Command::Create(NewTodo {
+                title: "x".into(),
+                target: core_target,
+                ..NewTodo::default()
+            }))
+            .unwrap()
+            .created_id()
+            .unwrap();
+        let row = ffi.item(fid).unwrap();
+        let legacy = plain.item(&cid).unwrap();
+        let (bucket, date, evening) = match &legacy.when {
+            errand_core::When::Inbox => ("inbox", None, false),
+            errand_core::When::Anytime => ("anytime", None, false),
+            errand_core::When::Someday => ("someday", None, false),
+            errand_core::When::On { date, evening } => ("dated", Some(date.clone()), *evening),
+        };
+        assert_eq!(
+            (
+                legacy_start_bucket(row.start_bucket),
+                row.start_date,
+                row.evening
+            ),
+            (bucket, date, evening)
+        );
+    }
+}
+
+/// 重复的三种身份和规则的四个状态：和核心的 `as_str()` 相同。
+#[test]
+fn output_repeat_fields_match_the_legacy_strings() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let clock = ManualClock::at(TODAY, "09:00");
+    let plain = Core::open_in_memory(clock.clone()).unwrap();
+    let fid = ffi
+        .execute(
+            FfiCommand::Create {
+                title: "例会".into(),
+                notes: String::new(),
+                target: FfiCreateTarget::Anytime,
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let cid = plain
+        .execute(Command::Create(NewTodo {
+            title: "例会".into(),
+            target: CreateTarget::Anytime,
+            ..NewTodo::default()
+        }))
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let spec = |mode| FfiRepeatSpec {
+        mode,
+        rrule: "FREQ=DAILY".into(),
+        anchor: Some(TODAY.into()),
+        lead_days: None,
+        reminder_time: None,
+    };
+    ffi.execute(
+        FfiCommand::SetRepeat {
+            id: fid.clone(),
+            spec: spec(FfiRepeatMode::Schedule),
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::SetRepeat {
+            id: cid.clone(),
+            spec: RepeatSpec {
+                mode: RepeatMode::Schedule,
+                rrule: "FREQ=DAILY".into(),
+                anchor: Some(TODAY.into()),
+                lead_days: None,
+                reminder_time: None,
+            },
+        })
+        .unwrap();
+    let template = ffi.item(fid.clone()).unwrap();
+    let legacy_template = plain.item(&cid).unwrap();
+    assert_eq!(
+        template.repeat_kind.map(legacy_repeat_kind),
+        legacy_template.repeat.as_ref().map(|r| r.kind.as_str())
+    );
+    for (command, core_command) in [
+        (
+            FfiCommand::PauseRepeat {
+                ids: vec![fid.clone()],
+            },
+            Command::PauseRepeat {
+                ids: vec![cid.clone()],
+            },
+        ),
+        (
+            FfiCommand::ResumeRepeat {
+                ids: vec![fid.clone()],
+                next: None,
+            },
+            Command::ResumeRepeat {
+                ids: vec![cid.clone()],
+                next: None,
+            },
+        ),
+    ] {
+        ffi.execute(command, vec![]).unwrap();
+        plain.execute(core_command).unwrap();
+        let rule = ffi.repeat_rule(fid.clone()).unwrap();
+        let legacy = plain.repeat_rule(&cid).unwrap();
+        assert_eq!(legacy_repeat_state(rule.state), legacy.state.as_str());
+        assert_eq!(legacy_repeat_mode_spelling(rule.mode), legacy.mode.as_str());
+    }
+    // 副本和预测行。
+    ffi.set_today("2026-12-20".into()).unwrap();
+    clock.set("2026-12-20");
+    ffi.notify_system_event(errand_ffi::FfiSystemEvent::Tick)
+        .unwrap();
+    plain
+        .notify_system_event(errand_core::SystemEvent::Tick)
+        .unwrap();
+    let rule_id = ffi.item(fid.clone()).unwrap().repeat_rule_id.unwrap();
+    let legacy_rule_id = plain.item(&cid).unwrap().repeat.unwrap().rule_id;
+    let copies = ffi.repeat_copies(rule_id).unwrap();
+    let legacy_copies = plain.repeat_copies(&legacy_rule_id).unwrap();
+    assert_eq!(copies.len(), legacy_copies.len());
+    for (copy, legacy) in copies.iter().zip(&legacy_copies) {
+        assert_eq!(
+            copy.repeat_kind.map(legacy_repeat_kind),
+            legacy.repeat.as_ref().map(|r| r.kind.as_str())
+        );
+    }
+    let forecast = ffi
+        .view("upcoming".into())
+        .unwrap()
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .find(|r| r.repeat_kind == Some(errand_ffi::FfiRepeatKind::Forecast))
+        .expect("forecast row");
+    assert_eq!(
+        forecast.repeat_kind.map(legacy_repeat_kind),
+        Some("forecast")
+    );
+}
+
+/// 快照种类：磁盘库上跑一遍每日快照和恢复前快照。
+#[test]
+fn output_snapshot_kind_matches_the_legacy_string() {
+    // 两个库各一份文件：每日快照一天只拍一次，同一个文件上第二个库就没有了。
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ffi.sqlite").to_string_lossy().into_owned();
+    let other = dir.path().join("core.sqlite");
+    let ffi = ErrandCore::open(path.clone(), Some(TODAY.into())).unwrap();
+    let plain = Core::open(&other, ManualClock::at(TODAY, "09:00")).unwrap();
+    let snap = ffi
+        .notify_system_event(errand_ffi::FfiSystemEvent::Launch)
+        .unwrap()
+        .snapshot
+        .expect("daily snapshot");
+    let legacy = plain
+        .notify_system_event(errand_core::SystemEvent::Launch)
+        .unwrap()
+        .snapshot
+        .expect("daily snapshot");
+    assert_eq!(legacy_snapshot_kind(snap.kind), legacy.kind.as_str());
+    ffi.restore(snap.path.clone()).unwrap();
+    let kinds: Vec<&str> = ffi
+        .snapshots()
+        .unwrap()
+        .into_iter()
+        .map(|s| legacy_snapshot_kind(s.kind))
+        .collect();
+    assert!(kinds.contains(&"pre_restore"));
+}
+
+/// 命令目录：分组、作用域、阶段和当前阶段都还原成核心自己的写法。
+#[test]
+fn output_command_catalog_matches_the_legacy_strings() {
+    let catalog = errand_ffi::command_catalog();
+    assert_eq!(
+        legacy_milestone(catalog.current_milestone),
+        errand_core::commands::CURRENT_MILESTONE.as_str()
+    );
+    let legacy = errand_core::commands::catalog();
+    assert_eq!(catalog.commands.len(), legacy.len());
+    for (typed, spec) in catalog.commands.iter().zip(legacy) {
+        assert_eq!(typed.id, spec.id);
+        assert_eq!(legacy_group(typed.group), spec.group.as_str());
+        assert_eq!(legacy_scope(typed.scope), spec.scope.as_str());
+        assert_eq!(legacy_milestone(typed.milestone), spec.milestone.as_str());
+    }
+}
+
+/// Find Items 的四个筛选：枚举映射的结果和类型化前 `parse(字符串)` 的结果选出一样的行。
+#[test]
+fn output_find_filters_match_the_legacy_string_parse() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let f = ffi_search_fixture(&ffi);
+    let g = core_search_fixture(&plain);
+    let base = |q: &mut errand_core::FindQuery| {
+        q.limit = errand_core::FIND_LIMIT;
+    };
+    let kinds = [
+        (errand_ffi::FfiFindKind::Todo, "todo"),
+        (errand_ffi::FfiFindKind::Heading, "heading"),
+        (errand_ffi::FfiFindKind::Project, "project"),
+        (errand_ffi::FfiFindKind::Area, "area"),
+    ];
+    for (typed, legacy) in kinds {
+        let mut q = errand_core::FindQuery::default();
+        base(&mut q);
+        q.kind = errand_core::FindKind::parse(legacy);
+        let want = plain.find_items(&q).unwrap();
+        let got = ffi
+            .find_items(errand_ffi::FfiFindQuery {
+                kind: Some(typed),
+                ..ffi_find_all()
+            })
+            .unwrap();
+        assert_eq!(got.len(), want.len(), "{legacy}");
+        assert_eq!(got.contains(&f.todo), want.contains(&g.todo), "{legacy}");
+        assert_eq!(got.contains(&f.area), want.contains(&g.area), "{legacy}");
+        assert_eq!(
+            got.contains(&f.heading),
+            want.contains(&g.heading),
+            "{legacy}"
+        );
+        assert_eq!(
+            got.contains(&f.project),
+            want.contains(&g.project),
+            "{legacy}"
+        );
+    }
+    for (typed, legacy) in [
+        (errand_ffi::FfiFindStart::OnDate, "on_date"),
+        (errand_ffi::FfiFindStart::Anytime, "anytime"),
+        (errand_ffi::FfiFindStart::Someday, "someday"),
+    ] {
+        let mut q = errand_core::FindQuery::default();
+        base(&mut q);
+        q.start = errand_core::FindStart::parse(legacy);
+        let want = plain.find_items(&q).unwrap();
+        let got = ffi
+            .find_items(errand_ffi::FfiFindQuery {
+                start: Some(typed),
+                ..ffi_find_all()
+            })
+            .unwrap();
+        assert_eq!(got.len(), want.len(), "{legacy}");
+    }
+    for (typed, legacy) in [
+        (errand_ffi::FfiItemStatus::Open, "open"),
+        (errand_ffi::FfiItemStatus::Completed, "completed"),
+        (errand_ffi::FfiItemStatus::Canceled, "canceled"),
+    ] {
+        let mut q = errand_core::FindQuery::default();
+        base(&mut q);
+        q.status = Some(legacy_find_status(legacy));
+        let want = plain.find_items(&q).unwrap();
+        let got = ffi
+            .find_items(errand_ffi::FfiFindQuery {
+                status: Some(typed),
+                ..ffi_find_all()
+            })
+            .unwrap();
+        assert_eq!(got.len(), want.len(), "{legacy}");
+    }
+    for (typed, legacy) in [
+        (errand_ffi::FfiFindSort::Title, "title"),
+        (errand_ffi::FfiFindSort::Start, "start"),
+        (errand_ffi::FfiFindSort::Reminder, "reminder"),
+        (errand_ffi::FfiFindSort::Deadline, "deadline"),
+        (errand_ffi::FfiFindSort::Completion, "completion"),
+        (errand_ffi::FfiFindSort::Creation, "creation"),
+        (errand_ffi::FfiFindSort::Modification, "modification"),
+        (errand_ffi::FfiFindSort::Random, "random"),
+    ] {
+        let mut q = errand_core::FindQuery::default();
+        base(&mut q);
+        // 只排任务：结果都是 items 的行，标题取得到（分组标题、领域不是）。
+        q.kind = errand_core::FindKind::parse("todo");
+        q.sort = errand_core::FindSort::parse(legacy);
+        let want: Vec<String> = plain
+            .find_items(&q)
+            .unwrap()
+            .into_iter()
+            .map(|id| plain.item(&id).unwrap().title)
+            .collect();
+        let got: Vec<String> = ffi
+            .find_items(errand_ffi::FfiFindQuery {
+                kind: Some(errand_ffi::FfiFindKind::Todo),
+                sort: Some(typed),
+                ..ffi_find_all()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|id| ffi.item(id).unwrap().title)
+            .collect();
+        if legacy == "random" {
+            // 随机排序两个库各自抽签：只比集合。
+            let (mut g, mut w) = (got.clone(), want.clone());
+            g.sort();
+            w.sort();
+            assert_eq!(g, w, "{legacy}");
+        } else {
+            assert_eq!(got, want, "{legacy}");
+        }
+    }
+}
+
+/// 类型化前 find_query 里的状态解析（原样）。
+fn legacy_find_status(s: &str) -> ItemStatus {
+    match s {
+        "open" => ItemStatus::Open,
+        "completed" => ItemStatus::Completed,
+        "canceled" => ItemStatus::Canceled,
+        other => panic!("unknown status `{other}`"),
+    }
+}
+
+/// 不筛任何条件的 Find Items（和 ffi_organize 的 empty_find 一样）。
+fn ffi_find_all() -> errand_ffi::FfiFindQuery {
+    errand_ffi::FfiFindQuery {
+        kind: None,
+        title: None,
+        notes: None,
+        parent_id: None,
+        is_inbox: None,
+        start: None,
+        start_date: None,
+        evening: None,
+        reminder_from: None,
+        reminder_to: None,
+        deadline: None,
+        tag: None,
+        all_matching_tags: None,
+        status: None,
+        completion_from: None,
+        completion_to: None,
+        is_logged: None,
+        creation_from: None,
+        creation_to: None,
+        modification_from: None,
+        modification_to: None,
+        id: None,
+        sort: None,
+        limit: 500,
+    }
+}
+
+/// 类型化之前 `From<UrlOutcome> for FfiUrlOutcome` 的拍平写法（原样）：
+/// (kind, id, view)。`Windows` / `Text` 的数据当时就丢掉了，这里也一样。
+fn legacy_url_outcome(
+    o: errand_ffi::FfiUrlOutcome,
+) -> (&'static str, Option<String>, Option<String>) {
+    match o {
+        errand_ffi::FfiUrlOutcome::Created { id } => ("created", Some(id), None),
+        errand_ffi::FfiUrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
+        errand_ffi::FfiUrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
+        errand_ffi::FfiUrlOutcome::Changed { id } => ("changed", Some(id), None),
+        errand_ffi::FfiUrlOutcome::Windows => ("windows", None, None),
+        errand_ffi::FfiUrlOutcome::Text => ("text", None, None),
+    }
+}
+
+/// 六个 URL 结果：类型化后的变体还原成 (kind, id, view)，和核心 `UrlOutcome` 的旧拍平逐字段相同。
+#[test]
+fn output_url_outcomes_match_the_legacy_flat_record() {
+    use errand_core::quick_entry::UrlOutcome;
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    ffi.set_external_add_allowed(true).unwrap();
+    plain.set_external_add_allowed(true).unwrap();
+    let fid = ffi
+        .execute(
+            FfiCommand::Create {
+                title: "x".into(),
+                notes: String::new(),
+                target: FfiCreateTarget::Inbox,
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let cid = plain
+        .execute(Command::Create(NewTodo {
+            title: "x".into(),
+            ..NewTodo::default()
+        }))
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let area_f = ffi
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let area_c = plain
+        .execute(Command::CreateArea {
+            title: "生活".into(),
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let urls = [
+        (
+            "errand://add?title=y".to_string(),
+            "errand://add?title=y".to_string(),
+        ),
+        (
+            format!("errand://show?id={fid}"),
+            format!("errand://show?id={cid}"),
+        ),
+        (
+            "errand://show?view=upcoming".to_string(),
+            "errand://show?view=upcoming".to_string(),
+        ),
+        (
+            format!("errand://rename-area?area={area_f}&title=z"),
+            format!("errand://rename-area?area={area_c}&title=z"),
+        ),
+        (
+            "errand://windows".to_string(),
+            "errand://windows".to_string(),
+        ),
+    ];
+    let flat = |o: &UrlOutcome| -> (&'static str, Option<String>, Option<String>) {
+        match o {
+            UrlOutcome::Created { id } => ("created", Some(id.clone()), None),
+            UrlOutcome::ShowItem { id } => ("show_item", Some(id.clone()), None),
+            UrlOutcome::ShowView { view } => ("show_view", None, Some(view.clone())),
+            UrlOutcome::Changed { id } => ("changed", Some(id.clone()), None),
+            UrlOutcome::Windows { .. } => ("windows", None, None),
+            UrlOutcome::Text { .. } => ("text", None, None),
+        }
+    };
+    for (f, c) in urls {
+        let typed = legacy_url_outcome(ffi.open_url(f.clone()).unwrap());
+        let legacy = flat(&plain.open_url(&c).unwrap());
+        // ID 两个库各自一套：比种类和「有没有带 ID / 视图键」，视图键逐字节比。
+        assert_eq!(typed.0, legacy.0, "{f}");
+        assert_eq!(typed.1.is_some(), legacy.1.is_some(), "{f}");
+        assert_eq!(typed.2, legacy.2, "{f}");
+    }
+    // `copy` 只答命令行：经 socket 走同一条 typed 路径。
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock").to_string_lossy().into_owned();
+    let server = ffi
+        .clone()
+        .start_ipc(socket.clone(), "截止日期：".into())
+        .unwrap();
+    let typed = legacy_url_outcome(
+        errand_ffi::send_ipc(socket.clone(), format!("errand://copy?as=text&id={fid}")).unwrap(),
+    );
+    let legacy = flat(
+        &plain
+            .answer_url(&format!("errand://copy?as=text&id={cid}"), "截止日期：")
+            .unwrap(),
+    );
+    assert_eq!(
+        (typed.0, typed.1.is_some(), typed.2.clone()),
+        (legacy.0, legacy.1.is_some(), legacy.2)
+    );
+    assert_eq!(typed.0, "text");
+    server.stop();
+}
+
+/// 类型化之前 `From<Section> for FfiSection` 的拍平写法（原样抄下来）：
+/// (kind, date, heading_id, heading_title, container_id, container_title, container_evening)。
+type FlatSection = (
+    &'static str,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+fn legacy_section_kind(k: &errand_core::SectionKind) -> FlatSection {
+    use errand_core::{ContainerKind, SectionKind};
+    let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
+    let (kind, date, heading_id, heading_title) = match k {
+        SectionKind::Plain => ("plain", None, None, None),
+        SectionKind::Evening => ("evening", None, None, None),
+        SectionKind::Day(d) => ("day", Some(d.clone()), None, None),
+        SectionKind::Month(d) => ("month", Some(d.clone()), None, None),
+        SectionKind::ClosedOn(d) => ("closed_on", Some(d.clone()), None, None),
+        SectionKind::Heading { id, title } => {
+            ("heading", None, Some(id.clone()), Some(title.clone()))
+        }
+        SectionKind::Paused => ("paused", None, None, None),
+        SectionKind::Later { area } => {
+            container_id = area.clone();
+            ("later", None, None, None)
+        }
+        SectionKind::Logged => ("logged", None, None, None),
+        SectionKind::ActiveProjects => ("active_projects", None, None, None),
+        SectionKind::Upcoming => ("upcoming", None, None, None),
+        SectionKind::Someday => ("someday", None, None, None),
+        SectionKind::Overdue => ("overdue", None, None, None),
+        SectionKind::Year(d) => ("year", Some(d.clone()), None, None),
+        SectionKind::Container {
+            kind,
+            id,
+            title,
+            evening,
+        } => {
+            (container_id, container_title, container_evening) =
+                (Some(id.clone()), Some(title.clone()), *evening);
+            let kind = match kind {
+                ContainerKind::Area => "area",
+                ContainerKind::Project => "project",
+            };
+            (kind, None, None, None)
+        }
+    };
+    (
+        kind,
+        date,
+        heading_id,
+        heading_title,
+        container_id,
+        container_title,
+        container_evening,
+    )
+}
+
+/// 反方向：类型化后的 payload 还原成同一套扁平字段（测试自己的表，不调用生产映射）。
+fn flat_of_typed(k: &errand_ffi::FfiSectionKind) -> FlatSection {
+    use errand_ffi::{FfiContainerKind, FfiSectionKind};
+    let none = (None, None, None, None, None, false);
+    let (kind, date, hid, htitle, cid, ctitle, cevening) = match k {
+        FfiSectionKind::Plain => ("plain", none.0, none.1, none.2, none.3, none.4, false),
+        FfiSectionKind::Evening => ("evening", None, None, None, None, None, false),
+        FfiSectionKind::Day { date } => ("day", Some(date.clone()), None, None, None, None, false),
+        FfiSectionKind::Month { date } => {
+            ("month", Some(date.clone()), None, None, None, None, false)
+        }
+        FfiSectionKind::ClosedOn { date } => (
+            "closed_on",
+            Some(date.clone()),
+            None,
+            None,
+            None,
+            None,
+            false,
+        ),
+        FfiSectionKind::Heading { id, title } => (
+            "heading",
+            None,
+            Some(id.clone()),
+            Some(title.clone()),
+            None,
+            None,
+            false,
+        ),
+        FfiSectionKind::Paused => ("paused", None, None, None, None, None, false),
+        FfiSectionKind::Later { area } => ("later", None, None, None, area.clone(), None, false),
+        FfiSectionKind::Logged => ("logged", None, None, None, None, None, false),
+        FfiSectionKind::ActiveProjects => ("active_projects", None, None, None, None, None, false),
+        FfiSectionKind::Upcoming => ("upcoming", None, None, None, None, None, false),
+        FfiSectionKind::Someday => ("someday", None, None, None, None, None, false),
+        FfiSectionKind::Overdue => ("overdue", None, None, None, None, None, false),
+        FfiSectionKind::Year { date } => {
+            ("year", Some(date.clone()), None, None, None, None, false)
+        }
+        FfiSectionKind::Container {
+            kind,
+            id,
+            title,
+            is_evening,
+        } => (
+            match kind {
+                FfiContainerKind::Area => "area",
+                FfiContainerKind::Project => "project",
+            },
+            None,
+            None,
+            None,
+            Some(id.clone()),
+            Some(title.clone()),
+            *is_evening,
+        ),
+    };
+    (kind, date, hid, htitle, cid, ctitle, cevening)
+}
+
+/// 七个系统视图 ＋ 几个列表页：每个分组的七个扁平字段和类型化前逐字段相同，行数也相同。
+#[test]
+fn output_sections_match_the_legacy_flat_record() {
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let f = ffi_fixture(&ffi, FfiCreateTarget::Anytime);
+    let g = core_fixture(&plain, CreateTarget::Anytime);
+    // 让尽可能多的分组种类出现：今晚、某天、截止日、已完成、分组标题。
+    for (fid, cid) in [(&f.first, &g.first), (&f.second, &g.second)] {
+        ffi.execute(
+            FfiCommand::SetDeadline {
+                ids: vec![fid.clone()],
+                deadline: "2026-12-17".into(),
+            },
+            vec![],
+        )
+        .unwrap();
+        plain
+            .execute(Command::SetDeadline {
+                ids: vec![cid.clone()],
+                deadline: "2026-12-17".into(),
+            })
+            .unwrap();
+    }
+    ffi.execute(
+        FfiCommand::Complete {
+            ids: vec![f.second.clone()],
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::Complete {
+            ids: vec![g.second.clone()],
+        })
+        .unwrap();
+    ffi.execute(
+        FfiCommand::SetWhen {
+            ids: vec![f.first.clone()],
+            when: FfiWhenInput::Evening,
+        },
+        vec![],
+    )
+    .unwrap();
+    plain
+        .execute(Command::SetWhen {
+            ids: vec![g.first.clone()],
+            when: WhenInput::Evening,
+        })
+        .unwrap();
+
+    let pages = [
+        "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
+    ];
+    for key in pages {
+        let typed = ffi.view(key.into()).unwrap();
+        let legacy = plain
+            .view(&ViewKey::System(View::parse(key).expect("system view")))
+            .unwrap();
+        assert_eq!(typed.len(), legacy.sections.len(), "{key}");
+        for (t, l) in typed.iter().zip(&legacy.sections) {
+            assert_eq!(
+                flat_of_typed(&t.kind),
+                legacy_section_kind(&l.kind),
+                "{key}"
+            );
+            assert_eq!(t.rows.len(), l.rows.len(), "{key}");
+        }
+    }
+    // 列表页：领域页（upcoming / someday 组）、所有项目（容器 / later / logged）、有截止日期（overdue / year）。
+    for (fkey, ckey) in [
+        (format!("area:{}", f.area), format!("area:{}", g.area)),
+        ("all_projects".to_string(), "all_projects".to_string()),
+        ("deadlines".to_string(), "deadlines".to_string()),
+        (
+            format!("project:{}", f.project),
+            format!("project:{}", g.project),
+        ),
+    ] {
+        let typed = if fkey == "deadlines" {
+            ffi.deadlines().unwrap()
+        } else if fkey == "all_projects" {
+            ffi.all_projects().unwrap()
+        } else {
+            ffi.list_page(fkey.clone(), vec![], false).unwrap().sections
+        };
+        let legacy = if ckey == "deadlines" {
+            plain.deadlines().unwrap().sections
+        } else if ckey == "all_projects" {
+            plain.all_projects().unwrap().sections
+        } else {
+            let (prefix, id) = ckey.split_once(':').expect("container key");
+            let key = match prefix {
+                "area" => ListKey::Area(id.into()),
+                _ => ListKey::Project(id.into()),
+            };
+            plain
+                .list_page(&errand_core::ListQuery {
+                    key: errand_core::PageKey::View(ViewKey::List(key)),
+                    tags: vec![],
+                    hide_later: false,
+                })
+                .unwrap()
+                .sections
+        };
+        assert_eq!(typed.len(), legacy.len(), "{fkey}");
+        // ID 两个库各自一套：按建立顺序换成同一个别名再比。
+        let alias = |flat: FlatSection, ids: [(&str, &str); 3]| -> FlatSection {
+            let sub = |v: Option<String>| {
+                v.map(|v| {
+                    ids.iter()
+                        .find(|(id, _)| *id == v)
+                        .map(|(_, name)| name.to_string())
+                        .unwrap_or(v)
+                })
+            };
+            (
+                flat.0,
+                flat.1,
+                sub(flat.2),
+                sub(flat.3),
+                sub(flat.4),
+                flat.5,
+                flat.6,
+            )
+        };
+        let fa = [
+            (f.area.as_str(), "area1"),
+            (f.project.as_str(), "project1"),
+            (f.heading.as_str(), "heading1"),
+        ];
+        let ga = [
+            (g.area.as_str(), "area1"),
+            (g.project.as_str(), "project1"),
+            (g.heading.as_str(), "heading1"),
+        ];
+        for (t, l) in typed.iter().zip(&legacy) {
+            assert_eq!(
+                alias(flat_of_typed(&t.kind), fa),
+                alias(legacy_section_kind(&l.kind), ga),
+                "{fkey}"
+            );
+        }
+    }
+}
+
+/// 类型化之前 `date_parse()` / `From<DateCandidate>` 的拍平写法（原样）：
+/// (when, day) 和 (label_kind, offset_count, offset_unit)。
+fn legacy_parsed_when(w: &errand_ffi::FfiParsedWhen) -> (&'static str, Option<String>) {
+    match w {
+        errand_ffi::FfiParsedWhen::On { date } => ("on", Some(date.clone())),
+        errand_ffi::FfiParsedWhen::Evening => ("evening", None),
+        errand_ffi::FfiParsedWhen::Someday => ("someday", None),
+        errand_ffi::FfiParsedWhen::Anytime => ("anytime", None),
+    }
+}
+
+fn legacy_candidate_label(
+    l: errand_ffi::FfiCandidateLabel,
+) -> (&'static str, Option<i64>, Option<&'static str>) {
+    use errand_ffi::{FfiCandidateLabel, FfiOffsetUnit};
+    match l {
+        FfiCandidateLabel::Today => ("today", None, None),
+        FfiCandidateLabel::Tomorrow => ("tomorrow", None, None),
+        FfiCandidateLabel::Evening => ("evening", None, None),
+        FfiCandidateLabel::Someday => ("someday", None, None),
+        FfiCandidateLabel::Anytime => ("anytime", None, None),
+        FfiCandidateLabel::Date => ("date", None, None),
+        FfiCandidateLabel::Offset { count, unit } => (
+            "offset",
+            Some(count),
+            Some(match unit {
+                FfiOffsetUnit::Day => "day",
+                FfiOffsetUnit::Week => "week",
+                FfiOffsetUnit::Month => "month",
+                FfiOffsetUnit::Year => "year",
+            }),
+        ),
+    }
+}
+
+/// 日期预览与候选：类型化后的 payload 还原成扁平字段，和核心 `ParsedWhen` / `CandidateLabel`
+/// 的旧写法逐字段相同（同一批输入，两个库各跑一遍）。
+#[test]
+fn output_dates_match_the_legacy_flat_fields() {
+    use errand_core::nlp_date::{CandidateLabel, OffsetUnit, ParsedWhen};
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    let core_when = |w: &ParsedWhen| -> (&'static str, Option<String>) {
+        match w {
+            ParsedWhen::On(d) => ("on", Some(d.clone())),
+            ParsedWhen::Evening => ("evening", None),
+            ParsedWhen::Someday => ("someday", None),
+            ParsedWhen::Anytime => ("anytime", None),
+        }
+    };
+    for text in [
+        "买牛奶 明天 下午3点",
+        "tonight",
+        "someday",
+        "2月30日交报告",
+        "tom",
+    ] {
+        let typed = ffi.parse_date(text.into(), vec![]).unwrap();
+        let legacy = plain.parse_date(text, &[]).unwrap();
+        assert_eq!(
+            typed.when.as_ref().map(legacy_parsed_when),
+            legacy.when.as_ref().map(core_when),
+            "{text}"
+        );
+        assert_eq!(typed.title, legacy.title, "{text}");
+        assert_eq!(typed.reminder_time, legacy.reminder_time, "{text}");
+    }
+    let core_label = |l: CandidateLabel| -> (&'static str, Option<i64>, Option<&'static str>) {
+        match l {
+            CandidateLabel::Today => ("today", None, None),
+            CandidateLabel::Tomorrow => ("tomorrow", None, None),
+            CandidateLabel::Evening => ("evening", None, None),
+            CandidateLabel::Someday => ("someday", None, None),
+            CandidateLabel::Anytime => ("anytime", None, None),
+            CandidateLabel::Date => ("date", None, None),
+            CandidateLabel::Offset { count, unit } => (
+                "offset",
+                Some(count),
+                Some(match unit {
+                    OffsetUnit::Day => "day",
+                    OffsetUnit::Week => "week",
+                    OffsetUnit::Month => "month",
+                    OffsetUnit::Year => "year",
+                }),
+            ),
+        }
+    };
+    for (text, mode, core_mode, day_first) in [
+        (
+            "10w",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "today",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "tonight",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "someday",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "anytime",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "2027-03-10",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "10-3",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            true,
+        ),
+        (
+            "tues 8am",
+            errand_ffi::FfiCandidateMode::Deadline,
+            errand_core::nlp_date::CandidateMode::Deadline,
+            false,
+        ),
+        (
+            "3 months",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "2y",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+        (
+            "5d",
+            errand_ffi::FfiCandidateMode::When,
+            errand_core::nlp_date::CandidateMode::When,
+            false,
+        ),
+    ] {
+        let typed = ffi
+            .parse_date_candidates(text.into(), mode, day_first)
+            .unwrap();
+        let legacy = plain
+            .parse_date_candidates(text, core_mode, day_first)
+            .unwrap();
+        assert_eq!(typed.len(), legacy.len(), "{text}");
+        for (t, l) in typed.iter().zip(&legacy) {
+            assert_eq!(legacy_parsed_when(&t.when), core_when(&l.when), "{text}");
+            assert_eq!(
+                legacy_candidate_label(t.label),
+                core_label(l.label),
+                "{text}"
+            );
+            assert_eq!(t.time, l.time, "{text}");
+            assert_eq!(t.text, l.text, "{text}");
+            assert_eq!(t.time_ignored, l.time_ignored, "{text}");
         }
     }
 }

@@ -10,8 +10,8 @@
 mod support;
 
 use errand_core::{
-    Command, CreateTarget, ListQuery, PageKey, RepeatMode, RepeatSpec, Section, SectionKind,
-    WhenInput,
+    Command, CreateTarget, ItemKind, ListQuery, PageKey, RepeatMode, RepeatSpec, Section,
+    SectionKind, WhenInput,
 };
 use support::*;
 
@@ -148,7 +148,7 @@ fn projects_inbox_someday_and_later_items_are_included() {
     want.sort();
     assert_eq!(titles, want);
     let project_row = rows.iter().find(|r| r.id == p).unwrap();
-    assert_eq!(project_row.kind, "project");
+    assert_eq!(project_row.kind, ItemKind::Project);
     // 行下面灰色的所属（截图的「SWM」「Things: 搞定」）：项目里的任务带项目名。
     let child = rows.iter().find(|r| r.id == inside).unwrap();
     assert_eq!(child.container_title.as_deref(), Some("发布"));

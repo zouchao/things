@@ -19,14 +19,23 @@ pub enum Request {
     Help,
 }
 
-/// 应用的回复。新的种类加一个新的 `kind`，已有的字段不变。
+/// 应用的回复（N58 Stage 3b）：ID / 视图键跟着变体走，「created 带 view」这种非法态写不出来。
+/// **socket 上的 JSON 写法不变**（`to_json` / `from_line`）：CLI 要和正在运行的旧版应用互通，
+/// 字符串 ↔ 变体的解析只留在 `from_line` 这个 wire 反序列化边界，认不出的回复照旧返回 `None`。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
-    /// `kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
-    Ok {
-        kind: String,
-        id: Option<String>,
-        view: Option<String>,
+    Created {
+        id: String,
+    },
+    ShowItem {
+        id: String,
+    },
+    ShowView {
+        view: String,
+    },
+    /// 改了一个已有的对象（L2：领域改名、删除）。
+    Changed {
+        id: String,
     },
     /// `errand windows`（N2）：应用存下的窗口布局，从后到前，key 窗口在最后。
     Windows {
@@ -48,26 +57,10 @@ impl Reply {
     ) -> Reply {
         use errand_core::quick_entry::UrlOutcome;
         match result {
-            Ok(UrlOutcome::Created { id }) => Reply::Ok {
-                kind: "created".into(),
-                id: Some(id),
-                view: None,
-            },
-            Ok(UrlOutcome::ShowItem { id }) => Reply::Ok {
-                kind: "show_item".into(),
-                id: Some(id),
-                view: None,
-            },
-            Ok(UrlOutcome::Changed { id }) => Reply::Ok {
-                kind: "changed".into(),
-                id: Some(id),
-                view: None,
-            },
-            Ok(UrlOutcome::ShowView { view }) => Reply::Ok {
-                kind: "show_view".into(),
-                id: None,
-                view: Some(view),
-            },
+            Ok(UrlOutcome::Created { id }) => Reply::Created { id },
+            Ok(UrlOutcome::ShowItem { id }) => Reply::ShowItem { id },
+            Ok(UrlOutcome::Changed { id }) => Reply::Changed { id },
+            Ok(UrlOutcome::ShowView { view }) => Reply::ShowView { view },
             Ok(UrlOutcome::Windows { layout }) => Reply::Windows { windows: layout },
             Ok(UrlOutcome::Text { text }) => Reply::Text { text },
             Err(e) => Reply::Error {
@@ -79,8 +72,18 @@ impl Reply {
 
     pub fn to_json(&self) -> Value {
         match self {
-            Reply::Ok { kind, id, view } => {
-                json!({ "ok": true, "kind": kind, "id": id, "view": view })
+            // 线上写法与类型化前逐字节相同：kind 照发，缺的那个字段照发 null。
+            Reply::Created { id } => {
+                json!({ "ok": true, "kind": "created", "id": id, "view": null })
+            }
+            Reply::ShowItem { id } => {
+                json!({ "ok": true, "kind": "show_item", "id": id, "view": null })
+            }
+            Reply::ShowView { view } => {
+                json!({ "ok": true, "kind": "show_view", "id": null, "view": view })
+            }
+            Reply::Changed { id } => {
+                json!({ "ok": true, "kind": "changed", "id": id, "view": null })
             }
             Reply::Windows { windows } => {
                 let windows: Vec<Value> = windows.iter().map(window_json).collect();
@@ -108,10 +111,14 @@ impl Reply {
         } else if v.get("ok")?.as_bool()? && s("kind")? == "text" {
             Some(Reply::Text { text: s("text")? })
         } else if v.get("ok")?.as_bool()? {
-            Some(Reply::Ok {
-                kind: s("kind")?,
-                id: s("id"),
-                view: s("view"),
+            // wire 边界：kind 字符串 → 变体。认不出的 kind、或该带的字段没带，
+            // 都走 `from_line` 既有的拒绝契约（None → client 报 InvalidData）。
+            Some(match s("kind")?.as_str() {
+                "created" => Reply::Created { id: s("id")? },
+                "show_item" => Reply::ShowItem { id: s("id")? },
+                "show_view" => Reply::ShowView { view: s("view")? },
+                "changed" => Reply::Changed { id: s("id")? },
+                _ => return None,
             })
         } else {
             Some(Reply::Error {

@@ -69,6 +69,36 @@ public class ContractFixtureTests
 
         private static string List(IEnumerable<string> items) => "[" + string.Join(",", items) + "]";
 
+        /// N58：输出 record 的字段也要进轨迹，否则「输出字段类型化」证明不了语义不变。
+        /// 类型化前这些读的是 String，类型化后由枚举投影回同样的字符串，写出的行逐字节相同。
+        private static readonly string[] RowFields =
+        [
+            "id", "kind", "title", "notes", "status", "start_bucket", "start_date", "evening",
+            "deadline", "reminder_time", "area_id", "project_id", "heading_id", "container_title",
+            "closed_day", "logged", "trashed", "in_today", "overdue", "repeat_kind", "repeat_rule_id",
+            "repeat_template_id", "occurrence_date", "tag_ids", "inherited_tag_ids",
+            "checklist_done", "checklist_total",
+        ];
+
+        private void NoteRow(string where, FfiItemRow r) =>
+            Note($"  {where} " + string.Join(" ", RowFields.Select(f => $"{f}={Field(r, f) ?? "-"}")));
+
+        private void NoteSection(string where, FfiSection s)
+        {
+            var f = TypedOutputs.Flat(s.Kind);
+            Note($"  {where} kind={f.Kind} date={f.Date ?? "-"} heading_id={f.HeadingId ?? "-"}" +
+                $" heading_title={f.HeadingTitle ?? "-"} container_id={f.ContainerId ?? "-"}" +
+                $" container_title={f.ContainerTitle ?? "-"} container_evening={B(f.ContainerEvening)}");
+            var i = 0;
+            foreach (var r in s.Rows) NoteRow($"{where} row {i++}", r);
+        }
+
+        private void NoteSections(FfiSection[] sections)
+        {
+            var i = 0;
+            foreach (var s in sections) NoteSection($"section {i++}", s);
+        }
+
         public void Run()
         {
             var clock = fixture.GetProperty("clock");
@@ -109,12 +139,15 @@ public class ContractFixtureTests
                     var want = step.GetProperty("expect_question");
                     Assert.True((want.ValueKind == JsonValueKind.Null) == (q is null), $"{at}: question {q}");
                     if (q is not null)
+                        Note($"  question template={q.TemplateId} title={q.Title} from={q.From} to={q.To} occurrence_after={q.OccurrenceAfter}");
+                    if (q is not null)
                         Same(new[] { "template_id", "title", "from", "to", "occurrence_after" }.Select(k => Resolve(Str(want, k))).ToArray(),
                             [q.TemplateId, q.Title, q.From, q.To, q.OccurrenceAfter], $"{at}: question");
                 }
                 else if (step.TryGetProperty("item", out var itemId))
                 {
                     var row = core.Item(Resolve(itemId.GetString()!));
+                    NoteRow("item", row);
                     foreach (var field in step.GetProperty("expect_item").EnumerateObject())
                     {
                         var got = Field(row, field.Name);
@@ -221,6 +254,8 @@ public class ContractFixtureTests
                             ? new[] { Resolve(t.GetString()!) }
                             : Array.Empty<string>();
                     var page = core.ListPage(pageKey, tags, false);
+                    NoteSections(page.Sections);
+                    Note($"  page titles={List(page.Sections.SelectMany(x => x.Rows).Select(r => r.Title))} tags={List(page.Tags)}");
                     if (step.TryGetProperty("expect_titles", out var titles))
                         Same(titles.EnumerateArray().Select(x => x.GetString()!).ToArray(),
                             page.Sections.SelectMany(x => x.Rows).Select(r => r.Title).ToArray(), $"{at}: page rows");
@@ -251,7 +286,11 @@ public class ContractFixtureTests
                         }
                 }
                 else if (step.TryGetProperty("find", out var findInput))
-                    Same(Resolve(step.GetProperty("expect_ids")), core.FindItems(FindQuery(findInput)), $"{at}: find");
+                {
+                    var found = core.FindItems(FindQuery(findInput));
+                    Note($"  find ids={List(found)}");
+                    Same(Resolve(step.GetProperty("expect_ids")), found, $"{at}: find");
+                }
                 else
                     Assert.Fail($"{at}: unknown step");
                 CheckChanges(step, recorder.Snapshot().Skip(before).Select(c => c.Change).ToArray(), failed, at);
@@ -376,12 +415,12 @@ public class ContractFixtureTests
             bool? Flag(string key) => a.TryGetProperty(key, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : null;
             long? Stamp(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
             return new FfiFindQuery(
-                Opt("kind"), Opt("title"), Opt("notes"), Opt("parent_id"), Flag("is_inbox"),
-                Opt("start"), Opt("start_date"), Flag("evening"), Opt("reminder_from"), Opt("reminder_to"),
-                Opt("deadline"), Opt("tag"), Opt("all_matching_tags"), Opt("status"),
+                Opt("kind") is { } kind ? TypedInputs.FindKind(kind) : null, Opt("title"), Opt("notes"), Opt("parent_id"), Flag("is_inbox"),
+                Opt("start") is { } start ? TypedInputs.FindStart(start) : null, Opt("start_date"), Flag("evening"), Opt("reminder_from"), Opt("reminder_to"),
+                Opt("deadline"), Opt("tag"), Opt("all_matching_tags"), Opt("status") is { } status ? TypedInputs.ItemStatus(status) : null,
                 Stamp("completion_from"), Stamp("completion_to"), Flag("is_logged"),
                 Stamp("creation_from"), Stamp("creation_to"), Stamp("modification_from"), Stamp("modification_to"),
-                Opt("id"), Opt("sort"),
+                Opt("id"), Opt("sort") is { } sort ? TypedInputs.FindSort(sort) : null,
                 a.TryGetProperty("limit", out var limit) ? (uint)limit.GetInt32() : 500u);
         }
 
@@ -488,13 +527,15 @@ public class ContractFixtureTests
         private void CheckRows(FfiTodoRow[] rows, JsonElement expected, string at)
         {
             Assert.True(expected.GetArrayLength() == rows.Length, $"{at}: {rows.Length} rows, expected {expected.GetArrayLength()}");
+            var n = 0;
             foreach (var (got, want) in rows.Zip(expected.EnumerateArray()))
             {
+                Note($"  query row {n++} id={got.Id} title={got.Title} status={TypedOutputs.Spelling(got.Status)} closed_day={got.ClosedDay ?? "-"}");
                 var fields = new (string Name, string? Want, string? Got)[]
                 {
                     ("id", Resolve(Str(want, "id")), got.Id),
                     ("title", Str(want, "title"), got.Title),
-                    ("status", Str(want, "status"), got.Status),
+                    ("status", Str(want, "status"), TypedOutputs.Spelling(got.Status)),
                     ("closed_day", want.GetProperty("closed_day").GetString(), got.ClosedDay),
                 };
                 foreach (var (field, w, g) in fields)
@@ -509,16 +550,18 @@ public class ContractFixtureTests
             foreach (var (section, want) in sections.Zip(expected.EnumerateArray()))
             {
                 var where = $"{at}: section {i++}";
-                Assert.True(Str(want, "kind") == section.Kind, $"{where} kind {section.Kind}");
+                NoteSection($"section {i - 1}", section);
+                var flat = TypedOutputs.Flat(section.Kind);
+                Assert.True(Str(want, "kind") == flat.Kind, $"{where} kind {flat.Kind}");
                 var date = want.TryGetProperty("date", out var d) ? d.GetString() : null;
-                Assert.True(date == section.Date, $"{where} date {section.Date}");
+                Assert.True(date == flat.Date, $"{where} date {flat.Date}");
                 // F1：领域、项目分组带 container_id / container_title。
                 if (want.TryGetProperty("container_id", out var cid))
-                    Assert.True(Resolve(cid.GetString()!) == section.ContainerId, $"{where} container_id {section.ContainerId}");
+                    Assert.True(Resolve(cid.GetString()!) == flat.ContainerId, $"{where} container_id {flat.ContainerId}");
                 if (want.TryGetProperty("container_title", out var ctitle))
-                    Assert.True(ctitle.GetString() == section.ContainerTitle, $"{where} container_title {section.ContainerTitle}");
+                    Assert.True(ctitle.GetString() == flat.ContainerTitle, $"{where} container_title {flat.ContainerTitle}");
                 if (want.TryGetProperty("container_evening", out var cevening))
-                    Assert.True(cevening.GetBoolean() == section.ContainerEvening, $"{where} container_evening {section.ContainerEvening}");
+                    Assert.True(cevening.GetBoolean() == flat.ContainerEvening, $"{where} container_evening {flat.ContainerEvening}");
                 var rows = want.GetProperty("rows");
                 Assert.True(rows.GetArrayLength() == section.Rows.Length,
                     $"{where} rows [{string.Join(", ", section.Rows.Select(r => r.Id))}], expected {rows.GetArrayLength()}");
@@ -535,9 +578,11 @@ public class ContractFixtureTests
         /// 按字段筛出的行，按显示顺序比较开始日；可把第一行的 ID 存成别名。
         private void CheckDates(FfiSection[] sections, JsonElement filter, JsonElement step, string at)
         {
+            NoteSections(sections);
             var rows = sections.SelectMany(s => s.Rows)
                 .Where(r => filter.EnumerateObject().All(f => Field(r, f.Name) == Resolve(f.Value.GetString()!)))
                 .ToArray();
+            Note($"  dates {List(rows.Select(r => $"{r.Id}:{r.StartDate ?? "-"}"))}");
             var want = step.GetProperty("expect_dates").EnumerateArray().Select(d => d.GetString()).ToArray();
             Same(want!, rows.Select(r => r.StartDate ?? "").ToArray(), $"{at}: rows where {filter}");
             if (step.TryGetProperty("save_first_id_as", out var alias))
@@ -556,7 +601,8 @@ public class ContractFixtureTests
         /// I3：候选的字段，和 Rust 重放器的 candidate_json 一致。
         private static string? CandidateField(FfiDateCandidate c, string field) => field switch
         {
-            "when" => c.When, "day" => c.Day, "time" => c.Time, "label" => c.LabelKind, "text" => c.Text,
+            "when" => TypedOutputs.Flat(c.When).When, "day" => TypedOutputs.Flat(c.When).Day,
+            "time" => c.Time, "label" => TypedOutputs.Flat(c.Label).Label, "text" => c.Text,
             "time_ignored" => B(c.TimeIgnored),
             _ => throw new Xunit.Sdk.XunitException($"unknown candidate field {field}"),
         };
@@ -566,7 +612,17 @@ public class ContractFixtureTests
         {
             bool Matches(JsonElement want, FfiDateCandidate c) =>
                 want.EnumerateObject().All(f => CandidateField(c, f.Name) == Expected(f.Value));
-            string Show() => string.Join("; ", got.Select(c => $"{c.When} {c.Day} {c.Time} {c.LabelKind}"));
+            string Show() => string.Join("; ", got.Select(c =>
+                $"{TypedOutputs.Flat(c.When).When} {TypedOutputs.Flat(c.When).Day} {c.Time} {TypedOutputs.Flat(c.Label).Label}"));
+            var n = 0;
+            foreach (var c in got)
+            {
+                var (when, day) = TypedOutputs.Flat(c.When);
+                var (label, count, unit) = TypedOutputs.Flat(c.Label);
+                Note($"  candidate {n++} when={when} day={day ?? "-"} time={c.Time ?? "-"} label={label}" +
+                    $" offset_count={count?.ToString() ?? "-"} offset_unit={unit ?? "-"}" +
+                    $" text={c.Text} time_ignored={B(c.TimeIgnored)}");
+            }
             if (step.TryGetProperty("expect", out var want))
             {
                 var items = want.EnumerateArray().ToArray();
@@ -580,12 +636,12 @@ public class ContractFixtureTests
         /// 行字段的名字与 FfiItemRow / 样例一致。
         private static string? Field(FfiItemRow r, string field) => field switch
         {
-            "id" => r.Id, "kind" => r.Kind, "title" => r.Title, "notes" => r.Notes, "status" => r.Status,
-            "start_bucket" => r.StartBucket, "start_date" => r.StartDate, "evening" => B(r.Evening),
+            "id" => r.Id, "kind" => TypedOutputs.Spelling(r.Kind), "title" => r.Title, "notes" => r.Notes, "status" => TypedOutputs.Spelling(r.Status),
+            "start_bucket" => TypedOutputs.Spelling(r.StartBucket), "start_date" => r.StartDate, "evening" => B(r.Evening),
             "deadline" => r.Deadline, "reminder_time" => r.ReminderTime, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
             "container_title" => r.ContainerTitle, "closed_day" => r.ClosedDay, "logged" => B(r.Logged),
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
-            "repeat_kind" => r.RepeatKind, "repeat_rule_id" => r.RepeatRuleId,
+            "repeat_kind" => r.RepeatKind is { } rk ? TypedOutputs.Spelling(rk) : null, "repeat_rule_id" => r.RepeatRuleId,
             "repeat_template_id" => r.RepeatTemplateId, "occurrence_date" => r.OccurrenceDate,
             "tag_ids" => string.Join(",", r.TagIds), "inherited_tag_ids" => string.Join(",", r.InheritedTagIds),
             "checklist_done" => r.ChecklistDone.ToString(),

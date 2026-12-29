@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError};
+use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError, FfiStatus};
 
 struct Recorder(Mutex<Vec<FfiChange>>);
 
@@ -24,7 +24,7 @@ fn ffi_runs_create_complete_and_calls_back() {
 
     let rows = core.query("inbox".into()).unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].status, "completed");
+    assert_eq!(rows[0].status, FfiStatus::Completed);
     assert_eq!(rows[0].closed_day.as_deref(), Some("2026-12-18"));
 
     let changes = recorder.0.lock().unwrap();

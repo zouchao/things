@@ -4,8 +4,9 @@
 mod support;
 
 use errand_core::{
-    checklist_lines_from_paste, Command, CoreError, CreateTarget, ErrorCode, Expected, ItemStatus,
-    ListKey, ListQuery, PageKey, PasteTarget, Remaining, SectionKind, View, ViewKey, WhenInput,
+    checklist_lines_from_paste, Command, CoreError, CreateTarget, ErrorCode, Expected, ItemKind,
+    ItemStatus, ListKey, ListQuery, PageKey, PasteTarget, Remaining, SearchHitKind, SectionKind,
+    View, ViewKey, WhenInput,
 };
 use support::*;
 
@@ -577,7 +578,7 @@ fn deleting_a_tag_removes_it_from_items_and_search() {
         core.search(q, errand_core::SearchScope::Full)
             .unwrap()
             .into_iter()
-            .map(|h| (h.kind, h.id))
+            .map(|h| (h.kind.as_str().to_owned(), h.id))
             .collect()
     };
     assert_eq!(
@@ -741,7 +742,7 @@ fn heading_rename_checks_its_expected_version() {
             .into_iter()
             .map(|h| h.kind)
             .collect::<Vec<_>>(),
-        vec!["heading"]
+        vec![SearchHitKind::Heading]
     );
 }
 
@@ -846,7 +847,7 @@ fn converting_a_heading_to_a_project_in_one_transaction() {
         .created_id()
         .unwrap();
     let np = row(&core, &new_project);
-    assert_eq!(np.kind, "project");
+    assert_eq!(np.kind, ItemKind::Project);
     assert_eq!(np.title, "第二阶段");
     assert_eq!(
         np.area_id.as_deref(),
@@ -1641,7 +1642,7 @@ fn new_project_from_the_move_dialog_takes_the_selection_in_one_undo_step() {
     );
     let project = out.created_id().unwrap();
     let p = row(&core, &project);
-    assert_eq!(p.kind, "project");
+    assert_eq!(p.kind, ItemKind::Project);
     assert_eq!(p.title, "Build a treehouse");
     assert_eq!(p.area_id, None, "Things puts the new project in no area");
     assert_eq!(row(&core, &a).project_id.as_deref(), Some(project.as_str()));

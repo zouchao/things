@@ -2,7 +2,7 @@
 
 use errand_core::{
     normalize_for_search, Command, Core, FixedClock, ImportBatch, ImportProject, ImportTodo,
-    SearchScope,
+    SearchHitKind, SearchScope,
 };
 
 fn core() -> Core {
@@ -174,8 +174,14 @@ fn quick_find_caps_tasks_at_eight_and_lists_projects() {
     })
     .unwrap();
     let hits = core.search("周报", SearchScope::QuickFind).unwrap();
-    let tasks = hits.iter().filter(|h| h.kind == "todo").count();
-    let projects = hits.iter().filter(|h| h.kind == "project").count();
+    let tasks = hits
+        .iter()
+        .filter(|h| h.kind == SearchHitKind::Todo)
+        .count();
+    let projects = hits
+        .iter()
+        .filter(|h| h.kind == SearchHitKind::Project)
+        .count();
     assert_eq!((tasks, projects), (8, 1));
     assert_eq!(core.search("周报", SearchScope::Full).unwrap().len(), 13);
 }

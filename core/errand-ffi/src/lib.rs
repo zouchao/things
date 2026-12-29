@@ -13,13 +13,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use errand_core::commands::{Group, Milestone, Scope};
 use errand_core::WindowState;
 use errand_core::{
     commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
-    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemInfo, ItemRow, ListKey,
-    ListTarget, LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow, SearchHit,
-    SearchScope, Section, SectionKind, SnapshotInfo, Status, SystemEvent, View, ViewKey, When,
-    WhenInput,
+    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemInfo, ItemKind, ItemRow,
+    ListKey, ListTarget, LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow,
+    SearchHit, SearchHitKind, SearchScope, Section, SectionKind, SnapshotInfo, SnapshotKind,
+    Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
 use errand_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
@@ -29,7 +30,8 @@ use errand_core::{
     FindKind, FindQuery, FindSort, FindStart, ReminderRange, StampRange, FIND_LIMIT,
 };
 use errand_core::{
-    Occurrence, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec, RescheduleQuestion, RescheduleTo,
+    Occurrence, RepeatKind, RepeatMode, RepeatPreview, RepeatRule, RepeatSpec, RepeatState,
+    RescheduleQuestion, RescheduleTo,
 };
 
 use errand_core::nlp_date::{
@@ -99,7 +101,8 @@ impl From<&ChangeSet> for FfiChange {
 pub struct FfiTodoRow {
     pub id: String,
     pub title: String,
-    pub status: String,
+    /// 两值（取消按已关闭报告），同 `FfiSearchHit.status`。
+    pub status: FfiStatus,
     pub closed_day: Option<String>,
 }
 
@@ -107,14 +110,11 @@ pub struct FfiTodoRow {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiItemRow {
     pub id: String,
-    /// `todo` 或 `project`。
-    pub kind: String,
+    pub kind: FfiItemKind,
     pub title: String,
     pub notes: String,
-    /// `open` / `completed` / `canceled`。
-    pub status: String,
-    /// `inbox` / `anytime` / `someday` / `dated`。
-    pub start_bucket: String,
+    pub status: FfiItemStatus,
+    pub start_bucket: FfiStartBucket,
     pub start_date: Option<String>,
     pub evening: bool,
     pub deadline: Option<String>,
@@ -129,8 +129,8 @@ pub struct FfiItemRow {
     pub in_today: bool,
     pub overdue: bool,
     pub version: i64,
-    /// `template` / `copy` / `forecast`（计划视图里尚未生成的期次）；普通项为空。
-    pub repeat_kind: Option<String>,
+    /// 模板、副本或预测行（计划视图里尚未生成的期次）；普通项为空。
+    pub repeat_kind: Option<FfiRepeatKind>,
     pub repeat_rule_id: Option<String>,
     /// 模板 ID：副本、预测行跳转到模板，预测行的命令也作用于它。
     pub repeat_template_id: Option<String>,
@@ -153,24 +153,24 @@ pub struct FfiItemRow {
 impl From<ItemRow> for FfiItemRow {
     fn from(r: ItemRow) -> Self {
         let (start_bucket, start_date, evening) = match r.when {
-            When::Inbox => ("inbox", None, false),
-            When::Anytime => ("anytime", None, false),
-            When::Someday => ("someday", None, false),
-            When::On { date, evening } => ("dated", Some(date), evening),
+            When::Inbox => (FfiStartBucket::Inbox, None, false),
+            When::Anytime => (FfiStartBucket::Anytime, None, false),
+            When::Someday => (FfiStartBucket::Someday, None, false),
+            When::On { date, evening } => (FfiStartBucket::Dated, Some(date), evening),
         };
         let repeat = r.repeat.clone();
         FfiItemRow {
-            repeat_kind: repeat.as_ref().map(|x| x.kind.as_str().into()),
+            repeat_kind: repeat.as_ref().map(|x| x.kind.into()),
             repeat_rule_id: repeat.as_ref().map(|x| x.rule_id.clone()),
             repeat_template_id: repeat.as_ref().map(|x| x.template_id.clone()),
             occurrence_date: repeat.as_ref().and_then(|x| x.occurrence_date.clone()),
             next_appear: repeat.and_then(|x| x.next_appear),
             id: r.id,
-            kind: r.kind,
+            kind: r.kind.into(),
             title: r.title,
             notes: r.notes,
-            status: r.status.as_str().into(),
-            start_bucket: start_bucket.into(),
+            status: r.status.into(),
+            start_bucket,
             start_date,
             evening,
             deadline: r.deadline,
@@ -195,72 +195,18 @@ impl From<ItemRow> for FfiItemRow {
     }
 }
 
-/// 列表里的分组。`kind`：`plain` / `evening` / `day` / `month` / `closed_on` / `heading` /
-/// `area` / `project` / `paused`（「重复」列表最后的已暂停组）；`date` 用于 day、month（该月 1 日）、closed_on。
-/// `area`、`project` 是随时、某天里按领域和项目分的组（F1），ID 和名字在 `container_*`；
-/// 分组的今天（K4）里今晚之后的领域、项目组 `container_evening` 为真。
+/// 列表里的分组：种类带着自己的日子 / 分组标题 / 容器（N58 Stage 3b）。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSection {
-    pub kind: String,
-    pub date: Option<String>,
-    pub heading_id: Option<String>,
-    pub heading_title: Option<String>,
+    pub kind: FfiSectionKind,
     pub rows: Vec<FfiItemRow>,
-    pub container_id: Option<String>,
-    pub container_title: Option<String>,
-    /// 只追加（K4）。
-    pub container_evening: bool,
 }
 
 impl From<Section> for FfiSection {
     fn from(s: Section) -> Self {
-        let (mut container_id, mut container_title, mut container_evening) = (None, None, false);
-        let (kind, date, heading_id, heading_title) = match s.kind {
-            SectionKind::Plain => ("plain", None, None, None),
-            SectionKind::Evening => ("evening", None, None, None),
-            SectionKind::Day(d) => ("day", Some(d), None, None),
-            SectionKind::Month(d) => ("month", Some(d), None, None),
-            SectionKind::ClosedOn(d) => ("closed_on", Some(d), None, None),
-            SectionKind::Heading { id, title } => ("heading", None, Some(id), Some(title)),
-            SectionKind::Paused => ("paused", None, None, None),
-            // 「所有项目」（K3）：某个领域以后的项目，`container_id` 是领域（不在领域里的为空）。
-            SectionKind::Later { area } => {
-                container_id = area;
-                ("later", None, None, None)
-            }
-            SectionKind::Logged => ("logged", None, None, None),
-            // 某天里「活动项目里的项」的标记（L3），没有行。
-            SectionKind::ActiveProjects => ("active_projects", None, None, None),
-            // 领域页（N8）：开始日在以后的、某天的两组。
-            SectionKind::Upcoming => ("upcoming", None, None, None),
-            SectionKind::Someday => ("someday", None, None, None),
-            // 「有截止日期」（N17）：已过期一组；12 个月以后按年，`date` 是那年 1 月 1 日。
-            SectionKind::Overdue => ("overdue", None, None, None),
-            SectionKind::Year(d) => ("year", Some(d), None, None),
-            SectionKind::Container {
-                kind,
-                id,
-                title,
-                evening,
-            } => {
-                (container_id, container_title, container_evening) =
-                    (Some(id), Some(title), evening);
-                let kind = match kind {
-                    ContainerKind::Area => "area",
-                    ContainerKind::Project => "project",
-                };
-                (kind, None, None, None)
-            }
-        };
         FfiSection {
-            kind: kind.into(),
-            date,
-            heading_id,
-            heading_title,
+            kind: s.kind.into(),
             rows: s.rows.into_iter().map(Into::into).collect(),
-            container_id,
-            container_title,
-            container_evening,
         }
     }
 }
@@ -437,6 +383,464 @@ impl From<FfiPasteTarget> for PasteTarget {
         match t {
             FfiPasteTarget::Checklist => PasteTarget::Checklist,
             FfiPasteTarget::Notes => PasteTarget::Notes,
+        }
+    }
+}
+
+/// 分组是领域还是项目：标题前的图标不同（立方体 / 进度饼）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiContainerKind {
+    Area,
+    Project,
+}
+
+/// 列表里的分组（N58 Stage 3b）：镜像核心 `SectionKind`，日子、分组标题、容器都跟着变体走，
+/// 不再是「kind 字符串 ＋ 一堆此时才有值的可选字段」。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSectionKind {
+    /// 不分组的列表、今天的普通组、项目里不在分组标题下的任务。
+    Plain,
+    /// 今天的今晚组。
+    Evening,
+    /// 计划视图未来 7 天中的一天（`YYYY-MM-DD`）。
+    Day { date: String },
+    /// 一个月（值为该月 1 日）。
+    Month { date: String },
+    /// 日志里今天或昨天关闭的项（N34c）。
+    ClosedOn { date: String },
+    /// 项目里的一个分组标题。
+    Heading { id: String, title: String },
+    /// 随时、某天里的一个领域或项目（F1）；分组的今天（K4）里 `is_evening` 的组属于今晚。
+    /// 字段叫 `is_evening` 而不是 `evening`：C# 生成器把它变成位置属性 `Evening`，
+    /// 会和同一层的 `Evening` 变体撞名（CS8866）。
+    Container {
+        kind: FfiContainerKind,
+        id: String,
+        title: String,
+        is_evening: bool,
+    },
+    /// 「重复」列表最后的灰色「已暂停」组。
+    Paused,
+    /// 「所有项目」（K3）：一个领域（`None` 是不在领域里的）以后的项目。
+    Later { area: Option<String> },
+    /// 已归档项目 / 项目页最后的已归档任务。
+    Logged,
+    /// 某天里「活动项目里的项」的标记（L3），没有行。
+    ActiveProjects,
+    /// 领域页里开始日在以后的项（N8）。
+    Upcoming,
+    /// 领域页最后的某天的项（N8）。
+    Someday,
+    /// 「有截止日期」最前面：截止日已经过去的项。
+    Overdue,
+    /// 「有截止日期」里 12 个月以后的一年（值为该年 1 月 1 日）。
+    Year { date: String },
+}
+
+impl From<ContainerKind> for FfiContainerKind {
+    fn from(k: ContainerKind) -> Self {
+        match k {
+            ContainerKind::Area => FfiContainerKind::Area,
+            ContainerKind::Project => FfiContainerKind::Project,
+        }
+    }
+}
+
+impl From<SectionKind> for FfiSectionKind {
+    fn from(k: SectionKind) -> Self {
+        match k {
+            SectionKind::Plain => FfiSectionKind::Plain,
+            SectionKind::Evening => FfiSectionKind::Evening,
+            SectionKind::Day(date) => FfiSectionKind::Day { date },
+            SectionKind::Month(date) => FfiSectionKind::Month { date },
+            SectionKind::ClosedOn(date) => FfiSectionKind::ClosedOn { date },
+            SectionKind::Heading { id, title } => FfiSectionKind::Heading { id, title },
+            SectionKind::Paused => FfiSectionKind::Paused,
+            // 「所有项目」（K3）：某个领域以后的项目，`area` 是领域（不在领域里的为空）。
+            SectionKind::Later { area } => FfiSectionKind::Later { area },
+            SectionKind::Logged => FfiSectionKind::Logged,
+            // 某天里「活动项目里的项」的标记（L3），没有行。
+            SectionKind::ActiveProjects => FfiSectionKind::ActiveProjects,
+            // 领域页（N8）：开始日在以后的、某天的两组。
+            SectionKind::Upcoming => FfiSectionKind::Upcoming,
+            SectionKind::Someday => FfiSectionKind::Someday,
+            // 「有截止日期」（N17）：已过期一组；12 个月以后按年。
+            SectionKind::Overdue => FfiSectionKind::Overdue,
+            SectionKind::Year(date) => FfiSectionKind::Year { date },
+            SectionKind::Container {
+                kind,
+                id,
+                title,
+                evening,
+            } => FfiSectionKind::Container {
+                kind: kind.into(),
+                id,
+                title,
+                is_evening: evening,
+            },
+        }
+    }
+}
+
+/// 识别出的 When（N58 Stage 3b）：`On` 必带日子，「on 没有 date」这个非法态写不出来。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiParsedWhen {
+    On {
+        date: String,
+    },
+    /// 今天的今晚组。
+    Evening,
+    Someday,
+    Anytime,
+}
+
+/// 偏移的单位（「10 周后」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiOffsetUnit {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+/// 建议行左边怎么写：词、「10 周后」，或者日期本身。数量与单位只在 `Offset` 上。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiCandidateLabel {
+    Today,
+    Tomorrow,
+    Evening,
+    Someday,
+    Anytime,
+    Date,
+    Offset { count: i64, unit: FfiOffsetUnit },
+}
+
+impl From<ParsedWhen> for FfiParsedWhen {
+    fn from(w: ParsedWhen) -> Self {
+        match w {
+            ParsedWhen::On(date) => FfiParsedWhen::On { date },
+            ParsedWhen::Evening => FfiParsedWhen::Evening,
+            ParsedWhen::Someday => FfiParsedWhen::Someday,
+            ParsedWhen::Anytime => FfiParsedWhen::Anytime,
+        }
+    }
+}
+
+impl From<OffsetUnit> for FfiOffsetUnit {
+    fn from(u: OffsetUnit) -> Self {
+        match u {
+            OffsetUnit::Day => FfiOffsetUnit::Day,
+            OffsetUnit::Week => FfiOffsetUnit::Week,
+            OffsetUnit::Month => FfiOffsetUnit::Month,
+            OffsetUnit::Year => FfiOffsetUnit::Year,
+        }
+    }
+}
+
+impl From<CandidateLabel> for FfiCandidateLabel {
+    fn from(l: CandidateLabel) -> Self {
+        match l {
+            CandidateLabel::Today => FfiCandidateLabel::Today,
+            CandidateLabel::Tomorrow => FfiCandidateLabel::Tomorrow,
+            CandidateLabel::Evening => FfiCandidateLabel::Evening,
+            CandidateLabel::Someday => FfiCandidateLabel::Someday,
+            CandidateLabel::Anytime => FfiCandidateLabel::Anytime,
+            CandidateLabel::Date => FfiCandidateLabel::Date,
+            CandidateLabel::Offset { count, unit } => FfiCandidateLabel::Offset {
+                count,
+                unit: unit.into(),
+            },
+        }
+    }
+}
+
+/// 输出 record 的封闭集合（N58 Stage 3a）：同 N57 的入参侧，Ffi 枚举镜像核心枚举，
+/// 转换留在这一层，errand-core 保持免 UniFFI。消费端由此得到穷尽 switch。
+///
+/// 项的种类：任务、项目、注（N31）。核心 `ItemKind`，库里的 CHECK 约束就是这三个。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiItemKind {
+    Todo,
+    Project,
+    Note,
+}
+
+/// 搜索结果的种类：核心 `SearchHitKind`，搜索投影 `search_docs.kind` 的六个值。
+/// 比 `FfiItemKind` 多领域、分组标题、标签：它们不是 `items` 的行，但 Quick Find 找得到。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSearchHitKind {
+    Todo,
+    Project,
+    Note,
+    Area,
+    Heading,
+    Tag,
+}
+
+/// 两值状态（核心 `Status`）：取消已折叠成完成。**不是** `FfiItemStatus`（三值）。
+/// 搜索结果和 A0 扁平查询用它。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiStatus {
+    Open,
+    Completed,
+}
+
+/// 行的开始日桶：核心 `When` 的拍平投影（`On` 的日子在 `start_date`、今晚在 `evening`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiStartBucket {
+    Inbox,
+    Anytime,
+    Someday,
+    Dated,
+}
+
+/// 行的重复身份：模板、副本，或计划视图里尚未生成的预测行。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiRepeatKind {
+    Template,
+    Copy,
+    Forecast,
+}
+
+/// 重复规则的状态：`Waiting` 是完成后模式在等当前副本完成；`Stopped` 的模板已转为普通项。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiRepeatState {
+    Active,
+    Waiting,
+    Paused,
+    Stopped,
+}
+
+/// 快照的来由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSnapshotKind {
+    Daily,
+    PreMigration,
+    PreRestore,
+}
+
+/// 快捷键帮助和菜单的分组。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiGroup {
+    Create,
+    Edit,
+    Select,
+    Move,
+    Dates,
+    Tags,
+    Navigate,
+    Window,
+}
+
+/// 命令的焦点上下文。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiScope {
+    TextEditing,
+    Popover,
+    List,
+    Window,
+}
+
+/// 交付阶段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiMilestone {
+    M1,
+    M2,
+    M3,
+    V1_1,
+}
+
+/// Find Items 的项类型（笔记在快捷指令里算任务）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFindKind {
+    Todo,
+    Heading,
+    Project,
+    Area,
+}
+
+/// Find Items 的 Start：On Date / Anytime / Someday。收件箱另看 `is_inbox`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFindStart {
+    OnDate,
+    Anytime,
+    Someday,
+}
+
+/// Find Items 的排序（八种）。`None` 是库里的手动顺序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFindSort {
+    Title,
+    Start,
+    Reminder,
+    Deadline,
+    Completion,
+    Creation,
+    Modification,
+    Random,
+}
+
+impl From<ItemKind> for FfiItemKind {
+    fn from(k: ItemKind) -> Self {
+        match k {
+            ItemKind::Todo => FfiItemKind::Todo,
+            ItemKind::Project => FfiItemKind::Project,
+            ItemKind::Note => FfiItemKind::Note,
+        }
+    }
+}
+
+impl From<SearchHitKind> for FfiSearchHitKind {
+    fn from(k: SearchHitKind) -> Self {
+        match k {
+            SearchHitKind::Todo => FfiSearchHitKind::Todo,
+            SearchHitKind::Project => FfiSearchHitKind::Project,
+            SearchHitKind::Note => FfiSearchHitKind::Note,
+            SearchHitKind::Area => FfiSearchHitKind::Area,
+            SearchHitKind::Heading => FfiSearchHitKind::Heading,
+            SearchHitKind::Tag => FfiSearchHitKind::Tag,
+        }
+    }
+}
+
+impl From<Status> for FfiStatus {
+    fn from(s: Status) -> Self {
+        match s {
+            Status::Open => FfiStatus::Open,
+            Status::Completed => FfiStatus::Completed,
+        }
+    }
+}
+
+impl From<ItemStatus> for FfiItemStatus {
+    fn from(s: ItemStatus) -> Self {
+        match s {
+            ItemStatus::Open => FfiItemStatus::Open,
+            ItemStatus::Completed => FfiItemStatus::Completed,
+            ItemStatus::Canceled => FfiItemStatus::Canceled,
+        }
+    }
+}
+
+impl From<RepeatKind> for FfiRepeatKind {
+    fn from(k: RepeatKind) -> Self {
+        match k {
+            RepeatKind::Template => FfiRepeatKind::Template,
+            RepeatKind::Copy => FfiRepeatKind::Copy,
+            RepeatKind::Forecast => FfiRepeatKind::Forecast,
+        }
+    }
+}
+
+impl From<RepeatState> for FfiRepeatState {
+    fn from(s: RepeatState) -> Self {
+        match s {
+            RepeatState::Active => FfiRepeatState::Active,
+            RepeatState::Waiting => FfiRepeatState::Waiting,
+            RepeatState::Paused => FfiRepeatState::Paused,
+            RepeatState::Stopped => FfiRepeatState::Stopped,
+        }
+    }
+}
+
+impl From<RepeatMode> for FfiRepeatMode {
+    fn from(m: RepeatMode) -> Self {
+        match m {
+            RepeatMode::Schedule => FfiRepeatMode::Schedule,
+            RepeatMode::AfterCompletion => FfiRepeatMode::AfterCompletion,
+        }
+    }
+}
+
+impl From<SnapshotKind> for FfiSnapshotKind {
+    fn from(k: SnapshotKind) -> Self {
+        match k {
+            SnapshotKind::Daily => FfiSnapshotKind::Daily,
+            SnapshotKind::PreMigration => FfiSnapshotKind::PreMigration,
+            SnapshotKind::PreRestore => FfiSnapshotKind::PreRestore,
+        }
+    }
+}
+
+impl From<LogMode> for FfiLogMode {
+    fn from(m: LogMode) -> Self {
+        match m {
+            LogMode::Immediate => FfiLogMode::Immediate,
+            LogMode::NextDay => FfiLogMode::NextDay,
+            LogMode::Manual => FfiLogMode::Manual,
+        }
+    }
+}
+
+impl From<Group> for FfiGroup {
+    fn from(g: Group) -> Self {
+        match g {
+            Group::Create => FfiGroup::Create,
+            Group::Edit => FfiGroup::Edit,
+            Group::Select => FfiGroup::Select,
+            Group::Move => FfiGroup::Move,
+            Group::Dates => FfiGroup::Dates,
+            Group::Tags => FfiGroup::Tags,
+            Group::Navigate => FfiGroup::Navigate,
+            Group::Window => FfiGroup::Window,
+        }
+    }
+}
+
+impl From<Scope> for FfiScope {
+    fn from(s: Scope) -> Self {
+        match s {
+            Scope::TextEditing => FfiScope::TextEditing,
+            Scope::Popover => FfiScope::Popover,
+            Scope::List => FfiScope::List,
+            Scope::Window => FfiScope::Window,
+        }
+    }
+}
+
+impl From<Milestone> for FfiMilestone {
+    fn from(m: Milestone) -> Self {
+        match m {
+            Milestone::M1 => FfiMilestone::M1,
+            Milestone::M2 => FfiMilestone::M2,
+            Milestone::M3 => FfiMilestone::M3,
+            Milestone::V1_1 => FfiMilestone::V1_1,
+        }
+    }
+}
+
+impl From<FfiFindKind> for FindKind {
+    fn from(k: FfiFindKind) -> Self {
+        match k {
+            FfiFindKind::Todo => FindKind::Todo,
+            FfiFindKind::Heading => FindKind::Heading,
+            FfiFindKind::Project => FindKind::Project,
+            FfiFindKind::Area => FindKind::Area,
+        }
+    }
+}
+
+impl From<FfiFindStart> for FindStart {
+    fn from(s: FfiFindStart) -> Self {
+        match s {
+            FfiFindStart::OnDate => FindStart::OnDate,
+            FfiFindStart::Anytime => FindStart::Anytime,
+            FfiFindStart::Someday => FindStart::Someday,
+        }
+    }
+}
+
+impl From<FfiFindSort> for FindSort {
+    fn from(s: FfiFindSort) -> Self {
+        match s {
+            FfiFindSort::Title => FindSort::Title,
+            FfiFindSort::Start => FindSort::Start,
+            FfiFindSort::Reminder => FindSort::Reminder,
+            FfiFindSort::Deadline => FindSort::Deadline,
+            FfiFindSort::Completion => FindSort::Completion,
+            FfiFindSort::Creation => FindSort::Creation,
+            FfiFindSort::Modification => FindSort::Modification,
+            FfiFindSort::Random => FindSort::Random,
         }
     }
 }
@@ -973,13 +1377,13 @@ pub struct FfiRepeatSpec {
     pub reminder_time: Option<String>,
 }
 
-/// 一条重复规则。`state`：`active` / `waiting` / `paused` / `stopped`。
+/// 一条重复规则。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiRepeatRule {
     pub id: String,
     pub template_id: String,
-    pub state: String,
-    pub mode: String,
+    pub state: FfiRepeatState,
+    pub mode: FfiRepeatMode,
     pub rrule: String,
     pub anchor_date: String,
     pub lead_days: Option<i64>,
@@ -994,8 +1398,8 @@ impl From<RepeatRule> for FfiRepeatRule {
         FfiRepeatRule {
             id: r.id,
             template_id: r.template_id,
-            state: r.state.as_str().into(),
-            mode: r.mode.as_str().into(),
+            state: r.state.into(),
+            mode: r.mode.into(),
             rrule: r.rrule,
             anchor_date: r.anchor_date,
             lead_days: r.lead_days,
@@ -1142,11 +1546,9 @@ impl From<History> for FfiHistory {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiItemInfo {
     pub id: String,
-    /// `todo` 或 `project`。
-    pub kind: String,
+    pub kind: FfiItemKind,
     pub title: String,
-    /// `open` / `completed` / `canceled`。
-    pub status: String,
+    pub status: FfiItemStatus,
     pub created_at: i64,
     pub updated_at: i64,
     /// 完成或取消的时间（看 `status`）。
@@ -1159,9 +1561,9 @@ impl From<ItemInfo> for FfiItemInfo {
     fn from(i: ItemInfo) -> Self {
         FfiItemInfo {
             id: i.id,
-            kind: i.kind,
+            kind: i.kind.into(),
             title: i.title,
-            status: i.status.as_str().into(),
+            status: i.status.into(),
             created_at: i.created_at,
             updated_at: i.updated_at,
             closed_at: i.closed_at,
@@ -1174,8 +1576,7 @@ impl From<ItemInfo> for FfiItemInfo {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSnapshot {
     pub path: String,
-    /// `daily` / `pre_migration` / `pre_restore`。
-    pub kind: String,
+    pub kind: FfiSnapshotKind,
     pub app_version: String,
     pub schema_version: i64,
     /// UTC 毫秒。
@@ -1187,7 +1588,7 @@ impl From<SnapshotInfo> for FfiSnapshot {
     fn from(s: SnapshotInfo) -> Self {
         FfiSnapshot {
             path: s.path.to_string_lossy().into_owned(),
-            kind: s.kind.as_str().into(),
+            kind: s.kind.into(),
             app_version: s.app_version,
             schema_version: s.schema_version,
             created_at: s.created_at,
@@ -1228,10 +1629,10 @@ impl From<DayReport> for FfiDayReport {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiSearchHit {
     pub id: String,
-    pub kind: String,
+    pub kind: FfiSearchHitKind,
     pub title: String,
-    /// `open` / `completed`（取消按已关闭报告）。
-    pub status: String,
+    /// 两值：取消按已关闭报告。
+    pub status: FfiStatus,
     pub in_title: bool,
     /// 分组标题或任务所在的项目。
     pub project_id: Option<String>,
@@ -1252,9 +1653,9 @@ impl From<SearchHit> for FfiSearchHit {
         };
         FfiSearchHit {
             id: h.id,
-            kind: h.kind,
+            kind: h.kind.into(),
             title: h.title,
-            status: status_str(h.status).into(),
+            status: h.status.into(),
             in_title: h.in_title,
             project_id: h.project_id,
             logged: h.logged,
@@ -1390,18 +1791,18 @@ pub fn highlight_ranges(text: String, query: String) -> Vec<FfiTextRange> {
 pub struct FfiCommandSpec {
     pub id: String,
     pub resource_key: String,
-    pub group: String,
-    pub scope: String,
+    pub group: FfiGroup,
+    pub scope: FfiScope,
     pub batch: bool,
     pub requires_selection: bool,
     pub requirement: String,
-    pub milestone: String,
+    pub milestone: FfiMilestone,
     pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiCommandCatalog {
-    pub current_milestone: String,
+    pub current_milestone: FfiMilestone,
     pub commands: Vec<FfiCommandSpec>,
 }
 
@@ -1409,18 +1810,18 @@ pub struct FfiCommandCatalog {
 #[uniffi::export]
 pub fn command_catalog() -> FfiCommandCatalog {
     FfiCommandCatalog {
-        current_milestone: commands::CURRENT_MILESTONE.as_str().into(),
+        current_milestone: commands::CURRENT_MILESTONE.into(),
         commands: commands::catalog()
             .iter()
             .map(|c| FfiCommandSpec {
                 id: c.id.into(),
                 resource_key: c.resource_key.into(),
-                group: c.group.as_str().into(),
-                scope: c.scope.as_str().into(),
+                group: c.group.into(),
+                scope: c.scope.into(),
                 batch: c.batch,
                 requires_selection: c.requires_selection,
                 requirement: c.requirement.into(),
-                milestone: c.milestone.as_str().into(),
+                milestone: c.milestone.into(),
                 enabled: c.is_enabled(),
             })
             .collect(),
@@ -1595,7 +1996,7 @@ impl ErrandCore {
             .map(|r| FfiTodoRow {
                 id: r.id,
                 title: r.title,
-                status: status_str(r.status).into(),
+                status: r.status.into(),
                 closed_day: r.closed_day,
             })
             .collect())
@@ -1877,14 +2278,8 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").has_unlogged()?)
     }
 
-    pub fn log_mode(&self) -> Result<String, FfiError> {
-        Ok(self
-            .core
-            .lock()
-            .expect("core lock")
-            .log_mode()?
-            .as_str()
-            .into())
+    pub fn log_mode(&self) -> Result<FfiLogMode, FfiError> {
+        Ok(self.core.lock().expect("core lock").log_mode()?.into())
     }
 
     /// DayClock：界面层在启动、每分钟、系统唤醒和时区变化时调用；
@@ -2090,13 +2485,6 @@ impl ErrandCore {
                 }
             }
         }
-    }
-}
-
-fn status_str(s: Status) -> &'static str {
-    match s {
-        Status::Open => "open",
-        Status::Completed => "completed",
     }
 }
 
@@ -2398,14 +2786,12 @@ fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
 /// `completion` / `creation` / `modification` / `random`；空是库里的手动顺序。`limit` 上限 500。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiFindQuery {
-    /// `todo` / `heading` / `project` / `area`。
-    pub kind: Option<String>,
+    pub kind: Option<FfiFindKind>,
     pub title: Option<String>,
     pub notes: Option<String>,
     pub parent_id: Option<String>,
     pub is_inbox: Option<bool>,
-    /// `on_date` / `anytime` / `someday`。
-    pub start: Option<String>,
+    pub start: Option<FfiFindStart>,
     pub start_date: Option<String>,
     pub evening: Option<bool>,
     pub reminder_from: Option<String>,
@@ -2413,8 +2799,7 @@ pub struct FfiFindQuery {
     pub deadline: Option<String>,
     pub tag: Option<String>,
     pub all_matching_tags: Option<String>,
-    /// `open` / `completed` / `canceled`。
-    pub status: Option<String>,
+    pub status: Option<FfiItemStatus>,
     pub completion_from: Option<i64>,
     pub completion_to: Option<i64>,
     pub is_logged: Option<bool>,
@@ -2423,33 +2808,16 @@ pub struct FfiFindQuery {
     pub modification_from: Option<i64>,
     pub modification_to: Option<i64>,
     pub id: Option<String>,
-    pub sort: Option<String>,
+    pub sort: Option<FfiFindSort>,
     pub limit: u32,
 }
 
+/// 四个筛选都是穷尽映射，没有「不认识的值」这条路（N58 删掉了原来的四个 `unknown()`）。
 fn find_query(q: FfiFindQuery) -> Result<FindQuery, FfiError> {
-    let kind = q
-        .kind
-        .as_deref()
-        .map(|k| FindKind::parse(k).ok_or_else(|| unknown("find kind", k)))
-        .transpose()?;
-    let start = q
-        .start
-        .as_deref()
-        .map(|k| FindStart::parse(k).ok_or_else(|| unknown("find start", k)))
-        .transpose()?;
-    let sort = q
-        .sort
-        .as_deref()
-        .map(|k| FindSort::parse(k).ok_or_else(|| unknown("find sort", k)))
-        .transpose()?;
-    let status = match q.status.as_deref() {
-        None => None,
-        Some("open") => Some(ItemStatus::Open),
-        Some("completed") => Some(ItemStatus::Completed),
-        Some("canceled") => Some(ItemStatus::Canceled),
-        Some(other) => return Err(unknown("status", other)),
-    };
+    let kind = q.kind.map(Into::into);
+    let start = q.start.map(Into::into);
+    let sort = q.sort.map(Into::into);
+    let status = q.status.map(Into::into);
     let range = |from: Option<i64>, to: Option<i64>| {
         (from.is_some() || to.is_some()).then_some(StampRange { from, to })
     };
@@ -2497,9 +2865,8 @@ pub struct FfiSpan {
 pub struct FfiDateParse {
     /// 去掉识别片段后的标题。
     pub title: String,
-    /// `on`（带 `date`）/ `evening` / `someday` / `anytime`；没有识别出日期为空。
-    pub when: Option<String>,
-    pub date: Option<String>,
+    /// 识别出的 When（`On` 自带日子）；没识别出为空。
+    pub when: Option<FfiParsedWhen>,
     pub reminder_time: Option<String>,
     /// 识别出的片段：界面高亮，用户可以逐段撤回（放进 `ignored` 重新解析）。
     pub spans: Vec<FfiSpan>,
@@ -2516,19 +2883,13 @@ pub struct FfiDayPage {
     pub view: String,
 }
 
-/// When / 截止日输入框的一个候选（I3，只追加）。
+/// When / 截止日输入框的一个候选（I3，只追加）。When 和建议行的写法都带着自己的数据。
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiDateCandidate {
-    /// `on`（带 `day`）/ `evening` / `someday` / `anytime`。
-    pub when: String,
-    pub day: Option<String>,
+    pub when: FfiParsedWhen,
     /// `HH:MM`：When 模式下的提醒。
     pub time: Option<String>,
-    /// 建议行左边怎么写：`today` / `tomorrow` / `evening` / `someday` / `anytime` / `date` / `offset`。
-    pub label_kind: String,
-    /// `offset` 的数量和单位（`day` / `week` / `month` / `year`）。
-    pub offset_count: Option<i64>,
-    pub offset_unit: Option<String>,
+    pub label: FfiCandidateLabel,
     /// 交给 `when.jump_start` 的规范写法：应用这个候选仍是一条命令、一次撤销。
     pub text: String,
     /// 截止日模式里输入带了时间、被丢掉了。
@@ -2537,36 +2898,10 @@ pub struct FfiDateCandidate {
 
 impl From<DateCandidate> for FfiDateCandidate {
     fn from(c: DateCandidate) -> Self {
-        let (when, day) = match c.when {
-            ParsedWhen::On(d) => ("on", Some(d)),
-            ParsedWhen::Evening => ("evening", None),
-            ParsedWhen::Someday => ("someday", None),
-            ParsedWhen::Anytime => ("anytime", None),
-        };
-        let (label_kind, offset) = match c.label {
-            CandidateLabel::Today => ("today", None),
-            CandidateLabel::Tomorrow => ("tomorrow", None),
-            CandidateLabel::Evening => ("evening", None),
-            CandidateLabel::Someday => ("someday", None),
-            CandidateLabel::Anytime => ("anytime", None),
-            CandidateLabel::Date => ("date", None),
-            CandidateLabel::Offset { count, unit } => ("offset", Some((count, unit))),
-        };
         FfiDateCandidate {
-            when: when.into(),
-            day,
+            when: c.when.into(),
             time: c.time,
-            label_kind: label_kind.into(),
-            offset_count: offset.map(|(n, _)| n),
-            offset_unit: offset.map(|(_, u)| {
-                match u {
-                    OffsetUnit::Day => "day",
-                    OffsetUnit::Week => "week",
-                    OffsetUnit::Month => "month",
-                    OffsetUnit::Year => "year",
-                }
-                .into()
-            }),
+            label: c.label.into(),
             text: c.text,
             time_ignored: c.time_ignored,
         }
@@ -2590,17 +2925,13 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
         retryable: false,
     };
     match errand_cli::client::send(Path::new(&socket), &url) {
-        Ok(errand_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
-        Ok(errand_cli::Reply::Windows { .. }) => Ok(FfiUrlOutcome {
-            kind: "windows".into(),
-            id: None,
-            view: None,
-        }),
-        Ok(errand_cli::Reply::Text { .. }) => Ok(FfiUrlOutcome {
-            kind: "text".into(),
-            id: None,
-            view: None,
-        }),
+        // 回复已在 wire 边界（`Reply::from_line`）解析成变体，这里是穷尽映射，没有兜底。
+        Ok(errand_cli::Reply::Created { id }) => Ok(FfiUrlOutcome::Created { id }),
+        Ok(errand_cli::Reply::ShowItem { id }) => Ok(FfiUrlOutcome::ShowItem { id }),
+        Ok(errand_cli::Reply::ShowView { view }) => Ok(FfiUrlOutcome::ShowView { view }),
+        Ok(errand_cli::Reply::Changed { id }) => Ok(FfiUrlOutcome::Changed { id }),
+        Ok(errand_cli::Reply::Windows { .. }) => Ok(FfiUrlOutcome::Windows),
+        Ok(errand_cli::Reply::Text { .. }) => Ok(FfiUrlOutcome::Text),
         Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
         Err(e) => Err(failed("not_running", e.to_string())),
     }
@@ -2652,30 +2983,41 @@ impl From<WindowState> for FfiWindowState {
     }
 }
 
-/// `errand://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FfiUrlOutcome {
-    pub kind: String,
-    pub id: Option<String>,
-    pub view: Option<String>,
+/// `errand://` 的结果（N58 Stage 3b）：ID / 视图键跟着变体走，
+/// 「created 还带个 view」这种非法态写不出来。
+/// `Windows` / `Text` 是单元变体：布局经 `window_layout` 读、文字经 `errand copy` 拿，
+/// 界面没有要做的（和类型化前一样，Swift 侧这两条照旧不处理）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiUrlOutcome {
+    Created {
+        id: String,
+    },
+    ShowItem {
+        id: String,
+    },
+    /// 视图键仍是字符串（`ViewKey` 的类型化在 Stage 4）。
+    ShowView {
+        view: String,
+    },
+    /// 改了一个已有的对象（L2：领域改名、删除领域）。
+    Changed {
+        id: String,
+    },
+    Windows,
+    Text,
 }
 
 impl From<UrlOutcome> for FfiUrlOutcome {
     fn from(o: UrlOutcome) -> Self {
-        let (kind, id, view) = match o {
-            UrlOutcome::Created { id } => ("created", Some(id), None),
-            UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
-            UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
-            UrlOutcome::Changed { id } => ("changed", Some(id), None),
+        match o {
+            UrlOutcome::Created { id } => FfiUrlOutcome::Created { id },
+            UrlOutcome::ShowItem { id } => FfiUrlOutcome::ShowItem { id },
+            UrlOutcome::ShowView { view } => FfiUrlOutcome::ShowView { view },
+            UrlOutcome::Changed { id } => FfiUrlOutcome::Changed { id },
             // 布局本身经 `window_layout` 读；链接只说「这是布局」。
-            UrlOutcome::Windows { .. } => ("windows", None, None),
+            UrlOutcome::Windows { .. } => FfiUrlOutcome::Windows,
             // 文字只回给 `errand copy`（N37），界面没有要做的。
-            UrlOutcome::Text { .. } => ("text", None, None),
-        };
-        FfiUrlOutcome {
-            kind: kind.into(),
-            id,
-            view,
+            UrlOutcome::Text { .. } => FfiUrlOutcome::Text,
         }
     }
 }
@@ -2690,17 +3032,9 @@ fn utf16_span(text: &str, s: &Span) -> FfiSpan {
 }
 
 fn date_parse(text: &str, p: DateParse) -> FfiDateParse {
-    let (when, date) = match p.when {
-        Some(ParsedWhen::On(d)) => (Some("on"), Some(d)),
-        Some(ParsedWhen::Evening) => (Some("evening"), None),
-        Some(ParsedWhen::Someday) => (Some("someday"), None),
-        Some(ParsedWhen::Anytime) => (Some("anytime"), None),
-        None => (None, None),
-    };
     FfiDateParse {
         title: p.title,
-        when: when.map(Into::into),
-        date,
+        when: p.when.map(Into::into),
         reminder_time: p.reminder_time,
         spans: p.spans.iter().map(|s| utf16_span(text, s)).collect(),
         rejected: p.rejected.iter().map(|s| utf16_span(text, s)).collect(),

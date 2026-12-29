@@ -118,18 +118,49 @@ public extension CoreTaskStore {
                       c.hour ?? 0, c.minute ?? 0)
     }
 
+    // DTO → FFI 枚举（N58 输出侧类型化后，Find 的四个筛选入参也跟着穷尽映射）。
+    static func findKind(_ k: FindItemsQuery.Kind) -> FfiFindKind {
+        switch k {
+        case .todo: .todo
+        case .heading: .heading
+        case .project: .project
+        case .area: .area
+        }
+    }
+
+    static func findStart(_ s: FindItemsQuery.Start) -> FfiFindStart {
+        switch s {
+        case .onDate: .onDate
+        case .anytime: .anytime
+        case .someday: .someday
+        }
+    }
+
+    static func findSort(_ s: FindItemsQuery.Sort) -> FfiFindSort {
+        switch s {
+        case .title: .title
+        case .start: .start
+        case .reminder: .reminder
+        case .deadline: .deadline
+        case .completion: .completion
+        case .creation: .creation
+        case .modification: .modification
+        case .random: .random
+        }
+    }
+
     static func ffiFind(_ q: FindItemsQuery) -> FfiFindQuery {
         FfiFindQuery(
-            kind: q.kind?.rawValue, title: q.title, notes: q.notes, parentId: q.parentID,
-            isInbox: q.isInbox, start: q.start?.rawValue, startDate: q.startDate?.description,
+            kind: q.kind.map(findKind), title: q.title, notes: q.notes, parentId: q.parentID,
+            isInbox: q.isInbox, start: q.start.map(findStart), startDate: q.startDate?.description,
             evening: q.evening,
             reminderFrom: q.reminder?.from.map(localStamp), reminderTo: q.reminder?.to.map(localStamp),
             deadline: q.deadline?.description, tag: q.tagID, allMatchingTags: q.allMatchingTagID,
-            status: q.status?.rawValue,
+            status: q.status.map(itemStatus),
             completionFrom: q.completion?.from.map(millis), completionTo: q.completion?.to.map(millis),
             isLogged: q.isLogged,
             creationFrom: q.creation?.from.map(millis), creationTo: q.creation?.to.map(millis),
             modificationFrom: q.modification?.from.map(millis), modificationTo: q.modification?.to.map(millis),
-            id: q.id, sort: q.sort?.rawValue, limit: UInt32(max(0, min(q.limit, 500))))
+            id: q.id, sort: q.sort.map(findSort), limit: UInt32(max(0, min(q.limit, 500))))
     }
 }

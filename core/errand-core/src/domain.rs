@@ -29,6 +29,34 @@ impl ItemStatus {
     }
 }
 
+/// 项的种类（N58）：`items.kind` 的封闭集，schema 的 CHECK 约束就是这三个
+/// （migrations.rs：`kind IN ('todo','project','note')`）。注是 N31 加的第三种。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemKind {
+    Todo,
+    Project,
+    Note,
+}
+
+impl ItemKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ItemKind::Todo => "todo",
+            ItemKind::Project => "project",
+            ItemKind::Note => "note",
+        }
+    }
+
+    /// 读库：列上的 CHECK 约束保证只有这三个值，写法同 `ItemStatus::parse`。
+    pub(crate) fn parse(s: &str) -> ItemKind {
+        match s {
+            "project" => ItemKind::Project,
+            "note" => ItemKind::Note,
+            _ => ItemKind::Todo,
+        }
+    }
+}
+
 /// When（计划日期），对应 `start_bucket` + `start_date` + `evening`。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum When {
@@ -210,8 +238,8 @@ pub enum ViewKey {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemRow {
     pub id: String,
-    /// `todo` 或 `project`。
-    pub kind: String,
+    /// 任务、项目或注（N31）。
+    pub kind: ItemKind,
     pub title: String,
     pub notes: String,
     pub status: ItemStatus,
@@ -252,8 +280,8 @@ pub struct ItemRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemInfo {
     pub id: String,
-    /// `todo` 或 `project`。
-    pub kind: String,
+    /// 任务、项目或注（N31）。
+    pub kind: ItemKind,
     pub title: String,
     pub status: ItemStatus,
     pub created_at: i64,
@@ -497,4 +525,22 @@ pub struct SearchPage {
     /// 筛选前的结果里任务、项目带的标签（含从领域、项目继承的），按标签窗口的顺序。
     pub tags: Vec<String>,
     pub hits: Vec<crate::SearchHit>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// N58：`ItemKind` 的三个变体和库里的写法一一对应（migrations.rs 的 CHECK 约束）。
+    #[test]
+    fn item_kind_spelling_round_trips() {
+        for (kind, spelling) in [
+            (ItemKind::Todo, "todo"),
+            (ItemKind::Project, "project"),
+            (ItemKind::Note, "note"),
+        ] {
+            assert_eq!(kind.as_str(), spelling);
+            assert_eq!(ItemKind::parse(spelling), kind);
+        }
+    }
 }

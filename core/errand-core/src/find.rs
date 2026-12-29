@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 
 use crate::date::Day;
-use crate::domain::ItemStatus;
+use crate::domain::{ItemKind, ItemStatus};
 use crate::search::normalize_for_search;
 use crate::store::now_ms;
 use crate::{views, CoreError, When};
@@ -447,7 +447,7 @@ fn items(conn: &Connection, today: Day) -> Result<Vec<Candidate>, CoreError> {
         let mut all_tags = row.tag_ids.clone();
         all_tags.extend(row.inherited_tag_ids.iter().cloned());
         out.push(Candidate {
-            kind: if row.kind == "project" {
+            kind: if row.kind == ItemKind::Project {
                 FindKind::Project
             } else {
                 FindKind::Todo

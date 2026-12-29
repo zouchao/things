@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use errand_core::{
-    Command, Core, CreateTarget, ErrorCode, ItemInfo, ItemStatus, ManualClock, NewTodo,
+    Command, Core, CreateTarget, ErrorCode, ItemInfo, ItemKind, ItemStatus, ManualClock, NewTodo,
 };
 use rusqlite::Connection;
 
@@ -57,7 +57,7 @@ fn an_open_todo_has_only_created_and_updated() {
         l.core.item_info(&id).unwrap(),
         ItemInfo {
             id,
-            kind: "todo".into(),
+            kind: ItemKind::Todo,
             title: "买猫粮".into(),
             status: ItemStatus::Open,
             created_at: 1000,

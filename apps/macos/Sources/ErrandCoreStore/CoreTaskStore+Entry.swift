@@ -88,13 +88,7 @@ public extension CoreTaskStore {
     func parseDate(_ text: String, ignored: [String] = []) throws -> DatePreview {
         let p = try Self.wrap { try core.parseDate(text: text, ignored: ignored) }
         let today = self.today
-        let when: When? = switch p.when {
-        case "on": p.date.flatMap(LocalDay.init).map { .on($0, evening: false) }
-        case "evening": .on(today, evening: true)
-        case "someday": .someday
-        case "anytime": .anytime
-        default: nil
-        }
+        let when: When? = p.when.flatMap { Self.when($0, today: today) }
         let range = { (s: FfiSpan) in NSRange(location: Int(s.start), length: Int(s.end - s.start)) }
         return DatePreview(title: p.title, when: when, reminderTime: p.reminderTime,
                            spans: p.spans.map(range), rejected: p.rejected.map(range))
@@ -107,23 +101,43 @@ public extension CoreTaskStore {
         }) ?? []
         let today = self.today
         return list.compactMap { c in
-            let when: When? = switch c.when {
-            case "on": c.day.flatMap(LocalDay.init).map { .on($0, evening: false) }
-            case "evening": .on(today, evening: true)
-            case "someday": .someday
-            case "anytime": .anytime
-            default: nil
-            }
-            let label: DateCandidate.Label = switch c.labelKind {
-            case "today": .today
-            case "tomorrow": .tomorrow
-            case "evening": .evening
-            case "someday": .someday
-            case "anytime": .anytime
-            case "offset": .offset(count: Int(c.offsetCount ?? 0), unit: c.offsetUnit ?? "day")
-            default: .date
-            }
-            return when.map { DateCandidate(when: $0, time: c.time, label: label, text: c.text, timeIgnored: c.timeIgnored) }
+            guard let when = Self.when(c.when, today: today) else { return nil }
+            let label = Self.label(c.label)
+            return DateCandidate(when: when, time: c.time, label: label, text: c.text, timeIgnored: c.timeIgnored)
+        }
+    }
+
+    // MARK: FFI 枚举 → DTO（N58 3b）：穷尽 switch，绑定加变体这里就编译报错。
+
+    /// 日子仍是 `YYYY-MM-DD` 字符串（设计边界）；解析不出来时照旧退回 nil（预览）/ 丢掉这条候选。
+    static func when(_ w: FfiParsedWhen, today: LocalDay) -> When? {
+        switch w {
+        case .on(let date): LocalDay(date).map { .on($0, evening: false) }
+        case .evening: .on(today, evening: true)
+        case .someday: .someday
+        case .anytime: .anytime
+        }
+    }
+
+    static func label(_ l: FfiCandidateLabel) -> DateCandidate.Label {
+        switch l {
+        case .today: .today
+        case .tomorrow: .tomorrow
+        case .evening: .evening
+        case .someday: .someday
+        case .anytime: .anytime
+        case .date: .date
+        case .offset(let count, let unit): .offset(count: Int(count), unit: offsetUnit(unit))
+        }
+    }
+
+    /// DTO 的 `unit` 仍是字符串（day / week / month / year）：这里是唯一的映射点。
+    static func offsetUnit(_ u: FfiOffsetUnit) -> String {
+        switch u {
+        case .day: "day"
+        case .week: "week"
+        case .month: "month"
+        case .year: "year"
         }
     }
 
@@ -142,12 +156,16 @@ public extension CoreTaskStore {
     /// 外部入口。新建需要先打开「允许外部添加」，否则抛 `external_add_disabled`。
     func openURL(_ url: String) throws -> URLOutcome {
         let o = try Self.wrap { try core.openUrl(url: url) }
-        switch (o.kind, o.id, o.view.flatMap(ViewID.init(key:))) {
-        case ("created", let id?, _): return .created(id)
-        case ("show_item", let id?, _): return .showItem(id)
-        case ("show_view", _, let view?): return .showView(view)
-        default: throw StoreError.invalid("unexpected url outcome \(o.kind)")
+        // 穷尽 switch（N58）：changed / windows / text 界面没有要做的，行为与类型化前一样——抛 invalid。
+        switch o {
+        case .created(let id): return .created(id)
+        case .showItem(let id): return .showItem(id)
+        case .showView(let view):
+            guard let view = ViewID(key: view) else { break }
+            return .showView(view)
+        case .changed, .windows, .text: break
         }
+        throw StoreError.invalid("unexpected url outcome \(o)")
     }
 
     /// 「允许外部添加」（设置 → 集成），默认关闭。
@@ -186,11 +204,12 @@ private final class OutcomeBridge: IpcObserver, @unchecked Sendable {
     }
 
     func onOutcome(outcome: FfiUrlOutcome) {
-        let result: URLOutcome? = switch (outcome.kind, outcome.id, outcome.view.flatMap(ViewID.init(key:))) {
-        case ("created", let id?, _): .created(id)
-        case ("show_item", let id?, _): .showItem(id)
-        case ("show_view", _, let view?): .showView(view)
-        default: nil
+        // 同上：不认识的三种照旧静默丢弃（N58 只换表示，不改语义）。
+        let result: URLOutcome? = switch outcome {
+        case .created(let id): .created(id)
+        case .showItem(let id): .showItem(id)
+        case .showView(let view): ViewID(key: view).map { .showView($0) }
+        case .changed, .windows, .text: nil
         }
         guard let result else { return }
         let handler = self.handler

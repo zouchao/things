@@ -4,7 +4,7 @@
 mod support;
 
 use errand_core::quick_entry::{paste_lines, EntryInput, UrlOutcome};
-use errand_core::{Command, CreateTarget, ItemRow, RepeatMode, RepeatSpec, View, When};
+use errand_core::{Command, CreateTarget, ItemKind, ItemRow, RepeatMode, RepeatSpec, View, When};
 use support::*;
 
 fn quick(core: &errand_core::Core, text: &str) -> ItemRow {
@@ -743,13 +743,13 @@ fn a_todo_can_be_converted_to_a_project_from_a_url() {
         core.open_url(&url).unwrap_err().code().as_str(),
         "external_add_disabled"
     );
-    assert_eq!(row(&core, &t).kind, "todo");
+    assert_eq!(row(&core, &t).kind, ItemKind::Todo);
     core.set_external_add_allowed(true).unwrap();
     assert_eq!(
         core.open_url(&url).unwrap(),
         UrlOutcome::Changed { id: t.clone() }
     );
-    assert_eq!(row(&core, &t).kind, "project");
+    assert_eq!(row(&core, &t).kind, ItemKind::Project);
     assert_eq!(core.history().undo_label(), Some("todo.convert"));
     for (url, code) in [
         ("errand://convert-todo".to_string(), "invalid_argument"),

@@ -4,9 +4,9 @@
 mod support;
 
 use errand_core::{
-    Command, Core, CoreError, CreateTarget, DayStep, ErrorCode, ItemStatus, ListKey, ListQuery,
-    ListTarget, NewTodo, OrderList, PageKey, Remaining, RepeatMode, RepeatSpec, SearchScope,
-    SectionKind, View, ViewKey, When, WhenInput,
+    Command, Core, CoreError, CreateTarget, DayStep, ErrorCode, ItemKind, ItemStatus, ListKey,
+    ListQuery, ListTarget, NewTodo, OrderList, PageKey, Remaining, RepeatMode, RepeatSpec,
+    SearchScope, SectionKind, View, ViewKey, When, WhenInput,
 };
 use support::*;
 
@@ -99,7 +99,7 @@ fn a_note_is_created_in_every_kind_of_list() {
         (CreateTarget::Heading(h.clone()), vec![View::Anytime]),
     ] {
         let n = note(&core, "门禁 1234", target.clone());
-        assert_eq!(row(&core, &n).kind, "note", "{target:?}");
+        assert_eq!(row(&core, &n).kind, ItemKind::Note, "{target:?}");
         assert_eq!(views_of(&core, &n), views, "{target:?}");
         assert_eq!(core.history().undo_label(), Some("note.create"));
     }
@@ -235,7 +235,7 @@ fn duplicating_a_note_gives_a_note() {
     )
     .created_id()
     .unwrap();
-    assert_eq!(row(&core, &copy).kind, "note");
+    assert_eq!(row(&core, &copy).kind, ItemKind::Note);
 }
 
 // MARK: 不能做的事
@@ -609,7 +609,7 @@ fn converting_keeps_the_row_in_place_and_undo_brings_everything_back() {
     assert_eq!(out.change().ids, ids(&[&t]));
     assert_eq!(core.history().undo_label(), Some("todo.convert_to_note"));
     let n = row(&core, &t);
-    assert_eq!(n.kind, "note");
+    assert_eq!(n.kind, ItemKind::Note);
     assert_eq!(n.title, "门禁");
     assert_eq!(n.tag_ids, [tag]);
     assert_eq!(n.when, before.when);
@@ -629,7 +629,7 @@ fn converting_keeps_the_row_in_place_and_undo_brings_everything_back() {
     assert_eq!(after, before);
     assert_eq!(core.checklist(&t).unwrap().len(), 2);
     run(&core, Command::Redo);
-    assert_eq!(row(&core, &t).kind, "note");
+    assert_eq!(row(&core, &t).kind, ItemKind::Note);
 }
 
 #[test]
@@ -660,7 +660,7 @@ fn a_note_becomes_an_open_to_do_where_it_is() {
     assert_eq!(seen.lock().unwrap()[0].views, [View::Inbox]);
     assert_eq!(core.history().undo_label(), Some("note.convert_to_todo"));
     undo(&core);
-    assert_eq!(row(&core, &n).kind, "note");
+    assert_eq!(row(&core, &n).kind, ItemKind::Note);
     assert_eq!(count(&core, View::Inbox), 2);
     // 任务不是注：反过来的命令拒绝它。
     refused(&core, Command::ConvertToTodo { ids: vec![one] });
@@ -678,13 +678,13 @@ fn several_to_dos_convert_in_one_step_or_not_at_all() {
             ids: ids(&[&one, &p]),
         },
     );
-    assert_eq!(row(&core, &one).kind, "todo");
+    assert_eq!(row(&core, &one).kind, ItemKind::Todo);
     to_note(&core, &[&one, &two]).unwrap();
-    assert_eq!(row(&core, &two).kind, "note");
+    assert_eq!(row(&core, &two).kind, ItemKind::Note);
     undo(&core);
     assert_eq!(
         (row(&core, &one).kind, row(&core, &two).kind),
-        ("todo".into(), "todo".into())
+        (ItemKind::Todo, ItemKind::Todo)
     );
 }
 
@@ -736,17 +736,17 @@ fn copies_of_a_repeating_project_keep_its_notes() {
     let made = run(&core, Command::CreateNextOccurrence { id: p.clone() })
         .created_id()
         .expect("a copy");
-    let kinds: Vec<(String, String)> = core
+    let kinds: Vec<(String, &str)> = core
         .view(&project_key(&made))
         .unwrap()
         .rows()
-        .map(|r| (r.title.clone(), r.kind.clone()))
+        .map(|r| (r.title.clone(), r.kind.as_str()))
         .collect();
     assert_eq!(
         kinds,
         [
-            ("会议号 123".to_owned(), "note".to_owned()),
-            ("写纪要".to_owned(), "todo".to_owned())
+            ("会议号 123".to_owned(), "note"),
+            ("写纪要".to_owned(), "todo")
         ]
     );
 }
@@ -835,5 +835,5 @@ fn to_dos_inside_a_repeating_project_convert() {
         },
     );
     to_note(&core, &[&t]).unwrap();
-    assert_eq!(row(&core, &t).kind, "note");
+    assert_eq!(row(&core, &t).kind, ItemKind::Note);
 }

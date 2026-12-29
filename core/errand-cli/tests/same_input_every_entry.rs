@@ -122,7 +122,7 @@ fn the_same_input_gives_the_same_task_from_every_entry_point() {
             let Request::Url(url) = args::parse(&argv).unwrap() else {
                 panic!()
             };
-            let Reply::Ok { id: Some(id), .. } = client::send(&socket, &url).unwrap() else {
+            let Reply::Created { id } = client::send(&socket, &url).unwrap() else {
                 panic!("{input}")
             };
             fields(&core.lock().unwrap(), &id)
@@ -218,10 +218,7 @@ fn tags_are_the_same_from_the_url_and_the_cli() {
         panic!()
     };
     assert_eq!(cli_url, url, "the CLI builds the same link");
-    let Reply::Ok {
-        id: Some(cli_id), ..
-    } = client::send(&socket, &cli_url).unwrap()
-    else {
+    let Reply::Created { id: cli_id } = client::send(&socket, &cli_url).unwrap() else {
         panic!()
     };
     assert_eq!(
@@ -237,7 +234,7 @@ fn tags_are_the_same_from_the_url_and_the_cli() {
         panic!()
     };
     assert!(
-        !matches!(client::send(&socket, &bad).unwrap(), Reply::Ok { .. }),
+        matches!(client::send(&socket, &bad).unwrap(), Reply::Error { .. }),
         "unknown tag refused"
     );
     server.stop();

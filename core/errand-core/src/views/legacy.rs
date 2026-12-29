@@ -96,13 +96,13 @@ fn read(r: &rusqlite::Row<'_>) -> rusqlite::Result<Loaded> {
     } else {
         None
     };
-    let kind: String = r.get(1)?;
+    let kind = ItemKind::parse(&r.get::<_, String>(1)?);
     let id: String = r.get(0)?;
     let template: bool = r.get(17)?;
     let repeat = crate::repeat::info(&id, r.get(33)?, r.get(29)?, r.get(30)?, r.get(31)?);
     Ok(Loaded {
-        project: kind == "project",
-        note: kind == "note",
+        project: kind == ItemKind::Project,
+        note: kind == ItemKind::Note,
         heading_archived: r.get(40)?,
         row: ItemRow {
             id,
@@ -604,7 +604,8 @@ fn lists(l: &Loaded) -> Vec<ListKey> {
 
 /// N31：随分组归档、随项目关闭收起来的注。
 fn put_away(l: &Loaded) -> bool {
-    l.row.kind == "note" && (l.heading_archived || l.parent.as_ref().is_some_and(|p| !p.open))
+    l.row.kind == ItemKind::Note
+        && (l.heading_archived || l.parent.as_ref().is_some_and(|p| !p.open))
 }
 
 fn membership(l: &Loaded, today: Day) -> Vec<ViewKey> {
@@ -681,8 +682,9 @@ pub(crate) fn grouped(
             _ => None,
         })
         .collect();
-    let shown =
-        |r: &ItemRow| r.kind != "project" || (view == View::Someday && !has_group.contains(&r.id));
+    let shown = |r: &ItemRow| {
+        r.kind != ItemKind::Project || (view == View::Someday && !has_group.contains(&r.id))
+    };
     loose.retain(shown);
     for rows in groups.values_mut() {
         rows.retain(shown);

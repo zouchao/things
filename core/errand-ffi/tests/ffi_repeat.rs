@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use errand_ffi::{
-    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiRepeatMode,
-    FfiRepeatSpec, FfiRescheduleTo, FfiSystemEvent, FfiWhenInput,
+    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiItemStatus,
+    FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiRescheduleTo, FfiStartBucket,
+    FfiSystemEvent, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -109,12 +110,12 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
     )
     .unwrap();
     let row = core.item(t.clone()).unwrap();
-    assert_eq!(row.repeat_kind.as_deref(), Some("template"));
+    assert_eq!(row.repeat_kind, Some(FfiRepeatKind::Template));
     assert_eq!(row.repeat_template_id.as_deref(), Some(t.as_str()));
 
     let rule = core.repeat_rule(t.clone()).unwrap();
-    assert_eq!(rule.mode, "schedule");
-    assert_eq!(rule.state, "active");
+    assert_eq!(rule.mode, FfiRepeatMode::Schedule);
+    assert_eq!(rule.state, FfiRepeatState::Active);
     assert_eq!(rule.rrule, "FREQ=WEEKLY;BYDAY=MO");
     assert_eq!(rule.lead_days, Some(0));
     assert_eq!(rule.next_date.as_deref(), Some("2026-12-21"));
@@ -125,7 +126,7 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)
-        .find(|r| r.repeat_kind.as_deref() == Some("forecast"))
+        .find(|r| r.repeat_kind == Some(FfiRepeatKind::Forecast))
         .unwrap();
     assert_eq!(forecast.occurrence_date.as_deref(), Some("2026-12-21"));
     assert_eq!(forecast.deadline.as_deref(), Some("2026-12-21"));
@@ -142,8 +143,8 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
         .created_id
         .unwrap();
     let copy = core.item(made.clone()).unwrap();
-    assert_eq!(copy.repeat_kind.as_deref(), Some("copy"));
-    assert_eq!(copy.status, "completed");
+    assert_eq!(copy.repeat_kind, Some(FfiRepeatKind::Copy));
+    assert_eq!(copy.status, FfiItemStatus::Completed);
     let copies = core.repeat_copies(rule.id.clone()).unwrap();
     assert_eq!(
         copies.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
@@ -332,11 +333,11 @@ fn item_or_forecast_and_next_appear_read_one_row() {
         .unwrap();
     let got = core.item_or_forecast(fid.clone()).unwrap();
     assert_eq!(got, plan, "the whole row crosses the boundary unchanged");
-    assert_eq!(got.start_bucket, "dated");
+    assert_eq!(got.start_bucket, FfiStartBucket::Dated);
     assert_eq!(got.start_date.as_deref(), Some("2027-01-10"));
     assert_eq!(got.deadline.as_deref(), Some("2027-01-15"));
     assert_eq!(got.reminder_time.as_deref(), Some("09:00"));
-    assert_eq!(got.repeat_kind.as_deref(), Some("forecast"));
+    assert_eq!(got.repeat_kind, Some(FfiRepeatKind::Forecast));
     assert_eq!(got.occurrence_date.as_deref(), Some("2027-01-15"));
     // 非预测 ID 与 item() 相同（纯增量）。
     assert_eq!(

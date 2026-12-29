@@ -10,7 +10,7 @@ use std::sync::Arc;
 use errand_ffi::{
     command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiItemRow,
     FfiItemStatus, FfiListTarget, FfiNudge, FfiOrderList, FfiRemaining, FfiRepeatMode,
-    FfiRepeatSpec, FfiRescheduleTo, FfiWhenInput,
+    FfiRepeatSpec, FfiRescheduleTo, FfiStartBucket, FfiWhenInput,
 };
 
 const TODAY: &str = "2026-12-18";
@@ -108,7 +108,15 @@ fn group_ids(core: &ErrandCore, key: &str, container: Option<&str>) -> Vec<Strin
         .unwrap()
         .sections
         .into_iter()
-        .filter(|s| s.container_id.as_deref() == container)
+        .filter(|s| {
+            // 类型化前的 container_id：只有容器组和「以后的项目」组带它。
+            let id = match &s.kind {
+                errand_ffi::FfiSectionKind::Container { id, .. } => Some(id.as_str()),
+                errand_ffi::FfiSectionKind::Later { area } => area.as_deref(),
+                _ => None,
+            };
+            id == container
+        })
         .flat_map(|s| s.rows)
         .map(|r| r.id)
         .collect()
@@ -146,15 +154,25 @@ fn typed_when_input_reaches_every_core_variant() {
 fn typed_when_input_carries_its_date_and_bucket() {
     let core = core();
     for (when, bucket, date, evening) in [
-        (FfiWhenInput::Today, "dated", Some(TODAY), false),
-        (FfiWhenInput::Evening, "dated", Some(TODAY), true),
-        (FfiWhenInput::Anytime, "anytime", None, false),
-        (FfiWhenInput::Someday, "someday", None, false),
+        (
+            FfiWhenInput::Today,
+            FfiStartBucket::Dated,
+            Some(TODAY),
+            false,
+        ),
+        (
+            FfiWhenInput::Evening,
+            FfiStartBucket::Dated,
+            Some(TODAY),
+            true,
+        ),
+        (FfiWhenInput::Anytime, FfiStartBucket::Anytime, None, false),
+        (FfiWhenInput::Someday, FfiStartBucket::Someday, None, false),
         (
             FfiWhenInput::On {
                 date: "2026-12-25".into(),
             },
-            "dated",
+            FfiStartBucket::Dated,
             Some("2026-12-25"),
             false,
         ),
@@ -170,7 +188,7 @@ fn typed_when_input_carries_its_date_and_bucket() {
         .unwrap();
         let r = row(&core, &a);
         assert_eq!(
-            (r.start_bucket.as_str(), r.start_date.as_deref(), r.evening),
+            (r.start_bucket, r.start_date.as_deref(), r.evening),
             (bucket, date, evening)
         );
     }
@@ -343,8 +361,8 @@ fn typed_close_status_reaches_completed_and_canceled() {
 #[test]
 fn typed_close_status_is_what_the_row_reports() {
     for (status, want) in [
-        (FfiItemStatus::Completed, "completed"),
-        (FfiItemStatus::Canceled, "canceled"),
+        (FfiItemStatus::Completed, FfiItemStatus::Completed),
+        (FfiItemStatus::Canceled, FfiItemStatus::Canceled),
     ] {
         let core = core();
         let a = create(&core, "a", FfiCreateTarget::Inbox);
@@ -370,22 +388,42 @@ fn typed_create_target_puts_the_row_in_every_list() {
     let p = project(&core, "搬家", Some(a.clone()));
     let h = heading(&core, &p, "打包");
     for (target, bucket, date, evening) in [
-        (FfiCreateTarget::Inbox, "inbox", None, false),
-        (FfiCreateTarget::Today, "dated", Some(TODAY), false),
-        (FfiCreateTarget::Evening, "dated", Some(TODAY), true),
+        (FfiCreateTarget::Inbox, FfiStartBucket::Inbox, None, false),
+        (
+            FfiCreateTarget::Today,
+            FfiStartBucket::Dated,
+            Some(TODAY),
+            false,
+        ),
+        (
+            FfiCreateTarget::Evening,
+            FfiStartBucket::Dated,
+            Some(TODAY),
+            true,
+        ),
         (
             FfiCreateTarget::Upcoming,
-            "dated",
+            FfiStartBucket::Dated,
             Some("2026-12-19"),
             false,
         ),
-        (FfiCreateTarget::Anytime, "anytime", None, false),
-        (FfiCreateTarget::Someday, "someday", None, false),
+        (
+            FfiCreateTarget::Anytime,
+            FfiStartBucket::Anytime,
+            None,
+            false,
+        ),
+        (
+            FfiCreateTarget::Someday,
+            FfiStartBucket::Someday,
+            None,
+            false,
+        ),
         (
             FfiCreateTarget::On {
                 date: "2026-12-25".into(),
             },
-            "dated",
+            FfiStartBucket::Dated,
             Some("2026-12-25"),
             false,
         ),
@@ -393,7 +431,7 @@ fn typed_create_target_puts_the_row_in_every_list() {
         let id = create(&core, "x", target.clone());
         let r = row(&core, &id);
         assert_eq!(
-            (r.start_bucket.as_str(), r.start_date.as_deref(), r.evening),
+            (r.start_bucket, r.start_date.as_deref(), r.evening),
             (bucket, date, evening),
             "{target:?}"
         );
@@ -520,7 +558,7 @@ fn typed_list_target_moves_to_every_list() {
                 r.area_id.as_deref(),
                 r.project_id.as_deref(),
                 r.heading_id.as_deref(),
-                r.start_bucket.as_str() == "inbox"
+                r.start_bucket == FfiStartBucket::Inbox
             ),
             (
                 area_id.as_deref(),
@@ -803,8 +841,8 @@ fn order_list_group_key_still_rejects_a_bad_container() {
 #[test]
 fn typed_remaining_closes_or_cancels_the_children() {
     for (remaining, want) in [
-        (FfiRemaining::CompleteAll, "completed"),
-        (FfiRemaining::CancelAll, "canceled"),
+        (FfiRemaining::CompleteAll, FfiItemStatus::Completed),
+        (FfiRemaining::CancelAll, FfiItemStatus::Canceled),
     ] {
         let core = core();
         let p = project(&core, "搬家", None);
@@ -853,13 +891,16 @@ fn typed_remaining_closes_or_cancels_the_children() {
     );
 }
 
-// MARK: RepeatMode（入参侧；输出侧 FfiRepeatRule.mode 留给 Stage 3）
+// MARK: RepeatMode（入参侧；输出侧 FfiRepeatRule.mode 在 N58 也类型化了）
 
 #[test]
 fn typed_repeat_mode_sets_the_rule_mode() {
     for (mode, want) in [
-        (FfiRepeatMode::Schedule, "schedule"),
-        (FfiRepeatMode::AfterCompletion, "after_completion"),
+        (FfiRepeatMode::Schedule, FfiRepeatMode::Schedule),
+        (
+            FfiRepeatMode::AfterCompletion,
+            FfiRepeatMode::AfterCompletion,
+        ),
     ] {
         let core = core();
         let a = create(&core, "例会", FfiCreateTarget::Anytime);

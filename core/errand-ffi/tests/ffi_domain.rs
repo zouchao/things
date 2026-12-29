@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
-    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiListTarget, FfiLogMode, FfiNudge,
-    FfiOrderList, FfiSearchScope, FfiSystemEvent, FfiWhenInput,
+    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiItemKind, FfiItemStatus, FfiListTarget,
+    FfiLogMode, FfiMilestone, FfiNudge, FfiOrderList, FfiScope, FfiSearchHitKind, FfiSearchScope,
+    FfiSectionKind, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -99,13 +100,13 @@ fn view_returns_sections_and_full_rows() {
 
     let today = core.view("today".into()).unwrap();
     assert_eq!(
-        today.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(),
-        ["plain", "evening"]
+        today.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+        [FfiSectionKind::Plain, FfiSectionKind::Evening]
     );
     let row = &today[0].rows[0];
     assert_eq!(row.id, a);
-    assert_eq!(row.kind, "todo");
-    assert_eq!(row.start_bucket, "dated");
+    assert_eq!(row.kind, FfiItemKind::Todo);
+    assert_eq!(row.start_bucket, FfiStartBucket::Dated);
     assert_eq!(row.start_date.as_deref(), Some("2026-12-18"));
     assert!(!row.evening);
     assert_eq!(row.project_id.as_deref(), Some(p.as_str()));
@@ -133,13 +134,23 @@ fn view_returns_sections_and_full_rows() {
     let upcoming = core.view("upcoming".into()).unwrap();
     let shape: Vec<_> = upcoming
         .iter()
-        .map(|s| (s.kind.as_str(), s.date.as_deref(), s.rows.len()))
+        .map(|s| (s.kind.clone(), s.rows.len()))
         .collect();
     assert_eq!(
         shape,
         [
-            ("day", Some("2026-12-19"), 1),
-            ("month", Some("2027-02-01"), 1)
+            (
+                FfiSectionKind::Day {
+                    date: "2026-12-19".into()
+                },
+                1
+            ),
+            (
+                FfiSectionKind::Month {
+                    date: "2027-02-01".into()
+                },
+                1
+            )
         ]
     );
     assert_eq!(upcoming[0].rows[0].id, soon);
@@ -157,9 +168,17 @@ fn view_returns_sections_and_full_rows() {
         .unwrap();
     create(&core, "碗", FfiCreateTarget::Heading { id: h.clone() });
     let project = core.view(format!("project:{p}")).unwrap();
-    let heading = project.iter().find(|s| s.kind == "heading").unwrap();
-    assert_eq!(heading.heading_id.as_deref(), Some(h.as_str()));
-    assert_eq!(heading.heading_title.as_deref(), Some("厨房"));
+    let heading = project
+        .iter()
+        .find(|s| matches!(s.kind, FfiSectionKind::Heading { .. }))
+        .unwrap();
+    assert_eq!(
+        heading.kind,
+        FfiSectionKind::Heading {
+            id: h.clone(),
+            title: "厨房".into()
+        }
+    );
     assert_eq!(ids(&core, &format!("heading:{h}")).len(), 1);
 
     assert_eq!(
@@ -183,7 +202,10 @@ fn status_carries_canceled_and_reopen_clears_it() {
         vec![],
     )
     .unwrap();
-    assert_eq!(core.item(a.clone()).unwrap().status, "canceled");
+    assert_eq!(
+        core.item(a.clone()).unwrap().status,
+        FfiItemStatus::Canceled
+    );
     assert_eq!(
         core.item(a.clone()).unwrap().closed_day.as_deref(),
         Some("2026-12-18")
@@ -195,7 +217,7 @@ fn status_carries_canceled_and_reopen_clears_it() {
         vec![],
     )
     .unwrap();
-    assert_eq!(core.item(a).unwrap().status, "open");
+    assert_eq!(core.item(a).unwrap().status, FfiItemStatus::Open);
 }
 
 #[test]
@@ -379,10 +401,10 @@ fn undo_redo_and_history() {
     assert!(history.can_undo && !history.can_redo);
     assert_eq!(history.undo_label.as_deref(), Some("todo.complete"));
     core.execute(FfiCommand::Undo, vec![]).unwrap();
-    assert_eq!(core.item(a.clone()).unwrap().status, "open");
+    assert_eq!(core.item(a.clone()).unwrap().status, FfiItemStatus::Open);
     assert_eq!(core.history().redo_label.as_deref(), Some("todo.complete"));
     core.execute(FfiCommand::Redo, vec![]).unwrap();
-    assert_eq!(core.item(a).unwrap().status, "completed");
+    assert_eq!(core.item(a).unwrap().status, FfiItemStatus::Completed);
     assert_eq!(
         code(core.execute(FfiCommand::Redo, vec![]).unwrap_err()),
         "nothing_to_redo"
@@ -394,9 +416,9 @@ fn log_mode_and_day_clock_tick_notify() {
     let core = core();
     let recorder = Recorder::new();
     core.subscribe(recorder.clone());
-    assert_eq!(core.log_mode().unwrap(), "next_day");
+    assert_eq!(core.log_mode().unwrap(), FfiLogMode::NextDay);
     core.set_log_mode(FfiLogMode::Manual).unwrap();
-    assert_eq!(core.log_mode().unwrap(), "manual");
+    assert_eq!(core.log_mode().unwrap(), FfiLogMode::Manual);
     // 「never」这种不存在的模式现在写不出来（FfiLogMode 是封闭枚举），
     // 对应的运行时 invalid_argument 路径删掉了；三个合法模式见 ffi_typed_params。
     core.set_log_mode(FfiLogMode::NextDay).unwrap();
@@ -457,7 +479,7 @@ fn disk_library_snapshots_and_restores() {
     let a = create(&core, "留着", FfiCreateTarget::Inbox);
     let report = core.notify_system_event(FfiSystemEvent::Launch).unwrap();
     let snap = report.snapshot.expect("daily snapshot on launch");
-    assert_eq!(snap.kind, "daily");
+    assert_eq!(snap.kind, FfiSnapshotKind::Daily);
     assert_eq!(snap.local_day.as_deref(), Some("2026-12-18"));
     assert!(core.snapshot_if_due().unwrap().is_none(), "once a day");
     create(&core, "之后", FfiCreateTarget::Inbox);
@@ -469,13 +491,13 @@ fn disk_library_snapshots_and_restores() {
     assert_eq!(ids(&core, "inbox"), std::slice::from_ref(&a));
     assert_eq!(change.views.len(), 7);
     assert_eq!(recorder.last().revision, change.revision);
-    let kinds: Vec<String> = core
+    let kinds: Vec<FfiSnapshotKind> = core
         .snapshots()
         .unwrap()
         .into_iter()
         .map(|s| s.kind)
         .collect();
-    assert!(kinds.contains(&"pre_restore".to_string()));
+    assert!(kinds.contains(&FfiSnapshotKind::PreRestore));
     assert!(!core.history().can_undo, "restore clears history");
     assert_eq!(
         code(
@@ -530,7 +552,7 @@ fn in_memory_library_has_no_snapshots() {
 #[test]
 fn catalog_search_and_command_ids() {
     let catalog = command_catalog();
-    assert_eq!(catalog.current_milestone, "m2");
+    assert_eq!(catalog.current_milestone, FfiMilestone::M2);
     let undo = catalog
         .commands
         .iter()
@@ -538,10 +560,10 @@ fn catalog_search_and_command_ids() {
         .unwrap();
     assert_eq!(undo.resource_key, "command.edit.undo");
     assert!(undo.enabled);
-    assert_eq!(undo.scope, "window");
+    assert_eq!(undo.scope, FfiScope::Window);
     // 每条命令都带着自己的阶段和是否启用（M2 起目录里已经没有未启用的命令：多窗口提前到了 M2）。
     for c in &catalog.commands {
-        let current = ["m1", "m2"].contains(&c.milestone.as_str());
+        let current = [FfiMilestone::M1, FfiMilestone::M2].contains(&c.milestone);
         assert!(
             !current || c.enabled,
             "{} is in the current milestone",
@@ -554,8 +576,8 @@ fn catalog_search_and_command_ids() {
         .find(|c| c.id == "window.new")
         .unwrap();
     assert_eq!(
-        (window_new.milestone.as_str(), window_new.enabled),
-        ("m2", true)
+        (window_new.milestone, window_new.enabled),
+        (FfiMilestone::M2, true)
     );
 
     let core = core();
@@ -565,11 +587,11 @@ fn catalog_search_and_command_ids() {
         .unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(
-        (hits[0].id.as_str(), hits[0].kind.as_str()),
-        (a.as_str(), "todo")
+        (hits[0].id.as_str(), hits[0].kind),
+        (a.as_str(), FfiSearchHitKind::Todo)
     );
     assert!(hits[0].in_title);
-    assert_eq!(hits[0].status, "open");
+    assert_eq!(hits[0].status, FfiStatus::Open);
     // 「web」这种不存在的范围现在写不出来（FfiSearchScope 只有两个变体）；
     // 两个范围的区别见 ffi_typed_params。
 
@@ -665,10 +687,10 @@ fn item_info_crosses_the_binding_with_every_time() {
     let a = create(&core, "交报告", FfiCreateTarget::Anytime);
     let open = core.item_info(a.clone()).unwrap();
     assert_eq!(
-        (open.id.as_str(), open.kind.as_str(), open.title.as_str()),
-        (a.as_str(), "todo", "交报告")
+        (open.id.as_str(), open.kind, open.title.as_str()),
+        (a.as_str(), FfiItemKind::Todo, "交报告")
     );
-    assert_eq!(open.status, "open");
+    assert_eq!(open.status, FfiItemStatus::Open);
     assert_eq!(
         (open.closed_at, open.logged_at, open.trashed_at),
         (None, None, None)
@@ -682,7 +704,7 @@ fn item_info_crosses_the_binding_with_every_time() {
         )
         .unwrap();
     let info = core.item_info(a).unwrap();
-    assert_eq!(info.status, "completed");
+    assert_eq!(info.status, FfiItemStatus::Completed);
     assert_eq!(
         (
             info.created_at,
@@ -726,7 +748,9 @@ fn copy_as_and_list_links_cross_the_binding() {
         .open_url("errand://show?id=all-projects".into())
         .unwrap();
     assert_eq!(
-        (outcome.kind.as_str(), outcome.view.as_deref()),
-        ("show_view", Some("all_projects"))
+        outcome,
+        errand_ffi::FfiUrlOutcome::ShowView {
+            view: "all_projects".into()
+        }
     );
 }

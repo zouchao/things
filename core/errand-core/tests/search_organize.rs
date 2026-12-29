@@ -12,7 +12,7 @@ fn hits(core: &errand_core::Core, q: &str, scope: SearchScope) -> Vec<(String, S
     core.search(q, scope)
         .unwrap()
         .into_iter()
-        .map(|h| (h.kind, h.title))
+        .map(|h| (h.kind.as_str().to_owned(), h.title))
         .collect()
 }
 
@@ -119,7 +119,7 @@ fn continue_search_covers_projects_tags_notes_checklist_and_logbook() {
         core.search(q, SearchScope::Full)
             .unwrap()
             .into_iter()
-            .map(|h| (h.kind, h.id))
+            .map(|h| (h.kind.as_str().to_owned(), h.id))
             .collect()
     };
     assert_eq!(

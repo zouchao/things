@@ -421,7 +421,7 @@ pub(crate) fn search_page(
     let all_tags = tags(conn)?;
     let ids: Vec<String> = hits
         .iter()
-        .filter(|h| matches!(h.kind.as_str(), "todo" | "project" | "note"))
+        .filter(|h| h.kind.is_item())
         .map(|h| h.id.clone())
         .collect();
     let rows = views::load_ids(conn, &ids, today)?;

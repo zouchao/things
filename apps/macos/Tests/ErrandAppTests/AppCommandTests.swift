@@ -140,7 +140,7 @@ final class AppCommandTests: XCTestCase {
     func testCatalogFromTheFFIMatchesTheBundledCatalog() {
         let exported = commandCatalog()
         let bundled = CommandCatalog.shared
-        XCTAssertEqual(exported.currentMilestone, bundled.currentMilestone, "current_milestone")
+        XCTAssertEqual(CatalogParity.spelling(exported.currentMilestone), bundled.currentMilestone, "current_milestone")
         XCTAssertEqual(exported.commands.count, bundled.commands.count, "条数")
         XCTAssertEqual(exported.commands.map(\.id), bundled.commands.map(\.id), "顺序（id 序列）")
         XCTAssertEqual(exported.commands.map(\.enabled), bundled.commands.map(\.isEnabled), "顺序（enabled 序列）")
@@ -221,9 +221,41 @@ private enum CatalogParity {
     }
 
     static func entry(fromFFI c: FfiCommandSpec) -> Entry {
-        Entry(id: c.id, resourceKey: c.resourceKey, group: c.group, scope: c.scope,
+        Entry(id: c.id, resourceKey: c.resourceKey, group: spelling(c.group), scope: spelling(c.scope),
               batch: c.batch, requiresSelection: c.requiresSelection, requirement: c.requirement,
-              milestone: c.milestone, isEnabled: c.enabled)
+              milestone: spelling(c.milestone), isEnabled: c.enabled)
+    }
+
+    // N58：绑定上是枚举，这里映射回字符串（穷尽 switch，加变体就编译报错）。
+    static func spelling(_ g: FfiGroup) -> String {
+        switch g {
+        case .create: return "create"
+        case .edit: return "edit"
+        case .select: return "select"
+        case .move: return "move"
+        case .dates: return "dates"
+        case .tags: return "tags"
+        case .navigate: return "navigate"
+        case .window: return "window"
+        }
+    }
+
+    static func spelling(_ s: FfiScope) -> String {
+        switch s {
+        case .textEditing: return "text_editing"
+        case .popover: return "popover"
+        case .list: return "list"
+        case .window: return "window"
+        }
+    }
+
+    static func spelling(_ m: FfiMilestone) -> String {
+        switch m {
+        case .m1: return "m1"
+        case .m2: return "m2"
+        case .m3: return "m3"
+        case .v11: return "v1.1"
+        }
     }
 
     static func entry(fromJSON c: CommandSpec) -> Entry {
