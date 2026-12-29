@@ -314,7 +314,7 @@ public class ContractFixtureTests
                 return true;
             }
             Note($"  cmd {Str(action, "command")} created={outcome.CreatedId ?? "-"} unchanged={(outcome.Unchanged ? 1 : 0)}" +
-                $" rev={outcome.Change.Revision} ids={List(outcome.Change.Ids)} views={List(outcome.Change.Views)} lists={List(outcome.Change.Lists)}");
+                $" rev={outcome.Change.Revision} ids={List(outcome.Change.Ids)} views={List(outcome.Change.Views.Select(TypedOutputs.Spelling))} lists={List(outcome.Change.Lists.Select(TypedOutputs.Key))}");
             Assert.False(step.TryGetProperty("expect_error", out _), $"{at}: expected an error, command succeeded");
             if (step.TryGetProperty("save_created_as", out var alias))
                 _aliases[alias.GetString()!] = outcome.CreatedId ?? throw new Xunit.Sdk.XunitException($"{at}: command created nothing");
@@ -390,7 +390,7 @@ public class ContractFixtureTests
         private void CheckChanges(JsonElement step, FfiChange[] got, bool failed, string at)
         {
             foreach (var c in got)
-                Note($"  notify rev={c.Revision} ids={List(c.Ids)} views={List(c.Views)} lists={List(c.Lists)}");
+                Note($"  notify rev={c.Revision} ids={List(c.Ids)} views={List(c.Views.Select(TypedOutputs.Spelling))} lists={List(c.Lists.Select(TypedOutputs.Key))}");
             if (failed || step.TryGetProperty("expect_no_change", out _))
             {
                 Assert.True(got.Length == 0, $"{at}: {got.Length} change notifications, expected none");
@@ -403,9 +403,11 @@ public class ContractFixtureTests
                 Assert.True(revision.GetUInt64() == change.Revision, $"{at}: revision {change.Revision}, expected {revision}");
             if (expected.TryGetProperty("ids", out var ids))
                 Same(Resolve(ids), change.Ids, $"{at}: change ids");
-            Same(Resolve(expected.GetProperty("views")), change.Views, $"{at}: change views");
+            // N59：views/lists 类型化了，样例与轨迹仍是字符串基：投影回原来的拼写再比。
+            // derived 是核心新给的扇出结果，类型化前的轨迹里没有，不写进轨迹。
+            Same(Resolve(expected.GetProperty("views")), change.Views.Select(TypedOutputs.Spelling).ToArray(), $"{at}: change views");
             if (expected.TryGetProperty("lists", out var lists))
-                Same(Resolve(lists), change.Lists, $"{at}: change lists");
+                Same(Resolve(lists), change.Lists.Select(TypedOutputs.Key).ToArray(), $"{at}: change lists");
         }
 
         /// N43 的 Find Items：字段同 `FfiFindQuery`，`*_from` / `*_to` 是区间两端。
@@ -444,7 +446,7 @@ public class ContractFixtureTests
                 case "todo.create" when Opt("target") is null:
                     // A0：没有目标时走收件箱新建。
                     var created = core.CreateTodo(Text("title"));
-                    return new FfiOutcome(created, false, new FfiChange(0, [created], [], []));
+                    return new FfiOutcome(created, false, new FfiChange(0, [created], [], [], []));
                 case "todo.create": command = new FfiCommand.Create(Text("title"), Text("notes"), TypedInputs.CreateTarget(Opt("target")!), Opt("after")); break;
                 case "note.create": command = new FfiCommand.CreateNote(Text("title"), Text("notes"), TypedInputs.CreateTarget(Text("target")), Opt("after")); break;
                 case "project.create" when a.TryGetProperty("ids", out _): command = new FfiCommand.CreateProjectWith(Text("title"), Ids()); break;

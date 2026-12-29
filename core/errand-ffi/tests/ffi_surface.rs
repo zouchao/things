@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError, FfiStatus};
+use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError, FfiStatus, FfiView};
 
 struct Recorder(Mutex<Vec<FfiChange>>);
 
@@ -33,7 +33,8 @@ fn ffi_runs_create_complete_and_calls_back() {
         vec![1, 2]
     );
     assert_eq!(changes[1].ids, vec![id]);
-    assert_eq!(changes[1].views, vec!["inbox".to_string()]);
+    assert_eq!(changes[1].views, vec![FfiView::Inbox]);
+    assert!(changes[1].derived.is_empty(), "收件箱内的关闭不扇出");
 }
 
 #[test]

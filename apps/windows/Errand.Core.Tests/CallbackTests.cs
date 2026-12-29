@@ -20,7 +20,9 @@ public class CallbackTests
         Assert.Equal([1UL, 2UL, 3UL], changes.Select(c => c.Revision));
         Assert.Equal([a], changes[0].Ids);
         Assert.Equal([a, b], changes[2].Ids);
-        Assert.All(changes, c => Assert.Equal(["inbox"], c.Views));
+        // N59：views 类型化了（七个系统视图），收件箱里的改动不扇出派生视图。
+        Assert.All(changes, c => Assert.Equal([FfiView.Inbox], c.Views));
+        Assert.All(changes, c => Assert.Empty(c.Derived));
     }
 
     [Fact]

@@ -21,6 +21,25 @@ public class TypedOutputMappingTests
         Assert.Equal(listed.Length, listed.Select(x => x.Spelling).Distinct().Count());
     }
 
+    /// N59：变更通知的七个系统视图。
+    [Fact]
+    public void EveryViewVariantIsInTheSpellingTable() => Covers(
+        new[]
+        {
+            (FfiView.Inbox, "inbox"), (FfiView.Today, "today"), (FfiView.Upcoming, "upcoming"),
+            (FfiView.Anytime, "anytime"), (FfiView.Someday, "someday"), (FfiView.Logbook, "logbook"),
+            (FfiView.Trash, "trash"),
+        }, TypedOutputs.Spelling);
+
+    /// N59：三个派生视图（「重复」「明天」「所有项目」），拼写就是特殊列表键。
+    [Fact]
+    public void EveryDerivedViewVariantIsInTheSpellingTable() => Covers(
+        new[]
+        {
+            (FfiDerivedView.Repeating, "repeating"), (FfiDerivedView.Tomorrow, "tomorrow"),
+            (FfiDerivedView.AllProjects, "all_projects"),
+        }, TypedOutputs.Spelling);
+
     [Fact]
     public void EveryItemKindVariantIsInTheSpellingTable() => Covers(
         new[]

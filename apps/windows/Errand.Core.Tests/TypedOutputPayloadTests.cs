@@ -121,6 +121,22 @@ public class TypedOutputPayloadTests
             Assert.Equal((label, count, unit), TypedOutputs.Flat(value));
     }
 
+    /// N59：容器列表的三个变体都在表里，键的拼写与类型化前逐字节相同。
+    private static readonly (FfiListKey Value, string Key)[] ListKeys =
+    [
+        (new FfiListKey.Area("a1"), "area:a1"),
+        (new FfiListKey.Project("p1"), "project:p1"),
+        (new FfiListKey.Heading("h1"), "heading:h1"),
+    ];
+
+    [Fact]
+    public void EveryListKeyVariantIsInTheKeyTable()
+    {
+        Covered(ListKeys.Select(x => x.Value));
+        foreach (var (value, key) in ListKeys)
+            Assert.Equal(key, TypedOutputs.Key(value));
+    }
+
     [Fact]
     public void EveryOffsetUnitVariantIsInTheSpellingTable() => Covers(
         new[]

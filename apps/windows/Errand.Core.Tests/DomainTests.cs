@@ -178,8 +178,29 @@ public class DomainTests
         var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
         var a = Create(core, "a", new FfiCreateTarget.Inbox());
         core.Execute(new FfiCommand.Move([a], new FfiListTarget.Project(p)), []);
-        Assert.Equal([$"project:{p}"], recorder.Last()!.Lists);
-        Assert.Contains("inbox", recorder.Last()!.Views);
+        // N59：容器列表是 payload 枚举（ID 在 payload 里），派生视图由核心算。
+        Assert.Equal([new FfiListKey.Project(p)], recorder.Last()!.Lists);
+        Assert.Contains(FfiView.Inbox, recorder.Last()!.Views);
+        Assert.Equal([FfiDerivedView.AllProjects], recorder.Last()!.Derived);
+    }
+
+    /// N59：扇出规则以前只长在 Swift 绑定里，C# 拿不到；现在核心给 derived，两个绑定一样。
+    [Fact]
+    public void ChangeCarriesTheDerivedViewsTheCoreFannedOut()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var recorder = new Recorder();
+        core.Subscribe(recorder);
+        var a = Create(core, "a", new FfiCreateTarget.Anytime());
+        core.Execute(new FfiCommand.SetWhen([a], new FfiWhenInput.On("2026-12-25")), []);
+        Assert.Contains(FfiView.Upcoming, recorder.Last()!.Views);
+        // 「重复」「明天」没有自己的视图键（K3），计划视图变动要带上它们。
+        Assert.Equal([FfiDerivedView.Repeating, FfiDerivedView.Tomorrow], recorder.Last()!.Derived);
+        Assert.Equal(["repeating", "tomorrow"], recorder.Last()!.Derived.Select(TypedOutputs.Spelling));
+
+        var p = core.Execute(new FfiCommand.CreateProject("P", "", null), []).CreatedId!;
+        Assert.Equal([new FfiListKey.Project(p)], recorder.Last()!.Lists);
+        Assert.Equal([FfiDerivedView.AllProjects], recorder.Last()!.Derived);
     }
 
     [Fact]
@@ -237,7 +258,7 @@ public class DomainTests
         var report = core.NotifySystemEvent(FfiSystemEvent.Tick);
         Assert.True(report.DayChanged);
         Assert.Equal([a], report.Archived);
-        Assert.Contains("logbook", recorder.Last()!.Views);
+        Assert.Contains(FfiView.Logbook, recorder.Last()!.Views);
     }
 
     [Fact]
