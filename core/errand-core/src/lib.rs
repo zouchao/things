@@ -545,6 +545,14 @@ pub struct ChangeSet {
     pub lists: Vec<ListKey>,
 }
 
+impl ChangeSet {
+    /// 除了 `views`/`lists`，界面还要顺带刷新的派生列表（N59：规则从 Swift 绑定搬进核心）。
+    /// 按内容推导，所以提交、撤销/重做、恢复、导入、跨日几条通知路径一样生效。
+    pub fn derived(&self) -> Vec<DerivedView> {
+        views::derived(&self.views, &self.lists)
+    }
+}
+
 /// 命令执行结果。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
@@ -608,6 +616,27 @@ impl View {
 
     pub fn parse(name: &str) -> Option<View> {
         View::ALL.into_iter().find(|v| v.as_str() == name)
+    }
+}
+
+/// 派生视图（K3）：「重复」「明天」「所有项目」没有自己的系统视图键，界面靠通知里的
+/// 视图与容器列表推出来（规则见 `views::derived`）。不是 `View` 的变体：核心不按它们查询成员，
+/// 侧边栏顺序、`View::ALL`、契约样例都不变。顺序固定：重复 → 明天 → 所有项目。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DerivedView {
+    Repeating,
+    Tomorrow,
+    AllProjects,
+}
+
+impl DerivedView {
+    /// 特殊列表键，与 `views::is_special_list` 认的字符串一致。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DerivedView::Repeating => "repeating",
+            DerivedView::Tomorrow => "tomorrow",
+            DerivedView::AllProjects => "all_projects",
+        }
     }
 }
 
