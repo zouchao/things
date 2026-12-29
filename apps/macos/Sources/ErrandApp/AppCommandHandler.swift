@@ -596,7 +596,7 @@ public final class AppCommandHandler {
     static func takesCopiedItems(_ view: ViewID) -> Bool {
         switch view {
         case .inbox, .today, .tomorrow, .day, .anytime, .someday, .project, .area: true
-        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
+        case .upcoming, .logbook, .trash, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: false
         }
     }
 

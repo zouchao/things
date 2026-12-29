@@ -35,6 +35,8 @@ final class ListIconsTests: XCTestCase {
             (.repeating, .repeating, Theme.onRepeatBadge),
             (.loggedProjects, .loggedProjects, Theme.projectContent),
             (.notes, .notes, Theme.listNotes),
+            // N51：Jira 是 Errand 自己的列表，Things 没有对应的图标和颜色。
+            (.jira, .jira, Theme.listJira),
         ]
         for (view, icon, color) in expected {
             XCTAssertEqual(ListIcon(view), icon, "\(view)")

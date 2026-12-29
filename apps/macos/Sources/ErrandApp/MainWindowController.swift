@@ -321,7 +321,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .project, .heading: .project
         case .area: .area
         case .tomorrow, .day: .day
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: .filtered
+        // Jira（N51）也是只读过滤视图：不能新建、不能粘贴、不能往里拖。
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: .filtered
         }
     }
 
