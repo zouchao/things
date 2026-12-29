@@ -16,7 +16,7 @@ use serde::Serialize;
 use crate::date::{utc_iso, Day};
 use crate::quick_entry;
 use crate::views::{self, Loaded};
-use crate::{organize, repeat, CoreError, ItemRow, ItemStatus, RepeatKind, TagRow, When};
+use crate::{queries, repeat, CoreError, ItemRow, ItemStatus, RepeatKind, TagRow, When};
 
 #[derive(Serialize)]
 #[serde(tag = "type", content = "attributes", rename_all = "kebab-case")]
@@ -126,7 +126,7 @@ fn objects(conn: &Connection, ids: &[String], today: Day) -> Result<Vec<Object>,
     let reader = Reader {
         conn,
         today,
-        tags: organize::tags(conn)?,
+        tags: queries::tags(conn)?,
     };
     ids.iter().map(|id| reader.object(id)).collect()
 }
@@ -150,7 +150,7 @@ impl Reader<'_> {
             }));
         }
         let heading = match (&row.project_id, &row.heading_id) {
-            (Some(p), Some(h)) => organize::headings(self.conn, p)?
+            (Some(p), Some(h)) => queries::headings(self.conn, p)?
                 .into_iter()
                 .find(|x| x.id == *h)
                 .map(|x| x.title),
@@ -173,7 +173,7 @@ impl Reader<'_> {
                 .collect()
         };
         let mut out = under(None)?;
-        for h in organize::headings(self.conn, project)? {
+        for h in queries::headings(self.conn, project)? {
             out.push(Object::Heading(Heading {
                 title: h.title,
                 archived: h.archived,
@@ -217,7 +217,7 @@ impl Reader<'_> {
                 .filter(|t| row.tag_ids.contains(&t.id))
                 .map(|t| t.title.clone())
                 .collect(),
-            checklist_items: organize::checklist(self.conn, &row.id)?
+            checklist_items: queries::checklist(self.conn, &row.id)?
                 .into_iter()
                 .map(|c| {
                     Object::ChecklistItem(Check {

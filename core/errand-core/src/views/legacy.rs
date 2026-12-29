@@ -413,7 +413,7 @@ pub(crate) fn membership_map(
     Ok(map)
 }
 
-/// N11 之前的标签页：全部行按成员筛（`organize::list_page` 原来就地这样写），筛选条取这些行的标签。
+/// N11 之前的标签页：全部行按成员筛（`queries::list_page` 原来就地这样写），筛选条取这些行的标签。
 pub(crate) fn tag_page(
     conn: &Connection,
     _tags: &[String],
