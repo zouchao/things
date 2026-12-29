@@ -115,6 +115,8 @@ let package = Package(
                            "ErrandWidgets", "ErrandTestSupport"],
             path: "Tests/ErrandAppTests"
         ),
+        // N50：ErrandStore 契约（值类型/协议）自己的测试目标。
+        .testTarget(name: "ErrandStoreTests", dependencies: ["ErrandStore"], path: "Tests/ErrandStoreTests"),
         .testTarget(
             name: "ErrandCoreStoreTests",
             dependencies: ["ErrandCoreStore", "ErrandStore", "ErrandCore"],
