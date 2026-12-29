@@ -129,4 +129,91 @@ final class CoreTaskStoreRepeatTests: XCTestCase {
         XCTAssertEqual(ViewID(key: "repeating"), .repeating)
         XCTAssertFalse(ViewID.repeating.allowsCreate)
     }
+
+    // MARK: N56 预测行的合成在核心（Swift 不再自己算 lead-day/deadline）
+
+    private func rentTemplate(_ store: CoreTaskStore, leadDays: Int?) throws -> TaskID {
+        let t = try store.create(title: "交房租", notes: "每月 15 日", in: .anytime, after: nil)
+        try store.setRepeat(t, RepeatSetting(mode: .schedule, rule: "FREQ=MONTHLY;BYMONTHDAY=15",
+                                            leadDays: leadDays, reminderTime: "09:00"))
+        return t
+    }
+
+    /// 预测行的当前值就是核心合成的那一行：与计划视图里同一期**逐字段**相同。
+    func testRowOfAForecastRowIsTheCoreRowFieldForField() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try rentTemplate(store, leadDays: 5)
+        let key = LocalDay(year: 2027, month: 1, day: 15)
+        let id = "\(t)@\(key)"
+        let row = try store.row(of: id)
+        let plan = try XCTUnwrap(try store.query(.upcoming).rows.first { $0.id == id })
+        XCTAssertEqual(row, plan, "one source of the forecast row")
+        XCTAssertEqual(row.when, .on(LocalDay(year: 2027, month: 1, day: 10), evening: false))
+        XCTAssertEqual(row.deadline, key)
+        XCTAssertEqual(row.reminderTime, "09:00")
+        XCTAssertEqual(row.repeatBadge, .forecast(templateID: t, occurrence: key))
+        XCTAssertEqual(row.status, .open)
+    }
+
+    /// 没有提前天数：出现日就是期次，没有截止日（模板自己的截止日不留在预测行上）。
+    func testRowOfAForecastRowWithoutLeadDaysHasNoDeadline() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try rentTemplate(store, leadDays: nil)
+        let key = LocalDay(year: 2027, month: 1, day: 15)
+        let id = "\(t)@\(key)"
+        let row = try store.row(of: id)
+        XCTAssertEqual(row, try XCTUnwrap(try store.query(.upcoming).rows.first { $0.id == id }))
+        XCTAssertEqual(row.when, .on(key, evening: false))
+        XCTAssertNil(row.deadline)
+        XCTAssertEqual(row.reminderTime, "09:00")
+    }
+
+    /// revert-check：合成搬进核心之前 Swift 自己算的三个值（模板内容 + 期次 − 提前天数、
+    /// 有提前天数时期次是截止日、提醒取自规则），搬走之后逐个仍然相同。
+    func testRowOfAForecastRowKeepsTheMathsSwiftUsedToDo() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        for lead in [5, 0, nil] as [Int?] {
+            let t = try rentTemplate(store, leadDays: lead)
+            let key = LocalDay(year: 2027, month: 1, day: 15)
+            let row = try store.row(of: "\(t)@\(key)")
+            let template = try store.task(t)
+            let setting = try store.repeatRule(t).setting
+            XCTAssertEqual(row.when, .on(key.adding(days: -(setting.leadDays ?? 0)), evening: false), "lead \(lead as Any)")
+            XCTAssertEqual(row.deadline, setting.leadDays == nil ? nil : key, "lead \(lead as Any)")
+            XCTAssertEqual(row.reminderTime, setting.reminderTime, "lead \(lead as Any)")
+            XCTAssertEqual(row.title, template.title)
+            XCTAssertEqual(row.notes, template.notes)
+            XCTAssertEqual(row.tagIDs, template.tagIDs)
+            XCTAssertEqual(row.container, template.container)
+            XCTAssertEqual(row.checklist, template.checklist)
+        }
+    }
+
+    /// 模板的当前值：日子是它下一期的（N27 改日期作用于那一期）。落实或跳过一期后往后走一期，
+    /// 和「重复」列表行首的日期块一致——读一条规则，不再为这一个值重查整张「重复」表。
+    func testRowOfATemplateShowsItsNextOccurrence() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let t = try rentTemplate(store, leadDays: 5)
+        func listed() throws -> LocalDay? { try store.query(.repeating).rows.first { $0.id == t }?.nextAppear }
+        XCTAssertEqual(try store.row(of: t).when, .on(LocalDay(year: 2027, month: 1, day: 10), evening: false))
+        XCTAssertEqual(try store.row(of: t).when, .on(try XCTUnwrap(listed()), evening: false))
+        _ = try store.createNextOccurrence(t)
+        XCTAssertEqual(try store.row(of: t).when, .on(LocalDay(year: 2027, month: 2, day: 10), evening: false))
+        XCTAssertEqual(try store.row(of: t).when, .on(try XCTUnwrap(listed()), evening: false))
+        try store.skipOccurrence(t, on: LocalDay(year: 2027, month: 2, day: 15))
+        XCTAssertEqual(try store.row(of: t).when, .on(LocalDay(year: 2027, month: 3, day: 10), evening: false))
+        XCTAssertEqual(try store.row(of: t).when, .on(try XCTUnwrap(listed()), evening: false))
+        // 暂停、完成后模式没有下一期：模板自己的日子不动。
+        try store.pauseRepeat([t])
+        let paused = try store.task(t)
+        XCTAssertEqual(try store.row(of: t).when, paused.when)
+        XCTAssertNil(try listed())
+    }
+
+    /// 普通行照旧走 `task(_:)`（同一个核心读法）。
+    func testRowOfAPlainRowIsUnchanged() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let plain = try store.create(title: "买牛奶", notes: "", in: .anytime, after: nil)
+        XCTAssertEqual(try store.row(of: plain), try store.task(plain))
+    }
 }

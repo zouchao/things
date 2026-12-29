@@ -140,8 +140,11 @@ public final class CoreTaskStore: TaskStore {
         switch status {
         case .open: try execute(.reopen(ids: ids))
         case .completed:
-            // 计划视图里的预测行（`模板ID@期次`）没有对应的任务：勾选即「按期次取出或建副本 + 完成」（C1）。
-            if ids.count == 1, let (template, day) = Self.forecastKey(ids[0]) {
+            // 计划视图里的预测行没有对应的任务：勾选即「按期次取出或建副本 + 完成」（C1）。
+            // 是不是预测行、是哪一期，由核心合成的行说（N56），不在这里解析 ID。
+            if ids.count == 1,
+               let badge = Self.repeatBadge(try Self.wrap({ try core.itemOrForecast(id: ids[0]) })),
+               case .forecast(let template, let day) = badge {
                 try execute(.completeOccurrence(id: template, date: day.description))
             } else {
                 try execute(.complete(ids: ids))
@@ -283,23 +286,15 @@ public final class CoreTaskStore: TaskStore {
         Self.row(try Self.wrap { try core.item(id: id) }, today: today)
     }
 
-    /// 选中行的当前值：预测行（`模板ID@期次`）没有对应的任务，用模板的内容和这一期的日子；
-    /// 模板的日子是它下一期的（改日期作用于那一期，N27）。
+    /// 选中行的当前值：预测行（`模板ID@期次`）没有对应的任务，核心用模板的内容和这一期的日子合成
+    /// （提前天数、截止日、提醒都在核心算，N56）；模板的日子是它下一期的（改日期作用于那一期，N27），
+    /// 核心只读它自己那条规则。
     public func row(of id: TaskID) throws -> TaskRow {
-        guard let (template, day) = Self.forecastKey(id) else {
-            var row = try task(id)
-            if row.repeatBadge?.isTemplate == true,
-               let next = try query(.repeating).rows.first(where: { $0.id == id })?.nextAppear {
-                row.when = .on(next, evening: false)
-            }
-            return row
+        var row = Self.row(try Self.wrap { try core.itemOrForecast(id: id) }, today: today)
+        if row.repeatBadge?.isTemplate == true,
+           let next = try Self.wrap({ try core.nextAppear(id: id) }).flatMap(LocalDay.init) {
+            row.when = .on(next, evening: false)
         }
-        var row = try task(template)
-        let setting = try repeatRule(template).setting
-        row.repeatBadge = .forecast(templateID: template, occurrence: day)
-        row.when = .on(day.adding(days: -(setting.leadDays ?? 0)), evening: false)
-        row.deadline = setting.leadDays == nil ? nil : day
-        row.reminderTime = setting.reminderTime
         return row
     }
 

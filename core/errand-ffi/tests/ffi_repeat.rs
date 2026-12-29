@@ -282,3 +282,59 @@ fn rescheduling_asks_then_updates_the_rule_or_moves_one_copy() {
         "invalid_argument"
     );
 }
+
+/// N56：预测行的单行读法（`模板ID@期次`）与计划视图里同一期逐字段相同；模板下一期的出现日
+/// 与「重复」列表行首的日期块一致。只验证转换，数学由 errand-core/tests/repeat.rs 负责。
+#[test]
+fn item_or_forecast_and_next_appear_read_one_row() {
+    let core = core();
+    let t = anytime(&core, "交房租");
+    core.execute(
+        FfiCommand::SetRepeat {
+            id: t.clone(),
+            spec: FfiRepeatSpec {
+                reminder_time: Some("09:00".into()),
+                ..spec("schedule", "FREQ=MONTHLY;BYMONTHDAY=15", Some(5))
+            },
+        },
+        vec![],
+    )
+    .unwrap();
+    let fid = format!("{t}@2027-01-15");
+    let plan = core
+        .view("upcoming".into())
+        .unwrap()
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .find(|r| r.id == fid)
+        .unwrap();
+    let got = core.item_or_forecast(fid.clone()).unwrap();
+    assert_eq!(got, plan, "the whole row crosses the boundary unchanged");
+    assert_eq!(got.start_bucket, "dated");
+    assert_eq!(got.start_date.as_deref(), Some("2027-01-10"));
+    assert_eq!(got.deadline.as_deref(), Some("2027-01-15"));
+    assert_eq!(got.reminder_time.as_deref(), Some("09:00"));
+    assert_eq!(got.repeat_kind.as_deref(), Some("forecast"));
+    assert_eq!(got.occurrence_date.as_deref(), Some("2027-01-15"));
+    // 非预测 ID 与 item() 相同（纯增量）。
+    assert_eq!(
+        core.item_or_forecast(t.clone()).unwrap(),
+        core.item(t.clone()).unwrap()
+    );
+    let listed = core
+        .repeating_list()
+        .unwrap()
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .find(|r| r.id == t)
+        .unwrap();
+    assert_eq!(
+        core.next_appear(t.clone()).unwrap().as_deref(),
+        Some("2027-01-10")
+    );
+    assert_eq!(core.next_appear(t.clone()).unwrap(), listed.next_appear);
+    assert_eq!(
+        code(core.item_or_forecast(format!("{t}@nope")).unwrap_err()),
+        "not_found"
+    );
+}

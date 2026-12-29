@@ -781,6 +781,23 @@ impl Core {
         Ok(item.row)
     }
 
+    /// 一行的当前值，计划里的预测行（`模板ID@期次`）也算：预测行没有对应的任务，核心用模板的内容
+    /// 加这一期的出现日、截止日、提醒合成，和计划视图同一套数学。非预测 ID 与 `item()` 相同；
+    /// 合成不出来（模板不存在、没有规则）照 `item()` 报 `not_found`。
+    pub fn item_or_forecast(&self, id: &str) -> Result<ItemRow, CoreError> {
+        let today = self.today()?;
+        match repeat::forecast_row(self.store.conn(), id, today)? {
+            Some(row) => Ok(row),
+            None => self.item(id),
+        }
+    }
+
+    /// 模板下一期的出现日（「重复」列表行首的日期块）：暂停、等待中、停止、没有下一期为 `None`。
+    /// 只读一条规则；不存在的项返回 `not_found`。
+    pub fn next_appear(&self, id: &str) -> Result<Option<String>, CoreError> {
+        repeat::next_appear(self.store.conn(), id, self.today()?)
+    }
+
     /// 显示简介（N26）：一项的创建、修改、关闭、归档、回收时间，只读；已永久删除的返回 `not_found`。
     pub fn item_info(&self, id: &str) -> Result<ItemInfo, CoreError> {
         views::item_info(self.store.conn(), id)

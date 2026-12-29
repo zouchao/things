@@ -1339,6 +1339,22 @@ impl ErrandCore {
         Ok(self.core.lock().expect("core lock").item(&id)?.into())
     }
 
+    /// 一行的当前值，计划里的预测行（`模板ID@期次`）也算：核心用模板的内容加这一期的日子合成。
+    /// 非预测 ID 与 `item` 相同。
+    pub fn item_or_forecast(&self, id: String) -> Result<FfiItemRow, FfiError> {
+        Ok(self
+            .core
+            .lock()
+            .expect("core lock")
+            .item_or_forecast(&id)?
+            .into())
+    }
+
+    /// 模板下一期的出现日（「重复」列表行首的日期块）：暂停、等待中、停止、没有下一期为 `None`。
+    pub fn next_appear(&self, id: String) -> Result<Option<String>, FfiError> {
+        Ok(self.core.lock().expect("core lock").next_appear(&id)?)
+    }
+
     /// 显示简介（N26）：一项的几个时间，只读。
     pub fn item_info(&self, id: String) -> Result<FfiItemInfo, FfiError> {
         Ok(self.core.lock().expect("core lock").item_info(&id)?.into())

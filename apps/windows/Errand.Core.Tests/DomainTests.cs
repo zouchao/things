@@ -44,6 +44,32 @@ public class DomainTests
         Assert.True(done.ClosedAt >= done.CreatedAt);
     }
 
+    /// N56：计划里的预测行（`模板ID@期次`）没有对应的任务，核心用模板的内容加这一期的日子合成。
+    /// 单行读法与计划视图里同一期逐字段相同（lead-day/deadline/reminder 只有核心一处数学）；
+    /// 模板下一期的出现日＝「重复」列表行首的日期块。
+    [Fact]
+    public void ItemOrForecastSynthesisesThePlanRow()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var t = Create(core, "交房租", "anytime");
+        core.Execute(new FfiCommand.SetRepeat(t,
+            new FfiRepeatSpec("schedule", "FREQ=MONTHLY;BYMONTHDAY=15", null, 5, "09:00")), []);
+        var forecastId = $"{t}@2027-01-15";
+        var plan = core.View("upcoming").SelectMany(s => s.Rows).Single(r => r.Id == forecastId);
+        var got = core.ItemOrForecast(forecastId);
+        Assert.Equivalent(plan, got);
+        Assert.Equal(("dated", "2027-01-10", "2027-01-15", "09:00"),
+            (got.StartBucket, got.StartDate, got.Deadline, got.ReminderTime));
+        Assert.Equal(("forecast", t, "2027-01-15"), (got.RepeatKind, got.RepeatTemplateId, got.OccurrenceDate));
+        // 非预测 ID 与 Item() 相同（纯增量，不改既有语义）。
+        Assert.Equivalent(core.Item(t), core.ItemOrForecast(t));
+        Assert.Equal("2027-01-10", core.NextAppear(t));
+        Assert.Equal(core.RepeatingList().SelectMany(s => s.Rows).Single(r => r.Id == t).NextAppear, core.NextAppear(t));
+        // 期次不是日子：照 Item() 的约定报 not_found。
+        var err = Assert.Throws<FfiException.Failed>(() => core.ItemOrForecast($"{t}@nope"));
+        Assert.Equal("not_found", err.code);
+    }
+
     /// N30（拷贝为 JSON、纯文本）：核心给整段文字，截止日前面的文字由界面给。
     [Fact]
     public void CopyAsReturnsTheTextToPutOnTheClipboard()
