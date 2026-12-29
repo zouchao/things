@@ -4,6 +4,7 @@
 
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Errand.Core;
 
 namespace Errand.Core.Tests;
@@ -28,7 +29,16 @@ public class ContractFixtureTests
         var dir = typeof(ContractFixtureTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == "ContractFixtureDir").Value!;
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, file)));
-        new Replayer(file, doc.RootElement).Run();
+        var replayer = new Replayer(file, doc.RootElement);
+        replayer.Run();
+        // N57 语义核对：设了 ERRAND_CONTRACT_TRACE=<目录> 就把这一份 fixture 的执行轨迹写进去，
+        // 类型化前后各跑一次、逐字节对照（scripts/contract-trace.sh）。不设时什么都不写。
+        var traceDir = Environment.GetEnvironmentVariable("ERRAND_CONTRACT_TRACE");
+        if (!string.IsNullOrEmpty(traceDir))
+        {
+            Directory.CreateDirectory(traceDir);
+            File.WriteAllLines(Path.Combine(traceDir, file + ".trace"), replayer.Trace);
+        }
     }
 
     private sealed class Replayer(string name, JsonElement fixture)
@@ -36,6 +46,28 @@ public class ContractFixtureTests
         private readonly Dictionary<string, string> _aliases = new();
         /// 模拟的系统待触发预约（C4 的 plan_reminders 步骤）。
         private readonly List<FfiPendingReminder> _system = new();
+
+        /// 执行轨迹（N57 语义核对）：命令 ID、outcome、变更通知、错误码，一步一行。
+        private readonly List<string> _trace = new();
+        /// ID 是随机 UUID：按首次出现顺序换成 id1、id2…，两次运行才可比。
+        private readonly Dictionary<string, string> _idNames = new();
+
+        public IReadOnlyList<string> Trace => _trace;
+
+        private static readonly Regex IdPattern =
+            new("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.Compiled);
+
+        private void Note(string line) => _trace.Add(IdPattern.Replace(line, m =>
+        {
+            if (!_idNames.TryGetValue(m.Value, out var name))
+            {
+                name = $"id{_idNames.Count + 1}";
+                _idNames[m.Value] = name;
+            }
+            return name;
+        }));
+
+        private static string List(IEnumerable<string> items) => "[" + string.Join(",", items) + "]";
 
         public void Run()
         {
@@ -50,6 +82,7 @@ public class ContractFixtureTests
                 var at = $"{name} step {n++}";
                 var before = recorder.Count;
                 var failed = false;
+                Note($"step {n - 1} {step.EnumerateObject().First().Name}");
                 if (step.TryGetProperty("do", out var action))
                     failed = Do(core, step, action, at);
                 else if (step.TryGetProperty("query", out var view))
@@ -235,11 +268,14 @@ public class ContractFixtureTests
             }
             catch (FfiException.Failed err)
             {
+                Note($"  cmd {Str(action, "command")} error={err.code} retryable={(err.retryable ? 1 : 0)}");
                 Assert.True(step.TryGetProperty("expect_error", out var want), $"{at}: unexpected error {err.code}: {err.message}");
                 Assert.True(Str(want, "code") == err.code, $"{at}: error code `{err.code}`, expected `{Str(want, "code")}`");
                 Assert.True(want.GetProperty("retryable").GetBoolean() == err.retryable, $"{at}: retryable = {err.retryable}");
                 return true;
             }
+            Note($"  cmd {Str(action, "command")} created={outcome.CreatedId ?? "-"} unchanged={(outcome.Unchanged ? 1 : 0)}" +
+                $" rev={outcome.Change.Revision} ids={List(outcome.Change.Ids)} views={List(outcome.Change.Views)} lists={List(outcome.Change.Lists)}");
             Assert.False(step.TryGetProperty("expect_error", out _), $"{at}: expected an error, command succeeded");
             if (step.TryGetProperty("save_created_as", out var alias))
                 _aliases[alias.GetString()!] = outcome.CreatedId ?? throw new Xunit.Sdk.XunitException($"{at}: command created nothing");
@@ -314,6 +350,8 @@ public class ContractFixtureTests
         /// 失败的命令不广播；`expect_change` 恰好一次；`expect_no_change` 一次都没有。
         private void CheckChanges(JsonElement step, FfiChange[] got, bool failed, string at)
         {
+            foreach (var c in got)
+                Note($"  notify rev={c.Revision} ids={List(c.Ids)} views={List(c.Views)} lists={List(c.Lists)}");
             if (failed || step.TryGetProperty("expect_no_change", out _))
             {
                 Assert.True(got.Length == 0, $"{at}: {got.Length} change notifications, expected none");
