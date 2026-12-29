@@ -213,12 +213,12 @@ N57 原有的 9 条 revert-check 也全部跟着改到枚举投影，仍然绿�
 
 ## 12. 提交
 
-Base `59751d2`（main）。三个提交，范围 `59751d2..824907b`，不 push、不 merge：
+Base `59751d2`（main）。三个提交，范围 `59751d2..c9b0bba`，不 push、不 merge：
 
 | 提交 | 内容 |
 | --- | --- |
 | `bdd87b3` | N58 Task 0: 契约轨迹扩展到输出 record 字段 |
 | `af10b3f` | N58 3a-i: core ItemKind/SearchHitKind ＋ 13 个 FFI 输出枚举（Rust 侧全绿） |
-| `824907b` | N58 3a-ii: Swift 解码点 ＋ C# 断言/驱动同步（含输出映射守卫） |
+| `c9b0bba` | N58 3a-ii: Swift 解码点 ＋ C# 断言/驱动同步（含输出映射守卫） |
 
 3a-i / 3a-ii 拆开是为了审查方便；**两块必须一起进 main**，中间那一版 Swift/C# 还没跟上绑定。
