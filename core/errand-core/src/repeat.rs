@@ -1696,33 +1696,72 @@ fn forecast_rows(
             }
         };
         let appear = row.appear(key);
-        let forecast = ItemRow {
-            id: format!("{}@{key}", row.template_id),
-            status: ItemStatus::Open,
-            when: When::On {
-                date: appear.to_string(),
-                evening: false,
-            },
-            deadline: row.deadline(key).map(|d| d.to_string()),
-            reminder_time: row.reminder_time.clone(),
-            closed_day: None,
-            logged: false,
-            trashed: false,
-            in_today: false,
-            overdue: false,
-            version: 0,
-            repeat: Some(RepeatInfo {
-                kind: RepeatKind::Forecast,
-                rule_id: row.id.clone(),
-                template_id: row.template_id.clone(),
-                occurrence_date: Some(key.to_string()),
-                next_appear: None,
-            }),
-            ..template
-        };
-        out.push((appear, forecast));
+        out.push((appear, forecast_of(&template, &row, key)));
     }
     Ok(out)
+}
+
+/// 一期的预测行：模板的内容，出现日、截止日、提醒是这一期的。预测行的数学只有这一处
+/// （出现日、截止日走 `RuleRow::appear`/`deadline`），列表和单行读法都用它。
+fn forecast_of(template: &ItemRow, row: &RuleRow, key: Day) -> ItemRow {
+    ItemRow {
+        id: format!("{}@{key}", row.template_id),
+        status: ItemStatus::Open,
+        when: When::On {
+            date: row.appear(key).to_string(),
+            evening: false,
+        },
+        deadline: row.deadline(key).map(|d| d.to_string()),
+        reminder_time: row.reminder_time.clone(),
+        closed_day: None,
+        logged: false,
+        trashed: false,
+        in_today: false,
+        overdue: false,
+        version: 0,
+        repeat: Some(RepeatInfo {
+            kind: RepeatKind::Forecast,
+            rule_id: row.id.clone(),
+            template_id: row.template_id.clone(),
+            occurrence_date: Some(key.to_string()),
+            next_appear: None,
+        }),
+        ..template.clone()
+    }
+}
+
+/// 一期的预测行（N56，`模板ID@期次`）：选中一行时读它，和计划视图里同一期的行逐字段相同。
+/// 不是预测行的 ID、模板不存在或已彻底删除、模板没有规则时为 `None`（调用方照 `item()` 报 `not_found`）。
+pub(crate) fn forecast_row(
+    conn: &Connection,
+    id: &str,
+    today: Day,
+) -> Result<Option<ItemRow>, CoreError> {
+    let Some((template_id, key)) = forecast_key(id) else {
+        return Ok(None);
+    };
+    let Some(template) = views::load_ids(conn, &[template_id.to_owned()], today)?.pop() else {
+        return Ok(None);
+    };
+    let Some(info) = template.row.repeat.as_ref().filter(|_| !template.deleted()) else {
+        return Ok(None);
+    };
+    let row = load_rule(conn, &info.rule_id)?;
+    Ok(Some(forecast_of(&template.row, &row, key)))
+}
+
+/// 模板下一期的出现日（N56，「重复」列表行首的日期块）：暂停、等待中、停止、没有下一期时为 `None`。
+/// 只读一条规则，不查整张「重复」表。
+pub(crate) fn next_appear(
+    conn: &Connection,
+    id: &str,
+    today: Day,
+) -> Result<Option<String>, CoreError> {
+    let item = views::load_one(conn, id, today)?;
+    let Some(info) = item.row.repeat.as_ref() else {
+        return Ok(None);
+    };
+    Ok(occurrence_dates(conn, &info.rule_id, None)?.map(|d| d.appear.to_string()))
 }
 
 /// 某一天的页（N34）里的预测行：在 `day` 出现、未落实也未跳过的期次，多远的一天都算。

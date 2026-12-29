@@ -1373,3 +1373,197 @@ fn a_copy_cannot_be_made_to_repeat() {
         RepeatKind::Copy
     );
 }
+
+// ---------- 预测行的单行读法（N56） ----------
+
+/// 「重复」列表里模板那一行（行首的日期块就是 `next_appear`）。
+fn repeating_row(core: &Core, id: &str) -> ItemRow {
+    core.repeating_list()
+        .unwrap()
+        .sections
+        .into_iter()
+        .flat_map(|s| s.rows)
+        .find(|r| r.id == id)
+        .expect("template is in the repeating list")
+}
+
+fn listed_next_appear(core: &Core, id: &str) -> Option<String> {
+    repeating_row(core, id).repeat.and_then(|r| r.next_appear)
+}
+
+/// N56：单行读法合成的预测行与计划视图里同一期的行**逐字段**相同——lead-day/deadline/reminder
+/// 只有 `RuleRow::appear`/`deadline` 一处数学。
+#[test]
+fn item_or_forecast_matches_the_plan_row_field_for_field() {
+    let (core, _clock) = at("2026-12-18");
+    let id = anytime(&core, "交房租");
+    set_repeat(
+        &core,
+        &id,
+        RepeatSpec {
+            lead_days: Some(5),
+            reminder_time: Some("09:00".into()),
+            ..schedule("FREQ=MONTHLY;BYMONTHDAY=15")
+        },
+    );
+    let key = "2027-01-15";
+    let fid = format!("{id}@{key}");
+    let plan = upcoming_rows(&core)
+        .into_iter()
+        .map(|(_, r)| r)
+        .find(|r| r.id == fid)
+        .expect("the plan forecasts this occurrence");
+    let got = core.item_or_forecast(&fid).unwrap();
+    assert_eq!(got, plan, "one source of the forecast maths");
+    // 数学本身：出现日 = 期次 − 提前天数，截止日 = 期次，提醒来自规则。
+    assert_eq!(start(&got).as_deref(), Some("2027-01-10"));
+    assert_eq!(got.deadline.as_deref(), Some(key));
+    assert_eq!(got.reminder_time.as_deref(), Some("09:00"));
+    // 另一条走同一套 RuleRow 数学的公开读法（C4 排提醒）给同样的三个值。
+    let occ = core
+        .occurrences_between("2027-01-01", "2027-01-31")
+        .unwrap()
+        .into_iter()
+        .find(|o| o.template_id == id)
+        .expect("the occurrence is pending");
+    assert_eq!(start(&got).as_deref(), Some(occ.appear.as_str()));
+    assert_eq!(got.deadline, occ.deadline);
+    assert_eq!(got.reminder_time, occ.reminder_time);
+}
+
+/// 没有提前天数：出现日就是期次，没有截止日；身份是这一期的预测行。
+#[test]
+fn item_or_forecast_without_lead_days_has_no_deadline() {
+    let (core, _clock) = at("2026-12-18");
+    let id = anytime(&core, "例会");
+    set_repeat(&core, &id, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    let got = core.item_or_forecast(&format!("{id}@2026-12-21")).unwrap();
+    assert_eq!(start(&got).as_deref(), Some("2026-12-21"));
+    assert_eq!(got.deadline, None);
+    assert_eq!(got.status, ItemStatus::Open);
+    assert_eq!(got.title, "例会");
+    let rep = got.repeat.as_ref().unwrap();
+    assert_eq!(rep.kind, RepeatKind::Forecast);
+    assert_eq!(rep.template_id, id);
+    assert_eq!(rep.rule_id, core.repeat_rule(&id).unwrap().id);
+    assert_eq!(rep.occurrence_date.as_deref(), Some("2026-12-21"));
+}
+
+/// 普通项、模板、副本：新读法与 `item()` 逐字段一致（纯增量，不改既有语义）。
+#[test]
+fn item_or_forecast_delegates_plain_ids_to_item() {
+    let (core, _clock) = at("2026-12-21");
+    let plain = inbox_todo(&core, "买牛奶");
+    let template = anytime(&core, "例会");
+    set_repeat(&core, &template, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    let copy = copies(&core, &template).remove(0).id;
+    for id in [plain, template, copy] {
+        assert_eq!(
+            core.item_or_forecast(&id).unwrap(),
+            core.item(&id).unwrap(),
+            "{id}"
+        );
+    }
+}
+
+/// 期次不是日子、模板不存在、模板没有规则、模板已彻底删除：都照 `item()` 的约定报 `not_found`。
+#[test]
+fn item_or_forecast_rejects_ids_it_cannot_synthesise() {
+    let (core, _clock) = at("2026-12-18");
+    let id = anytime(&core, "例会");
+    set_repeat(&core, &id, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    let plain = anytime(&core, "没有规则");
+    let gone = anytime(&core, "删掉的");
+    set_repeat(&core, &gone, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    run(
+        &core,
+        Command::DeleteForever {
+            ids: vec![gone.clone()],
+        },
+    );
+    for bad in [
+        format!("{id}@not-a-day"),
+        format!("{id}@2026-13-45"),
+        "missing@2026-12-21".to_string(),
+        format!("{plain}@2026-12-21"),
+        format!("{gone}@2026-12-21"),
+    ] {
+        assert_eq!(
+            core.item_or_forecast(&bad).unwrap_err().code(),
+            ErrorCode::NotFound,
+            "{bad}"
+        );
+    }
+}
+
+/// N56：模板下一期的出现日＝「重复」列表行首的日期块，落实或跳过期次后往后走一期
+/// （不是规则游标 `next_date`）。
+#[test]
+fn next_appear_is_the_repeating_lists_date_block() {
+    let (core, _clock) = at("2026-12-18");
+    let id = anytime(&core, "交房租");
+    set_repeat(
+        &core,
+        &id,
+        RepeatSpec {
+            lead_days: Some(5),
+            ..schedule("FREQ=MONTHLY;BYMONTHDAY=15")
+        },
+    );
+    assert_eq!(
+        core.next_appear(&id).unwrap().as_deref(),
+        Some("2027-01-10")
+    );
+    assert_eq!(
+        core.next_appear(&id).unwrap(),
+        listed_next_appear(&core, &id)
+    );
+    run(&core, Command::CreateNextOccurrence { id: id.clone() });
+    assert_eq!(
+        core.next_appear(&id).unwrap().as_deref(),
+        Some("2027-02-10")
+    );
+    assert_eq!(
+        core.next_appear(&id).unwrap(),
+        listed_next_appear(&core, &id)
+    );
+    run(
+        &core,
+        Command::SkipOccurrence {
+            id: id.clone(),
+            date: "2027-02-15".into(),
+        },
+    );
+    assert_eq!(
+        core.next_appear(&id).unwrap().as_deref(),
+        Some("2027-03-10")
+    );
+    assert_eq!(
+        core.next_appear(&id).unwrap(),
+        listed_next_appear(&core, &id)
+    );
+}
+
+/// 没有下一期可显示时为空：普通项、完成后模式（等当前副本）、停掉的规则。
+#[test]
+fn next_appear_is_none_without_an_upcoming_occurrence() {
+    let (core, _clock) = at("2026-12-18");
+    let plain = anytime(&core, "买牛奶");
+    assert_eq!(core.next_appear(&plain).unwrap(), None);
+    let waiting = anytime(&core, "完成后");
+    set_repeat(&core, &waiting, after_completion("FREQ=DAILY;INTERVAL=3"));
+    assert_eq!(core.next_appear(&waiting).unwrap(), None);
+    assert_eq!(
+        core.next_appear(&waiting).unwrap(),
+        listed_next_appear(&core, &waiting)
+    );
+    let stopped = anytime(&core, "停掉的");
+    set_repeat(&core, &stopped, schedule("FREQ=WEEKLY;BYDAY=MO"));
+    run(
+        &core,
+        Command::StopRepeat {
+            ids: vec![stopped.clone()],
+        },
+    );
+    assert_eq!(core.next_appear(&stopped).unwrap(), None);
+}
