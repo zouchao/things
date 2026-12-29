@@ -546,7 +546,7 @@ use rusqlite::types::Value;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::domain::{ItemRow, ItemStatus, Section, SectionKind, When};
-use crate::ops::Ctx;
+use crate::ops::{text, Ctx};
 use crate::views::{self, Loaded};
 use crate::{Command, View};
 
@@ -1069,10 +1069,6 @@ pub(crate) fn apply(ctx: &mut Ctx<'_>, command: &Command) -> Result<Option<Strin
         Command::RescheduleRule { ids, to } => update_rule(ctx, ids, to),
         _ => unreachable!("not a repeat command"),
     }
-}
-
-fn text(s: &str) -> Value {
-    Value::Text(s.to_owned())
 }
 
 /// 选中的模板或副本对应的规则，去重、保持顺序。
