@@ -29,6 +29,11 @@ echo "==> codesign -dv"
 codesign -dv "$WORK/Errand.app" 2>&1
 codesign --verify --strict --deep "$WORK/Errand.app" && echo "codesign verify: ok"
 
+# N53：Microsoft 登录的回调 scheme 必须在包里注册，否则 ASWebAuthenticationSession 收不到回调。
+echo "==> Microsoft OAuth redirect scheme in Info.plist"
+plutil -extract CFBundleURLTypes xml1 -o - "$WORK/Errand.app/Contents/Info.plist" | grep -q "msauth.app.errand.dev" \
+  || { echo "app-smoke: msauth.app.errand.dev is not registered in CFBundleURLTypes" >&2; exit 1; }
+
 echo "==> smoke: write (first launch)"
 "$BIN" --smoke=write
 echo "==> smoke: verify (relaunch, then restore a snapshot)"

@@ -61,7 +61,8 @@ public final class TeamsService: CalendarEventsProviding {
     private var nextToken: UInt64 = 1
     /// 按天缓存；任何变更都整块作废（事件不多，重读一次比挑哪些天受影响简单）。
     private var cache: [LocalDay: [CalendarEvent]] = [:]
-    /// 已经抓过的天／正在抓的天／抓失败的天。**触发 fetch 之前**先记 inFlight（防重入，Review Focus 4）。
+    /// **窗口外**按需补抓的账：已经抓过的天／正在抓的天／抓失败的天。
+    /// 触发 fetch 之前先记 inFlight（防重入，Review Focus 4）。窗口里的天由窗口取数负责，不进这里。
     private var fetchedDays: Set<LocalDay> = []
     private var inFlight: Set<LocalDay> = []
     /// 抓失败的天不自己狂重试：等下一次显式刷新（打开列表／手动刷新／轮询）再试。
@@ -144,6 +145,10 @@ public final class TeamsService: CalendarEventsProviding {
 
     public var isEnabled: Bool { preferences.enabled }
 
+    /// 设置页的账号行：有没有 Microsoft 凭证可试。**不表示令牌一定有效**——静默刷新失败后仍是 true
+    /// （有意的：按钮给「重新登录」，而不是让用户从零开始）。能不能显示数据看 `store.access`。
+    public var isSignedIn: Bool { auth.isLoggedIn }
+
     /// 打开总开关。**不登录、不弹浏览器**（F2）：没登录就是空态＋设置页给登录入口。
     public func setEnabled(_ on: Bool) {
         preferences.enabled = on
@@ -204,16 +209,12 @@ public final class TeamsService: CalendarEventsProviding {
         lastFetch = now()
         status = .loading
         onStatus?()
-        // 显式刷新是重试的机会：抓失败过的天重新算。
+        // 显式刷新是重试的机会：窗口外抓失败过的天重新算。
         failedDays.removeAll()
         let days = windowDays()
         let (from, to) = bounds(of: days)
-        // 抓之前先占位：这期间的 events(on:) 不再为窗口里的天另发一次请求（防重入）。
-        inFlight.formUnion(days)
         do {
             try await store.fetch(from: from, to: to)
-            inFlight.subtract(days)
-            fetchedDays.formUnion(days)
             windowFetched = true
             lastError = nil
             status = .ready
@@ -222,9 +223,6 @@ public final class TeamsService: CalendarEventsProviding {
             // 订阅者已经由数据源抓完那一次 onChange 通知过了，这里只让设置页重画。
             onStatus?()
         } catch {
-            inFlight.subtract(days)
-            // 窗口抓失败：这些天也别从 events(on:) 里自动重试（一次失败不该变成一串请求）。
-            failedDays.formUnion(days)
             lastError = error
             status = .error(Self.message(error))
             log("teams fetch failed: \(Self.message(error))")
@@ -261,8 +259,12 @@ public final class TeamsService: CalendarEventsProviding {
 
     // MARK: 按需补抓（F1）
 
-    /// 这一天既没抓过、也不在抓、也不是刚抓失败过：补抓它和前后各一天，抓完数据源会 fire onChange。
+    /// 窗口外的那一天，既没抓过、也不在抓、也不是刚抓失败过：补抓它和前后各一天，
+    /// 抓完数据源会 fire onChange。**窗口里的天不在这里抓**——那是窗口取数（reload／轮询）的活，
+    /// 两边都抓同一天就是重复请求。
     private func fetchIfNeeded(_ day: LocalDay) {
+        let today = CalendarDay.day(of: now())
+        guard !((-window.before)...window.after).contains(today.days(until: day)) else { return }
         guard !fetchedDays.contains(day), !inFlight.contains(day), !failedDays.contains(day) else { return }
         let days = [-1, 0, 1].map { day.adding(days: $0) }
         // **先记 inFlight 再 await**：否则 onChange → 订阅者 → events(on:) 会再触发一次（Review Focus 4）。

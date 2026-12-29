@@ -1,0 +1,276 @@
+// N53 Task 7：设置 › Teams。总开关 ＋「登录 Microsoft」按钮 ＋ 账号/状态行 ＋ 刷新。
+// 结构照 calendarPane / jiraPane。**登录只由这里显式触发**（F2）：拨开关不弹浏览器。
+// 状态行按 TeamsStatus / lastError（TeamsGraphError、GraphAuthError）分支接 en/zh-Hans；
+// 401/403 与 noRefreshToken 是「需要重新登录」，别的状态码原样透传服务端的话。
+// 全部用假的数据源＋假的登录：不出网、不开浏览器、不碰用户的钥匙串。
+
+import AppKit
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
+import ErrandTestSupport
+import XCTest
+@testable import ErrandApp
+
+@MainActor
+final class TeamsSettingsTests: XCTestCase {
+    private let d = LocalDay(year: 2026, month: 12, day: 29)
+    private var localizer: Localizer!
+
+    override func setUp() {
+        super.setUp()
+        _ = NSApplication.shared
+        localizer = Localizer(languages: ["zh-Hans"])
+        L10n.current = localizer
+    }
+
+    private struct Fixture {
+        let settings: SettingsWindowController
+        let service: TeamsService
+        let store: FakeTeamsStore
+        let auth: FakeTeamsAuth
+        let preferences: TeamsPreferences
+        let defaults: UserDefaults
+    }
+
+    private func at(_ hour: Int) -> Date {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = .current
+        return c.date(from: DateComponents(year: d.year, month: d.month, day: d.day, hour: hour))!
+    }
+
+    private func meeting(_ id: String, hour: Int = 9) -> CalendarEvent {
+        CalendarEvent(id: id, title: id, start: at(hour), end: at(hour + 1),
+                      calendarID: GraphCalendar.id, calendarTitle: GraphCalendar.title, color: GraphCalendar.color)
+    }
+
+    private func fixture(loggedIn: Bool = true, enabled: Bool = false,
+                         languages: [String] = ["zh-Hans"]) throws -> Fixture {
+        let defaults = scratchDefaults()
+        let store = FakeTeamsStore()
+        store.loggedIn = loggedIn
+        store.stored = [meeting("周会")]
+        let auth = FakeTeamsAuth()
+        auth.loggedIn = loggedIn
+        auth.store = store
+        let preferences = TeamsPreferences(defaults: defaults)
+        preferences.enabled = enabled
+        let service = TeamsService(store: store, auth: auth, preferences: preferences)
+        service.log = { _ in }
+        service.openURL = { _ in true }
+        let localizer = Localizer(languages: languages)
+        L10n.current = localizer
+        let core = try CoreTaskStore.inMemory(today: d)
+        let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer, teams: service)
+        settings.select(tab: "settings.tab.teams")
+        return Fixture(settings: settings, service: service, store: store, auth: auth,
+                       preferences: preferences, defaults: defaults)
+    }
+
+    private func toggle(_ button: NSButton, _ on: Bool) {
+        button.state = on ? .on : .off
+        button.sendAction(button.action, to: button.target)
+    }
+
+    private func press(_ button: NSButton) {
+        button.sendAction(button.action, to: button.target)
+    }
+
+    private func settle(until done: () -> Bool) async {
+        for _ in 0..<500 where !done() { await Task.yield() }
+    }
+
+    func testTeamsTabExists() throws {
+        let f = try fixture()
+        let tabs = try XCTUnwrap(f.settings.tabsForTesting)
+        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.teams" })
+        XCTAssertEqual(item.label, "Teams")
+        XCTAssertNotNil(item.image)
+        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
+        // Jira 那一页还在（Teams 是加上去的，不是替换）。
+        XCTAssertNotNil(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.jira" })
+        XCTAssertNotNil(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.calendar" })
+    }
+
+    func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.teamsEnabled.state, .off)
+        XCTAssertFalse(f.service.isEnabled)
+        toggle(f.settings.teamsEnabled, true)
+        XCTAssertTrue(f.service.isEnabled)
+        XCTAssertTrue(f.preferences.enabled, "开关落在本机偏好里")
+        toggle(f.settings.teamsEnabled, false)
+        XCTAssertFalse(f.preferences.enabled)
+    }
+
+    /// F2：拨开关**不**登录、不弹浏览器。
+    func testEnabledDoesNotAutoLogin() async throws {
+        let f = try fixture(loggedIn: false)
+        toggle(f.settings.teamsEnabled, true)
+        await settle { f.service.status != .loading }
+        // 排出去的 Task（如果有）也跑一遍：断言「什么都没发生」要等一等。
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(f.auth.logins, 0, "打开开关不登录（F2）")
+        XCTAssertEqual(f.store.accessRequests, 0)
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
+    }
+
+    /// 登录按钮是唯一的浏览器入口：点它才调 login。
+    func testLoginButtonCallsLogin() async throws {
+        let f = try fixture(loggedIn: false, enabled: true)
+        XCTAssertEqual(f.auth.logins, 0)
+        press(f.settings.teamsLogin)
+        await settle { f.auth.logins >= 1 }
+        XCTAssertEqual(f.auth.logins, 1)
+        await settle { f.store.fetches >= 1 }
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.ready"])
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_in"])
+    }
+
+    func testTheLoginButtonTitleFollowsTheLoginState() async throws {
+        let out = try fixture(loggedIn: false)
+        XCTAssertEqual(out.settings.teamsLogin.title, localizer["settings.teams.login"])
+        let inside = try fixture(loggedIn: true)
+        XCTAssertEqual(inside.settings.teamsLogin.title, localizer["settings.teams.relogin"])
+        // 登录成功以后按钮变成「重新登录」。
+        press(out.settings.teamsLogin)
+        await settle { out.auth.logins >= 1 }
+        XCTAssertEqual(out.settings.teamsLogin.title, localizer["settings.teams.relogin"])
+    }
+
+    func testTheAccountRowShowsWhetherWeAreSignedIn() throws {
+        let out = try fixture(loggedIn: false)
+        XCTAssertEqual(out.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_out"])
+        let inside = try fixture(loggedIn: true)
+        XCTAssertEqual(inside.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_in"])
+    }
+
+    func testStatusRowReflectsServiceStatus() async throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.disabled"])
+        // 开着但没登录。
+        let out = try fixture(loggedIn: false, enabled: true)
+        XCTAssertEqual(out.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
+        // 取回来以后 ready。
+        let on = try fixture(enabled: true)
+        await on.service.reloadAndWait()
+        XCTAssertEqual(on.settings.teamsStatus.stringValue, localizer["settings.teams.status.ready"])
+        XCTAssertEqual(on.settings.teamsStatus.textColor, .secondaryLabelColor)
+    }
+
+    /// 401：「需要重新登录」那一档，不是「加载失败」；状态行标红。
+    func testExpiredSignInSaysSignInAgain() async throws {
+        let f = try fixture(enabled: true)
+        f.store.failure = TeamsGraphError.http(status: 401, message: "Access token has expired")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.credentials"])
+        XCTAssertEqual(f.settings.teamsStatus.textColor, .systemRed)
+        XCTAssertEqual(f.settings.teamsLogin.title, localizer["settings.teams.relogin"], "给「重新登录」入口")
+        // 403 同一档。
+        f.store.failure = TeamsGraphError.http(status: 403, message: "Forbidden")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.credentials"])
+    }
+
+    /// 没有 refresh_token 也是「需要重新登录」。
+    func testNoRefreshTokenSaysSignInAgain() async throws {
+        let f = try fixture(enabled: true)
+        f.store.failure = GraphAuthError.noRefreshToken
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.credentials"])
+    }
+
+    /// 别的状态码：服务端自己的话原样透传（排错要看 Graph 说了什么）。
+    func testTheServerMessageIsShownVerbatim() async throws {
+        let f = try fixture(enabled: true)
+        let server = "The tenant administrator has restricted access to this application."
+        f.store.failure = TeamsGraphError.http(status: 500, message: server)
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, L10n.format("settings.teams.status.http", 500, server))
+    }
+
+    func testStatusRowCoversRateLimitDecodingAndNetwork() async throws {
+        let f = try fixture(enabled: true)
+        f.store.failure = TeamsGraphError.http(status: 429, message: "slow down")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.rate_limited"])
+        f.store.failure = TeamsGraphError.decoding("不是 JSON")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, L10n.format("settings.teams.status.decoding", "不是 JSON"))
+        f.store.failure = URLError(.notConnectedToInternet)
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue,
+                       L10n.format("settings.teams.status.network", URLError(.notConnectedToInternet).localizedDescription))
+    }
+
+    /// 登录失败（回调带 error / 换取失败）：状态行带服务端的话。
+    func testSignInFailureIsShown() async throws {
+        let f = try fixture(enabled: true)
+        f.auth.failure = GraphAuthError.callbackError("access_denied 用户拒绝")
+        await f.service.login()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue,
+                       L10n.format("settings.teams.status.callback", "access_denied 用户拒绝"))
+        f.auth.failure = GraphAuthError.tokenExchange("AADSTS700016 应用没注册")
+        await f.service.login()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue,
+                       L10n.format("settings.teams.status.token_exchange", "AADSTS700016 应用没注册"))
+    }
+
+    /// 用户取消登录：状态行不是错误，回到「需要登录」。
+    func testCancellingSignInIsNotAnError() async throws {
+        let f = try fixture(loggedIn: false, enabled: true)
+        f.auth.failure = GraphAuthError.cancelled
+        await f.service.login()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
+        XCTAssertEqual(f.settings.teamsStatus.textColor, .secondaryLabelColor)
+    }
+
+    /// 英文那一遍：状态行不是中文兜底文案。
+    func testTheStatusRowIsLocalizedInEnglishToo() async throws {
+        let f = try fixture(enabled: true, languages: ["en"])
+        let english = Localizer(languages: ["en"])
+        f.store.failure = TeamsGraphError.http(status: 401, message: "Unauthorized")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, english["settings.teams.status.credentials"])
+        XCTAssertNotEqual(f.settings.teamsStatus.stringValue,
+                          TeamsGraphError.http(status: 401, message: "").userMessage)
+        XCTAssertEqual(f.settings.teamsLogin.title, english["settings.teams.relogin"])
+        XCTAssertEqual(f.settings.teamsEnabled.title, english["settings.teams.enabled"])
+    }
+
+    func testRefreshButtonReloads() async throws {
+        let f = try fixture(enabled: true)
+        await f.service.reloadAndWait()
+        let before = f.store.fetches
+        press(f.settings.teamsReload)
+        await settle { f.store.fetches > before }
+        XCTAssertEqual(f.store.fetches, before + 1)
+        XCTAssertEqual(f.auth.logins, 0, "刷新不登录")
+    }
+
+    /// 秘密不进偏好：这一页只写 teams.enabled，token 由 GraphAuthenticator 存 Keychain（N52）。
+    func testThePaneKeepsSecretsOutOfPreferences() async throws {
+        let f = try fixture(enabled: true)
+        await f.service.reloadAndWait()
+        let keys = f.defaults.dictionaryRepresentation()
+        XCTAssertEqual(keys.keys.filter { $0.contains("teams") }, ["teams.enabled"])
+        XCTAssertFalse(keys.keys.contains { $0.lowercased().contains("token") })
+        XCTAssertFalse(keys.values.contains { ($0 as? String)?.contains("Bearer") == true })
+    }
+
+    /// 没接 Teams（列表演示、旧测试）时这一页只说明功能，不崩。
+    func testWithoutAServiceThePaneStillBuilds() throws {
+        let core = try CoreTaskStore.inMemory(today: d)
+        let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer)
+        settings.select(tab: "settings.tab.teams")
+        XCTAssertEqual(settings.teamsEnabled.state, .off)
+        XCTAssertFalse(settings.teamsStatus.stringValue.isEmpty)
+        XCTAssertEqual(settings.teamsStatus.stringValue, localizer["settings.teams.status.no_service"])
+        XCTAssertFalse(settings.teamsLogin.isEnabled)
+        XCTAssertFalse(settings.teamsReload.isEnabled)
+    }
+}

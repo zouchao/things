@@ -267,6 +267,7 @@ final class TeamsServiceTests: XCTestCase {
         let before = f.store.fetches
         _ = f.service.events(on: d)
         _ = f.service.events(on: d)
+        await spin()
         XCTAssertEqual(f.store.fetches, before, "同一天重复读不再取数")
     }
 
@@ -280,7 +281,8 @@ final class TeamsServiceTests: XCTestCase {
         for offset in -1...8 {
             _ = f.service.events(on: d.adding(days: offset))
         }
-        XCTAssertEqual(f.store.fetches, 1, "窗口里的天不再补抓")
+        await spin()
+        XCTAssertEqual(f.store.fetches, 1, "窗口里的天由窗口取数负责，events(on:) 不另发请求")
     }
 
     func testSubscribeAndUnsubscribe() async {
