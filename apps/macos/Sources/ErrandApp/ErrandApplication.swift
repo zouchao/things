@@ -19,6 +19,8 @@
 // key 窗口在最上面；跑出屏幕的挪回可见的屏幕。只有 Errand 自己恢复：主窗口不交给系统的窗口恢复。
 
 import AppKit
+// N53：Teams 登录的浏览器会话要一个 presentation anchor（ASPresentationAnchor）。
+import AuthenticationServices
 import ErrandCommands
 import ErrandCore
 import ErrandCoreStore
@@ -48,6 +50,30 @@ public struct AppServices {
                                          secrets: KeychainSecretStore(),
                                          preferences: JiraPreferences(library: $0)),
                     preferences: JiraPreferences(library: $0))
+    }
+    /// N53：Teams 只读会议。第一个参数同上（非默认库的偏好另存一个域）；第二个给 OAuth 的浏览器会话
+    /// 一个 presentation anchor（macOS 上 ASWebAuthenticationSession 必须挂在窗口上，这里传设置窗口）。
+    /// 退避只包一层：TeamsGraphStore 认得出 RetryingHTTPClient，不会重复包。
+    public var teams: (URL?, @escaping () -> NSWindow?) -> TeamsService = { library, anchor in
+        let config = OAuthConfig(clientID: AppServices.teamsClientID())
+        let http = RetryingHTTPClient(inner: URLSessionHTTPClient())
+        let auth = GraphAuthenticator(
+            tokenClient: GraphTokenClient(http: http, config: config),
+            web: ASWebAuthenticator(anchor: {
+                anchor() ?? NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor()
+            }),
+            secrets: KeychainSecretStore(), config: config)
+        let store = TeamsGraphStore(http: http, auth: auth, zone: .current)
+        return TeamsService(store: store, auth: auth, preferences: TeamsPreferences(library: library))
+    }
+    /// 建造期的 client_id 占位：Entra 会拒绝它（服务端的话会显示在设置页的状态行上）。
+    /// 真实值由用户的 Entra 应用注册提供，发布前换成正式注册的那个。
+    public static let teamsClientIDPlaceholder = "00000000-0000-0000-0000-000000000000"
+    /// 真实 client_id 的注入点：环境变量 `ERRAND_TEAMS_CLIENT_ID`。
+    /// **不进偏好设置、不进会随库同步的核心 settings 表**（它不是秘密，但也不该跟着用户的库跑）。
+    public static func teamsClientID(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let injected = environment["ERRAND_TEAMS_CLIENT_ID"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return injected.isEmpty ? teamsClientIDPlaceholder : injected
     }
     /// 装主菜单和按键监视器（测试里不装：主菜单是进程全局的）。
     public var installsMenu = true
@@ -84,6 +110,10 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     public private(set) var calendar: CalendarService?
     /// N51：Jira 工单（只读的外部数据，不入库）。冒烟测试不构造它：不读钥匙串、不出网。
     public private(set) var jira: JiraService?
+    /// N53：Teams 会议（只读的外部数据，不入库）。冒烟测试不构造它：不读钥匙串、不出网、不开浏览器。
+    public private(set) var teams: TeamsService?
+    /// N53：列表接的那一个事件来源＝Apple 日历＋Teams 合并。全部窗口共用它（各自订阅同一个 composite）。
+    public private(set) var combinedCalendars: CalendarEventsProviding?
     /// C5：数据目录的锁（同一库一个实例）与菜单栏图标。
     private var lock: LibraryLock?
     private var statusItem: StatusItemHosting?
@@ -190,6 +220,13 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             reminders = services.reminders(library == standard ? nil : library)
             calendar = services.calendars(library == standard ? nil : library)
             jira = services.jira(library == standard ? nil : library)
+            teams = services.teams(library == standard ? nil : library, { [weak self] in self?.settings?.window })
+            // 列表只接一个 provider：Apple 日历＋Teams 合并（N53）。没有日历时至少接 Teams。
+            if let calendar {
+                combinedCalendars = CombinedEventsProvider(apple: calendar, teams: teams)
+            } else {
+                combinedCalendars = teams
+            }
         }
     }
 
@@ -504,7 +541,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         window.handler.showQuickAdd = { [weak quickAdd] in quickAdd?.show() }
         window.handler.showAutofill = { [weak quickAdd] in quickAdd?.showAutofill() }
         window.reminders = reminders
-        window.list.calendar = calendar
+        // N53：注入合并后的事件来源（原来是直接注入 calendar）。Jira 的接线照旧。
+        window.list.calendar = combinedCalendars
         window.list.jira = jira
         // 侧边栏的「Jira」入口按本机偏好显隐（N51）：开关 → 服务通知 → 侧边栏重建。
         window.sidebar.jira = jira
@@ -661,6 +699,14 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if dayChanged { jira?.dayChanged() }
     }
 
+    /// Teams（N53）在 DayClock 每一跳要做的两件事：把事件转给服务（它自己判断到没到轮询间隔，
+    /// 默认 5 分钟；.wake/.timeZoneChanged/.launch 立刻取），过了零点另外换天（滚动窗口跟着滚）。
+    /// 单独一个方法：跨日这一支要能在不改系统时钟的情况下测到。
+    func teamsClock(_ event: SystemEvent, dayChanged: Bool) {
+        teams?.clock(event)
+        if dayChanged { teams?.dayChanged() }
+    }
+
     /// DayClock 的每一跳。测试直接调它（不必等真的 60 秒计时器）。
     func dayClockEvent(_ event: SystemEvent) {
         guard let store else { return }
@@ -674,6 +720,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             // 过了零点、唤醒、时区变化：日历事件也要换到新的一天（N45）。
             if report.dayChanged || event == .wake || event == .timeZoneChanged { calendar?.dayChanged() }
             jiraClock(event, dayChanged: report.dayChanged)
+            teamsClock(event, dayChanged: report.dayChanged)
             if event != .tick || report.dayChanged {
                 Self.log("day clock \(event.rawValue): today=\(report.today) changed=\(report.dayChanged) "
                     + "archived=\(report.archived.count) snapshot=\(report.snapshot?.path ?? "-")"
@@ -694,7 +741,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference,
                                                     badgePreference: badgePreference, calendar: calendar,
-                                                    jira: jira)
+                                                    jira: jira, teams: teams)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }

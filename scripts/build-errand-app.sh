@@ -126,6 +126,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
                 <string>daybook</string>
             </array>
         </dict>
+        <!-- N53：Microsoft 登录的回调 scheme（OAuthConfig.defaultRedirectURI = msauth.<bundle-id>://auth）。
+             不注册它 ASWebAuthenticationSession 收不到回调，登录永远回不来。 -->
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$BUNDLE_ID.microsoft</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>msauth.$BUNDLE_ID</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>

@@ -3,6 +3,7 @@
 // 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）、开机时启动（C5）；
 // 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；
 // 「日历事件」（N45，Things → 设置 → Calendar Events）：总开关、勾选的日历、系统权限状态。
+// 「Teams」（N53）：总开关、「登录 Microsoft」、账号/状态行、刷新。登录只由这一页显式触发（F2）。
 
 import AppKit
 import ErrandCommands
@@ -65,6 +66,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let calendarEmpty = NSTextField(wrappingLabelWithString: "")
     private let calendarHeader = NSTextField(labelWithString: "")
     private let calendarScroll = NSScrollView()
+    /// N53：Teams 只读会议。nil 时这一页只说明功能（列表演示、没有 Teams 的测试）。
+    private let teams: TeamsService?
+    let teamsEnabled = NSButton()
+    let teamsLogin = NSButton()
+    let teamsAccount = NSTextField(labelWithString: "")
+    let teamsStatus = NSTextField(wrappingLabelWithString: "")
+    let teamsReload = NSButton()
     let remindersEnabled = NSButton()
     let remindersSound = NSButton()
     let permissionLabel = NSTextField(labelWithString: "")
@@ -101,6 +109,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             refreshCalendar()
         }
         if key == "settings.tab.jira" { refreshJira() }
+        if key == "settings.tab.teams" { refreshTeams() }
     }
 
     var tabsForTesting: NSTabViewController? { tabs }
@@ -109,11 +118,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 reminders: ReminderService? = nil, loginItem: LoginItemControlling? = nil,
                 statusItemPreference: StatusItemPreference = StatusItemPreference(),
                 badgePreference: AppBadgePreference = AppBadgePreference(),
-                calendar: CalendarService? = nil, jira: JiraService? = nil,
+                calendar: CalendarService? = nil, jira: JiraService? = nil, teams: TeamsService? = nil,
                 secrets: SecretStore = KeychainSecretStore()) {
         self.reminders = reminders
         self.calendar = calendar
         self.jira = jira
+        self.teams = teams
         self.secrets = secrets
         self.loginItem = loginItem
         self.statusItemPreference = statusItemPreference
@@ -137,6 +147,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         tabs.addTabViewItem(item("settings.tab.reminders", "bell", remindersPane()))
         tabs.addTabViewItem(item("settings.tab.calendar", "calendar", calendarPane()))
         tabs.addTabViewItem(item("settings.tab.jira", "ticket", jiraPane()))
+        tabs.addTabViewItem(item("settings.tab.teams", "video", teamsPane()))
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
@@ -151,11 +162,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 // 用户可能刚在系统设置里改了日历权限：回到这个窗口时重读。
                 self?.refreshCalendar()
                 self?.refreshJira()
+                self?.refreshTeams()
             }
         }
         calendar?.onStatus = { [weak self] in self?.refreshCalendar() }
         // 状态行是 onStatus 的唯一消费者（侧边栏走多路订阅，不占这个槽）。
         jira?.onStatus = { [weak self] in self?.refreshJira() }
+        teams?.onStatus = { [weak self] in self?.refreshTeams() }
     }
 
     @available(*, unavailable)
@@ -754,6 +767,110 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshJira()
     }
 
+    // MARK: Teams（N53，只读会议）
+
+    /// 总开关 ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
+    /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
+    /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
+    private func teamsPane() -> NSView {
+        teamsEnabled.setButtonType(.switch)
+        teamsEnabled.title = localizer["settings.teams.enabled"]
+        teamsEnabled.target = self
+        teamsEnabled.action = #selector(teamsEnabledChanged)
+        let note = NSTextField(wrappingLabelWithString: localizer["settings.teams.note"])
+        note.textColor = .secondaryLabelColor
+        let accountLabel = NSTextField(labelWithString: localizer["settings.teams.account"])
+        teamsAccount.setAccessibilityIdentifier("settings.teams.account")
+        let account = NSStackView(views: [accountLabel, teamsAccount])
+        account.spacing = 8
+        teamsLogin.target = self
+        teamsLogin.action = #selector(teamsLoginPressed)
+        teamsReload.title = localizer["settings.teams.reload"]
+        teamsReload.target = self
+        teamsReload.action = #selector(teamsReloadPressed)
+        let buttons = NSStackView(views: [teamsLogin, teamsReload])
+        buttons.spacing = 8
+        teamsStatus.setAccessibilityIdentifier("settings.teams.status")
+        let stack = pane([teamsEnabled, note, account, buttons, teamsStatus])
+        for v in [note, teamsStatus] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        refreshTeams()
+        return stack
+    }
+
+    /// 重画这一页：开关、账号行、登录按钮的标题、状态行。取数回来时 onStatus 会调到这里。
+    func refreshTeams() {
+        teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
+        let signedIn = teams?.isSignedIn ?? false
+        teamsAccount.stringValue = localizer[signedIn ? "settings.teams.account.signed_in"
+                                                      : "settings.teams.account.signed_out"]
+        teamsLogin.title = localizer[signedIn ? "settings.teams.relogin" : "settings.teams.login"]
+        teamsLogin.isEnabled = teams != nil
+        teamsReload.isEnabled = teams != nil
+        teamsStatus.stringValue = teamsStatusText()
+        teamsStatus.textColor = isTeamsErrorStatus ? .systemRed : .secondaryLabelColor
+    }
+
+    private var isTeamsErrorStatus: Bool {
+        if case .error = teams?.status { return true }
+        return false
+    }
+
+    /// 状态行：按 TeamsStatus / lastError 分支取本地化文案。
+    /// **401/403 和 noRefreshToken 是「需要重新登录」**，不是「加载失败」；
+    /// 别的状态码原样透传 Graph 自己的话（排错要看服务端说了什么）。
+    private func teamsStatusText() -> String {
+        guard let teams else { return localizer["settings.teams.status.no_service"] }
+        switch teams.status {
+        case .disabled: return localizer["settings.teams.status.disabled"]
+        case .needsLogin: return localizer["settings.teams.status.needs_login"]
+        case .loading: return localizer["settings.teams.status.loading"]
+        case .ready: return localizer["settings.teams.status.ready"]
+        case let .error(message):
+            switch teams.lastError {
+            case let error as TeamsGraphError:
+                switch error {
+                case let .http(status, detail):
+                    switch status {
+                    case 401, 403: return localizer["settings.teams.status.credentials"]
+                    case 429: return localizer["settings.teams.status.rate_limited"]
+                    default: return teamsText("settings.teams.status.http", status, detail)
+                    }
+                case let .decoding(detail): return teamsText("settings.teams.status.decoding", detail)
+                }
+            case let error as GraphAuthError:
+                switch error {
+                case .noRefreshToken: return localizer["settings.teams.status.credentials"]
+                case .cancelled: return localizer["settings.teams.status.needs_login"]
+                case let .tokenExchange(detail): return teamsText("settings.teams.status.token_exchange", detail)
+                case let .callbackError(detail): return teamsText("settings.teams.status.callback", detail)
+                }
+            case let error as URLError:
+                return teamsText("settings.teams.status.network", error.localizedDescription)
+            default: return message
+            }
+        }
+    }
+
+    private func teamsText(_ key: String, _ args: CVarArg...) -> String {
+        String(format: localizer[key], arguments: args)
+    }
+
+    @objc private func teamsEnabledChanged() {
+        teams?.setEnabled(teamsEnabled.state == .on)
+        refreshTeams()
+    }
+
+    /// 唯一开浏览器的地方（F2）。登录是异步的：排出去就返回，状态行随 onStatus 更新。
+    @objc private func teamsLoginPressed() {
+        guard let teams else { return }
+        Task { await teams.login() }
+    }
+
+    @objc private func teamsReloadPressed() {
+        teams?.reload()
+        refreshTeams()
+    }
+
     // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）
 
     private func integrationsPane() -> NSView {
@@ -839,6 +956,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             calendar?.settingsOpened()
         }
         refreshCalendar()
+        refreshTeams()
         super.showWindow(sender)
     }
 
