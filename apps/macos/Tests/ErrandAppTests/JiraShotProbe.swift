@@ -1,7 +1,8 @@
 // 截图探针（不是测试）：设置 ERRAND_JIRA_SHOTS=<目录> 才跑。在和 Errand.app 外观一样的宿主里拍
 // （AppLookHost，N24）；窗口放在最后面（orderBack），不抢前台。N51，浅色、深色各一张：
 // list（Jira 列表：状态色点＋工单号＋摘要＋到期）、empty（一条都没有时的空态）、
-// settings（设置 › Jira：开关、站点／邮箱／token／JQL、验证按钮、状态行）。
+// settings（设置 › Jira：开关、站点／邮箱／token／JQL、验证按钮、状态行）、
+// sidebar-off（功能关着：侧边栏没有 Jira 入口，Review Focus 5）。
 // 工单全是假的，不出网、不读用户的钥匙串。
 
 import AppKit
@@ -91,7 +92,9 @@ final class JiraShotProbe: XCTestCase {
                 let controller = MainWindowController(store: store, localizer: Localizer(languages: ["zh-Hans"]),
                                                       dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
                                                       defaults: scratchDefaults(), frameAutosaveName: nil)
-                controller.list.jira = await service(empty: empty)
+                let jira = await service(empty: empty)
+                controller.list.jira = jira
+                controller.sidebar.jira = jira
                 let window = try XCTUnwrap(controller.window)
                 window.appearance = appearance
                 window.setFrame(NSRect(x: 100, y: 100, width: 900, height: 560), display: true)
@@ -99,6 +102,13 @@ final class JiraShotProbe: XCTestCase {
                 controller.show(.jira)
                 controller.list.tableForTesting.layoutSubtreeIfNeeded()
                 try capture(window, to: "\(dir)/errand-jira-\(empty ? "empty" : "list")-\(label).png")
+                if !empty {
+                    // 关掉功能：侧边栏的 Jira 入口跟着消失（列表这一页还开着）。
+                    jira.setEnabled(false)
+                    controller.list.tableForTesting.layoutSubtreeIfNeeded()
+                    try capture(window, to: "\(dir)/errand-jira-sidebar-off-\(label).png")
+                    jira.setEnabled(true)
+                }
                 window.close()
                 if !empty {
                     let settings = SettingsWindowController(store: store,

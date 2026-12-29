@@ -25,6 +25,7 @@ import ErrandCoreStore
 import ErrandIntents
 import ErrandList
 import ErrandPlatform
+import ErrandSidebar
 import ErrandStore
 import ErrandWidgets
 
@@ -41,6 +42,13 @@ public struct AppServices {
     public var reminders: (URL?) -> ReminderService = { ReminderService(customLibrary: $0) }
     /// N45：日历事件。参数同上（非默认库的偏好另存一个域）。
     public var calendars: (URL?) -> CalendarService = { CalendarService(customLibrary: $0) }
+    /// N51：Jira 只读工单。参数同上。退避只包一层（JiraRestStore 认得出 RetryingHTTPClient，不会重复包）。
+    public var jira: (URL?) -> JiraService = {
+        JiraService(store: JiraRestStore(http: RetryingHTTPClient(inner: URLSessionHTTPClient()),
+                                         secrets: KeychainSecretStore(),
+                                         preferences: JiraPreferences(library: $0)),
+                    preferences: JiraPreferences(library: $0))
+    }
     /// 装主菜单和按键监视器（测试里不装：主菜单是进程全局的）。
     public var installsMenu = true
     public var activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) }
@@ -74,6 +82,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
     public private(set) var reminders: ReminderService?
     /// N45：日历事件（只读的系统数据，不入库）。冒烟测试不构造它：不读日历、不弹权限框。
     public private(set) var calendar: CalendarService?
+    /// N51：Jira 工单（只读的外部数据，不入库）。冒烟测试不构造它：不读钥匙串、不出网。
+    public private(set) var jira: JiraService?
     /// C5：数据目录的锁（同一库一个实例）与菜单栏图标。
     private var lock: LibraryLock?
     private var statusItem: StatusItemHosting?
@@ -179,6 +189,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             let library = paths.library.standardizedFileURL.resolvingSymlinksInPath()
             reminders = services.reminders(library == standard ? nil : library)
             calendar = services.calendars(library == standard ? nil : library)
+            jira = services.jira(library == standard ? nil : library)
         }
     }
 
@@ -494,6 +505,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         window.handler.showAutofill = { [weak quickAdd] in quickAdd?.showAutofill() }
         window.reminders = reminders
         window.list.calendar = calendar
+        window.list.jira = jira
+        // 侧边栏的「Jira」入口按本机偏好显隐（N51）：开关 → 服务通知 → 侧边栏重建。
+        window.sidebar.jira = jira
         window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         if let status = reminders?.status { window.showReminderStatus(status) }
         window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
@@ -639,7 +653,16 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func dayClockEvent(_ event: SystemEvent) {
+    /// Jira（N51）在 DayClock 每一跳要做的两件事：把事件转给服务（它自己判断到没到轮询间隔，
+    /// 默认 5 分钟；.wake/.timeZoneChanged/.launch 立刻取），过了零点另外换天（到期日按本地日显示）。
+    /// 单独一个方法：跨日这一支要能在不改系统时钟的情况下测到。
+    func jiraClock(_ event: SystemEvent, dayChanged: Bool) {
+        jira?.clock(event)
+        if dayChanged { jira?.dayChanged() }
+    }
+
+    /// DayClock 的每一跳。测试直接调它（不必等真的 60 秒计时器）。
+    func dayClockEvent(_ event: SystemEvent) {
         guard let store else { return }
         do {
             let report = try store.notify(event)
@@ -650,6 +673,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             }
             // 过了零点、唤醒、时区变化：日历事件也要换到新的一天（N45）。
             if report.dayChanged || event == .wake || event == .timeZoneChanged { calendar?.dayChanged() }
+            jiraClock(event, dayChanged: report.dayChanged)
             if event != .tick || report.dayChanged {
                 Self.log("day clock \(event.rawValue): today=\(report.today) changed=\(report.dayChanged) "
                     + "archived=\(report.archived.count) snapshot=\(report.snapshot?.path ?? "-")"
@@ -669,7 +693,8 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference,
-                                                    badgePreference: badgePreference, calendar: calendar)
+                                                    badgePreference: badgePreference, calendar: calendar,
+                                                    jira: jira)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }
@@ -724,3 +749,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if !isSecondInstance { Self.log("quit") }
     }
 }
+
+/// N51：`JiraService` 本来就有侧边栏要的两个成员（`isEnabled`、`onStatus`），这里只是把它认下来。
+/// ErrandSidebar 不依赖 ErrandApp，所以协议在那边，conformance 在这边。
+extension JiraService: JiraSidebarSource {}
