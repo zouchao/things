@@ -461,6 +461,9 @@ public struct ProjectSummary: Hashable, Sendable {
     /// 项目已完成或取消、还没入日志（L2，Things：侧边栏里灰色的勾）。
     public var isClosed: Bool
 
+    /// 侧边栏、项目行、移动弹窗都从这里取进度，别再各自拼 open/done（口径见 ProjectProgress）。
+    public var progress: ProjectProgress { ProjectProgress(open: openCount, done: doneCount) }
+
     public init(id: String, title: String, areaID: String?, openCount: Int, doneCount: Int,
                 deadline: LocalDay? = nil, isSomeday: Bool = false, isClosed: Bool = false) {
         self.id = id

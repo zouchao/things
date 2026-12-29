@@ -270,7 +270,7 @@ public struct SidebarModel {
         }
         func project(_ p: ProjectSummary, depth: Int) -> Item {
             var item = Item(view: .project(p.id), title: p.title, count: nil, depth: depth,
-                            progress: ProjectProgress(open: p.openCount, done: p.doneCount).fraction, isCollapsed: false,
+                            progress: p.progress.fraction, isCollapsed: false,
                             icon: .project)
             item.deadline = p.deadline.map { RowFormat.sidebarDeadline($0, today: today) }
             item.isClosed = p.isClosed

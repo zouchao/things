@@ -134,12 +134,24 @@ final class AppCommandTests: XCTestCase {
         }
     }
 
+    /// B4 §6 第 1 条：目录由核心导出。Swift 仍读打包的 catalog.json（C# 和契约也用它），两者必须一致。
+    /// N55：ErrandCommands 保持零依赖（不为了读绑定给 UI 模块加一条到 Rust 核心的边），所以一致性靠这条
+    /// 测试钉死——**九个字段逐条全比 ＋ 顺序 ＋ 条数**，任何一处漂移都要红。
     func testCatalogFromTheFFIMatchesTheBundledCatalog() {
-        // B4 §6 第 1 条：目录由核心导出。Swift 仍读打包的 catalog.json（C# 和契约也用它），两者必须一致。
         let exported = commandCatalog()
-        XCTAssertEqual(exported.currentMilestone, CommandCatalog.shared.currentMilestone)
-        XCTAssertEqual(exported.commands.map(\.id), CommandCatalog.shared.commands.map(\.id))
-        XCTAssertEqual(exported.commands.map(\.enabled), CommandCatalog.shared.commands.map(\.isEnabled))
+        let bundled = CommandCatalog.shared
+        XCTAssertEqual(exported.currentMilestone, bundled.currentMilestone, "current_milestone")
+        XCTAssertEqual(exported.commands.count, bundled.commands.count, "条数")
+        XCTAssertEqual(exported.commands.map(\.id), bundled.commands.map(\.id), "顺序（id 序列）")
+        XCTAssertEqual(exported.commands.map(\.enabled), bundled.commands.map(\.isEnabled), "顺序（enabled 序列）")
+
+        let ffi = exported.commands.map(CatalogParity.entry(fromFFI:))
+        let json = bundled.commands.map(CatalogParity.entry(fromJSON:))
+        for i in 0..<min(ffi.count, json.count) {
+            for (a, b) in zip(ffi[i].fields, json[i].fields) where a.value != b.value {
+                XCTFail("第 \(i) 条 \(json[i].id) 的 \(a.name) 不一致：FFI=\(a.value) JSON=\(b.value)")
+            }
+        }
     }
 
     func testShortcutHelpListsExactlyTheEnabledCommands() {
@@ -182,5 +194,41 @@ final class AppCommandTests: XCTestCase {
                                         dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
                                         defaults: scratchDefaults(), frameAutosaveName: nil)
         XCTAssertEqual(main.window?.title, "Errand")
+    }
+}
+
+/// 目录一致性核对（N55）：**取值**与**比较**分开。以后 FFI 类型化把 FfiCommandSpec 的
+/// group / scope / milestone 变成枚举，只改 `entry(fromFFI:)` 里那几行映射回字符串，
+/// `fields` 和测试里的比较逻辑一个字不用动。
+private enum CatalogParity {
+    struct Entry {
+        let id: String
+        let resourceKey: String
+        let group: String
+        let scope: String
+        let batch: Bool
+        let requiresSelection: Bool
+        let requirement: String
+        let milestone: String
+        let isEnabled: Bool
+
+        /// 九个字段的统一快照，顺序即比较顺序。
+        var fields: [(name: String, value: String)] {
+            [("id", id), ("resourceKey", resourceKey), ("group", group), ("scope", scope),
+             ("batch", String(batch)), ("requiresSelection", String(requiresSelection)),
+             ("requirement", requirement), ("milestone", milestone), ("enabled", String(isEnabled))]
+        }
+    }
+
+    static func entry(fromFFI c: FfiCommandSpec) -> Entry {
+        Entry(id: c.id, resourceKey: c.resourceKey, group: c.group, scope: c.scope,
+              batch: c.batch, requiresSelection: c.requiresSelection, requirement: c.requirement,
+              milestone: c.milestone, isEnabled: c.enabled)
+    }
+
+    static func entry(fromJSON c: CommandSpec) -> Entry {
+        Entry(id: c.id, resourceKey: c.resourceKey, group: c.group, scope: c.scope.rawValue,
+              batch: c.batch, requiresSelection: c.requiresSelection, requirement: c.requirement,
+              milestone: c.milestone, isEnabled: c.isEnabled)
     }
 }
