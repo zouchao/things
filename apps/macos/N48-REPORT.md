@@ -1,9 +1,10 @@
 # N48：分数排序的算术合成一份
 
-分支 `w-n48`，基线 main `6b1ff18`，提交 `959f04e..c195835`（五步：`959f04e` 抽模块 + organize 接线、
-`3e3467f` ops 接线、`83ef3b7` `text()` 去重、`7de149e` 模块文档写准判定、`c195835` 排序截图探针 + 亮/暗图；
-本文单独一个提交）。**产品代码只动 Rust 核心**：FFI 契约、Swift / C# 产品代码零改动，命令行为逐位不变
-（Swift 侧只新增一个测试用截图探针，env 才跑，不进 `Errand.app`）。
+分支 `w-n48`，基线 main `6b1ff18`，提交 `959f04e..330c4ea`（六步：`959f04e` 抽模块 + organize 接线、
+`3e3467f` ops 接线、`83ef3b7` `text()` 去重、`7de149e` 模块文档写准判定、`c195835` 排序截图探针 + 亮/暗图、
+`330c4ea` 后续 N48f 让等价 harness 真的守住排序算术；本文另有提交）。
+**产品代码只动 Rust 核心**：FFI 契约、Swift / C# 产品代码零改动，命令行为逐位不变
+（Swift 侧只新增一个测试用截图探针，env 才跑，不进 `Errand.app`；N48f 只动 `cfg(test)` 的 harness）。
 行数：`ops.rs` +7/−54、`organize.rs` +6/−41（两个调用点净 −82 行），`repeat.rs` +1/−5，
 新模块 `ordering.rs` 109 行实现 + 227 行单元测试。
 
@@ -294,17 +295,128 @@ app smoke: ok
 冒烟本身不下排序命令，它证明的是「换了核心的构建包照样跑」；排序在应用外观下的证据是上一段。
 试用库都在临时目录、跑完随脚本清掉，没留提醒（N25 的 100 个待通知槽位没占用）。
 
-## 结论与留给后面的事
+## 结论（N48 本体）
 
 - 分数排序的算术现在**只有一份**：`core/errand-core/src/ordering.rs`。`MIN_GAP`、邻居 `(lo, hi)` 选择、
   重排判定、插值都在里面；`ops::place` 与 `organize::slot_values` 只提供落库闭包。
   `text(&str) -> Value` 也只剩 `ops` 那一份。命令行为、FFI 契约、Swift / C# 产品代码零改动。
 - 唯一的语义统一是「邻居还没排过（NULL）也重排」，取 ops 的规则；对 NOT NULL 的列恒为假，
   所以清单、分组标题、侧边栏的行为一个字没变。三条新单元测试专门钉这一条。
-- **等价 proptest 不是排序算术的网**（三次变异它都没红）：它的 `Op::Reorder` 发的是
-  `Nudge{Anytime, Top}`，走不到两邻居插值。本轮没有改它（不在范围内），但值得后面补一步：
-  让随机操作也发「放在相邻两行之间」的 `Reorder`，并偶尔把 `sort_order` 置成 NULL。
-  在那之前，算术由 15 条新单元测试 + 19 条既有集成测试守着。
+- **等价 proptest 原来不是排序算术的网**（三次变异它都没红）：它的 `Op::Reorder` 发的是
+  `Nudge{Anytime, Top}`，走不到两邻居插值。**这一条已经在后续 N48f 里做掉了**（见文末「后续」一段）：
+  操作生成器补全了八种放法，并加了绝对断言，四种算术变异现在都能被 proptest 抓红。
 - 仓库里三对旧的「排序」截图是**拖拽外观**的证据，不是排序结果的证据（探针不下排序命令）。
   新增的 `errand-ordering-{light,dark}.png` 才钉排序结果，README 已写清两者的分工。
-- 没有 push、没有 merge（只有协调者合并）。分支 `w-n48` 停在 `c195835` 加本报告那一个提交。
+- 没有 push、没有 merge（只有协调者合并）。分支 `w-n48` 停在 `330c4ea` 加本报告的提交。
+## 后续（N48f）：让等价 harness 真的守住排序算术
+
+上一段留的那件事做掉了：`views/equivalence.rs` 的 `Reorder` 操作原来只发 `Nudge::Top`，
+永远走不到「两个邻居之间插值」和重排兜底。现在走到了，而且**光加操作形状还不够**——下面先说清为什么。
+
+### 差分对比结构上拦不住算术
+
+`compare()` 做的是**同一个库、两条读路径**的快照对比（旧 `load_all` vs 新按视图 SQL）。
+排序算术改坏之后，**存进去的排序值一样是错的**，两条路径读出来照样相等。所以无论随机操作怎么发，
+差分本身都看不见算术错误。这一点是实测的，不是推理：
+
+| 同一个变异（插值分母 `n+1` → `n`）、同一套扩展后的操作 | 结果 |
+|---|---|
+| 关掉新加的绝对断言，只留差分对比 | **11 个用例全绿** |
+| 打开绝对断言 | **红**（proptest 和定点用例都红） |
+
+所以这次加的是**绝对断言**：被移动的行必须真的落在指定的两个邻居之间。这也是 harness 本来的写法
+（`day_clock()` 里就是拿重算的期望做 `assert_eq!`，不只做差分）。
+
+### 改了什么（只动 `views/equivalence.rs`，生产代码零改动）
+
+`Op::Reorder(u8)` → `Op::Reorder(u8, u8, u8)`（项、列表、放法），生成权重 1 → 4。
+列表从 `snapshot` 对照的那批里选（今天、今晚、收件箱、随时、某天、随时/某天的分组、领域、项目、分组标题）。
+八种放法（`how % 8`）：
+
+| how | 放法 | 覆盖 `ordering` 的哪条路 |
+|---|---|---|
+| 0–3 | `Nudge` Top / Bottom / Up / Down | 两端；Up/Down 经 `nudge` 也走插值 |
+| 4 | 相邻两行之间（`after`/`before` 都传） | 插值分支 |
+| 5 | 列表两端（只传一个邻居） | `(Some(l), None)` / `(None, Some(h))` |
+| 6 | 同一个间隔反复对半切 30–49 步 | 挤到 `MIN_GAP` 以下 → 重排兜底 |
+| 7 | 今天/今晚里两个还没排过（NULL）的行之间 | ops 与 organize 原来分歧的那条规则 |
+
+两条绝对断言，都在**两条读路径**上各核对一遍：
+
+- `assert_placed`：被移动的行按给定顺序连成一块、紧贴在 `after` 之后 / `before` 之前、
+  两个都不传就在末尾、其余行的相对顺序不变。（`Nudge` 挪一格没有指定邻居，只核对块与其余行。）
+- `assert_gap`：挤过之后两侧留下的间隔都比 `1e-6` 宽。**这里的 1e-6 是写死的**，故意不 import
+  生产常量 `ordering::MIN_GAP`——否则把生产常量改成 0，断言跟着变松，就白测了。
+
+两个「难碰到」的状态怎么稳定造出来：
+
+- **挤间隔**：两行交替往同一个间隔里塞，每步把间隔对半切；从 1.0 起第 20 步左右就低于 MIN_GAP。
+  正确的实现这时重排整个列表、间隔重新变宽，于是能一直切下去；不重排的会用尽 f64 精度、出现同值。
+- **NULL 邻居**：刚进今天的行 `today_order` 本来就是 NULL，且 NULL 排在今天组末尾，所以取末尾两行；
+  不够两行就把两行的 `today_order` 置空（就是这个状态）。
+- 随机库早期列表常常只有一两行，这两步会直接返回、什么都测不到（第一轮实测就是这样漏掉 MIN_GAP 的）。
+  所以现在它们**自己把行数补够**（在随时/今天/今晚里新建几行），不再靠运气。
+
+另加一个定点用例 `ordering_placements_tight_gaps_and_null_neighbours_hold_on_both_paths`：
+四条分支各钉一遍（两邻居之间、两端、挤 60 步、两个 NULL 邻居之间），每步核对落点，最后再 `compare`。
+proptest 覆盖广但每轮的随机形状不同，定点用例保证这四种形状**每轮都测到**。
+
+### 变异矩阵（这就是上一轮缺的 revert-check）
+
+每项改坏 `ordering.rs` → 跑 `cargo test -p errand-core --lib views::equivalence` → 立刻还原
+（脚本带 EXIT trap；`proptest-regressions/views/equivalence.txt` 也一并还原，不把变异找到的种子留在仓库里）。
+
+| 改坏什么 | proptest | 定点用例 |
+|---|---|---|
+| 插值分母 `n+1` → `n` | **红** | **红** |
+| 同上，但**只留差分对比**（临时开关关掉两条绝对断言） | 绿 | 绿 |
+| 去掉重排兜底（`if !gap_ok` 永假） | **红** | **红** |
+| `MIN_GAP` = 0（永不因间隔重排） | **红** | **红** |
+| 去掉「邻居没排过也重排」（organize 的老规则） | **红** | **红** |
+| `MIN_GAP` = 1e-3（调大，更早重排） | 绿 | 绿 |
+
+最后一行绿是**对的**，不是漏测：重排是保序的，`MIN_GAP` 调大只是更早重排，落点和间隔都仍然正确，
+它不是正确性 bug。反过来调小才是 bug，而它只能被间隔契约抓住——落点断言看不见（值再密也还是在两邻居之间）。
+「只留差分」那一行的开关是临时加的，测完就删了，不在提交里。
+
+NULL 规则和 `MIN_GAP`=0 这两项各重复跑三轮，**3/3 轮 proptest 和定点用例都红**
+（第一版靠随机库碰巧有足够行数，proptest 会漏；补足行数后稳定）。
+
+### 核心验证
+
+| 命令 | 结果 |
+|---|---|
+| `cd core && cargo test --no-fail-fast` | **751 通过 / 0 失败 / 0 ignored / 63 个目标**（上一轮 750 + 新定点用例 1） |
+| 其中 15 条 `ordering::tests` | 全绿（一条没动） |
+| `views::equivalence` 在正确代码上重复 5 轮 | 每轮 11 个用例全绿，17–19s，无抖动 |
+| `cargo clippy --all-targets -- -D warnings` | 干净 |
+| `cargo fmt --all --check` | 干净 |
+
+`ordering.rs` 与 `d03e2a0` 逐字节相同：这一轮**只动 `cfg(test)` 的 harness**，生产代码零改动。
+
+### 平台侧验证（N48f 之后重跑）
+
+| 命令 | 结果 |
+|---|---|
+| `scripts/swift-test.sh` 第 5 轮 | **721 个用例，0 失败**（201.5s），80 跳过 |
+| `scripts/swift-test.sh` 第 6 轮 | **721 个用例，0 失败**（197.9s），80 跳过 |
+| `OrderingShotProbe` | 通过；出的亮/暗两张图与仓库里 `errand-ordering-{light,dark}.png` **逐字节相同** |
+| `scripts/csharp-binding-smoke.sh` | **58 / 58 通过**（含 30 个契约 fixture 重放） |
+| `scripts/app-smoke.sh` | `app smoke: ok`（签名、写/校验、快照恢复、后台启动、小组件副本、第二实例、两库并行、重启恢复窗口） |
+
+两轮跳过的量显示/真鼠标用例与第 3 轮**完全是同一批**（`CardLayoutTests` 5 条、`ThingsLayoutTests` 3 条、
+`PopoverAnchorTests` 3 条、`GetInfoTests` / `NewTaskUserPathTests` / `TagEditorTests` 各 1 条，
+加上 `ChecklistInteractionTests` 8 条、`CardTagFieldTests` 1 条、`QuickEntryLayoutTests` 1 条真鼠标用例，
+以及要 env 才跑的 `JumpStartScreenshot`）：跳过信息都是 `needs an awake, unlocked display`。
+`caffeinate -u` 每 2s 一次仍撑不住整轮（见上一轮的记录），所以这两轮也是「有熄屏时段」的轮次；
+第 1 轮（亮屏）这批用例全部真跑且通过。四轮都包含 `AppLookTests`，在构建出的 `Errand.app` 外观里再跑一遍布局。
+
+排序探针的图逐字节不变，正是这一轮该有的结果：`ordering.rs` 一个字节没动，改的只有 `cfg(test)` 的 harness。
+
+### 这一轮的边界
+
+- 加的是**测试**：`views/equivalence.rs` 一个文件，+448/−8。生产代码、FFI、Swift/C# 产品代码零改动。
+- proptest 的操作序列变长了（挤间隔一步最多 49 个命令，偶尔还补几行），`views::equivalence` 整模块
+  从约 19s 变成 17–19s，没有变慢（`Reorder` 权重提高但每次命令都很轻）。
+- `MIN_GAP` **调大**不会被抓红，这是对的：重排保序，调大只是更早重排。要守的是「调小」和「不重排」。
+- 差分对比仍然只保证「两条读路径一致」；排序算术现在由绝对断言 + 15 条单元测试 + 19 条既有集成测试共同守着。
