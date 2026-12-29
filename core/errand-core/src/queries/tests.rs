@@ -25,8 +25,8 @@ const D: &str = "2026-12-18";
 
 /// 整库快照：main 和 temp 里每张表的全部行，逐列 `Debug`。虚拟表本身跳过，它的影子表
 /// （`items_fts_data` 等）就是它真正存下的字节，比读虚拟表更严。
-fn dump(conn: &Connection) -> String {
-    let mut out = String::new();
+fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
     for (schema, master) in [("main", "sqlite_master"), ("temp", "sqlite_temp_master")] {
         let names: Vec<String> = conn
             .prepare(&format!(
@@ -40,7 +40,6 @@ fn dump(conn: &Connection) -> String {
             .collect::<Result<_, _>>()
             .unwrap();
         for name in names {
-            out.push_str(&format!("== {schema}.{name}\n"));
             let mut stmt = conn
                 .prepare(&format!("SELECT * FROM {schema}.\"{name}\""))
                 .unwrap();
@@ -52,14 +51,36 @@ fn dump(conn: &Connection) -> String {
                         .collect::<rusqlite::Result<Vec<_>>>()?;
                     Ok(cells.join("|"))
                 })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
                 .unwrap();
-            for row in rows {
-                out.push_str(&row.unwrap());
-                out.push('\n');
-            }
+            out.push((format!("{schema}.{name}"), rows));
         }
     }
     out
+}
+
+/// 快照对不上时只说哪张表、哪一行不一样：整库贴出来没人看得完。
+fn assert_unchanged(before: &[(String, Vec<String>)], after: &[(String, Vec<String>)]) {
+    let names = |s: &[(String, Vec<String>)]| s.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        names(before),
+        names(after),
+        "a query created or dropped a table"
+    );
+    for ((name, was), (_, now)) in before.iter().zip(after.iter()) {
+        if was == now {
+            continue;
+        }
+        let detail = was
+            .iter()
+            .zip(now.iter())
+            .enumerate()
+            .find(|(_, (a, b))| a != b)
+            .map(|(i, (a, b))| format!("row {i}\n  before: {a}\n  after:  {b}"))
+            .unwrap_or_else(|| format!("{} rows -> {}", was.len(), now.len()));
+        panic!("a query wrote to {name}: {detail}");
+    }
 }
 
 /// 一个够杂的库：领域、项目、分组标题、清单、父子标签、继承标签、以后的项、已归档任务、
@@ -268,7 +289,7 @@ fn every_query_leaves_the_library_untouched() {
     live_tag(conn, &lib.sub).unwrap();
     children_of(conn, std::slice::from_ref(&lib.project)).unwrap();
 
-    assert_eq!(dump(conn), before, "a query wrote to the library");
+    assert_unchanged(&before, &dump(conn));
     assert_eq!(
         lib.core.store.revision().unwrap(),
         revision,
