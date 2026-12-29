@@ -705,7 +705,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
         var out: [String: ProjectProgress] = [:]
         if hasProjectGroups, let side = try? store.sidebar() {
-            for p in side.projects { out[p.id] = ProjectProgress(open: p.openCount, done: p.doneCount) }
+            for p in side.projects { out[p.id] = p.progress }
         }
         for row in result.rows { if let p = row.projectProgress { out[row.id] = p } }
         return out

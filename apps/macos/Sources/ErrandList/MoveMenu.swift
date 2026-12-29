@@ -125,7 +125,7 @@ public struct MoveMenuModel: Sendable {
     private func row(_ target: MoveTarget, _ title: String, depth: Int = 0, context: String? = nil) -> Row {
         var row = Row(kind: .target(target), title: title, context: context, depth: depth, isCurrent: target == current)
         if case .project(let id) = target, let p = allProjects.first(where: { $0.id == id }) {
-            row.progress = ProjectProgress(open: p.openCount, done: p.doneCount).fraction
+            row.progress = p.progress.fraction
             row.isSomeday = p.isSomeday
         }
         return row
