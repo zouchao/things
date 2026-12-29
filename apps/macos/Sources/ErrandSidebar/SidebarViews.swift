@@ -5,6 +5,20 @@ import ErrandCommands
 import ErrandList
 import ErrandStore
 
+/// 侧边栏要的 Jira 输入（N51）：只读开关状态 ＋ 变更订阅。
+/// ErrandSidebar 不依赖 ErrandApp，所以这里只要这三个成员；应用层的 `JiraService` 本来就都有
+/// （后两个来自 `JiraIssuesProviding`）。
+///
+/// **用 subscribe/unsubscribe，不用 `onStatus`**：`onStatus` 只有一个槽，而主窗口可以开好几个（M2），
+/// 每个侧边栏都要跟着开关变。挂同一个槽的话，后挂的覆盖先挂的，先关的那个窗口还会把别人的回调抹掉。
+/// 订阅是多路的、按 token 退订，和这里订阅数据源的方式一致。
+@MainActor
+public protocol JiraSidebarSource: AnyObject {
+    var isEnabled: Bool { get }
+    func subscribe(_ handler: @escaping () -> Void) -> UInt64
+    func unsubscribe(_ token: UInt64)
+}
+
 /// 侧边栏：一个单列 NSTableView，底部固定一条「+ 新建列表 / 设置」栏（H2，Things）。
 /// 选中即切换列表；任务拖到某一项即移动（T08）。组与组之间是不能选的空行，自己的列表前面是不能选的横线。
 @MainActor
@@ -63,13 +77,37 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     /// 「+ 新建列表」的弹窗（N14，Things）：按钮上面的深色面板，见 NewListMenu.swift。
     public let newListPanel = AnchoredPanel()
 
-    public init(store: TaskStore, defaults: UserDefaults = .standard) {
+    /// Jira（N51）：本机偏好 → 侧边栏的新接线。开关拨动 → 服务通知 → 这里重建，全程不经核心。
+    public var jira: JiraSidebarSource? {
+        didSet {
+            detachJira(from: oldValue)
+            attachJira()
+            reload()
+        }
+    }
+    private var jiraToken: UInt64?
+
+    public init(store: TaskStore, defaults: UserDefaults = .standard, jira: JiraSidebarSource? = nil) {
         self.store = store
+        // 初始赋值放在 super.init 之前：不触发 didSet，接线只在下面做一次。
+        self.jira = jira
         model = SidebarModel(snapshot: (try? store.sidebar()) ?? SidebarSnapshot(counts: [:], projects: [], areas: []),
-                             collapse: SidebarCollapseState(defaults: defaults), today: store.today)
+                             collapse: SidebarCollapseState(defaults: defaults), today: store.today,
+                             jiraEnabled: jira?.isEnabled ?? false)
         super.init(nibName: nil, bundle: nil)
         // 计数在命令提交后同步刷新，满足 T02 的 100ms
         token = store.subscribe { [weak self] _ in self?.reload() }
+        attachJira()
+    }
+
+    private func attachJira() {
+        guard let jira else { return }
+        jiraToken = jira.subscribe { [weak self] in self?.reload() }
+    }
+
+    private func detachJira(from source: JiraSidebarSource?) {
+        if let jiraToken { source?.unsubscribe(jiraToken) }
+        jiraToken = nil
     }
 
     @available(*, unavailable)
@@ -78,6 +116,7 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
     public func detach() {
         if let token { store.unsubscribe(token) }
         token = nil
+        detachJira(from: jira)
     }
 
     public var items: [SidebarModel.Item] { model.items }
@@ -239,6 +278,8 @@ public final class SidebarController: NSViewController, NSTableViewDataSource, N
         }
         reloadDeferred = false
         guard let snapshot = try? store.sidebar() else { return }
+        // Jira 的显隐来自本机偏好（不是核心快照）：每次重载都读一遍当前的开关。
+        model.jiraEnabled = jira?.isEnabled ?? false
         model.update(snapshot, today: store.today)
         guard isViewLoaded else { return }
         table.reloadData()

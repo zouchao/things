@@ -84,10 +84,18 @@ public struct SidebarModel {
     /// 项目截止日「还剩 N 天」从哪天算（L3）。
     private var today: LocalDay
 
-    public init(snapshot: SidebarSnapshot, collapse: SidebarCollapseState, today: LocalDay = .today()) {
+    /// Jira 入口显不显示（N51，用户拍板：启用后才显示）。这是核心快照之外的**应用层输入**：
+    /// 来源是本机偏好 JiraPreferences.enabled，拨动它不产生任何核心变更。
+    public var jiraEnabled: Bool {
+        didSet { if jiraEnabled != oldValue { rebuild() } }
+    }
+
+    public init(snapshot: SidebarSnapshot, collapse: SidebarCollapseState, today: LocalDay = .today(),
+                jiraEnabled: Bool = false) {
         self.snapshot = snapshot
         self.collapse = collapse
         self.today = today
+        self.jiraEnabled = jiraEnabled
         rebuild()
     }
 
@@ -273,11 +281,17 @@ public struct SidebarModel {
         }
         var loose = snapshot.projects.filter { $0.areaID == nil }.map { project($0, depth: 0) }
         if draft == .project(area: nil) { loose.append(draftProject(depth: 0)) }
-        let fixed: [[Item]] = [
+        var fixed: [[Item]] = [
             [system(.inbox)],
             [system(.today), system(.upcoming), system(.anytime), system(.someday)],
             [system(.logbook)] + (snapshot.trashCount > 0 || showing == .trash ? [system(.trash)] : []),
         ]
+        // Jira（N51）：启用后才有，自己一组，接在固定的几组后面。**不走 system(_:)**——
+        // 那条路的 systemTitles[view]! / ListIcon(view)! 只认七个系统视图，这里单独构造。
+        if jiraEnabled {
+            fixed.append([Item(view: .jira, title: L10n["view.jira"], count: nil, depth: 0, progress: nil,
+                               isCollapsed: false, icon: .jira)])
+        }
         var own = loose.isEmpty ? [] : [loose]
         for area in snapshot.areas {
             // 在折叠的领域里新建项目：展开它，新的一行才看得见。

@@ -52,6 +52,14 @@ public enum Theme {
     public static let listTrash = token("list-trash", light: 0x8E939C, dark: 0x9EA3AC)
     /// 「笔记」（N34，Errand 自己的列表）：Things 没有这个颜色，取一个别的列表没用过的橙色。
     public static let listNotes = token("list-notes", light: 0xF0923B, dark: 0xF5A75C)
+    /// 「Jira」（N51，Errand 自己的列表）：Things 没有外部工单列表，取 Jira 自己的蓝（#2684FF），
+    /// 和别的列表图标两两分得开；深色下提亮。
+    public static let listJira = token("list-jira", light: 0x2684FF, dark: 0x4C9AFF)
+    /// 工单行左边的状态色点，按 Jira 的 statusCategory 取色（new / indeterminate / done）：
+    /// 待办是中性灰蓝、进行中是蓝、完成是绿（Jira 自己的三档）。
+    public static let jiraStatusNew = token("jira-status-new", light: 0x6B778C, dark: 0x8C9BAB)
+    public static let jiraStatusDoing = token("jira-status-doing", light: 0x0052CC, dark: 0x579DFF)
+    public static let jiraStatusDone = token("jira-status-done", light: 0x00875A, dark: 0x4BCE97)
     /// 领域的立方体：Things 的单色符号（#414750），侧边栏和分组标题上看起来是中灰，深色下提亮。
     public static let listArea = token("list-area", light: 0x868B94, dark: 0xA7ACB5)
     /// 内容区（列表标题、分组标题、所有项目、移动菜单）里的领域和项目（K3，all-projects-mac.jpg）：
@@ -105,6 +113,15 @@ public enum Theme {
             let raw = NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1)
             guard appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua else { return raw }
             return raw.blended(withFraction: 0.3, of: .white) ?? raw
+        }
+    }
+
+    /// 工单状态类别（Jira 的 statusCategory.key）对应的色点颜色；不认识的类别按待办算。
+    public static func jiraStatus(_ category: String) -> NSColor {
+        switch category {
+        case "indeterminate": jiraStatusDoing
+        case "done": jiraStatusDone
+        default: jiraStatusNew
         }
     }
 

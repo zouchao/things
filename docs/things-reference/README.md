@@ -408,6 +408,29 @@ Errand (N42): `apps/macos/N42-REPORT.md`; `errand-widget-{large,large-zh,medium,
 - **Errand (N44)**: `ListQuery.tags` / `ListFilter.tags` are an intersection (each tag still covers its children, inherited tags count); the filter bar fills every selected pill, a plain click picks one, ⌘-click adds or removes one, All and Esc/⌃Esc clear, every selected pill stays on a narrow bar, and the ··· menu grows a ⌘ alternate that adds. `ViewID.items` / `PageKey::Items` is a page of exactly the given ids in the given order (to-dos, notes, projects), read-only like the tag page, with the same tag bar and ··· › Share; `errand://show?ids=a,b` opens it and a single `id` still reveals the item in its own list. It is transient: the key is not restorable, so a window showing it comes back on Today.
 - **Errand's own here**: the title 「显示的项」/ "Shown Items" and the absence of a title icon (the tag page has none either); read-only; the given order rather than any list order; headings and areas left out (Errand has no rows for them); a deleted tag drops out of the filter; the ⌘ alternate in the ··· menu. `errand-speciallist-{1-mixed,2-filtered,3-empty}-{light,dark}.png`, `errand-multitag-{1-one,2-two,3-overflow,4-menu}-{light,dark}.png` (`ERRAND_N44_SHOTS=<dir> scripts/swift-test.sh --filter SpecialListShotProbe`, in the look Errand.app gets).
 
+## Jira issues (N51; Errand's own — Things has no external-ticket list)
+
+Things has nothing to compare against here: no article, release note or picture shows a Jira/issue-tracker list.
+Errand's Jira list is read-only external data (like calendar events: never in the library, never counted, never in
+widgets; clicking a row opens `https://<site>/browse/<KEY>` in the browser). What is copied from Things and what is
+Errand's own:
+
+- **From Things**: the read-only row's metrics are the calendar event row's — **13 pt text on a 16 pt pitch**, no
+  checkbox, no selection, no drag (`quickfind-lists-311.png`, 1 px = 1 pt). The due date on the right is the
+  Deadlines list's (`deadlines-list-mac-user.png`): relative wording, red when due today or overdue. The sidebar
+  entry uses Things' sidebar rhythm (23 pt row, 15 pt gap, 16 pt icon, 13 pt text) and its style of one flat,
+  single-colour glyph per list (`sidebar-icons-colored.jpg`).
+- **Errand's own**: the glyph (a punched luggage tag — Things publishes no ticket symbol), the Jira blue
+  `#2684FF` / `#4C9AFF`, the status dot (6 pt, Jira's own three status categories: grey-blue / blue / green),
+  key-then-summary order, and the empty state (one line of grey text, no OK button).
+- **Only when enabled** (user's decision): the sidebar entry appears when the setting is on and disappears when it
+  is off, driven by local preferences — no core change. Turning it off while the page is open leaves the page
+  showing the empty state.
+
+Errand (N51): `apps/macos/N51-REPORT.md`; `errand-jira-{list,empty,settings,sidebar-off}-{light,dark}.png`
+(`ERRAND_JIRA_SHOTS=<dir> swift test --filter JiraShotProbe`, taken in the app's look through AppLookHost with fake
+issues — no network, no Keychain).
+
 ## Calendar events (N45; articles 2803583 "Connecting Your Calendars", 2978194 "Troubleshooting Calendar Integration", 4001304 "An In-Depth Look at Today, Upcoming, Anytime, and Someday", 3340494 "Troubleshooting the Badge Count"; Mac release notes 3.0.0 / 3.0.3 / 3.15.8; fetched with curl 2026-12-28)
 
 - **Where**: 4001304, Today — "Enable calendar integration to also see today's calendar events **at the top**." Release notes 3.0.0: "They will show at the top of your Today list, and **for each day in Upcoming**, where you plan the week ahead"; "Calendar events now display at the top, giving an outline of your schedule. Your to-dos follow, with a discrete section at the bottom called This Evening". So **This Evening has no events of its own** — it is the bottom section of Today, below the to-dos. **Tomorrow shows them too**: `quickfind-lists-311.png` (the 3.11 blog post) has the grey event block between the title and the tag bar.

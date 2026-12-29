@@ -1,0 +1,237 @@
+// N51 Task 9：设置 › Jira。总开关、站点／邮箱／JQL（本机偏好）、API token（**Keychain**，不进 defaults）、
+// 「验证／刷新」按钮、状态行。用假的数据源＋内存秘密存储，不出网、不碰用户的钥匙串。
+// 状态行按 JiraStatus/JiraError 分支接 en/zh-Hans；Jira 的 400（JQL 写错）原样透传服务器的话。
+
+import AppKit
+import ErrandCommands
+import ErrandCoreStore
+import ErrandList
+import ErrandPlatform
+import ErrandStore
+import ErrandTestSupport
+import XCTest
+@testable import ErrandApp
+@testable import ErrandList
+
+@MainActor
+private final class SettingsJiraStore: JiraIssueStore {
+    var configured = true
+    var stored: [JiraIssue] = []
+    var failure: Error?
+    private(set) var fetches = 0
+
+    var isConfigured: Bool { configured }
+
+    func fetchIssues() async throws -> [JiraIssue] {
+        fetches += 1
+        if let failure { throw failure }
+        return stored
+    }
+}
+
+@MainActor
+final class JiraSettingsTests: XCTestCase {
+    private var localizer: Localizer!
+
+    override func setUp() {
+        super.setUp()
+        _ = NSApplication.shared
+        localizer = Localizer(languages: ["zh-Hans"])
+        L10n.current = localizer
+    }
+
+    private struct Fixture {
+        let settings: SettingsWindowController
+        let service: JiraService
+        let store: SettingsJiraStore
+        let secrets: InMemorySecretStore
+        let preferences: JiraPreferences
+        let defaults: UserDefaults
+    }
+
+    private func fixture(configured: Bool = true, languages: [String] = ["zh-Hans"]) throws -> Fixture {
+        let defaults = scratchDefaults()
+        let fake = SettingsJiraStore()
+        fake.configured = configured
+        let secrets = InMemorySecretStore()
+        if configured {
+            try secrets.set("saved-token", service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+        }
+        let preferences = JiraPreferences(defaults: defaults)
+        preferences.site = "errand.atlassian.net"
+        preferences.email = "me@example.com"
+        preferences.jql = "assignee = currentUser()"
+        let service = JiraService(store: fake, preferences: preferences)
+        service.log = { _ in }
+        service.openURL = { _ in true }
+        let localizer = Localizer(languages: languages)
+        L10n.current = localizer
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 29))
+        let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer, jira: service, secrets: secrets)
+        settings.select(tab: "settings.tab.jira")
+        return Fixture(settings: settings, service: service, store: fake, secrets: secrets,
+                       preferences: preferences, defaults: defaults)
+    }
+
+    private func edit(_ field: NSTextField, _ text: String) {
+        field.stringValue = text
+        field.sendAction(field.action, to: field.target)
+    }
+
+    func testJiraTabExists() throws {
+        let f = try fixture()
+        let tabs = try XCTUnwrap(f.settings.tabsForTesting)
+        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.jira" })
+        XCTAssertEqual(item.label, "Jira")
+        XCTAssertNotNil(item.image)
+        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
+    }
+
+    func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.jiraEnabled.state, .off)
+        XCTAssertFalse(f.service.isEnabled)
+        f.settings.jiraEnabled.state = .on
+        f.settings.jiraEnabled.sendAction(f.settings.jiraEnabled.action, to: f.settings.jiraEnabled.target)
+        XCTAssertTrue(f.service.isEnabled)
+        XCTAssertTrue(f.preferences.enabled, "开关落在本机偏好里")
+        // 关掉也落盘。
+        f.settings.jiraEnabled.state = .off
+        f.settings.jiraEnabled.sendAction(f.settings.jiraEnabled.action, to: f.settings.jiraEnabled.target)
+        XCTAssertFalse(f.preferences.enabled)
+    }
+
+    func testFieldsPersistToPreferences() throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.jiraSite.stringValue, "errand.atlassian.net")
+        XCTAssertEqual(f.settings.jiraEmail.stringValue, "me@example.com")
+        XCTAssertEqual(f.settings.jiraQuery.string, "assignee = currentUser()")
+        // 真的排出来了（文本容器宽度为 0 时一个字也画不出）。
+        let container = try XCTUnwrap(f.settings.jiraQuery.textContainer)
+        f.settings.jiraQuery.layoutManager?.ensureLayout(for: container)
+        XCTAssertGreaterThan(f.settings.jiraQuery.layoutManager?.numberOfGlyphs ?? 0, 0)
+        edit(f.settings.jiraSite, "https://other.atlassian.net/")
+        edit(f.settings.jiraEmail, "someone@example.com")
+        f.settings.jiraQuery.string = "project = OPS"
+        f.settings.commitJiraQuery()
+        XCTAssertEqual(f.preferences.site, "https://other.atlassian.net/")
+        XCTAssertEqual(f.preferences.siteHost, "other.atlassian.net", "读的时候规范化")
+        XCTAssertEqual(f.preferences.email, "someone@example.com")
+        XCTAssertEqual(f.preferences.jql, "project = OPS")
+        // 重画以后读回来的还是写进去的。
+        f.settings.refreshJira()
+        XCTAssertEqual(f.settings.jiraSite.stringValue, "https://other.atlassian.net/")
+        XCTAssertEqual(f.settings.jiraQuery.string, "project = OPS")
+    }
+
+    /// 秘密只进 Keychain：defaults 里没有 token 明文，核心设置表里也没有。
+    func testTokenGoesToKeychainNotDefaults() throws {
+        let f = try fixture()
+        edit(f.settings.jiraToken, "brand-new-token")
+        XCTAssertEqual(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount),
+                       "brand-new-token")
+        let keys = f.defaults.dictionaryRepresentation()
+        XCTAssertFalse(keys.keys.contains { $0.lowercased().contains("token") }, "defaults 里没有 token 键")
+        XCTAssertFalse(keys.values.contains { ($0 as? String)?.contains("brand-new-token") == true },
+                       "defaults 里没有 token 明文")
+        XCTAssertFalse(keys.values.contains { ($0 as? String)?.contains("saved-token") == true })
+        XCTAssertTrue(f.settings.jiraToken is NSSecureTextField, "输入时不回显")
+        // 清空就是删掉它。
+        edit(f.settings.jiraToken, "")
+        XCTAssertNil(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount))
+    }
+
+    /// 已经存过 token 时输入框是空的（不把秘密读回界面），占位文字说明它存着。
+    func testTheTokenFieldNeverShowsTheStoredSecret() throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.jiraToken.stringValue, "")
+        XCTAssertEqual(f.settings.jiraToken.placeholderString, localizer["settings.jira.token.saved"])
+        let empty = try fixture(configured: false)
+        XCTAssertEqual(empty.settings.jiraToken.placeholderString, localizer["settings.jira.token.placeholder"])
+    }
+
+    func testStatusRowReflectsServiceStatus() async throws {
+        let f = try fixture()
+        // 直接写偏好再取数：setEnabled 会自己排一次取数，和这里 await 的那次撞上就不好断言。
+        f.preferences.enabled = true
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, L10n.format("settings.jira.status.ready", 0))
+        f.store.stored = [JiraIssue(id: "1", key: "P-1", summary: "s", statusName: "进行中", statusCategory: "indeterminate")]
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, L10n.format("settings.jira.status.ready", 1))
+        // 401：凭证失效那一档，两种语言各有文案。
+        f.store.failure = JiraError.http(status: 401, message: "Unauthorized")
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, localizer["settings.jira.status.credentials"])
+        XCTAssertEqual(f.settings.jiraStatus.textColor, .systemRed)
+    }
+
+    /// JQL 写错（400）：状态行原样显示 Jira 自己的 errorMessages，不换成我们的话（Review Focus 2）。
+    func testTheBadRequestMessageIsShownVerbatim() async throws {
+        let f = try fixture()
+        f.preferences.enabled = true
+        let server = "Field 'assignee' does not exist or you do not have permission to view it."
+        f.store.failure = JiraError.http(status: 400, message: server)
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, server)
+    }
+
+    func testStatusRowCoversConfigurationLoadingAndRateLimit() async throws {
+        let f = try fixture(configured: false)
+        f.preferences.enabled = true
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, localizer["settings.jira.status.not_configured"])
+        let g = try fixture()
+        XCTAssertEqual(g.settings.jiraStatus.stringValue, localizer["settings.jira.status.disabled"])
+        g.preferences.enabled = true
+        g.store.failure = JiraError.http(status: 429, message: "slow down")
+        await g.service.reloadAndWait()
+        XCTAssertEqual(g.settings.jiraStatus.stringValue, localizer["settings.jira.status.rate_limited"])
+        g.store.failure = JiraError.network("offline")
+        await g.service.reloadAndWait()
+        XCTAssertEqual(g.settings.jiraStatus.stringValue, L10n.format("settings.jira.status.network", "offline"))
+    }
+
+    /// 英文那一遍：状态行不是中文兜底文案。
+    func testTheStatusRowIsLocalizedInEnglishToo() async throws {
+        let f = try fixture(languages: ["en"])
+        f.preferences.enabled = true
+        f.store.failure = JiraError.http(status: 401, message: "Unauthorized")
+        await f.service.reloadAndWait()
+        let english = Localizer(languages: ["en"])
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, english["settings.jira.status.credentials"])
+        XCTAssertNotEqual(f.settings.jiraStatus.stringValue, JiraError.http(status: 401, message: "").userMessage)
+    }
+
+    func testVerifyTriggersReload() async throws {
+        let f = try fixture()
+        f.preferences.enabled = true
+        await f.service.reloadAndWait()
+        let before = f.store.fetches
+        f.settings.jiraVerify.sendAction(f.settings.jiraVerify.action, to: f.settings.jiraVerify.target)
+        for _ in 0..<200 where f.store.fetches == before { await Task.yield() }
+        XCTAssertEqual(f.store.fetches, before + 1)
+    }
+
+    /// 改字段也算「设置改动」：写完就刷一次（不是每敲一个字都发请求）。
+    func testEditingAFieldRefreshesOnce() async throws {
+        let f = try fixture()
+        f.preferences.enabled = true
+        await f.service.reloadAndWait()
+        let before = f.store.fetches
+        edit(f.settings.jiraSite, "other.atlassian.net")
+        for _ in 0..<200 where f.store.fetches == before { await Task.yield() }
+        XCTAssertEqual(f.store.fetches, before + 1)
+    }
+
+    /// 没接 Jira（列表演示、旧测试）时这一页只说明功能，不崩。
+    func testWithoutAServiceThePaneStillBuilds() throws {
+        let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 29))
+        let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer)
+        settings.select(tab: "settings.tab.jira")
+        XCTAssertEqual(settings.jiraEnabled.state, .off)
+        XCTAssertFalse(settings.jiraStatus.stringValue.isEmpty)
+    }
+}

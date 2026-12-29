@@ -30,6 +30,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
     case loggedProjects = "logged_projects"
     /// 「笔记」（N34，Errand 自己的）：一张折了角、有几行字的纸。
     case notes
+    /// 「Jira」（N51，Errand 自己的）：Things 没有外部工单列表，画一张打了孔的标签（票据）。
+    case jira
 
     /// 图标画在哪里：侧边栏里领域、项目是灰色，内容区里是绿色、蓝色（K3）。
     public enum Place: Sendable { case sidebar, content }
@@ -52,6 +54,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .repeating: self = .repeating
         case .loggedProjects: self = .loggedProjects
         case .notes: self = .notes
+        case .jira: self = .jira
         case .heading, .tag, .items: return nil
         }
     }
@@ -97,6 +100,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .repeating: Theme.onRepeatBadge
         case .notes: Theme.listNotes
         case .deadlines: Theme.deadlineIcon
+        case .jira: Theme.listJira
         }
     }
 
@@ -111,7 +115,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .logbook: .logbook
         case .area: .area
         case .deadlines: .deadline
-        case .trash, .project, .allProjects, .loggedProjects, .day, .repeating, .notes: nil
+        case .trash, .project, .allProjects, .loggedProjects, .day, .repeating, .notes, .jira: nil
         }
     }
 
@@ -162,6 +166,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .loggedProjects: drawStack(color, closed: true)
         case .day: drawDay(color)
         case .notes: drawNote(color)
+        case .jira: drawTicket(color)
         default: drawPie(color)
         }
         context.restoreGState()
@@ -246,6 +251,25 @@ public enum ListIcon: String, CaseIterable, Sendable {
             page.addPath(CGPath(roundedRect: CGRect(x: 5, y: y - 0.55, width: width, height: 1.1), cornerWidth: 0.55, cornerHeight: 0.55, transform: nil))
         }
         context.addPath(page)
+        context.setFillColor(color.cgColor)
+        context.fillPath(using: .evenOdd)
+    }
+
+    /// Jira（N51）：一张横着的标签，左端是尖的，靠尖的地方一个镂空的孔。
+    /// Things 的侧边栏图标都是单色实心的简单字形（sidebar-icons-colored.jpg），这张照那个风格画。
+    private func drawTicket(_ color: NSColor) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let tag = CGMutablePath()
+        tag.move(to: CGPoint(x: 5.6, y: 3.4))
+        tag.addLine(to: CGPoint(x: 12.6, y: 3.4))
+        tag.addArc(tangent1End: CGPoint(x: 14.4, y: 3.4), tangent2End: CGPoint(x: 14.4, y: 5.2), radius: 1.8)
+        tag.addLine(to: CGPoint(x: 14.4, y: 10.8))
+        tag.addArc(tangent1End: CGPoint(x: 14.4, y: 12.6), tangent2End: CGPoint(x: 12.6, y: 12.6), radius: 1.8)
+        tag.addLine(to: CGPoint(x: 5.6, y: 12.6))
+        tag.addLine(to: CGPoint(x: 1.8, y: 8))
+        tag.closeSubpath()
+        tag.addEllipse(in: CGRect(x: 5.1, y: 6.85, width: 2.3, height: 2.3))
+        context.addPath(tag)
         context.setFillColor(color.cgColor)
         context.fillPath(using: .evenOdd)
     }

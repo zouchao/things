@@ -116,6 +116,9 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case notes
     /// 特殊列表（N44，Things 的 Show Items 传多项）：成员就是这几项，按给定顺序。只读，重启不恢复。
     case items([String])
+    /// 「Jira」（N51）：只读的外部工单列表。**核心不服务它**——行由应用层的 JiraPresentation 给
+    /// （loadPage 对 .jira 短路），标题走 RowFormat.listTitle 的回退。只读：不能新建、不能排序。
+    case jira
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -141,6 +144,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .day(let day): "day:\(day)"
         case .notes: "notes"
         case .items(let ids): "items:\(ids.joined(separator: ","))"
+        case .jira: "jira"
         }
     }
 
@@ -150,7 +154,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
             self = system
             return
         }
-        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .notes].first(where: { $0.description == key }) {
+        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .notes, .jira].first(where: { $0.description == key }) {
             self = list
             return
         }
@@ -175,14 +179,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items: false
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: false
         default: true
         }
     }
@@ -426,7 +430,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items:
+        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira:
             return nil
         }
     }

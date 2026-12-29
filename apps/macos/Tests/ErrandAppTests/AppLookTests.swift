@@ -26,7 +26,7 @@ final class AppLookTests: XCTestCase {
         try run("ErrandListTests", [
             "ThingsRowTests", "TaskListModelTests", "TaskListModelSectionTests", "GroupedListTests", "AreaUpcomingTests",
             "DeadlinesListTests", "AllProjectsTests", "RepeatRowTests", "RepeatLookTests", "HoverDateIconTests",
-            "DateChipRowTests", "NewTaskEditingTests", "ThingsSymbolWiringTests",
+            "DateChipRowTests", "NewTaskEditingTests", "ThingsSymbolWiringTests", "JiraLookTests",
         ])
     }
 

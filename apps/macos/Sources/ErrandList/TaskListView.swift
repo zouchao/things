@@ -171,6 +171,17 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
     }
     private var calendarToken: UInt64?
+    /// Jira 工单（N51）：应用启动后设置。只在「Jira」这一页显示；只读，不入库、不算计数。
+    /// 取数回来（或出错保留缓存）就重查当前列表。
+    public var jira: JiraIssuesProviding? {
+        didSet {
+            if let token = jiraToken { oldValue?.unsubscribe(token) }
+            jiraToken = jira?.subscribe { [weak self] in self?.refresh() }
+            if currentView == .jira { jira?.listOpened() }
+            refresh()
+        }
+    }
+    private var jiraToken: UInt64?
     /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
     /// 没有设置时直接改状态（B3 的列表演示和测试）。
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
@@ -258,6 +269,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         token = nil
         if let calendarToken { calendar?.unsubscribe(calendarToken) }
         calendarToken = nil
+        if let jiraToken { jira?.unsubscribe(jiraToken) }
+        jiraToken = nil
     }
 
     public override func loadView() {
@@ -313,6 +326,7 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         currentView = view
         // 第一次打开按天显示的列表时请求日历权限（只一次；功能关着或已经决定过的不请求）。
         if Self.showsEvents(view) { calendar?.dayListOpened() }
+        if view == .jira { jira?.listOpened() }
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
         refresh(opening: true)
@@ -348,7 +362,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups,
                                      later: later, limit: isLogbook ? pages * Self.itemsPerPage : nil,
                                      offersLogNow: isLogbook && hasUnlogged,
-                                     calendar: calendarPresentation(result, today: store.today))
+                                     calendar: calendarPresentation(result, today: store.today),
+                                     jira: jiraPresentation())
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
@@ -391,6 +406,12 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         var presentation = CalendarPresentation()
         for day in days { presentation.events[day] = calendar.events(on: day) }
         return presentation
+    }
+
+    /// 这次重查要显示的工单：只有「Jira」这一页问服务要（同步读缓存，网络绝不阻塞主线程）。
+    private func jiraPresentation() -> JiraPresentation {
+        guard currentView == .jira, let jira else { return JiraPresentation() }
+        return JiraPresentation(issues: jira.issues())
     }
 
     private func storeDidChange(_ change: StoreChange) {
@@ -560,7 +581,24 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             }
             return cell
         }
+        if item.kind == .jira {
+            let id = NSUserInterfaceItemIdentifier("JiraIssue")
+            let cell = (tableView.makeView(withIdentifier: id, owner: self) as? JiraIssueView) ?? JiraIssueView(identifier: id)
+            cell.configure(item)
+            cell.onOpen = { [weak self] in
+                guard let issue = item.jira else { return }
+                self?.jira?.open(issue)
+            }
+            return cell
+        }
         if item.kind == .notice {
+            // 「Jira」页的空态是一句说明，没有「好」按钮（不是「移出列表」那种提示条）。
+            if currentView == .jira {
+                let id = NSUserInterfaceItemIdentifier("JiraEmpty")
+                let cell = (tableView.makeView(withIdentifier: id, owner: self) as? JiraEmptyView) ?? JiraEmptyView(identifier: id)
+                cell.configure(title: item.title)
+                return cell
+            }
             let id = NSUserInterfaceItemIdentifier("MovedOut")
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? MovedOutView) ?? MovedOutView(identifier: id)
             cell.configure(title: item.title)

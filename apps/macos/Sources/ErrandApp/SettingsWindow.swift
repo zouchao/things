@@ -42,6 +42,18 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private var recorder: Any?
     private var tabs: NSTabViewController?
     private let reminders: ReminderService?
+    /// N51：Jira 只读工单。nil 时这一页只说明功能（列表演示、没有 Jira 的测试）。
+    private let jira: JiraService?
+    /// API token 存这里（Keychain），**不**进 UserDefaults、不进核心设置表。
+    private let secrets: SecretStore
+    let jiraEnabled = NSButton()
+    let jiraSite = NSTextField()
+    let jiraEmail = NSTextField()
+    let jiraToken = NSSecureTextField()
+    let jiraQuery = NSTextView()
+    let jiraVerify = NSButton()
+    let jiraStatus = NSTextField(wrappingLabelWithString: "")
+    private let jiraQueryScroll = NSScrollView()
     /// N45：日历事件。nil 时这一页只说明功能（列表演示、没有事件库的测试）。
     private let calendar: CalendarService?
     let calendarEnabled = NSButton()
@@ -88,15 +100,21 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             calendar?.settingsOpened()
             refreshCalendar()
         }
+        if key == "settings.tab.jira" { refreshJira() }
     }
+
+    var tabsForTesting: NSTabViewController? { tabs }
 
     public init(store: CoreTaskStore, paths: AppPaths, localizer: Localizer, quickAdd: QuickAddCoordinator? = nil,
                 reminders: ReminderService? = nil, loginItem: LoginItemControlling? = nil,
                 statusItemPreference: StatusItemPreference = StatusItemPreference(),
                 badgePreference: AppBadgePreference = AppBadgePreference(),
-                calendar: CalendarService? = nil) {
+                calendar: CalendarService? = nil, jira: JiraService? = nil,
+                secrets: SecretStore = KeychainSecretStore()) {
         self.reminders = reminders
         self.calendar = calendar
+        self.jira = jira
+        self.secrets = secrets
         self.loginItem = loginItem
         self.statusItemPreference = statusItemPreference
         self.badgePreference = badgePreference
@@ -118,6 +136,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         }
         tabs.addTabViewItem(item("settings.tab.reminders", "bell", remindersPane()))
         tabs.addTabViewItem(item("settings.tab.calendar", "calendar", calendarPane()))
+        tabs.addTabViewItem(item("settings.tab.jira", "ticket", jiraPane()))
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
@@ -131,9 +150,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 self?.checkBadge(request: false)
                 // 用户可能刚在系统设置里改了日历权限：回到这个窗口时重读。
                 self?.refreshCalendar()
+                self?.refreshJira()
             }
         }
         calendar?.onStatus = { [weak self] in self?.refreshCalendar() }
+        // 状态行是 onStatus 的唯一消费者（侧边栏走多路订阅，不占这个槽）。
+        jira?.onStatus = { [weak self] in self?.refreshJira() }
     }
 
     @available(*, unavailable)
@@ -578,6 +600,160 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         NSWorkspace.shared.open(url)
     }
 
+    // MARK: Jira（N51，只读工单）
+
+    /// 总开关 ＋ 站点／邮箱／API token／JQL ＋「验证／刷新」＋ 状态行。结构照 calendarPane。
+    /// token 是秘密：写 Keychain（SecretStore），**不**写 UserDefaults、不写核心设置表；
+    /// 也不把存着的 token 读回输入框（占位文字说明它存着）。
+    private func jiraPane() -> NSView {
+        jiraEnabled.setButtonType(.switch)
+        jiraEnabled.title = localizer["settings.jira.enabled"]
+        jiraEnabled.target = self
+        jiraEnabled.action = #selector(jiraEnabledChanged)
+        let note = NSTextField(wrappingLabelWithString: localizer["settings.jira.note"])
+        note.textColor = .secondaryLabelColor
+        for (field, key) in [(jiraSite, "settings.jira.site"), (jiraEmail, "settings.jira.email"),
+                             (jiraToken, "settings.jira.token")] {
+            field.identifier = NSUserInterfaceItemIdentifier(key)
+            field.placeholderString = localizer[key]
+            field.target = self
+            field.action = #selector(jiraFieldEdited(_:))
+            field.delegate = self
+            field.setAccessibilityLabel(localizer[key])
+            field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        }
+        func row(_ key: String, _ field: NSView) -> NSView {
+            let label = NSTextField(labelWithString: localizer[key])
+            label.widthAnchor.constraint(equalToConstant: 96).isActive = true
+            let stack = NSStackView(views: [label, field])
+            stack.spacing = 8
+            return stack
+        }
+        let queryLabel = NSTextField(labelWithString: localizer["settings.jira.jql"])
+        jiraQuery.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        // 裸的 NSTextView 文本容器宽度是 0：不这样设，写进去的 JQL 一个字也排不出来。
+        jiraQuery.isVerticallyResizable = true
+        jiraQuery.isHorizontallyResizable = false
+        jiraQuery.autoresizingMask = [.width]
+        jiraQuery.textContainer?.widthTracksTextView = true
+        jiraQuery.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        jiraQuery.textContainerInset = NSSize(width: 4, height: 6)
+        jiraQuery.isAutomaticQuoteSubstitutionEnabled = false
+        jiraQuery.isAutomaticDashSubstitutionEnabled = false
+        jiraQuery.isAutomaticTextReplacementEnabled = false
+        jiraQuery.delegate = self
+        jiraQuery.setAccessibilityLabel(localizer["settings.jira.jql"])
+        jiraQueryScroll.documentView = jiraQuery
+        jiraQueryScroll.hasVerticalScroller = true
+        jiraQueryScroll.borderType = .bezelBorder
+        jiraQueryScroll.heightAnchor.constraint(equalToConstant: 72).isActive = true
+        jiraQueryScroll.widthAnchor.constraint(equalToConstant: 424).isActive = true
+        jiraVerify.title = localizer["settings.jira.verify"]
+        jiraVerify.target = self
+        jiraVerify.action = #selector(jiraVerifyPressed)
+        jiraStatus.setAccessibilityIdentifier("settings.jira.status")
+        let views: [NSView] = [jiraEnabled, note, row("settings.jira.site", jiraSite),
+                               row("settings.jira.email", jiraEmail), row("settings.jira.token", jiraToken),
+                               queryLabel, jiraQueryScroll, jiraVerify, jiraStatus]
+        let stack = pane(views)
+        for v in [note, jiraStatus] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        refreshJira()
+        return stack
+    }
+
+    /// 重画这一页：开关、非秘密字段、token 的占位文字、状态行。
+    /// 正在编辑的字段不覆盖（取数回来时 onStatus 会调到这里）。
+    func refreshJira() {
+        jiraEnabled.state = (jira?.isEnabled ?? false) ? .on : .off
+        if let preferences = jira?.preferences {
+            if jiraSite.currentEditor() == nil { jiraSite.stringValue = preferences.site }
+            if jiraEmail.currentEditor() == nil { jiraEmail.stringValue = preferences.email }
+            if jiraQuery.window?.firstResponder !== jiraQuery { jiraQuery.string = preferences.jql }
+        }
+        let hasToken = secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)?.isEmpty == false
+        jiraToken.placeholderString = localizer[hasToken ? "settings.jira.token.saved" : "settings.jira.token.placeholder"]
+        jiraStatus.stringValue = jiraStatusText()
+        jiraStatus.textColor = isErrorStatus ? .systemRed : .secondaryLabelColor
+        jiraVerify.isEnabled = jira != nil
+    }
+
+    private var isErrorStatus: Bool {
+        if case .error = jira?.status { return true }
+        return false
+    }
+
+    /// 状态行：按 JiraStatus / JiraError 分支取本地化文案。
+    /// **400 原样透传 Jira 的 errorMessages**（JQL 写错时用户要看 Jira 自己的话，Review Focus 2）。
+    private func jiraStatusText() -> String {
+        guard let jira else { return localizer["settings.jira.status.no_service"] }
+        switch jira.status {
+        case .disabled: return localizer["settings.jira.status.disabled"]
+        case .needsConfiguration: return localizer["settings.jira.status.not_configured"]
+        case .loading: return localizer["settings.jira.status.loading"]
+        case let .ready(count): return jiraText("settings.jira.status.ready", count)
+        case let .error(message):
+            switch jira.lastError {
+            case .notConfigured: return localizer["settings.jira.status.not_configured"]
+            case let .http(status, detail):
+                switch status {
+                case 400: return detail
+                case 401, 403: return localizer["settings.jira.status.credentials"]
+                case 429: return localizer["settings.jira.status.rate_limited"]
+                default: return jiraText("settings.jira.status.http", status, detail)
+                }
+            case let .decoding(detail): return jiraText("settings.jira.status.decoding", detail)
+            case let .network(detail): return jiraText("settings.jira.status.network", detail)
+            case nil: return message
+            }
+        }
+    }
+
+    private func jiraText(_ key: String, _ args: CVarArg...) -> String {
+        String(format: localizer[key], arguments: args)
+    }
+
+    @objc private func jiraEnabledChanged() {
+        jira?.setEnabled(jiraEnabled.state == .on)
+        refreshJira()
+    }
+
+    /// 站点／邮箱写本机偏好；token 写 Keychain（清空就删掉）。写完刷一次（设置改动 → 刷新）。
+    @objc private func jiraFieldEdited(_ sender: NSTextField) {
+        let text = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch sender {
+        case jiraSite: jira?.preferences.site = text
+        case jiraEmail: jira?.preferences.email = text
+        case jiraToken:
+            do {
+                if text.isEmpty {
+                    try secrets.delete(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+                } else {
+                    try secrets.set(text, service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+                }
+            } catch { onError?(error) }
+            sender.stringValue = ""
+        default: return
+        }
+        jira?.reload()
+        refreshJira()
+    }
+
+    /// JQL 是多行的 NSTextView：编辑结束才写盘＋刷新，不是每敲一个字都发请求。
+    func commitJiraQuery() {
+        guard let jira else { return }
+        let text = jiraQuery.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != jira.preferences.jql else { return }
+        jira.preferences.jql = text
+        jira.reload()
+        refreshJira()
+    }
+
+    @objc private func jiraVerifyPressed() {
+        commitJiraQuery()
+        jira?.reload()
+        refreshJira()
+    }
+
     // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）
 
     private func integrationsPane() -> NSView {
@@ -704,5 +880,19 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     public func tableViewSelectionDidChange(_ notification: Notification) {
         restoreButton.isEnabled = table.selectedRow >= 0
+    }
+}
+
+extension SettingsWindowController: NSTextFieldDelegate, NSTextViewDelegate {
+    /// 站点／邮箱／token 编辑结束（回车、Tab、点到别处）才写盘＋刷新。
+    public func controlTextDidEndEditing(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        jiraFieldEdited(field)
+    }
+
+    /// JQL 那个多行框同理。
+    public func textDidEndEditing(_ notification: Notification) {
+        guard (notification.object as? NSTextView) === jiraQuery else { return }
+        commitJiraQuery()
     }
 }
