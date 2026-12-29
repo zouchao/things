@@ -194,8 +194,8 @@ public extension TaskListController {
                 guard let task = tasks[row.id] else { return [] }
                 let item = PrintDocument.Block.item(.init(task, row: row, today: store.today, checklist: checklist))
                 return row.id == firstLogged ? [.header(.init(style: .list(.logbook, L10n["view.logbook"]))), item] : [item]
-            // 日历事件（N45）不打印：这份文档是重新查出来的，本来就没有事件行。
-            case .more, .notice, .toggle, .logNow, .event: return []
+            // 日历事件（N45）、Jira 工单（N51）不打印：这份文档是重新查出来的，本来就没有这些行。
+            case .more, .notice, .toggle, .logNow, .event, .jira: return []
             }
         }
         if case .project(let id) = view {

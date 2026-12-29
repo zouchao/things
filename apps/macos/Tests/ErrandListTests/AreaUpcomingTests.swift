@@ -37,6 +37,7 @@ final class AreaUpcomingTests: XCTestCase {
             case .toggle: "~\($0.title)"
             case .logNow: "[\($0.title)]"
             case .event: "@\($0.title)"
+            case .jira: "J\($0.title)"
             case .notice: "!\($0.title)"
             case .task: Self.chipped($0)
             }

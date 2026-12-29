@@ -246,6 +246,8 @@
   "heading.archived_section": "Archived Headings",
   "heading.menu": "Heading Actions",
   "heading.new_placeholder": "New Heading",
+  "jira.empty": "No Jira issues to show. Check the site, email, API token and JQL in Settings › Jira.",
+  "jira.issue.spoken": "%1$@ %2$@, %3$@",
   "jump.all_projects": "All Projects",
   "jump.deadlines": "Deadlines",
   "jump.logged_projects": "Logged Projects",

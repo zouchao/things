@@ -42,6 +42,14 @@ extension TaskListController {
 
     /// 读当前列表这一页：有组织能力时走 list_page（筛选、隐藏以后的项、头部），否则照旧 query。
     func loadPage(_ view: ViewID, store: TaskStore) throws -> (ViewResult, [String: String]) {
+        // Jira（N51）：核心不服务这个视图键，查它只会拿到 unknown("view") 的错。
+        // 在碰核心之前短路，行由 TaskListModel 的 JiraPresentation 给，标题走 RowFormat.listTitle 的回退。
+        if view == .jira {
+            header = ListHeader()
+            headingInfo = []
+            onHeaderChange?(header)
+            return (ViewResult(view: .jira, title: "", sections: []), [:])
+        }
         guard let organizer else {
             header = ListHeader()
             return (try store.query(view), [:])

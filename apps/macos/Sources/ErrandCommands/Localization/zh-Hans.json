@@ -246,6 +246,8 @@
   "heading.archived_section": "已归档的分组",
   "heading.menu": "分组标题操作",
   "heading.new_placeholder": "新分组标题",
+  "jira.empty": "没有 Jira 工单。请在设置 › Jira 里检查站点、邮箱、API token 和 JQL。",
+  "jira.issue.spoken": "%1$@ %2$@，%3$@",
   "jump.all_projects": "所有项目",
   "jump.deadlines": "有截止日期",
   "jump.logged_projects": "已归档项目",

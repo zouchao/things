@@ -49,7 +49,8 @@ public struct TaskListModel: Sendable {
         /// `notice`：移出当前列表的项原来的位置上一条「1 项已移出收件箱 [好]」（I2，Things）。
         /// `toggle`：列表里的「显示 / 隐藏…」开关（L3）：以后的项（⇧⌘E）、项目里已归档的项、某天里活动项目的项。
         /// `event`：日历事件（N45，Things 的 Calendar Events）。只读：不能选、不能拖、不算数。
-        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle, logNow, event }
+        /// `jira`：Jira 工单（N51）。同样只读，点开跳浏览器。
+        public enum Kind: Equatable, Sendable { case task, header, more, notice, toggle, logNow, event, jira }
 
         public let id: String
         public var title: String
@@ -100,6 +101,10 @@ public struct TaskListModel: Sendable {
         public var eventEndsGroup = false
         /// 读屏念的事件（时间、标题、日历名）。
         public var eventSpoken: String?
+        /// Jira 工单（N51）：点它跳浏览器。别的行是 nil。状态色点按它的 statusCategory 取色。
+        public var jira: JiraIssue?
+        /// 读屏念的工单（工单号、摘要、状态，有到期再加上到期）。
+        public var jiraSpoken: String?
 
         public init(id: String, title: String) {
             self.id = id
@@ -242,6 +247,8 @@ public struct TaskListModel: Sendable {
     public static let eventBlockGap: CGFloat = 28
     /// 计划里最后一行事件到第一个任务（list-upcoming.jpg）。
     public static let eventGroupGap: CGFloat = 8
+    /// Jira 工单一行（N51）：照只读的日历事件行，13pt 的字、16pt 的行距。
+    public static let jiraRowHeight: CGFloat = 16
     /// 折叠行高（ui-design.md §4.3；这里的高度都照 Things 的截图量，N38）。
     public static let rowHeight: CGFloat = 28
     /// 标题下面有所属项目 / 领域那一行灰字时的行高。
@@ -314,7 +321,8 @@ public struct TaskListModel: Sendable {
     /// `limit`：只显示前这么多项，后面的换成「显示更多」一行（日志，N39）；`offersLogNow`：最上面放移入日志的按钮。
     public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = [],
                 later: LaterItems? = nil, limit: Int? = nil, offersLogNow: Bool = false,
-                calendar: CalendarPresentation = CalendarPresentation()) {
+                calendar: CalendarPresentation = CalendarPresentation(),
+                jira: JiraPresentation = JiraPresentation()) {
         view = result.view
         var room = limit ?? .max
         var sections = result.sections
@@ -360,6 +368,13 @@ public struct TaskListModel: Sendable {
         }
         if offersLogNow { rows.insert(.logNow, at: 0) }
         placeEvents(calendar, today: today)
+        placeJira(jira, today: today)
+    }
+
+    /// Jira 工单（N51）：整页都是工单。核心不服务这个视图（loadPage 短路），行全从这里来。
+    private mutating func placeJira(_ jira: JiraPresentation, today: LocalDay) {
+        guard view == .jira else { return }
+        rows = JiraRows.rows(jira.issues, section: .plain, today: today)
     }
 
     /// 日历事件（N45）：今天、明天、某一天的页在最上面摆一整块；计划里摆在每一天标题下面、任务上面。
@@ -535,6 +550,7 @@ public struct TaskListModel: Sendable {
 
     public func height(ofRowAt index: Int) -> CGFloat {
         if rows[index].kind == .event { return eventHeight(ofRowAt: index) }
+        if rows[index].kind == .jira { return Self.jiraRowHeight }
         if rows[index].kind == .notice { return Self.noticeHeight }
         if rows[index].kind == .more { return Self.moreHeight }
         if rows[index].kind == .toggle { return Self.moreHeight + (index > 0 ? Self.toggleGap : 0) }
