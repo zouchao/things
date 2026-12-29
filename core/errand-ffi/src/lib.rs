@@ -2670,6 +2670,9 @@ fn is_calendar_day(s: &str) -> bool {
             && (1..=31).contains(&d.parse::<u32>().unwrap_or(0)))
 }
 
+#[cfg(test)]
+mod to_command_tests;
+
 fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
     Ok(match command {
         FfiCommand::Create {
