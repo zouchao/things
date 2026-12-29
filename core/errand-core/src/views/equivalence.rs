@@ -40,7 +40,9 @@ enum Op {
     CloseProject(u8),
     ToNote(u8),
     ToTodo(u8),
-    Reorder(u8),
+    /// 排序（N48）：项、列表、放法。放法覆盖 `ordering` 的每条分支：两邻居之间插值、
+    /// 把间隔挤到 `MIN_GAP` 以下触发重排、列表两端、邻居还没排过（`today_order` 是 NULL）。
+    Reorder(u8, u8, u8),
     Tombstone(u8),
     LogMode(u8),
     Day,
@@ -73,7 +75,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => i.prop_map(Op::CloseProject),
         2 => i.prop_map(Op::ToNote),
         1 => i.prop_map(Op::ToTodo),
-        1 => i.prop_map(Op::Reorder),
+        4 => (i, i, i).prop_map(|(a, b, c)| Op::Reorder(a, b, c)),
         1 => i.prop_map(Op::Tombstone),
         1 => i.prop_map(Op::LogMode),
         1 => Just(Op::Day),
@@ -301,17 +303,16 @@ impl Lib {
             },
             Op::ToNote(n) => Command::ConvertToNote { ids: ids(n)? },
             Op::ToTodo(n) => Command::ConvertToTodo { ids: ids(n)? },
-            Op::Reorder(n) => Command::Nudge {
-                ids: ids(n)?,
-                list: OrderList::Anytime,
-                direction: crate::Nudge::Top,
-            },
-            Op::Tombstone(_) | Op::LogMode(_) | Op::Day => return None,
+            Op::Reorder(..) | Op::Tombstone(_) | Op::LogMode(_) | Op::Day => return None,
         })
     }
 
     fn apply(&mut self, op: &Op) {
         match op {
+            Op::Reorder(n, list, how) => {
+                self.reorder(*n, *list, *how);
+                return;
+            }
             Op::Tombstone(n) => {
                 if let Some(id) = pick(&self.items, *n) {
                     self.core.debug_tombstone(id).unwrap();
@@ -349,6 +350,348 @@ impl Lib {
                 Op::Area => self.areas.push(id),
                 Op::Heading(_) => self.headings.push(id),
                 _ => {}
+            }
+        }
+    }
+
+    /// 随机选一个可排序列表：和 `snapshot` 里对照的那批一样。
+    fn order_list(&self, n: u8) -> OrderList {
+        let mut lists = vec![
+            OrderList::Today,
+            OrderList::Evening,
+            OrderList::Inbox,
+            OrderList::Anytime,
+            OrderList::Someday,
+            OrderList::AnytimeGroup(None),
+            OrderList::SomedayGroup(None),
+        ];
+        lists.extend(self.areas.iter().map(|a| OrderList::Area(a.clone())));
+        lists.extend(self.projects.iter().map(|p| OrderList::Project(p.clone())));
+        lists.extend(self.headings.iter().map(|h| OrderList::Heading(h.clone())));
+        lists.extend(
+            self.projects
+                .iter()
+                .map(|p| OrderList::AnytimeGroup(Some(ListKey::Project(p.clone())))),
+        );
+        lists.extend(
+            self.areas
+                .iter()
+                .map(|a| OrderList::SomedayGroup(Some(ListKey::Area(a.clone())))),
+        );
+        let len = lists.len();
+        lists.into_iter().nth(n as usize % len).expect("有固定列表")
+    }
+
+    /// 这个列表此刻的成员和排序值（读不出来就跳过这一步，例如分组已归档）。
+    fn ordered(&self, list: &OrderList) -> Option<Vec<(String, Option<f64>)>> {
+        let today = crate::views::parse_day(&self.today()).ok()?;
+        crate::views::ordered(self.core.store.conn(), list, today).ok()
+    }
+
+    /// 一步排序（N48）：真的下 `Nudge` / `Reorder`，再按 `place` 的契约核对落点。
+    /// 光靠「两条读路径读出来一样」是拦不住排序算术的：算术改坏后存的值一样错，两条路径照样相等。
+    /// 所以这里加的是绝对断言 —— 被移动的行必须真的落在指定的两个邻居之间。
+    fn reorder(&mut self, n: u8, list: u8, how: u8) {
+        let how = how % 8;
+        // NULL 邻居只可能出现在今天/今晚：`today_order` 可空，别的排序列 NOT NULL。
+        let list = match how {
+            7 if list.is_multiple_of(2) => OrderList::Today,
+            7 => OrderList::Evening,
+            _ => self.order_list(list),
+        };
+        let Some(order) = self.ordered(&list) else {
+            return;
+        };
+        // 挤间隔和 NULL 邻居这两步只挪一行，别的偶尔挪两行（批量拖拽）。
+        let count = if how >= 6 || !n.is_multiple_of(3) || order.len() < 3 {
+            1
+        } else {
+            2
+        };
+        if order.len() < count + 1 {
+            return;
+        }
+        let from = (n as usize / 3) % (order.len() - count + 1);
+        let moving: Vec<String> = order[from..from + count]
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect();
+        let rest: Vec<String> = order
+            .iter()
+            .map(|(id, _)| id.clone())
+            .filter(|id| !moving.contains(id))
+            .collect();
+        match how {
+            // ⌥⌘↑ ⌥⌘↓ ⌘↑ ⌘↓：两端能核对准确落点，挪一格只核对块完整与其余行顺序。
+            0..=3 => {
+                let direction = [
+                    crate::Nudge::Top,
+                    crate::Nudge::Bottom,
+                    crate::Nudge::Up,
+                    crate::Nudge::Down,
+                ][how as usize];
+                let command = Command::Nudge {
+                    ids: moving.clone(),
+                    list: list.clone(),
+                    direction,
+                };
+                if self.core.execute(command).is_err() {
+                    return;
+                }
+                let expect = match direction {
+                    crate::Nudge::Top => Some((None, rest.first().cloned())),
+                    crate::Nudge::Bottom => Some((rest.last().cloned(), None)),
+                    _ => None,
+                };
+                self.assert_placed(&list, &moving, &rest, expect);
+            }
+            // 相邻两行之间：ordering 的插值分支。
+            4 => {
+                if rest.len() < 2 {
+                    return;
+                }
+                let i = (n as usize / 5) % (rest.len() - 1);
+                let (a, b) = (rest[i].clone(), rest[i + 1].clone());
+                self.place(&list, moving, Some(a), Some(b), rest);
+            }
+            // 列表两端：上面没有邻居 / 下面没有邻居。
+            5 => {
+                if n.is_multiple_of(2) {
+                    let b = rest.first().cloned();
+                    self.place(&list, moving, None, b, rest);
+                } else {
+                    let a = rest.last().cloned();
+                    self.place(&list, moving, a, None, rest);
+                }
+            }
+            // 同一个间隔反复对半切：正确的实现挤到 MIN_GAP 就重排整个列表，
+            // 不重排的会在几十步内用尽 f64 精度、出现同值，落点随之出错。
+            6 => {
+                // 要四行才挤得起来。随机库早期列表常常只有一两行：换到随时并补够，
+                // 否则这一步什么都测不到（N48 第一轮就是这样漏掉 MIN_GAP 的）。
+                let list = if order.len() >= 4 {
+                    list
+                } else {
+                    OrderList::Anytime
+                };
+                let mut now = self.ordered(&list).unwrap_or_default();
+                let mut k = 0u8;
+                while now.len() < 4 && k < 6 {
+                    self.apply(&Op::Todo(12 + 2 * k, 4)); // 随时
+                    k += 1;
+                    now = self.ordered(&list).unwrap_or_default();
+                }
+                if now.len() < 4 {
+                    return;
+                }
+                let a = now[0].0.clone();
+                let b = now[1].0.clone();
+                let x = now[2].0.clone();
+                let y = now[3].0.clone();
+                for k in 0..30 + (n as usize % 20) {
+                    let mover = if k % 2 == 0 { x.clone() } else { y.clone() };
+                    let hi = if k == 0 {
+                        b.clone()
+                    } else if k % 2 == 1 {
+                        x.clone()
+                    } else {
+                        y.clone()
+                    };
+                    let Some(now) = self.ordered(&list) else {
+                        return;
+                    };
+                    let rest: Vec<String> = now
+                        .iter()
+                        .map(|(id, _)| id.clone())
+                        .filter(|id| *id != mover)
+                        .collect();
+                    let ia = rest.iter().position(|id| *id == a);
+                    let ib = rest.iter().position(|id| *id == hi);
+                    let (Some(ia), Some(ib)) = (ia, ib) else {
+                        return;
+                    };
+                    if ib != ia + 1 {
+                        return;
+                    }
+                    self.place(
+                        &list,
+                        vec![mover.clone()],
+                        Some(a.clone()),
+                        Some(hi.clone()),
+                        rest,
+                    );
+                    self.assert_gap(&list, &a, &mover, &hi);
+                }
+            }
+            // 两个还没排过的行（today_order 是 NULL）之间落一行：ops 与 organize 两份副本
+            // 原来就是在这里分歧的（N48）。NULL 排在今天组的最后，所以取末尾两行。
+            7 => {
+                let target = if list == OrderList::Today { 1 } else { 2 };
+                let mut now = self.ordered(&list).unwrap_or_default();
+                let mut k = 0u8;
+                while now.len() < 3 && k < 6 {
+                    self.apply(&Op::Todo(12 + 2 * k, target)); // 今天 / 今晚
+                    k += 1;
+                    now = self.ordered(&list).unwrap_or_default();
+                }
+                if now.len() < 3 {
+                    return;
+                }
+                let mover = now[0].0.clone();
+                let nulls = now
+                    .iter()
+                    .filter(|(id, v)| v.is_none() && *id != mover)
+                    .count();
+                if nulls < 2 {
+                    // 造出「还没排过」的行：今天组里刚进来的行本来就是这个状态。
+                    let picked: Vec<&String> = now
+                        .iter()
+                        .map(|(id, _)| id)
+                        .filter(|id| **id != mover)
+                        .take(2)
+                        .collect();
+                    if picked.len() < 2 {
+                        return;
+                    }
+                    for id in picked {
+                        self.core
+                            .store
+                            .conn()
+                            .execute("UPDATE items SET today_order = NULL WHERE id = ?1", [id])
+                            .unwrap();
+                    }
+                }
+                let Some(now) = self.ordered(&list) else {
+                    return;
+                };
+                if now.len() < 3 {
+                    return;
+                }
+                let last = now.len() - 1;
+                if now[last].1.is_some() || now[last - 1].1.is_some() {
+                    return;
+                }
+                let (a, b) = (now[last - 1].0.clone(), now[last].0.clone());
+                if a == mover || b == mover {
+                    return;
+                }
+                let rest: Vec<String> = now
+                    .iter()
+                    .map(|(id, _)| id.clone())
+                    .filter(|id| *id != mover)
+                    .collect();
+                self.place(&list, vec![mover], Some(a), Some(b), rest);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// 下 `Reorder` 并核对落点；命令被拒（视图过期等）就什么都不核对。
+    fn place(
+        &mut self,
+        list: &OrderList,
+        moving: Vec<String>,
+        after: Option<String>,
+        before: Option<String>,
+        rest: Vec<String>,
+    ) {
+        let command = Command::Reorder {
+            ids: moving.clone(),
+            list: list.clone(),
+            after: after.clone(),
+            before: before.clone(),
+        };
+        if self.core.execute(command).is_err() {
+            return;
+        }
+        self.assert_placed(list, &moving, &rest, Some((after, before)));
+    }
+
+    /// `MIN_GAP` 的契约：插进去之后两侧留下的间隔都比 MIN_GAP 宽 —— 挤不下就该先重排整个列表。
+    /// 落点断言拦不住把 MIN_GAP 改小（值再密也还是「在两个邻居之间」），只有间隔本身看得出来。
+    /// 这里的 1e-6 是 design.md §3 定的数，故意不 import 生产常量：改了生产常量要能被看见。
+    fn assert_gap(&self, list: &OrderList, lo: &str, mid: &str, hi: &str) {
+        const MIN_GAP: f64 = 1e-6;
+        let Some(now) = self.ordered(list) else {
+            return;
+        };
+        let value = |id: &str| now.iter().find(|(x, _)| x == id).and_then(|(_, v)| *v);
+        let (Some(l), Some(m), Some(h)) = (value(lo), value(mid), value(hi)) else {
+            return;
+        };
+        assert!(
+            m - l > MIN_GAP && h - m > MIN_GAP,
+            "{list:?} 挤不下的间隔要先重排：{lo} → {mid} → {hi} 的两侧间隔是 {} 和 {}",
+            m - l,
+            h - m
+        );
+    }
+
+    /// `place` 的契约（design.md §3）：被移动的行按给定顺序成为一块，紧贴在 `after` 之后、
+    /// `before` 之前，两个都不传就在末尾；其余行的相对顺序不变。两条读路径都要成立。
+    /// `expect` 为 `None` 时只核对块完整与其余行顺序（挪一格没有指定邻居）。
+    fn assert_placed(
+        &self,
+        list: &OrderList,
+        moving: &[String],
+        rest: &[String],
+        expect: Option<(Option<String>, Option<String>)>,
+    ) {
+        for legacy_on in [false, true] {
+            legacy::set(legacy_on);
+            let now = self.ordered(list);
+            legacy::set(false);
+            let now = now.unwrap_or_else(|| panic!("{list:?} 排序后读不出来了"));
+            let ids: Vec<&str> = now.iter().map(|(id, _)| id.as_str()).collect();
+            let block: Vec<&str> = moving.iter().map(String::as_str).collect();
+            let at = ids
+                .iter()
+                .position(|id| *id == block[0])
+                .unwrap_or_else(|| panic!("{} 不在 {list:?} 里了：{ids:?}", block[0]));
+            assert_eq!(
+                &ids[at..at + block.len()],
+                &block[..],
+                "{list:?} 被移动的行要按给定顺序连成一块（legacy {legacy_on}）：{ids:?}"
+            );
+            let others: Vec<&str> = ids
+                .iter()
+                .copied()
+                .filter(|id| !block.contains(id))
+                .collect();
+            let kept: Vec<&str> = rest.iter().map(String::as_str).collect();
+            assert_eq!(
+                others, kept,
+                "{list:?} 其余行的相对顺序不许变（legacy {legacy_on}）"
+            );
+            let Some((after, before)) = &expect else {
+                continue;
+            };
+            if let Some(a) = after {
+                assert!(at > 0, "{list:?} {} 该在 {a} 后面，却到了最前", block[0]);
+                assert_eq!(
+                    ids[at - 1],
+                    a.as_str(),
+                    "{list:?} 该紧跟在 {a} 后面（legacy {legacy_on}）：{ids:?}"
+                );
+            }
+            if let Some(b) = before {
+                assert!(
+                    at + block.len() < ids.len(),
+                    "{list:?} {} 该在 {b} 前面，却到了最后",
+                    block[0]
+                );
+                assert_eq!(
+                    ids[at + block.len()],
+                    b.as_str(),
+                    "{list:?} 该紧挨在 {b} 前面（legacy {legacy_on}）：{ids:?}"
+                );
+            }
+            if after.is_none() && before.is_none() {
+                assert_eq!(
+                    at + block.len(),
+                    ids.len(),
+                    "{list:?} 两个邻居都不传就该在末尾（legacy {legacy_on}）：{ids:?}"
+                );
             }
         }
     }
@@ -549,6 +892,103 @@ proptest! {
             day_clock(&lib, SystemEvent::Wake);
         }
     }
+}
+
+/// N48：排序算术的定点用例。随机 proptest 覆盖得广，但不保证每一轮都恰好挤到 `MIN_GAP`，
+/// 所以这里把 `ordering` 的四条分支各钉一遍：两邻居之间插值、列表两端、把间隔挤到 MIN_GAP
+/// 以下触发重排、两个还没排过（NULL）的邻居之间。每一步都按契约核对落点，两条读路径都核对。
+#[test]
+fn ordering_placements_tight_gaps_and_null_neighbours_hold_on_both_paths() {
+    let mut lib = Lib::new();
+    for n in [0u8, 2, 3, 4, 6, 7, 8, 10] {
+        lib.apply(&Op::Todo(n, 4)); // 随时
+    }
+    let list = OrderList::Anytime;
+    let ids = |lib: &Lib| -> Vec<String> {
+        lib.ordered(&list)
+            .unwrap()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    };
+    assert_eq!(ids(&lib).len(), 8);
+    let without = |order: Vec<String>, mover: &str| -> Vec<String> {
+        order.into_iter().filter(|id| id != mover).collect()
+    };
+
+    // 末尾那行插到第 2、3 行之间：插值分支。
+    let order = ids(&lib);
+    let mover = order[7].clone();
+    let rest = without(order, &mover);
+    lib.place(
+        &list,
+        vec![mover],
+        Some(rest[1].clone()),
+        Some(rest[2].clone()),
+        rest,
+    );
+
+    // 两端：末尾那行放到最前（上面没有邻居），再把最前那行放到最后（下面没有邻居）。
+    let order = ids(&lib);
+    let mover = order[7].clone();
+    let rest = without(order, &mover);
+    lib.place(&list, vec![mover], None, rest.first().cloned(), rest);
+    let order = ids(&lib);
+    let mover = order[0].clone();
+    let rest = without(order, &mover);
+    lib.place(&list, vec![mover], rest.last().cloned(), None, rest);
+
+    // 同一个间隔对半切 60 次：从 1.0 起，第 20 次左右就挤到 MIN_GAP 以下，
+    // 正确的实现重排整个列表、间隔重新变宽；不重排的会用尽精度、出现同值。
+    let order = ids(&lib);
+    let (a, b, x, y) = (
+        order[0].clone(),
+        order[1].clone(),
+        order[2].clone(),
+        order[3].clone(),
+    );
+    for k in 0..60 {
+        let mover = if k % 2 == 0 { x.clone() } else { y.clone() };
+        let hi = if k == 0 {
+            b.clone()
+        } else if k % 2 == 1 {
+            x.clone()
+        } else {
+            y.clone()
+        };
+        let rest = without(ids(&lib), &mover);
+        lib.place(
+            &list,
+            vec![mover.clone()],
+            Some(a.clone()),
+            Some(hi.clone()),
+            rest,
+        );
+        lib.assert_gap(&list, &a, &mover, &hi);
+    }
+    compare(&lib).unwrap();
+
+    // 今天：刚进来的行 `today_order` 都是 NULL，在末尾两行之间落一行。
+    // 这正是 ops 与 organize 两份副本原来分歧的地方（N48）。
+    let mut today = Lib::new();
+    for n in [0u8, 2, 3, 4] {
+        today.apply(&Op::Todo(n, 1)); // 今天
+    }
+    let list = OrderList::Today;
+    let order = today.ordered(&list).unwrap();
+    assert!(
+        order.iter().all(|(_, v)| v.is_none()),
+        "刚进今天的行还没排过：{order:?}"
+    );
+    let mover = order[0].0.clone();
+    let rest: Vec<String> = order
+        .iter()
+        .map(|(id, _)| id.clone())
+        .filter(|id| *id != mover)
+        .collect();
+    let (a, b) = (rest[rest.len() - 2].clone(), rest[rest.len() - 1].clone());
+    today.place(&list, vec![mover], Some(a), Some(b), rest);
+    compare(&today).unwrap();
 }
 
 /// 一个手写的库，覆盖随机组合不容易同时碰到的情况：领域里的项目里的分组、继承标签、模板项目和
