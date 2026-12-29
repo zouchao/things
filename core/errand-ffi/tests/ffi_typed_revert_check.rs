@@ -13,8 +13,9 @@ use errand_core::{
     Nudge, OrderList, Remaining, RepeatMode, RepeatSpec, View, ViewKey, WhenInput,
 };
 use errand_ffi::{
-    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiItemStatus, FfiListTarget,
-    FfiNudge, FfiOrderList, FfiRemaining, FfiRepeatMode, FfiRepeatSpec, FfiWhenInput,
+    command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiItemStatus, FfiListKey,
+    FfiListTarget, FfiNudge, FfiOrderList, FfiPageKey, FfiRemaining, FfiRepeatMode, FfiRepeatSpec,
+    FfiView, FfiViewKey, FfiWhenInput,
 };
 
 const TODAY: &str = "2026-12-18";
@@ -218,12 +219,24 @@ const VIEWS: [&str; 7] = [
     "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
 ];
 
+/// 与 `VIEWS` 一一对应的类型化视图（N60：`view`/`query` 收枚举，不再收字符串）。
+const TYPED_VIEWS: [FfiView; 7] = [
+    FfiView::Inbox,
+    FfiView::Today,
+    FfiView::Upcoming,
+    FfiView::Anytime,
+    FfiView::Someday,
+    FfiView::Logbook,
+    FfiView::Trash,
+];
+
 fn ffi_snapshot(core: &ErrandCore) -> Vec<(String, Vec<Row>)> {
     VIEWS
         .iter()
-        .map(|key| {
+        .zip(TYPED_VIEWS)
+        .map(|(key, view)| {
             let rows = core
-                .view((*key).into())
+                .view(FfiViewKey::System { view })
                 .unwrap()
                 .into_iter()
                 .flat_map(|s| s.rows)
@@ -997,7 +1010,17 @@ fn order_list_group_keys_match_the_legacy_string_parse() {
                     when: legacy_when_input(view, None).unwrap(),
                 })
                 .unwrap();
-            let group = format!("{kind}:{ffi_container}");
+            let group = match kind {
+                "area" => FfiListKey::Area {
+                    id: ffi_container.clone(),
+                },
+                "project" => FfiListKey::Project {
+                    id: ffi_container.clone(),
+                },
+                _ => FfiListKey::Heading {
+                    id: ffi_container.clone(),
+                },
+            };
             let typed = if view == "anytime" {
                 FfiOrderList::AnytimeGroup {
                     group: Some(group.clone()),
@@ -1472,7 +1495,7 @@ fn output_search_hits_match_the_legacy_strings() {
     );
     // A0 扁平查询也是两值。
     assert_eq!(
-        legacy_status(ffi.query("anytime".into()).unwrap()[0].status),
+        legacy_status(ffi.query(FfiView::Anytime).unwrap()[0].status),
         legacy_status_of(plain.query(View::Anytime).unwrap()[0].status)
     );
 }
@@ -1667,7 +1690,9 @@ fn output_repeat_fields_match_the_legacy_strings() {
         );
     }
     let forecast = ffi
-        .view("upcoming".into())
+        .view(FfiViewKey::System {
+            view: FfiView::Upcoming,
+        })
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)
@@ -2184,8 +2209,8 @@ fn output_sections_match_the_legacy_flat_record() {
     let pages = [
         "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
     ];
-    for key in pages {
-        let typed = ffi.view(key.into()).unwrap();
+    for (key, view) in pages.iter().zip(TYPED_VIEWS) {
+        let typed = ffi.view(FfiViewKey::System { view }).unwrap();
         let legacy = plain
             .view(&ViewKey::System(View::parse(key).expect("system view")))
             .unwrap();
@@ -2200,21 +2225,27 @@ fn output_sections_match_the_legacy_flat_record() {
         }
     }
     // 列表页：领域页（upcoming / someday 组）、所有项目（容器 / later / logged）、有截止日期（overdue / year）。
+    let container_page = |list: FfiListKey| FfiPageKey::View {
+        key: FfiViewKey::List { key: list },
+    };
     for (fkey, ckey) in [
-        (format!("area:{}", f.area), format!("area:{}", g.area)),
-        ("all_projects".to_string(), "all_projects".to_string()),
-        ("deadlines".to_string(), "deadlines".to_string()),
         (
-            format!("project:{}", f.project),
+            Some(container_page(FfiListKey::Area { id: f.area.clone() })),
+            format!("area:{}", g.area),
+        ),
+        (None, "all_projects".to_string()),
+        (None, "deadlines".to_string()),
+        (
+            Some(container_page(FfiListKey::Project {
+                id: f.project.clone(),
+            })),
             format!("project:{}", g.project),
         ),
     ] {
-        let typed = if fkey == "deadlines" {
-            ffi.deadlines().unwrap()
-        } else if fkey == "all_projects" {
-            ffi.all_projects().unwrap()
-        } else {
-            ffi.list_page(fkey.clone(), vec![], false).unwrap().sections
+        let typed = match (&fkey, ckey.as_str()) {
+            (Some(key), _) => ffi.list_page(key.clone(), vec![], false).unwrap().sections,
+            (None, "deadlines") => ffi.deadlines().unwrap(),
+            (None, _) => ffi.all_projects().unwrap(),
         };
         let legacy = if ckey == "deadlines" {
             plain.deadlines().unwrap().sections
@@ -2235,7 +2266,7 @@ fn output_sections_match_the_legacy_flat_record() {
                 .unwrap()
                 .sections
         };
-        assert_eq!(typed.len(), legacy.len(), "{fkey}");
+        assert_eq!(typed.len(), legacy.len(), "{ckey}");
         // ID 两个库各自一套：按建立顺序换成同一个别名再比。
         let alias = |flat: FlatSection, ids: [(&str, &str); 3]| -> FlatSection {
             let sub = |v: Option<String>| {
@@ -2270,7 +2301,7 @@ fn output_sections_match_the_legacy_flat_record() {
             assert_eq!(
                 alias(flat_of_typed(&t.kind), fa),
                 alias(legacy_section_kind(&l.kind), ga),
-                "{fkey}"
+                "{ckey}"
             );
         }
     }

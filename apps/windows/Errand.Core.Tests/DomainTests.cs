@@ -14,16 +14,16 @@ public class DomainTests
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "a", new FfiCreateTarget.Today());
         var b = Create(core, "b", new FfiCreateTarget.Evening());
-        var today = core.View("today");
+        var today = core.View(new FfiViewKey.System(FfiView.Today));
         Assert.Equal<FfiSectionKind>([new FfiSectionKind.Plain(), new FfiSectionKind.Evening()], today.Select(s => s.Kind));
         var row = today[0].Rows.Single();
         Assert.Equal((a, FfiStartBucket.Dated, "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
         Assert.True(row.InToday);
         Assert.Equal(b, today[1].Rows.Single().Id);
         // 计划视图只有有任务的日子（G2）：先是空的，明天新建一项后只有明天这一组。
-        Assert.Empty(core.View("upcoming"));
+        Assert.Empty(core.View(new FfiViewKey.System(FfiView.Upcoming)));
         Create(core, "c", new FfiCreateTarget.Upcoming());
-        var upcoming = core.View("upcoming");
+        var upcoming = core.View(new FfiViewKey.System(FfiView.Upcoming));
         Assert.Equal<FfiSectionKind>([new FfiSectionKind.Day("2026-12-19")], upcoming.Select(s => s.Kind));
     }
 
@@ -55,7 +55,7 @@ public class DomainTests
         core.Execute(new FfiCommand.SetRepeat(t,
             new FfiRepeatSpec(FfiRepeatMode.Schedule, "FREQ=MONTHLY;BYMONTHDAY=15", null, 5, "09:00")), []);
         var forecastId = $"{t}@2027-01-15";
-        var plan = core.View("upcoming").SelectMany(s => s.Rows).Single(r => r.Id == forecastId);
+        var plan = core.View(new FfiViewKey.System(FfiView.Upcoming)).SelectMany(s => s.Rows).Single(r => r.Id == forecastId);
         var got = core.ItemOrForecast(forecastId);
         Assert.Equivalent(plan, got);
         Assert.Equal((FfiStartBucket.Dated, "2027-01-10", "2027-01-15", "09:00"),
@@ -118,7 +118,7 @@ public class DomainTests
         Assert.Equal([("overdue", null), ("month", "2027-02-01")],
                      sections.Select(s => { var f = TypedOutputs.Flat(s.Kind); return (f.Kind, f.Date); }));
         Assert.Equal(FfiItemKind.Project, sections[1].Rows.Single().Kind);
-        var page = core.ListPage("deadlines", Array.Empty<string>(), false);
+        var page = core.ListPage(new FfiPageKey.Deadlines(), Array.Empty<string>(), false);
         Assert.Equal(2, page.Sections.Length);
     }
 
@@ -129,11 +129,11 @@ public class DomainTests
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var t = Create(core, "t", new FfiCreateTarget.On("2026-12-19"));
         var y = Create(core, "y", new FfiCreateTarget.On("2027-01-01"));
-        string[] Rows(string key) =>
+        string[] Rows(FfiPageKey key) =>
             core.ListPage(key, Array.Empty<string>(), false).Sections.SelectMany(s => s.Rows).Select(r => r.Id).ToArray();
-        Assert.Equal([t], Rows("tomorrow"));
-        Assert.Equal([y], Rows("day:2027-01-01"));
-        Assert.Empty(Rows("notes"));
+        Assert.Equal([t], Rows(new FfiPageKey.Tomorrow()));
+        Assert.Equal([y], Rows(new FfiPageKey.On("2027-01-01")));
+        Assert.Empty(Rows(new FfiPageKey.Notes()));
         Assert.Equal(new FfiDayPage("2027-01-01", "day:2027-01-01"), core.DayPage("1/1", false));
         Assert.Null(core.DayPage("report", false));
     }
@@ -149,11 +149,11 @@ public class DomainTests
         var idea = Create(core, "idea", new FfiCreateTarget.Area(area));
         core.Execute(new FfiCommand.SetWhen([soon], new FfiWhenInput.On("2027-03-18")), []);
         core.Execute(new FfiCommand.SetWhen([idea], new FfiWhenInput.Someday()), []);
-        var page = core.ListPage($"area:{area}", Array.Empty<string>(), false);
+        var page = core.ListPage(new FfiPageKey.View(new FfiViewKey.List(new FfiListKey.Area(area))), Array.Empty<string>(), false);
         Assert.Equal([("plain", now), ("upcoming", soon), ("someday", idea)],
                      page.Sections.Select(s => (TypedOutputs.Flat(s.Kind).Kind, s.Rows.Single().Id)));
         Assert.Equal<FfiSectionKind>([new FfiSectionKind.Plain()],
-            core.ListPage($"area:{area}", Array.Empty<string>(), true).Sections.Select(s => s.Kind));
+            core.ListPage(new FfiPageKey.View(new FfiViewKey.List(new FfiListKey.Area(area))), Array.Empty<string>(), true).Sections.Select(s => s.Kind));
     }
 
     /// N39：日志上面的「移入日志」按钮只在有关闭的项还等在列表里时出现。
@@ -242,7 +242,7 @@ public class DomainTests
         var err = Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Restore([a], null), []));
         Assert.Equal("restore_target_missing", err.code);
         core.Execute(new FfiCommand.Restore([a], new FfiListTarget.NoList()), []);
-        Assert.Equal([a], core.View("anytime").SelectMany(s => s.Rows).Select(r => r.Id));
+        Assert.Equal([a], core.View(new FfiViewKey.System(FfiView.Anytime)).SelectMany(s => s.Rows).Select(r => r.Id));
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public class DomainTests
         core.Execute(new FfiCommand.Cancel([t]), []);
         Assert.Equal(FfiItemStatus.Canceled, core.Item(t).Status);
         Assert.Equal(FfiStatus.Completed, Hit("买猫粮", t).Status);
-        Assert.Equal(FfiStatus.Completed, core.Query("anytime").Single(r => r.Id == t).Status);
+        Assert.Equal(FfiStatus.Completed, core.Query(FfiView.Anytime).Single(r => r.Id == t).Status);
     }
 
     [Fact]

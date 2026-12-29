@@ -72,7 +72,7 @@ final class SpikeApp: NSObject, NSApplicationDelegate {
         panel = QuickAddPanelController(
             create: { [core] title in
                 let id = try core.createTodo(title: title)
-                let inbox = try core.query(view: "inbox")
+                let inbox = try core.query(view: .inbox)
                 SpikeLog.write("quickadd created id=\(id) title=\(title) inbox=\(inbox.map(\.title))")
             },
             onLatency: { [weak self] latency in self?.recordLatency(latency) }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use errand_ffi::{
     command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiItemStatus,
     FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiRescheduleTo, FfiStartBucket,
-    FfiSystemEvent, FfiWhenInput,
+    FfiSystemEvent, FfiView, FfiViewKey, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -122,7 +122,9 @@ fn rows_carry_their_repeat_identity_and_forecasts_appear_in_upcoming() {
     assert_eq!(core.repeat_templates().unwrap()[0].id, t);
 
     let forecast = core
-        .view("upcoming".into())
+        .view(FfiViewKey::System {
+            view: FfiView::Upcoming,
+        })
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)
@@ -325,7 +327,9 @@ fn item_or_forecast_and_next_appear_read_one_row() {
     .unwrap();
     let fid = format!("{t}@2027-01-15");
     let plan = core
-        .view("upcoming".into())
+        .view(FfiViewKey::System {
+            view: FfiView::Upcoming,
+        })
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)

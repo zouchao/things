@@ -63,7 +63,7 @@ public class CallbackTests
         // 回调在发命令的工作线程上执行，不是测试主线程
         Assert.DoesNotContain(got, c => c.ThreadId == mainThread);
         Assert.True(got.Select(c => c.ThreadId).Distinct().Count() > 1);
-        Assert.Equal(threads * perThread, core.Query("inbox").Length);
+        Assert.Equal(threads * perThread, core.Query(FfiView.Inbox).Length);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class CallbackTests
         // 命令已经提交：C# 监听器抛出的异常由核心吞掉并记日志，调用方拿到成功，
         // 否则界面会以为失败而重试，造成重复创建。后面的监听器照常收到通知。
         var id = core.CreateTodo("a");
-        Assert.Equal(id, Assert.Single(core.Query("inbox")).Id);
+        Assert.Equal(id, Assert.Single(core.Query(FfiView.Inbox)).Id);
         Assert.Equal(1UL, later.Last()?.Revision);
     }
 
@@ -112,7 +112,7 @@ public class CallbackTests
     private sealed class ReentrantListener(ErrandCore core) : ChangeListener
     {
         public List<int> RowCounts { get; } = [];
-        public void OnChange(FfiChange change) => RowCounts.Add(core.Query("inbox").Length);
+        public void OnChange(FfiChange change) => RowCounts.Add(core.Query(FfiView.Inbox).Length);
     }
 
     private sealed class ThrowingListener : ChangeListener

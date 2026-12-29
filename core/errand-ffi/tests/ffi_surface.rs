@@ -3,7 +3,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use errand_ffi::{ChangeListener, ErrandCore, FfiChange, FfiError, FfiStatus, FfiView};
+use errand_ffi::{
+    ChangeListener, ErrandCore, FfiChange, FfiError, FfiListKey, FfiStatus, FfiView, FfiViewKey,
+};
 
 struct Recorder(Mutex<Vec<FfiChange>>);
 
@@ -22,7 +24,7 @@ fn ffi_runs_create_complete_and_calls_back() {
     let id = core.create_todo("买猫粮".into()).unwrap();
     core.complete(vec![id.clone()]).unwrap();
 
-    let rows = core.query("inbox".into()).unwrap();
+    let rows = core.query(FfiView::Inbox).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].status, FfiStatus::Completed);
     assert_eq!(rows[0].closed_day.as_deref(), Some("2026-12-18"));
@@ -50,9 +52,12 @@ fn ffi_errors_carry_code_and_retryable() {
         }
         other => panic!("expected not_found, got {other:?}"),
     }
-    assert!(
-        matches!(core.query("nope".into()), Err(FfiError::Failed { ref code, .. }) if code == "invalid_argument")
-    );
+    // N60：`query` 收 `FfiView`，「不认识的视图」在类型里写不出来（七个变体见 ffi_typed_view_keys）。
+    // 仍然可表示的 invalid_argument：空容器 ID。
+    assert!(matches!(
+        core.view(FfiViewKey::List { key: FfiListKey::Project { id: String::new() } }),
+        Err(FfiError::Failed { ref code, .. }) if code == "invalid_argument"
+    ));
 }
 
 /// 界面层的监听器出错（Swift / C# 抛异常在 Rust 侧表现为 panic）不能改变命令结果：
@@ -76,7 +81,7 @@ fn a_failing_listener_does_not_fail_the_committed_command() {
         .create_todo("回邮件".into())
         .expect("committed command must report success");
 
-    assert_eq!(core.query("inbox".into()).unwrap()[0].id, id);
+    assert_eq!(core.query(FfiView::Inbox).unwrap()[0].id, id);
     assert_eq!(
         recorder.0.lock().unwrap().len(),
         1,

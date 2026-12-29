@@ -8,7 +8,7 @@ use errand_ffi::{
     FfiCreateTarget, FfiDayStep, FfiDerivedView, FfiError, FfiExpected, FfiItemKind, FfiItemStatus,
     FfiListKey, FfiListTarget, FfiLogMode, FfiMilestone, FfiNudge, FfiOrderList, FfiScope,
     FfiSearchHitKind, FfiSearchScope, FfiSectionKind, FfiSnapshotKind, FfiStartBucket, FfiStatus,
-    FfiSystemEvent, FfiView, FfiWhenInput,
+    FfiSystemEvent, FfiView, FfiViewKey, FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -56,8 +56,18 @@ fn code(err: FfiError) -> String {
     }
 }
 
-fn ids(core: &ErrandCore, key: &str) -> Vec<String> {
-    core.view(key.into())
+/// 系统视图键。
+fn sys(view: FfiView) -> FfiViewKey {
+    FfiViewKey::System { view }
+}
+
+/// 容器键。
+fn container(list: FfiListKey) -> FfiViewKey {
+    FfiViewKey::List { key: list }
+}
+
+fn ids(core: &ErrandCore, key: FfiViewKey) -> Vec<String> {
+    core.view(key)
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)
@@ -99,7 +109,7 @@ fn view_returns_sections_and_full_rows() {
     )
     .unwrap();
 
-    let today = core.view("today".into()).unwrap();
+    let today = core.view(sys(FfiView::Today)).unwrap();
     assert_eq!(
         today.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
         [FfiSectionKind::Plain, FfiSectionKind::Evening]
@@ -119,7 +129,7 @@ fn view_returns_sections_and_full_rows() {
     assert!(today[1].rows[0].evening);
 
     // 计划视图只有有任务的日子和月份（G2）。
-    assert!(core.view("upcoming".into()).unwrap().is_empty());
+    assert!(core.view(sys(FfiView::Upcoming)).unwrap().is_empty());
     let soon = create(&core, "明天", FfiCreateTarget::Upcoming);
     let later = create(&core, "以后", FfiCreateTarget::Anytime);
     core.execute(
@@ -132,7 +142,7 @@ fn view_returns_sections_and_full_rows() {
         vec![],
     )
     .unwrap();
-    let upcoming = core.view("upcoming".into()).unwrap();
+    let upcoming = core.view(sys(FfiView::Upcoming)).unwrap();
     let shape: Vec<_> = upcoming
         .iter()
         .map(|s| (s.kind.clone(), s.rows.len()))
@@ -168,7 +178,9 @@ fn view_returns_sections_and_full_rows() {
         .created_id
         .unwrap();
     create(&core, "碗", FfiCreateTarget::Heading { id: h.clone() });
-    let project = core.view(format!("project:{p}")).unwrap();
+    let project = core
+        .view(container(FfiListKey::Project { id: p.clone() }))
+        .unwrap();
     let heading = project
         .iter()
         .find(|s| matches!(s.kind, FfiSectionKind::Heading { .. }))
@@ -180,14 +192,25 @@ fn view_returns_sections_and_full_rows() {
             title: "厨房".into()
         }
     );
-    assert_eq!(ids(&core, &format!("heading:{h}")).len(), 1);
+    assert_eq!(
+        ids(&core, container(FfiListKey::Heading { id: h.clone() })).len(),
+        1
+    );
 
     assert_eq!(
-        code(core.view("project:nope".into()).unwrap_err()),
+        code(
+            core.view(container(FfiListKey::Project { id: "nope".into() }))
+                .unwrap_err()
+        ),
         "not_found"
     );
+    // N60：`view` 收 `FfiViewKey`，`"nope"` 这种写法在类型里就写不出来了（十个合法键见
+    // ffi_typed_view_keys）。仍然可表示的 invalid_argument：空容器 ID。
     assert_eq!(
-        code(core.view("nope".into()).unwrap_err()),
+        code(
+            core.view(container(FfiListKey::Project { id: String::new() }))
+                .unwrap_err()
+        ),
         "invalid_argument"
     );
 }
@@ -294,7 +317,10 @@ fn reorder_nudge_and_move_targets_parse() {
         vec![],
     )
     .unwrap();
-    assert_eq!(ids(&core, "inbox"), [c.clone(), a.clone(), b.clone()]);
+    assert_eq!(
+        ids(&core, sys(FfiView::Inbox)),
+        [c.clone(), a.clone(), b.clone()]
+    );
     core.execute(
         FfiCommand::Nudge {
             ids: vec![c.clone()],
@@ -304,7 +330,10 @@ fn reorder_nudge_and_move_targets_parse() {
         vec![],
     )
     .unwrap();
-    assert_eq!(ids(&core, "inbox"), [a.clone(), b.clone(), c.clone()]);
+    assert_eq!(
+        ids(&core, sys(FfiView::Inbox)),
+        [a.clone(), b.clone(), c.clone()]
+    );
     core.execute(
         FfiCommand::ShiftWhen {
             ids: vec![a.clone()],
@@ -381,7 +410,7 @@ fn trash_restore_and_delete_preview() {
         vec![],
     )
     .unwrap();
-    assert_eq!(ids(&core, "anytime"), [a]);
+    assert_eq!(ids(&core, sys(FfiView::Anytime)), [a]);
 }
 
 #[test]
@@ -450,7 +479,7 @@ fn log_mode_and_day_clock_tick_notify() {
         "day change reaches foreign listeners"
     );
     assert!(recorder.last().views.contains(&FfiView::Logbook));
-    assert_eq!(ids(&core, "logbook"), [a]);
+    assert_eq!(ids(&core, sys(FfiView::Logbook)), [a]);
     // 「reboot」这种不存在的事件现在写不出来（FfiSystemEvent 是封闭枚举）；
     // 四个合法事件见 ffi_typed_params。
 }
@@ -460,7 +489,7 @@ fn listener_can_reenter_the_core_from_a_day_change() {
     struct Reentrant(Arc<ErrandCore>, Mutex<usize>);
     impl ChangeListener for Reentrant {
         fn on_change(&self, _: FfiChange) {
-            *self.1.lock().unwrap() += self.0.view("today".into()).unwrap().len();
+            *self.1.lock().unwrap() += self.0.view(sys(FfiView::Today)).unwrap().len();
         }
     }
     let core = core();
@@ -485,12 +514,12 @@ fn disk_library_snapshots_and_restores() {
     assert_eq!(snap.local_day.as_deref(), Some("2026-12-18"));
     assert!(core.snapshot_if_due().unwrap().is_none(), "once a day");
     create(&core, "之后", FfiCreateTarget::Inbox);
-    assert_eq!(ids(&core, "inbox").len(), 2);
+    assert_eq!(ids(&core, sys(FfiView::Inbox)).len(), 2);
 
     let recorder = Recorder::new();
     core.subscribe(recorder.clone());
     let change = core.restore(snap.path.clone()).unwrap();
-    assert_eq!(ids(&core, "inbox"), std::slice::from_ref(&a));
+    assert_eq!(ids(&core, sys(FfiView::Inbox)), std::slice::from_ref(&a));
     assert_eq!(
         change.views,
         vec![
@@ -527,7 +556,7 @@ fn disk_library_snapshots_and_restores() {
     drop(core);
 
     let reopened = ErrandCore::open(path_str, None).unwrap();
-    assert_eq!(ids(&reopened, "inbox"), [a]);
+    assert_eq!(ids(&reopened, sys(FfiView::Inbox)), [a]);
     assert_eq!(reopened.today().len(), 10, "system clock gives YYYY-MM-DD");
     assert_eq!(
         code(reopened.set_today("2026-12-20".into()).unwrap_err()),
@@ -556,9 +585,12 @@ fn incompatible_library_is_set_aside_and_reported() {
     let aside = core.set_aside_library().expect("reported");
     assert!(aside.contains("errand.incompatible-"), "{aside}");
     assert!(std::path::Path::new(&aside).exists());
-    assert!(ids(&core, "inbox").is_empty(), "a fresh library");
+    assert!(
+        ids(&core, sys(FfiView::Inbox)).is_empty(),
+        "a fresh library"
+    );
     create(&core, "新库", FfiCreateTarget::Inbox);
-    assert_eq!(ids(&core, "inbox").len(), 1);
+    assert_eq!(ids(&core, sys(FfiView::Inbox)).len(), 1);
 }
 
 #[test]

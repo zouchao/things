@@ -80,7 +80,7 @@ public final class CoreTaskStore: TaskStore {
             let sections = try Self.wrap { try core.allProjects() }
             return ViewResult(view: view, title: "", sections: sections.map { Self.section($0, today: today) })
         }
-        let sections = try Self.wrap { try core.view(key: view.description) }
+        let sections = try Self.wrap { try core.view(key: Self.viewKey(view)) }
         let today = self.today
         return ViewResult(view: view, title: try title(of: view), sections: sections.map { Self.section($0, today: today) })
     }
@@ -216,7 +216,7 @@ public final class CoreTaskStore: TaskStore {
             let list: FfiOrderList = view == .anytime ? .anytimeGroup(group: nil) : .somedayGroup(group: nil)
             try execute(.reorder(ids: ids, list: list, after: after, before: before))
         case (.anytime, .container(let kind, let id, _)), (.someday, .container(let kind, let id, _)):
-            let group = kind == .area ? "area:\(id)" : "project:\(id)"
+            let group = Self.orderGroup(kind, id: id)
             let list: FfiOrderList = view == .anytime ? .anytimeGroup(group: group) : .somedayGroup(group: group)
             try execute(.reorder(ids: ids, list: list, after: after, before: before))
         case (.project, .heading(let id, _)):
@@ -688,6 +688,58 @@ public final class CoreTaskStore: TaskStore {
         switch target {
         case .checklist: .checklist
         case .notes: .notes
+        }
+    }
+
+    // MARK: ViewID → FFI 视图键（N60）
+    // 同一套约定：穷尽 switch，ViewID 加一个 case 这里就编译报错。三个编码点各自的可达集合
+    // 不同，不可达的 case **显式抛** `invalid_argument`——和类型化前把那个字符串交给核心
+    // 解析得到的错误码一样（核心那时回 `unknown view`），不静默兜底、不假装成功。
+
+    /// `core.view(key:)` 的键：七个系统视图＋三种容器。
+    /// 其余 ViewID 在 `query()` 里走不到这：标签／截止／明天／某一天／笔记／已归档／特殊列表
+    /// 转 `page()`，重复／所有项目走各自的查询，Jira 由 `loadPage` 短路。
+    static func viewKey(_ view: ViewID) throws -> FfiViewKey {
+        switch view {
+        case .inbox: .system(view: .inbox)
+        case .today: .system(view: .today)
+        case .upcoming: .system(view: .upcoming)
+        case .anytime: .system(view: .anytime)
+        case .someday: .system(view: .someday)
+        case .logbook: .system(view: .logbook)
+        case .trash: .system(view: .trash)
+        case .project(let id): .list(key: .project(id: id))
+        case .area(let id): .list(key: .area(id: id))
+        case .heading(let id): .list(key: .heading(id: id))
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira:
+            throw StoreError.invalid("not a view key: \(view)")
+        }
+    }
+
+    /// `core.listPage(key:)` 的键。重复、所有项目在 `page()` 上一行短路（它们不是核心的页面键），
+    /// Jira 由 `loadPage` 短路。「明天」仍是核心的 Tomorrow（随日子走），不是固定的一天。
+    /// 日期照旧 `YYYY-MM-DD` 字符串（日期边界刻意保留 String）。
+    static func pageKey(_ view: ViewID) throws -> FfiPageKey {
+        switch view {
+        case .tag(let id): .tag(id: id)
+        case .deadlines: .deadlines
+        case .tomorrow: .tomorrow
+        case .day(let day): .on(date: day.description)
+        case .notes: .notes
+        case .loggedProjects: .loggedProjects
+        case .items(let ids): .items(ids: ids)
+        case .inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash, .project, .area, .heading:
+            .view(key: try viewKey(view))
+        case .repeating, .allProjects, .jira:
+            throw StoreError.invalid("not a list page: \(view)")
+        }
+    }
+
+    /// 随时、某天里的一个分组（F1）：只有领域和项目，分组标题不是分组。
+    static func orderGroup(_ kind: TaskSection.ContainerKind, id: String) -> FfiListKey {
+        switch kind {
+        case .area: .area(id: id)
+        case .project: .project(id: id)
         }
     }
 

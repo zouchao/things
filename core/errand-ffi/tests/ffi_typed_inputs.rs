@@ -9,16 +9,17 @@ use std::sync::Arc;
 
 use errand_ffi::{
     command_id, ErrandCore, FfiCommand, FfiCreateTarget, FfiDayStep, FfiError, FfiItemRow,
-    FfiItemStatus, FfiListTarget, FfiNudge, FfiOrderList, FfiRemaining, FfiRepeatMode,
-    FfiRepeatSpec, FfiRescheduleTo, FfiStartBucket, FfiWhenInput,
+    FfiItemStatus, FfiListKey, FfiListTarget, FfiNudge, FfiOrderList, FfiPageKey, FfiRemaining,
+    FfiRepeatMode, FfiRepeatSpec, FfiRescheduleTo, FfiStartBucket, FfiView, FfiViewKey,
+    FfiWhenInput,
 };
 
 const TODAY: &str = "2026-12-18";
 
-/// 一个分组排序用例：排序列表、读顺序的列表页键、容器 ID、期望的领域与项目归属。
+/// 一个分组排序用例：排序列表、所在的系统视图、容器 ID、期望的领域与项目归属。
 type GroupCase = (
     FfiOrderList,
-    &'static str,
+    FfiView,
     String,
     Option<String>,
     Option<String>,
@@ -92,9 +93,19 @@ fn row(core: &ErrandCore, id: &str) -> FfiItemRow {
     core.item(id.into()).unwrap()
 }
 
+/// 系统视图键。
+fn sys(view: FfiView) -> FfiViewKey {
+    FfiViewKey::System { view }
+}
+
+/// 系统视图的列表页键。
+fn view_page(view: FfiView) -> FfiPageKey {
+    FfiPageKey::View { key: sys(view) }
+}
+
 /// 视图里的行 ID，按显示顺序。
-fn ids(core: &ErrandCore, key: &str) -> Vec<String> {
-    core.view(key.into())
+fn ids(core: &ErrandCore, key: FfiViewKey) -> Vec<String> {
+    core.view(key)
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows)
@@ -103,8 +114,8 @@ fn ids(core: &ErrandCore, key: &str) -> Vec<String> {
 }
 
 /// 列表页里某一组的行 ID（随时、某天按领域和项目分组，F1）。`None` 是最前面没有容器的那一组。
-fn group_ids(core: &ErrandCore, key: &str, container: Option<&str>) -> Vec<String> {
-    core.list_page(key.into(), vec![], false)
+fn group_ids(core: &ErrandCore, key: FfiPageKey, container: Option<&str>) -> Vec<String> {
+    core.list_page(key, vec![], false)
         .unwrap()
         .sections
         .into_iter()
@@ -304,7 +315,7 @@ fn typed_nudge_moves_the_row_in_the_list() {
             vec![],
         )
         .unwrap();
-        let titles: Vec<String> = ids(&core, "inbox")
+        let titles: Vec<String> = ids(&core, sys(FfiView::Inbox))
             .into_iter()
             .map(|id| row(&core, &id).title)
             .collect();
@@ -502,7 +513,7 @@ fn typed_create_target_also_drives_notes_and_paste() {
         vec![],
     )
     .unwrap();
-    let evening: Vec<String> = ids(&core, "today")
+    let evening: Vec<String> = ids(&core, sys(FfiView::Today))
         .into_iter()
         .filter(|id| row(&core, id).evening)
         .map(|id| row(&core, &id).title)
@@ -632,7 +643,15 @@ fn typed_list_target_restores_from_the_trash() {
     );
 }
 
-// MARK: OrderList（payload 枚举，组变体携 list key 字符串）
+// MARK: OrderList（payload 枚举，组变体携类型化的容器键）
+
+/// 读顺序：视图键走 `view`，别的页面键走 `list_page`（和类型化前 `day:` 前缀那条分支一样）。
+fn ordered_ids(core: &ErrandCore, key: FfiPageKey) -> Vec<String> {
+    match key {
+        FfiPageKey::View { key } => ids(core, key),
+        page => group_ids(core, page, None),
+    }
+}
 
 #[test]
 fn typed_order_list_reorders_in_every_list() {
@@ -640,39 +659,50 @@ fn typed_order_list_reorders_in_every_list() {
     let a = area(&core, "生活");
     let p = project(&core, "搬家", Some(a.clone()));
     let h = heading(&core, &p, "打包");
-    // 每个列表：两个项的目标、排序列表、读顺序用的视图键。
-    let cases: Vec<(FfiCreateTarget, FfiOrderList, String)> = vec![
-        (FfiCreateTarget::Today, FfiOrderList::Today, "today".into()),
+    // 每个列表：两个项的目标、排序列表、读顺序用的键。
+    let list_page = |list: FfiListKey| FfiPageKey::View {
+        key: FfiViewKey::List { key: list },
+    };
+    let cases: Vec<(FfiCreateTarget, FfiOrderList, FfiPageKey)> = vec![
+        (
+            FfiCreateTarget::Today,
+            FfiOrderList::Today,
+            view_page(FfiView::Today),
+        ),
         (
             FfiCreateTarget::Evening,
             FfiOrderList::Evening,
-            "today".into(),
+            view_page(FfiView::Today),
         ),
-        (FfiCreateTarget::Inbox, FfiOrderList::Inbox, "inbox".into()),
+        (
+            FfiCreateTarget::Inbox,
+            FfiOrderList::Inbox,
+            view_page(FfiView::Inbox),
+        ),
         (
             FfiCreateTarget::Anytime,
             FfiOrderList::Anytime,
-            "anytime".into(),
+            view_page(FfiView::Anytime),
         ),
         (
             FfiCreateTarget::Someday,
             FfiOrderList::Someday,
-            "someday".into(),
+            view_page(FfiView::Someday),
         ),
         (
             FfiCreateTarget::Area { id: a.clone() },
             FfiOrderList::Area { id: a.clone() },
-            format!("area:{a}"),
+            list_page(FfiListKey::Area { id: a.clone() }),
         ),
         (
             FfiCreateTarget::Project { id: p.clone() },
             FfiOrderList::Project { id: p.clone() },
-            format!("project:{p}"),
+            list_page(FfiListKey::Project { id: p.clone() }),
         ),
         (
             FfiCreateTarget::Heading { id: h.clone() },
             FfiOrderList::Heading { id: h.clone() },
-            format!("project:{p}"),
+            list_page(FfiListKey::Project { id: p.clone() }),
         ),
         (
             FfiCreateTarget::On {
@@ -681,7 +711,9 @@ fn typed_order_list_reorders_in_every_list() {
             FfiOrderList::On {
                 date: "2026-12-25".into(),
             },
-            "day:2026-12-25".into(),
+            FfiPageKey::On {
+                date: "2026-12-25".into(),
+            },
         ),
     ];
     for (target, list, key) in cases {
@@ -697,12 +729,7 @@ fn typed_order_list_reorders_in_every_list() {
             vec![],
         )
         .unwrap();
-        // 某一天的页不是视图键，走列表页。
-        let got: Vec<String> = if key.starts_with("day:") {
-            group_ids(&core, &key, None)
-        } else {
-            ids(&core, &key)
-        };
+        let got = ordered_ids(&core, key);
         let got: Vec<String> = got
             .into_iter()
             .filter(|id| id == &first || id == &second)
@@ -730,25 +757,25 @@ fn typed_order_list_group_variants_move_and_sort() {
     )
     .unwrap();
     assert_eq!(
-        group_ids(&core, "anytime", None),
+        group_ids(&core, view_page(FfiView::Anytime), None),
         vec![second.clone(), first.clone()]
     );
     // 从别处拖进一个领域组：先移进去再排序，同一个命令。
     let group_cases: [GroupCase; 2] = [
         (
             FfiOrderList::AnytimeGroup {
-                group: Some(format!("area:{a}")),
+                group: Some(FfiListKey::Area { id: a.clone() }),
             },
-            "anytime",
+            FfiView::Anytime,
             a.clone(),
             Some(a.clone()),
             None,
         ),
         (
             FfiOrderList::SomedayGroup {
-                group: Some(format!("project:{p}")),
+                group: Some(FfiListKey::Project { id: p.clone() }),
             },
-            "someday",
+            FfiView::Someday,
             p.clone(),
             None,
             Some(p.clone()),
@@ -767,7 +794,7 @@ fn typed_order_list_group_variants_move_and_sort() {
         core.execute(
             FfiCommand::SetWhen {
                 ids: vec![inside.clone()],
-                when: if key == "anytime" {
+                when: if key == FfiView::Anytime {
                     FfiWhenInput::Anytime
                 } else {
                     FfiWhenInput::Someday
@@ -794,15 +821,15 @@ fn typed_order_list_group_variants_move_and_sort() {
             "{list:?}"
         );
         assert_eq!(
-            group_ids(&core, key, Some(&container)),
+            group_ids(&core, view_page(key), Some(&container)),
             vec![outsider.clone(), inside.clone()],
             "{list:?}"
         );
     }
 }
 
-/// ListKey 的 wrinkle：组变体暂时携 list key 字符串（ListKey 的类型化在 Stage 4）。
-/// 解析不出容器、或者给的是分组标题，照旧 `invalid_argument`。
+/// N60：组变体携类型化的容器键。分组标题不是分组、空 ID 不是容器——两条合法输入校验保留，
+/// 照旧 `invalid_argument`。`"nonsense"` 这种写法在类型里已经写不出来（三个变体见 ffi_typed_view_keys）。
 #[test]
 fn order_list_group_key_still_rejects_a_bad_container() {
     let core = core();
@@ -810,10 +837,10 @@ fn order_list_group_key_still_rejects_a_bad_container() {
     let h = heading(&core, &p, "打包");
     let a = create(&core, "a", FfiCreateTarget::Anytime);
     for group in [
-        format!("heading:{h}"),
-        "area:".into(),
-        "nonsense".into(),
-        "project:".into(),
+        FfiListKey::Heading { id: h },
+        FfiListKey::Area { id: String::new() },
+        FfiListKey::Project { id: String::new() },
+        FfiListKey::Heading { id: String::new() },
     ] {
         assert_eq!(
             code(
@@ -831,7 +858,7 @@ fn order_list_group_key_still_rejects_a_bad_container() {
                 .unwrap_err()
             ),
             "invalid_argument",
-            "{group}"
+            "{group:?}"
         );
     }
 }

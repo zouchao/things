@@ -32,9 +32,35 @@ public class TypedInputMappingTests
         new FfiOrderList.Today(), new FfiOrderList.Evening(), new FfiOrderList.Inbox(),
         new FfiOrderList.Anytime(), new FfiOrderList.Someday(), new FfiOrderList.Area("a"),
         new FfiOrderList.Project("p"), new FfiOrderList.Heading("h"), new FfiOrderList.On("2026-12-25"),
-        new FfiOrderList.AnytimeGroup(null), new FfiOrderList.AnytimeGroup("area:a"),
-        new FfiOrderList.AnytimeGroup("project:p"), new FfiOrderList.SomedayGroup(null),
-        new FfiOrderList.SomedayGroup("area:a"), new FfiOrderList.SomedayGroup("project:p"),
+        new FfiOrderList.AnytimeGroup(null), new FfiOrderList.AnytimeGroup(new FfiListKey.Area("a")),
+        new FfiOrderList.AnytimeGroup(new FfiListKey.Project("p")), new FfiOrderList.SomedayGroup(null),
+        new FfiOrderList.SomedayGroup(new FfiListKey.Area("a")),
+        new FfiOrderList.SomedayGroup(new FfiListKey.Project("p")),
+    ];
+
+    // N60 Stage 4b：视图键入参。
+    private static readonly FfiListKey[] ListKeys =
+    [
+        new FfiListKey.Area("a"), new FfiListKey.Project("p"), new FfiListKey.Heading("h"),
+    ];
+
+    private static readonly FfiViewKey[] ViewKeys =
+    [
+        new FfiViewKey.System(FfiView.Inbox), new FfiViewKey.System(FfiView.Today),
+        new FfiViewKey.System(FfiView.Upcoming), new FfiViewKey.System(FfiView.Anytime),
+        new FfiViewKey.System(FfiView.Someday), new FfiViewKey.System(FfiView.Logbook),
+        new FfiViewKey.System(FfiView.Trash),
+        new FfiViewKey.List(new FfiListKey.Area("a")), new FfiViewKey.List(new FfiListKey.Project("p")),
+        new FfiViewKey.List(new FfiListKey.Heading("h")),
+    ];
+
+    private static readonly FfiPageKey[] PageKeys =
+    [
+        new FfiPageKey.View(new FfiViewKey.System(FfiView.Today)),
+        new FfiPageKey.View(new FfiViewKey.List(new FfiListKey.Project("p"))),
+        new FfiPageKey.Tag("t"), new FfiPageKey.Deadlines(), new FfiPageKey.Tomorrow(),
+        new FfiPageKey.On("2026-12-25"), new FfiPageKey.Notes(), new FfiPageKey.LoggedProjects(),
+        new FfiPageKey.Items(["i1", "i2"]), new FfiPageKey.Items([]),
     ];
 
     private static readonly FfiWhenInput[] WhenInputs =
@@ -82,8 +108,48 @@ public class TypedInputMappingTests
         FfiOrderList.Project v => $"project:{v.Id}",
         FfiOrderList.Heading v => $"heading:{v.Id}",
         FfiOrderList.On v => $"day:{v.Date}",
-        FfiOrderList.AnytimeGroup v => $"anytime:{v.Group ?? "none"}",
-        FfiOrderList.SomedayGroup v => $"someday:{v.Group ?? "none"}",
+        FfiOrderList.AnytimeGroup v => $"anytime:{(v.Group is null ? "none" : Spelling(v.Group))}",
+        FfiOrderList.SomedayGroup v => $"someday:{(v.Group is null ? "none" : Spelling(v.Group))}",
+        _ => Unmapped(t),
+    };
+
+    /// C-style：没有 default，绑定加一个视图就触发 CS8509（本项目当错误）。
+    private static string Spelling(FfiView t) => t switch
+    {
+        FfiView.Inbox => "inbox",
+        FfiView.Today => "today",
+        FfiView.Upcoming => "upcoming",
+        FfiView.Anytime => "anytime",
+        FfiView.Someday => "someday",
+        FfiView.Logbook => "logbook",
+        FfiView.Trash => "trash",
+    };
+
+    private static string Spelling(FfiListKey t) => t switch
+    {
+        FfiListKey.Area v => $"area:{v.Id}",
+        FfiListKey.Project v => $"project:{v.Id}",
+        FfiListKey.Heading v => $"heading:{v.Id}",
+        _ => Unmapped(t),
+    };
+
+    private static string Spelling(FfiViewKey t) => t switch
+    {
+        FfiViewKey.System v => Spelling(v.View),
+        FfiViewKey.List v => Spelling(v.Key),
+        _ => Unmapped(t),
+    };
+
+    private static string Spelling(FfiPageKey t) => t switch
+    {
+        FfiPageKey.View v => Spelling(v.Key),
+        FfiPageKey.Tag v => $"tag:{v.Id}",
+        FfiPageKey.Deadlines => "deadlines",
+        FfiPageKey.Tomorrow => "tomorrow",
+        FfiPageKey.On v => $"day:{v.Date}",
+        FfiPageKey.Notes => "notes",
+        FfiPageKey.LoggedProjects => "logged_projects",
+        FfiPageKey.Items v => $"items:{string.Join(",", v.Ids)}",
         _ => Unmapped(t),
     };
 
@@ -176,6 +242,48 @@ public class TypedInputMappingTests
     }
 
     [Fact]
+    public void EveryViewVariantRoundTrips()
+    {
+        foreach (var v in Enum.GetValues<FfiView>()) Assert.Equal(v, TypedInputs.View(Spelling(v)));
+    }
+
+    [Fact]
+    public void EveryListKeyVariantRoundTrips()
+    {
+        foreach (var v in ListKeys) Assert.Equal(v, TypedInputs.ListKey(Spelling(v)));
+    }
+
+    [Fact]
+    public void EveryViewKeyVariantRoundTrips()
+    {
+        foreach (var v in ViewKeys) Assert.Equal(v, TypedInputs.ViewKey(Spelling(v)));
+    }
+
+    [Fact]
+    public void EveryPageKeyVariantRoundTrips()
+    {
+        foreach (var v in PageKeys)
+        {
+            var got = TypedInputs.PageKey(Spelling(v));
+            // 记录类的数组字段按引用相等：特殊列表的成员逐个比内容（顺序也要一样）。
+            if (v is FfiPageKey.Items want)
+                Assert.Equal(want.Ids, Assert.IsType<FfiPageKey.Items>(got).Ids);
+            else
+                Assert.Equal(v, got);
+        }
+    }
+
+    /// 空 ID 的拒绝留在映射层（和类型化前一样）：空标签、空容器都抛，不静默变成一个空键。
+    [Fact]
+    public void EmptyIdsThrowInTheMappingLayer()
+    {
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.PageKey("tag:"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.ViewKey("project:"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.ListKey("area:"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.OrderList("anytime:project:"));
+    }
+
+    [Fact]
     public void EveryWhenInputVariantRoundTripsAndOnAlwaysCarriesItsDate()
     {
         foreach (var v in WhenInputs)
@@ -207,6 +315,9 @@ public class TypedInputMappingTests
         Covered(ListTargets);
         Covered(OrderLists);
         Covered(WhenInputs);
+        Covered(ListKeys);
+        Covered(ViewKeys);
+        Covered(PageKeys);
     }
 
     private static void Covered<T>(IEnumerable<T> table)
@@ -233,5 +344,9 @@ public class TypedInputMappingTests
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.SystemEvent("reboot"));
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.CandidateMode("later"));
         Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.PasteTarget("elsewhere"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.View("mars"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.ListKey("mars"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.ViewKey("mars"));
+        Assert.Throws<Xunit.Sdk.XunitException>(() => TypedInputs.PageKey("mars"));
     }
 }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use errand_ffi::{
     checklist_lines_from_paste, command_id, highlight_ranges, ErrandCore, FfiCommand,
     FfiContainerKind, FfiCreateTarget, FfiError, FfiFindKind, FfiFindSort, FfiItemKind,
-    FfiItemStatus, FfiOrderList, FfiPasteTarget, FfiRemaining, FfiSearchHitKind, FfiSearchScope,
-    FfiSectionKind, FfiTextRange, FfiWhenInput,
+    FfiItemStatus, FfiListKey, FfiOrderList, FfiPageKey, FfiPasteTarget, FfiRemaining,
+    FfiSearchHitKind, FfiSearchScope, FfiSectionKind, FfiTextRange, FfiViewKey, FfiWhenInput,
 };
 
 fn core() -> Arc<ErrandCore> {
@@ -132,7 +132,15 @@ fn tags_states_and_list_page_filter() {
     assert_eq!(core.item(a.clone()).unwrap().tag_ids, vec![yi.clone()]);
 
     let page = core
-        .list_page(format!("project:{p}"), vec![jia.clone()], false)
+        .list_page(
+            FfiPageKey::View {
+                key: FfiViewKey::List {
+                    key: FfiListKey::Project { id: p.clone() },
+                },
+            },
+            vec![jia.clone()],
+            false,
+        )
         .unwrap();
     let ids: Vec<String> = page
         .sections
@@ -141,9 +149,13 @@ fn tags_states_and_list_page_filter() {
         .collect();
     assert_eq!(ids, vec![a.clone()], "parent tag filter includes its child");
     assert_eq!(page.tags, vec![yi.clone()]);
-    let tagged = core.list_page(format!("tag:{yi}"), vec![], false).unwrap();
+    let tagged = core
+        .list_page(FfiPageKey::Tag { id: yi.clone() }, vec![], false)
+        .unwrap();
     assert_eq!(tagged.sections[0].rows.len(), 1);
-    assert!(core.list_page("tag:".into(), vec![], false).is_err());
+    assert!(core
+        .list_page(FfiPageKey::Tag { id: String::new() }, vec![], false)
+        .is_err());
 
     run(
         &core,
@@ -499,7 +511,9 @@ fn deadlines_through_the_binding() {
         ),
     ];
     assert_eq!(shape(core.deadlines().unwrap()), want);
-    let page = core.list_page("deadlines".into(), vec![], false).unwrap();
+    let page = core
+        .list_page(FfiPageKey::Deadlines, vec![], false)
+        .unwrap();
     assert_eq!(shape(page.sections), want);
 }
 
@@ -532,8 +546,8 @@ fn day_pages_and_notes_through_the_binding() {
         },
     )
     .unwrap();
-    let rows = |key: &str| -> Vec<String> {
-        core.list_page(key.into(), vec![], false)
+    let rows = |key: FfiPageKey| -> Vec<String> {
+        core.list_page(key, vec![], false)
             .unwrap()
             .sections
             .into_iter()
@@ -559,11 +573,21 @@ fn day_pages_and_notes_through_the_binding() {
             before: Some(t.clone()),
         },
     );
-    assert_eq!(rows("tomorrow"), [t2, t]);
-    assert_eq!(rows("day:2027-01-01"), [y]);
-    assert_eq!(rows("notes"), [n]);
-    for bad in ["day:", "day:2027-02-29"] {
-        assert!(core.list_page(bad.into(), vec![], false).is_err(), "{bad}");
+    assert_eq!(rows(FfiPageKey::Tomorrow), [t2, t]);
+    assert_eq!(
+        rows(FfiPageKey::On {
+            date: "2027-01-01".into()
+        }),
+        [y]
+    );
+    assert_eq!(rows(FfiPageKey::Notes), [n]);
+    // 日期本身写错仍是核心拒的（`On{date}` 保留 String）。
+    for bad in ["", "2027-02-29"] {
+        assert!(
+            core.list_page(FfiPageKey::On { date: bad.into() }, vec![], false)
+                .is_err(),
+            "{bad}"
+        );
     }
     let page = core.day_page("jan 1".into(), false).unwrap().unwrap();
     assert_eq!(
@@ -753,7 +777,11 @@ fn area_upcoming_and_someday_through_the_binding() {
         },
     )
     .unwrap();
-    let key = format!("area:{area}");
+    let key = FfiPageKey::View {
+        key: FfiViewKey::List {
+            key: FfiListKey::Area { id: area.clone() },
+        },
+    };
     let in_area = || FfiCreateTarget::Area { id: area.clone() };
     let now = todo(&core, "now", in_area());
     let soon = todo(&core, "soon", in_area());

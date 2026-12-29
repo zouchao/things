@@ -43,7 +43,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
         XCTAssertTrue(press(#selector(NSResponder.insertNewline(_:)), in: c))
 
-        let rows = try core.view(key: "upcoming").flatMap(\.rows)
+        let rows = try core.view(key: .system(view: .upcoming)).flatMap(\.rows)
         XCTAssertEqual(rows.map(\.title), ["写周报"])
         XCTAssertEqual(rows.first?.startDate, "2026-12-25")
         XCTAssertEqual(rows.first?.reminderTime, "20:00")
@@ -58,7 +58,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
         c.beginEditingOffscreenForTesting()
         type("一", in: c)
         XCTAssertTrue(c.saveAndClose())
-        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["一"])
+        XCTAssertEqual(try core.query(view: .inbox).map(\.title), ["一"])
         XCTAssertEqual(c.phaseForTesting, .hidden)
         c.showOffscreenForTesting()
         XCTAssertEqual(c.field.stringValue, "", "the next one starts empty")
@@ -76,8 +76,8 @@ final class QuickAddPanelControllerTests: XCTestCase {
 
         XCTAssertTrue(press(#selector(NSResponder.cancelOperation(_:)), in: c))
         XCTAssertEqual(c.phaseForTesting, .hidden)
-        XCTAssertEqual(try core.query(view: "inbox"), [])
-        XCTAssertEqual(try core.view(key: "upcoming").flatMap(\.rows), [])
+        XCTAssertEqual(try core.query(view: .inbox), [])
+        XCTAssertEqual(try core.view(key: .system(view: .upcoming)).flatMap(\.rows), [])
 
         c.showOffscreenForTesting()
         XCTAssertEqual(c.field.stringValue, "")
@@ -94,7 +94,7 @@ final class QuickAddPanelControllerTests: XCTestCase {
         c.beginEditingOffscreenForTesting()
         type("买牛奶", in: c)
         c.requestShowAgainOffscreenForTesting()
-        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["买牛奶"])
+        XCTAssertEqual(try core.query(view: .inbox).map(\.title), ["买牛奶"])
         XCTAssertEqual(c.phaseForTesting, .hidden)
         XCTAssertFalse(c.isVisible)
     }
@@ -125,8 +125,8 @@ final class QuickAddPanelControllerTests: XCTestCase {
         XCTAssertEqual(c.highlightedRangesForTesting, [])
         _ = press(#selector(NSResponder.insertNewline(_:)), in: c)
 
-        XCTAssertEqual(try core.query(view: "inbox").map(\.title), ["tom"])
-        XCTAssertEqual(try core.view(key: "upcoming").flatMap(\.rows), [])
+        XCTAssertEqual(try core.query(view: .inbox).map(\.title), ["tom"])
+        XCTAssertEqual(try core.view(key: .system(view: .upcoming)).flatMap(\.rows), [])
     }
 
     func testCreateErrorKeepsInputAndShowsMessage() {
