@@ -186,8 +186,13 @@ final class TeamsLookTests: XCTestCase {
                 XCTAssertEqual(srgb.greenComponent, want.greenComponent, accuracy: 0.005)
                 XCTAssertEqual(srgb.blueComponent, want.blueComponent, accuracy: 0.005)
             }
+            // 位图是按窗口 backingScaleFactor 放大的（Retina 上 2×），下面这些坐标都是**点**，
+            // 取像素前要换算到像素，否则读的是左上角四分之一那块（N54；写法照 ChecklistDesignTests）。
+            // 1× 时 sx=sy=1，换算就是恒等，锁屏/非 Retina 下行为不变。
+            let sx = CGFloat(rep.pixelsWide) / table.bounds.width
+            let sy = CGFloat(rep.pixelsHigh) / table.bounds.height
             func same(_ x: Int, _ y: Int, _ want: NSColor, _ label: String) {
-                guard let got = rep.colorAt(x: x, y: y) else { return XCTFail("取不到像素 (\(x),\(y))") }
+                guard let got = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy)) else { return XCTFail("取不到像素 (\(x),\(y))") }
                 XCTAssertEqual(got.redComponent, want.redComponent, accuracy: 0.02, "\(label) 红（\(name.rawValue)）")
                 XCTAssertEqual(got.greenComponent, want.greenComponent, accuracy: 0.02, "\(label) 绿（\(name.rawValue)）")
                 XCTAssertEqual(got.blueComponent, want.blueComponent, accuracy: 0.02, "\(label) 蓝（\(name.rawValue)）")
