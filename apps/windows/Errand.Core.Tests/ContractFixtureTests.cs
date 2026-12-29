@@ -116,7 +116,7 @@ public class ContractFixtureTests
                 if (step.TryGetProperty("do", out var action))
                     failed = Do(core, step, action, at);
                 else if (step.TryGetProperty("query", out var view))
-                    CheckRows(core.Query(view.GetString()!), step.GetProperty("expect_rows"), at);
+                    CheckRows(core.Query(TypedInputs.View(view.GetString()!)), step.GetProperty("expect_rows"), at);
                 else if (step.TryGetProperty("view", out var key))
                 {
                     var viewKey = Resolve(key.GetString()!);
@@ -124,9 +124,9 @@ public class ContractFixtureTests
                     var sections = viewKey switch
                     {
                         "deadlines" => core.Deadlines(),
-                        "tomorrow" or "notes" or "logged_projects" => core.ListPage(viewKey, Array.Empty<string>(), false).Sections,
-                        _ when viewKey.StartsWith("day:") => core.ListPage(viewKey, Array.Empty<string>(), false).Sections,
-                        _ => core.View(viewKey),
+                        "tomorrow" or "notes" or "logged_projects" => core.ListPage(TypedInputs.PageKey(viewKey), Array.Empty<string>(), false).Sections,
+                        _ when viewKey.StartsWith("day:") => core.ListPage(TypedInputs.PageKey(viewKey), Array.Empty<string>(), false).Sections,
+                        _ => core.View(TypedInputs.ViewKey(viewKey)),
                     };
                     if (step.TryGetProperty("expect_rows_where", out var filter))
                         CheckDates(sections, filter, step, at);
@@ -246,8 +246,8 @@ public class ContractFixtureTests
                     // N44: `ids` is the special list's member set (in the given order);
                     // `tags` is an AND filter, `tag` a single one.
                     var pageKey = pageInput.TryGetProperty("ids", out var members)
-                        ? "items:" + string.Join(",", members.EnumerateArray().Select(x => Resolve(x.GetString()!)))
-                        : Resolve(Str(pageInput, "key"));
+                        ? new FfiPageKey.Items(members.EnumerateArray().Select(x => Resolve(x.GetString()!)).ToArray())
+                        : TypedInputs.PageKey(Resolve(Str(pageInput, "key")));
                     var tags = pageInput.TryGetProperty("tags", out var many)
                         ? Resolve(many).ToArray()
                         : pageInput.TryGetProperty("tag", out var t)

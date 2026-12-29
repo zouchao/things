@@ -97,6 +97,29 @@ pub enum FfiListKey {
     Heading { id: String },
 }
 
+/// 可查询的列表（N60 Stage 4b）：镜像核心 `ViewKey`——七个系统视图之一，或一个容器。
+/// 类型化前是 `today` / `project:<id>` 这样的字符串，解析失败的兜底已经删掉。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiViewKey {
+    System { view: FfiView },
+    List { key: FfiListKey },
+}
+
+/// 列表页的数据源（N60 Stage 4b）：镜像核心 `PageKey`——一个视图，或全应用范围的标签页、
+/// 「有截止日期」「明天」「笔记」「已归档项目」、某一天的页、特殊列表。
+/// 日期仍是 `YYYY-MM-DD` 字符串（日期边界刻意保留 String，核心负责校验）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPageKey {
+    View { key: FfiViewKey },
+    Tag { id: String },
+    Deadlines,
+    Tomorrow,
+    On { date: String },
+    Notes,
+    LoggedProjects,
+    Items { ids: Vec<String> },
+}
+
 /// 没有自己视图键的派生列表（K3）：镜像核心 `DerivedView`。
 /// 扇出规则在核心里算（`ChangeSet::derived`），两个绑定照着刷新就行。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -139,6 +162,70 @@ impl From<&ListKey> for FfiListKey {
             ListKey::Project(id) => FfiListKey::Project { id: id.clone() },
             ListKey::Heading(id) => FfiListKey::Heading { id: id.clone() },
         }
+    }
+}
+
+impl From<FfiView> for View {
+    fn from(v: FfiView) -> Self {
+        match v {
+            FfiView::Inbox => View::Inbox,
+            FfiView::Today => View::Today,
+            FfiView::Upcoming => View::Upcoming,
+            FfiView::Anytime => View::Anytime,
+            FfiView::Someday => View::Someday,
+            FfiView::Logbook => View::Logbook,
+            FfiView::Trash => View::Trash,
+        }
+    }
+}
+
+/// 容器 ID 不能空。这是**合法输入校验**（payload 里的 String 仍然可以是空串），
+/// 不是「不认识的值」兜底：类型化前 `list_key` 就在拒它，错误码照旧 `invalid_argument`。
+fn container_id(kind: &str, id: String) -> Result<String, FfiError> {
+    if id.is_empty() {
+        return Err(invalid_argument(format!("empty {kind} id")));
+    }
+    Ok(id)
+}
+
+impl TryFrom<FfiListKey> for ListKey {
+    type Error = FfiError;
+
+    fn try_from(key: FfiListKey) -> Result<Self, FfiError> {
+        Ok(match key {
+            FfiListKey::Area { id } => ListKey::Area(container_id("area", id)?),
+            FfiListKey::Project { id } => ListKey::Project(container_id("project", id)?),
+            FfiListKey::Heading { id } => ListKey::Heading(container_id("heading", id)?),
+        })
+    }
+}
+
+impl TryFrom<FfiViewKey> for ViewKey {
+    type Error = FfiError;
+
+    fn try_from(key: FfiViewKey) -> Result<Self, FfiError> {
+        Ok(match key {
+            FfiViewKey::System { view } => ViewKey::System(view.into()),
+            FfiViewKey::List { key } => ViewKey::List(key.try_into()?),
+        })
+    }
+}
+
+impl TryFrom<FfiPageKey> for PageKey {
+    type Error = FfiError;
+
+    fn try_from(key: FfiPageKey) -> Result<Self, FfiError> {
+        Ok(match key {
+            FfiPageKey::View { key } => PageKey::View(key.try_into()?),
+            FfiPageKey::Tag { id } => PageKey::Tag(container_id("tag", id)?),
+            FfiPageKey::Deadlines => PageKey::Deadlines,
+            FfiPageKey::Tomorrow => PageKey::Tomorrow,
+            FfiPageKey::On { date } => PageKey::On(date),
+            FfiPageKey::Notes => PageKey::Notes,
+            FfiPageKey::LoggedProjects => PageKey::LoggedProjects,
+            // 成员就是给的这几项，按这个顺序；去重、跳过不存在的 ID 都是核心的事。
+            FfiPageKey::Items { ids } => PageKey::Items(ids),
+        })
     }
 }
 
@@ -998,8 +1085,8 @@ pub enum FfiCreateTarget {
 }
 
 /// 可以手动排序的列表。`AnytimeGroup` / `SomedayGroup` 是随时、某天里的一个分组（F1）：
-/// `group` 为 `None` 是最前面不属于任何领域或项目的那一组，否则是容器键
-/// `area:<id>` / `project:<id>`（`ListKey` 本身的类型化在 Stage 4，这里先携字符串）。
+/// `group` 为 `None` 是最前面不属于任何领域或项目的那一组，否则是一个领域或项目
+/// （N60：类型化，不再拼 `area:<id>` / `project:<id>` 字符串；分组标题不是分组，边界显式拒绝）。
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiOrderList {
     Today,
@@ -1011,8 +1098,8 @@ pub enum FfiOrderList {
     Project { id: String },
     Heading { id: String },
     On { date: String },
-    AnytimeGroup { group: Option<String> },
-    SomedayGroup { group: Option<String> },
+    AnytimeGroup { group: Option<FfiListKey> },
+    SomedayGroup { group: Option<FfiListKey> },
 }
 
 impl From<FfiItemStatus> for ItemStatus {
@@ -2058,11 +2145,9 @@ impl ErrandCore {
         Ok((&self.run(command, &expected)?).into())
     }
 
-    /// A0 契约的扁平查询（系统视图）。
-    pub fn query(&self, view: String) -> Result<Vec<FfiTodoRow>, FfiError> {
-        let view =
-            View::parse(&view).ok_or_else(|| invalid_argument(format!("unknown view `{view}`")))?;
-        let rows = self.core.lock().expect("core lock").query(view)?;
+    /// A0 契约的扁平查询（系统视图）。N60：视图是枚举，不再有「不认识的视图」这条路。
+    pub fn query(&self, view: FfiView) -> Result<Vec<FfiTodoRow>, FfiError> {
+        let rows = self.core.lock().expect("core lock").query(view.into())?;
         Ok(rows
             .into_iter()
             .map(|r| FfiTodoRow {
@@ -2074,9 +2159,9 @@ impl ErrandCore {
             .collect())
     }
 
-    /// 一个列表的分组与行，按显示顺序。
-    pub fn view(&self, key: String) -> Result<Vec<FfiSection>, FfiError> {
-        let key = view_key(&key)?;
+    /// 一个列表的分组与行，按显示顺序。N60：键是枚举，只有空容器 ID 还要校验。
+    pub fn view(&self, key: FfiViewKey) -> Result<Vec<FfiSection>, FfiError> {
+        let key = key.try_into()?;
         let result = self.core.lock().expect("core lock").view(&key)?;
         Ok(result.sections.into_iter().map(Into::into).collect())
     }
@@ -2243,38 +2328,17 @@ impl ErrandCore {
             .into())
     }
 
-    /// 列表页：`key` 是视图键，或 `tag:<id>`（全应用标签视图）、`deadlines`、`tomorrow`、
-    /// `day:<YYYY-MM-DD>`（某一天的页）、`notes`、`logged_projects`（按月分组，N34）、
-    /// `items:<id>,<id>`（特殊列表，N44：成员就是这几项，按这个顺序）。
+    /// 列表页：`key` 是视图键，或全应用标签页、「有截止日期」、「明天」、某一天的页、
+    /// 「笔记」、「已归档项目」（按月分组，N34）、特殊列表（N44：成员就是这几项，按这个顺序）。
+    /// N60：键是枚举，只有空标签／容器 ID 还要校验。
     /// `tags` 是顶部的标签筛选，几个标签是交集（Things：⌘-点按加选）；`hide_later` 只在项目和领域里生效。
     pub fn list_page(
         &self,
-        key: String,
+        key: FfiPageKey,
         tags: Vec<String>,
         hide_later: bool,
     ) -> Result<FfiListPage, FfiError> {
-        let key = match key.strip_prefix("tag:") {
-            Some("") => return Err(unknown("view", &key)),
-            Some(id) => PageKey::Tag(id.into()),
-            None => match key.as_str() {
-                "deadlines" => PageKey::Deadlines,
-                "tomorrow" => PageKey::Tomorrow,
-                "notes" => PageKey::Notes,
-                "logged_projects" => PageKey::LoggedProjects,
-                _ => match key.strip_prefix("day:") {
-                    Some(day) => PageKey::On(day.into()),
-                    None => match key.strip_prefix("items:") {
-                        Some(ids) => PageKey::Items(
-                            ids.split(',')
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_owned)
-                                .collect(),
-                        ),
-                        None => PageKey::View(view_key(&key)?),
-                    },
-                },
-            },
-        };
+        let key = key.try_into()?;
         let page = self.core.lock().expect("core lock").list_page(&ListQuery {
             key,
             tags,
@@ -2560,32 +2624,7 @@ impl ErrandCore {
     }
 }
 
-fn list_key(s: &str) -> Option<ListKey> {
-    let (kind, id) = s.split_once(':')?;
-    if id.is_empty() {
-        return None;
-    }
-    match kind {
-        "area" => Some(ListKey::Area(id.into())),
-        "project" => Some(ListKey::Project(id.into())),
-        "heading" => Some(ListKey::Heading(id.into())),
-        _ => None,
-    }
-}
-
-fn unknown(what: &str, value: &str) -> FfiError {
-    invalid_argument(format!("unknown {what} `{value}`"))
-}
-
-fn view_key(s: &str) -> Result<ViewKey, FfiError> {
-    View::parse(s)
-        .map(ViewKey::System)
-        .or_else(|| list_key(s).map(ViewKey::List))
-        .ok_or_else(|| unknown("view", s))
-}
-
-/// 排序列表：只有组变体的容器键还要解析（`ListKey` 的类型化在 Stage 4）。
-/// 别的变体是穷尽映射，没有「不认识的值」这条路。
+/// 排序列表：穷尽映射，没有「不认识的值」这条路（N60 删掉了最后一个 `unknown()`）。
 fn order_list(list: FfiOrderList) -> Result<OrderList, FfiError> {
     Ok(match list {
         FfiOrderList::Today => OrderList::Today,
@@ -2602,13 +2641,15 @@ fn order_list(list: FfiOrderList) -> Result<OrderList, FfiError> {
     })
 }
 
-/// 随时、某天里的一个分组：`None` 是最前面没有容器的那一组，否则只接受领域或项目
-/// （分组标题不是分组，核心也不接受）。
-fn order_group(group: Option<String>) -> Result<Option<ListKey>, FfiError> {
+/// 随时、某天里的一个分组：`None` 是最前面没有容器的那一组，否则只接受领域或项目。
+/// 分组标题不是分组（核心也不接受）：这是合法输入校验，和空 ID 一样显式拒绝。
+fn order_group(group: Option<FfiListKey>) -> Result<Option<ListKey>, FfiError> {
     let Some(key) = group else { return Ok(None) };
-    match list_key(&key) {
-        Some(k @ (ListKey::Area(_) | ListKey::Project(_))) => Ok(Some(k)),
-        _ => Err(unknown("ordered list group", &key)),
+    match ListKey::try_from(key)? {
+        k @ (ListKey::Area(_) | ListKey::Project(_)) => Ok(Some(k)),
+        ListKey::Heading(_) => Err(invalid_argument(
+            "a heading is not an ordered list group".into(),
+        )),
     }
 }
 

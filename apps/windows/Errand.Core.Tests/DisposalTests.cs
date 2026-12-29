@@ -20,7 +20,7 @@ public class DisposalTests(ITestOutputHelper output)
         core.Dispose(); // 重复释放无害
 
         Assert.Throws<ObjectDisposedException>(() => core.CreateTodo("b"));
-        Assert.Throws<ObjectDisposedException>(() => core.Query("inbox"));
+        Assert.Throws<ObjectDisposedException>(() => core.Query(FfiView.Inbox));
         Assert.Throws<ObjectDisposedException>(() => core.Complete(["x"]));
         Assert.Throws<ObjectDisposedException>(() => core.Subscribe(new Recorder()));
     }
@@ -90,7 +90,7 @@ public class DisposalTests(ITestOutputHelper output)
             })).ToArray();
             core.Dispose();
             await Task.WhenAll(callers);
-            Assert.Throws<ObjectDisposedException>(() => core.Query("inbox"));
+            Assert.Throws<ObjectDisposedException>(() => core.Query(FfiView.Inbox));
         }
         ForceGc();
         Assert.Equal(0, LiveListenerHandles());
@@ -115,7 +115,7 @@ public class DisposalTests(ITestOutputHelper output)
         core.Subscribe(recorder);
         var id = core.CreateTodo($"任务 {i}");
         core.Complete([id]);
-        if (core.Query("inbox").Length != 1 || recorder.Count != 2) throw new InvalidOperationException("core misbehaved");
+        if (core.Query(FfiView.Inbox).Length != 1 || recorder.Count != 2) throw new InvalidOperationException("core misbehaved");
         listener = new WeakReference(recorder);
         return core;
     }

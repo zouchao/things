@@ -1,15 +1,17 @@
 //! N60 Stage 4b：视图键入参的行为钉子。
 //!
 //! 四个边界（`query` / `view` / `list_page` / `FfiOrderList` 的组）在类型化**之前**先在这里
-//! 逐条钉住：合法的键给什么行、非法的键给什么错误码。类型化之后同一批断言必须逐条不变，
-//! 只有「值本身在类型里写不出来」的那几条才允许按 N57/N58 的原则处理（就地注释＋报告逐条列出）。
+//! 逐条钉住：合法的键给什么行、非法的键给什么错误码。类型化只换键的表示，断言逐条不变；
+//! 「值本身在类型里写不出来」的那几条按 N57/N58 的原则就地注释，并在 N60-REPORT.md 里逐条列出。
 //!
-//! 键的构造走本文件自己的 `legacy` 拼写函数（和 ViewID.description 一致），所以类型化后
-//! 只换调用点的表示，断言一个字不动。
+//! 每个变体到核心枚举的映射对照在 `ffi_typed_view_keys.rs`（旧解析器原样抄在那里）。
 
 use std::sync::Arc;
 
-use errand_ffi::{ErrandCore, FfiCommand, FfiCreateTarget, FfiError, FfiOrderList};
+use errand_ffi::{
+    ErrandCore, FfiCommand, FfiCreateTarget, FfiError, FfiListKey, FfiOrderList, FfiPageKey,
+    FfiView, FfiViewKey,
+};
 
 const TODAY: &str = "2026-12-18";
 
@@ -21,6 +23,29 @@ fn code(err: FfiError) -> String {
     match err {
         FfiError::Failed { code, .. } => code,
     }
+}
+
+/// 七个系统视图，顺序与 `FfiView` 的声明一致。
+const SYSTEM: [FfiView; 7] = [
+    FfiView::Inbox,
+    FfiView::Today,
+    FfiView::Upcoming,
+    FfiView::Anytime,
+    FfiView::Someday,
+    FfiView::Logbook,
+    FfiView::Trash,
+];
+
+fn sys(view: FfiView) -> FfiViewKey {
+    FfiViewKey::System { view }
+}
+
+fn container(list: FfiListKey) -> FfiViewKey {
+    FfiViewKey::List { key: list }
+}
+
+fn page_of_view(key: FfiViewKey) -> FfiPageKey {
+    FfiPageKey::View { key }
 }
 
 fn run(core: &ErrandCore, command: FfiCommand) -> String {
@@ -124,8 +149,8 @@ fn fixture() -> Fixture {
     }
 }
 
-fn page_ids(core: &ErrandCore, key: &str) -> Vec<String> {
-    core.list_page(key.into(), vec![], false)
+fn page_ids(core: &ErrandCore, key: FfiPageKey) -> Vec<String> {
+    core.list_page(key, vec![], false)
         .unwrap()
         .sections
         .into_iter()
@@ -133,8 +158,8 @@ fn page_ids(core: &ErrandCore, key: &str) -> Vec<String> {
         .collect()
 }
 
-fn view_ids(core: &ErrandCore, key: &str) -> Vec<String> {
-    core.view(key.into())
+fn view_ids(core: &ErrandCore, key: FfiViewKey) -> Vec<String> {
+    core.view(key)
         .unwrap()
         .into_iter()
         .flat_map(|s| s.rows.into_iter().map(|r| r.id))
@@ -148,49 +173,22 @@ fn view_ids(core: &ErrandCore, key: &str) -> Vec<String> {
 #[test]
 fn query_accepts_the_seven_system_views() {
     let f = fixture();
-    for view in [
-        "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
-    ] {
-        assert!(f.core.query(view.into()).is_ok(), "{view} is a system view");
+    for view in SYSTEM {
+        assert!(f.core.query(view).is_ok(), "{view:?} is a system view");
     }
-    let rows = f.core.query("inbox".into()).unwrap();
+    let rows = f.core.query(FfiView::Inbox).unwrap();
     assert_eq!(
         rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
         vec![f.inbox.clone()]
     );
 }
 
-/// 现状：`query` 用 `View::parse`，容器键和列表页键一律 `invalid_argument`。
-/// 类型化后这些值在 `FfiView` 里写不出来（七个变体之外没有别的），本用例按 N57 原则处理。
-#[test]
-fn query_rejects_every_key_that_is_not_a_system_view() {
-    let f = fixture();
-    for key in [
-        format!("project:{}", f.project),
-        format!("area:{}", f.area),
-        format!("heading:{}", f.heading),
-        format!("tag:{}", f.tag),
-        format!("items:{}", f.inbox),
-        "deadlines".into(),
-        "tomorrow".into(),
-        "day:2026-12-20".into(),
-        "notes".into(),
-        "logged_projects".into(),
-        "repeating".into(),
-        "all_projects".into(),
-        "jira".into(),
-        "project:".into(),
-        String::new(),
-        "no-such-view".into(),
-        "TODAY".into(),
-    ] {
-        assert_eq!(
-            code(f.core.query(key.clone()).unwrap_err()),
-            "invalid_argument",
-            "{key}"
-        );
-    }
-}
+// N60：原来这里有 `query_rejects_every_key_that_is_not_a_system_view`，钉住 17 个写法
+// （`project:<id>` / `area:<id>` / `heading:<id>` / `tag:<id>` / `items:<id>` / `deadlines` /
+// `tomorrow` / `day:<日期>` / `notes` / `logged_projects` / `repeating` / `all_projects` /
+// `jira` / `project:` / 空串 / `no-such-view` / `TODAY`）都返回 invalid_argument。
+// `query` 现在收 `FfiView`，这 17 个值在类型里一个都写不出来，整条运行时兜底已删。
+// 七个合法变体到核心 `View` 的逐个对照在 ffi_typed_view_keys.rs。
 
 // ---------------------------------------------------------------------------
 // view：七个系统视图＋三种容器
@@ -199,73 +197,68 @@ fn query_rejects_every_key_that_is_not_a_system_view() {
 #[test]
 fn view_accepts_system_and_container_keys() {
     let f = fixture();
-    for view in [
-        "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash",
-    ] {
-        assert!(f.core.view(view.into()).is_ok(), "{view}");
+    for view in SYSTEM {
+        assert!(f.core.view(sys(view)).is_ok(), "{view:?}");
     }
     assert_eq!(
-        view_ids(&f.core, &format!("project:{}", f.project)),
+        view_ids(
+            &f.core,
+            container(FfiListKey::Project {
+                id: f.project.clone()
+            })
+        ),
         vec![f.in_project.clone(), f.in_heading.clone()]
     );
     // 领域页列的是它下面的项目，不是任务。
     assert_eq!(
-        view_ids(&f.core, &format!("area:{}", f.area)),
+        view_ids(&f.core, container(FfiListKey::Area { id: f.area.clone() })),
         vec![f.project.clone()]
     );
     assert_eq!(
-        view_ids(&f.core, &format!("heading:{}", f.heading)),
+        view_ids(
+            &f.core,
+            container(FfiListKey::Heading {
+                id: f.heading.clone()
+            })
+        ),
         vec![f.in_heading.clone()]
     );
-    assert_eq!(view_ids(&f.core, "inbox"), vec![f.inbox.clone()]);
+    assert_eq!(
+        view_ids(&f.core, sys(FfiView::Inbox)),
+        vec![f.inbox.clone()]
+    );
 }
 
-/// 现状：`view` 的 `view_key` 只认系统视图和容器；列表页专属的键走 `unknown("view")`。
-#[test]
-fn view_rejects_page_only_and_unknown_keys() {
-    let f = fixture();
-    for key in [
-        format!("tag:{}", f.tag),
-        format!("items:{}", f.inbox),
-        "deadlines".into(),
-        "tomorrow".into(),
-        "day:2026-12-20".into(),
-        "notes".into(),
-        "logged_projects".into(),
-        "repeating".into(),
-        "all_projects".into(),
-        "jira".into(),
-        String::new(),
-        "nope".into(),
-    ] {
-        assert_eq!(
-            code(f.core.view(key.clone()).unwrap_err()),
-            "invalid_argument",
-            "{key}"
-        );
-    }
-}
+// N60：原来这里有 `view_rejects_page_only_and_unknown_keys`（`tag:` / `items:` / `deadlines` /
+// `tomorrow` / `day:` / `notes` / `logged_projects` / `repeating` / `all_projects` / `jira` /
+// 空串 / `nope` 共 12 个写法 → invalid_argument）。`view` 现在收 `FfiViewKey`，
+// 这些值都写不出来；十个合法键的逐个对照在 ffi_typed_view_keys.rs。
 
 /// 空 ID 是**合法输入校验**，不是「不认识的值」：类型化后 payload 仍可空，必须继续拒绝。
 #[test]
 fn view_rejects_an_empty_container_id() {
     let f = fixture();
-    for key in ["project:", "area:", "heading:"] {
+    for list in [
+        FfiListKey::Project { id: String::new() },
+        FfiListKey::Area { id: String::new() },
+        FfiListKey::Heading { id: String::new() },
+    ] {
         assert_eq!(
-            code(f.core.view(key.into()).unwrap_err()),
+            code(f.core.view(container(list.clone())).unwrap_err()),
             "invalid_argument",
-            "{key}"
+            "{list:?}"
         );
     }
     // 只有**空** ID 被拒。`project::` 的 ID 是 `":"`，是个合法键，核心去找这个不存在的项：not_found。
     assert_eq!(
-        code(f.core.view("project::".into()).unwrap_err()),
+        code(
+            f.core
+                .view(container(FfiListKey::Project { id: ":".into() }))
+                .unwrap_err()
+        ),
         "not_found"
     );
-    assert_eq!(
-        code(f.core.view(":".into()).unwrap_err()),
-        "invalid_argument"
-    );
+    // N60：原来还有一条裸 `":"` → invalid_argument；`FfiViewKey` 里没有「只有前缀」这种值。
 }
 
 // ---------------------------------------------------------------------------
@@ -275,28 +268,46 @@ fn view_rejects_an_empty_container_id() {
 #[test]
 fn list_page_accepts_view_keys_and_page_keys() {
     let f = fixture();
-    assert_eq!(page_ids(&f.core, "inbox"), vec![f.inbox.clone()]);
     assert_eq!(
-        page_ids(&f.core, &format!("project:{}", f.project)),
-        vec![f.in_project.clone(), f.in_heading.clone()]
-    );
-    assert_eq!(
-        page_ids(&f.core, &format!("tag:{}", f.tag)),
+        page_ids(&f.core, page_of_view(sys(FfiView::Inbox))),
         vec![f.inbox.clone()]
     );
     assert_eq!(
-        page_ids(&f.core, &format!("items:{},{}", f.in_heading, f.inbox)),
+        page_ids(
+            &f.core,
+            page_of_view(container(FfiListKey::Project {
+                id: f.project.clone()
+            }))
+        ),
+        vec![f.in_project.clone(), f.in_heading.clone()]
+    );
+    assert_eq!(
+        page_ids(&f.core, FfiPageKey::Tag { id: f.tag.clone() }),
+        vec![f.inbox.clone()]
+    );
+    assert_eq!(
+        page_ids(
+            &f.core,
+            FfiPageKey::Items {
+                ids: vec![f.in_heading.clone(), f.inbox.clone()]
+            }
+        ),
         vec![f.in_heading.clone(), f.inbox.clone()],
         "特殊列表按给定顺序"
     );
     for key in [
-        "deadlines",
-        "tomorrow",
-        "notes",
-        "logged_projects",
-        "day:2026-12-20",
+        FfiPageKey::Deadlines,
+        FfiPageKey::Tomorrow,
+        FfiPageKey::Notes,
+        FfiPageKey::LoggedProjects,
+        FfiPageKey::On {
+            date: "2026-12-20".into(),
+        },
     ] {
-        assert!(f.core.list_page(key.into(), vec![], false).is_ok(), "{key}");
+        assert!(
+            f.core.list_page(key.clone(), vec![], false).is_ok(),
+            "{key:?}"
+        );
     }
 }
 
@@ -304,7 +315,11 @@ fn list_page_accepts_view_keys_and_page_keys() {
 fn list_page_rejects_an_empty_tag_id() {
     let f = fixture();
     assert_eq!(
-        code(f.core.list_page("tag:".into(), vec![], false).unwrap_err()),
+        code(
+            f.core
+                .list_page(FfiPageKey::Tag { id: String::new() }, vec![], false)
+                .unwrap_err()
+        ),
         "invalid_argument"
     );
 }
@@ -312,61 +327,83 @@ fn list_page_rejects_an_empty_tag_id() {
 #[test]
 fn list_page_rejects_an_empty_container_id() {
     let f = fixture();
-    for key in ["project:", "area:", "heading:"] {
+    for list in [
+        FfiListKey::Project { id: String::new() },
+        FfiListKey::Area { id: String::new() },
+        FfiListKey::Heading { id: String::new() },
+    ] {
         assert_eq!(
-            code(f.core.list_page(key.into(), vec![], false).unwrap_err()),
+            code(
+                f.core
+                    .list_page(page_of_view(container(list.clone())), vec![], false)
+                    .unwrap_err()
+            ),
             "invalid_argument",
-            "{key}"
+            "{list:?}"
         );
     }
 }
 
-#[test]
-fn list_page_rejects_an_unknown_key() {
-    let f = fixture();
-    for key in ["repeating", "all_projects", "jira", "", "nope", "tagx"] {
-        assert_eq!(
-            code(f.core.list_page(key.into(), vec![], false).unwrap_err()),
-            "invalid_argument",
-            "{key}"
-        );
-    }
-}
+// N60：原来这里有 `list_page_rejects_an_unknown_key`（`repeating` / `all_projects` / `jira` /
+// 空串 / `nope` / `tagx` → invalid_argument）。`list_page` 现在收 `FfiPageKey`，这些值都写不出来；
+// 八个变体到核心 `PageKey` 的逐个对照在 ffi_typed_view_keys.rs。
+// 「重复」「所有项目」从来不是 list_page 的键，它们有自己的方法（repeating_list / all_projects）。
 
 /// 日期本身写错是核心拒的（`PageKey::On` → `parse_day`），不是 FFI 的键兜底：
 /// 类型化后 `On{date}` 仍是 String，这条路必须一模一样。
 #[test]
 fn list_page_passes_a_bad_day_through_to_the_core() {
     let f = fixture();
-    for day in ["day:bad", "day:", "day:2026-13-01", "day:2026-12-1"] {
+    for date in ["bad", "", "2026-13-01", "2026-12-1"] {
         assert_eq!(
-            code(f.core.list_page(day.into(), vec![], false).unwrap_err()),
+            code(
+                f.core
+                    .list_page(FfiPageKey::On { date: date.into() }, vec![], false)
+                    .unwrap_err()
+            ),
             "invalid_argument",
-            "{day}"
+            "{date}"
         );
     }
 }
 
-/// `items:` 的空段被过滤（`a,,b` == `a,b`）；全空就是空列表。核心对空 ID 数组也给一个空分组。
+/// 旧的 `items:` 字符串解析会过滤空段（`a,,b` == `a,b`）。类型化后直接收数组：
+/// 空串是个不存在的 ID，核心照样跳过，所以行完全一样——编码侧（ViewID.items）本就不含空段。
 #[test]
-fn list_page_drops_empty_item_segments() {
+fn an_empty_member_id_changes_nothing() {
     let f = fixture();
-    let both = format!("items:{},{}", f.inbox, f.in_heading);
-    let spaced = format!("items:{},,{},", f.inbox, f.in_heading);
-    assert_eq!(page_ids(&f.core, &both), page_ids(&f.core, &spaced));
-    for key in ["items:", "items:,,", "items:,,,"] {
-        let page = f.core.list_page(key.into(), vec![], false).unwrap();
-        assert_eq!(page.sections.len(), 1, "{key} 仍给一个分组");
-        assert!(page.sections[0].rows.is_empty(), "{key}");
+    let both = vec![f.inbox.clone(), f.in_heading.clone()];
+    let with_blanks = vec![f.inbox.clone(), String::new(), f.in_heading.clone()];
+    assert_eq!(
+        page_ids(&f.core, FfiPageKey::Items { ids: both.clone() }),
+        page_ids(&f.core, FfiPageKey::Items { ids: with_blanks })
+    );
+    for ids in [
+        vec![],
+        vec![String::new()],
+        vec![String::new(), String::new()],
+    ] {
+        let page = f
+            .core
+            .list_page(FfiPageKey::Items { ids: ids.clone() }, vec![], false)
+            .unwrap();
+        assert_eq!(page.sections.len(), 1, "{ids:?} 仍给一个分组");
+        assert!(page.sections[0].rows.is_empty(), "{ids:?}");
     }
-    assert!(page_ids(&f.core, "items:no-such-id").is_empty());
+    assert!(page_ids(
+        &f.core,
+        FfiPageKey::Items {
+            ids: vec!["no-such-id".into()]
+        }
+    )
+    .is_empty());
 }
 
 // ---------------------------------------------------------------------------
 // FfiOrderList 的组：只接受领域和项目
 // ---------------------------------------------------------------------------
 
-fn reorder_group(core: &ErrandCore, id: &str, group: Option<String>) -> Result<(), FfiError> {
+fn reorder_group(core: &ErrandCore, id: &str, group: Option<FfiListKey>) -> Result<(), FfiError> {
     core.execute(
         FfiCommand::Reorder {
             ids: vec![id.into()],
@@ -385,8 +422,10 @@ fn order_group_accepts_an_area_or_a_project() {
     let loose = create(&f.core, "散项", FfiCreateTarget::Anytime);
     for group in [
         None,
-        Some(format!("area:{}", f.area)),
-        Some(format!("project:{}", f.project)),
+        Some(FfiListKey::Area { id: f.area.clone() }),
+        Some(FfiListKey::Project {
+            id: f.project.clone(),
+        }),
     ] {
         assert!(
             reorder_group(&f.core, &loose, group.clone()).is_ok(),
@@ -396,22 +435,23 @@ fn order_group_accepts_an_area_or_a_project() {
 }
 
 #[test]
-fn order_group_rejects_a_heading_an_empty_id_and_nonsense() {
+fn order_group_rejects_a_heading_and_an_empty_id() {
     let f = fixture();
     let loose = create(&f.core, "散项", FfiCreateTarget::Anytime);
     for group in [
-        format!("heading:{}", f.heading),
-        "area:".into(),
-        "project:".into(),
-        "heading:".into(),
-        "nonsense".into(),
-        String::new(),
-        format!("tag:{}", f.tag),
+        FfiListKey::Heading {
+            id: f.heading.clone(),
+        },
+        FfiListKey::Area { id: String::new() },
+        FfiListKey::Project { id: String::new() },
+        FfiListKey::Heading { id: String::new() },
     ] {
         assert_eq!(
             code(reorder_group(&f.core, &loose, Some(group.clone())).unwrap_err()),
             "invalid_argument",
-            "{group}"
+            "{group:?}"
         );
     }
+    // N60：原来这里还有 `"nonsense"` / 空串 / `tag:<id>` 三个写法 → invalid_argument。
+    // `FfiListKey` 只有领域、项目、分组标题三个变体，那三个值写不出来。
 }

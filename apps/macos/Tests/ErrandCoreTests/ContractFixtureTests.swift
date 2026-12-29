@@ -74,7 +74,7 @@ private final class Replayer {
                     XCTAssertEqual(retryable, expected["retryable"] as? Bool, at)
                 }
             } else if let view = step["query"] as? String {
-                let rows = try core.query(view: view)
+                let rows = try core.query(view: systemView(view))
                 let expected = step["expect_rows"] as! [[String: Any]]
                 XCTAssertEqual(rows.count, expected.count, "\(at): row count")
                 for (got, want) in zip(rows, expected) {
@@ -87,9 +87,9 @@ private final class Replayer {
                 // 「有截止日期」（N17）、「明天」、某一天、「笔记」、「已归档项目」（N34）不是视图键：前者有自己的查询，后几个走列表页。
                 let sections = switch key {
                 case "deadlines": try core.deadlines()
-                case "tomorrow", "notes", "logged_projects": try core.listPage(key: key, tags: [], hideLater: false).sections
-                case _ where key.hasPrefix("day:"): try core.listPage(key: key, tags: [], hideLater: false).sections
-                default: try core.view(key: resolve(key))
+                case "tomorrow", "notes", "logged_projects": try core.listPage(key: pageKey(key), tags: [], hideLater: false).sections
+                case _ where key.hasPrefix("day:"): try core.listPage(key: pageKey(key), tags: [], hideLater: false).sections
+                default: try core.view(key: viewKey(resolve(key)))
                 }
                 if let filter = step["expect_rows_where"] as? [String: Any] {
                     try checkDates(sections, filter, step, at)
@@ -170,8 +170,12 @@ private final class Replayer {
                 XCTAssertEqual(got, strings(step["expect_tag_ids"]), "\(at): area tags")
             } else if let input = step["list_page"] as? [String: Any] {
                 // N44：`ids` 是特殊列表的成员（按给定顺序）；`tags` 是几个标签的交集，`tag` 是一个。
-                let key = (input["ids"] as? [String]).map { "items:" + $0.map(resolve).joined(separator: ",") }
-                    ?? resolve(input["key"] as! String)
+                let key: FfiPageKey
+                if let ids = input["ids"] as? [String] {
+                    key = .items(ids: ids.map(resolve))
+                } else {
+                    key = try pageKey(resolve(input["key"] as! String))
+                }
                 let tags = (input["tags"] as? [String])?.map(resolve) ?? (input["tag"] as? String).map { [resolve($0)] } ?? []
                 let page = try core.listPage(key: key, tags: tags, hideLater: false)
                 if let want = step["expect_titles"] as? [String] {
@@ -505,10 +509,10 @@ private final class Replayer {
         default:
             if s.hasPrefix("day:") { return .on(date: String(s.dropFirst(4))) }
             // 随时、某天里的一个分组（F1）：`anytime:none`、`someday:project:<id>`。
-            for (prefix, group) in [("anytime:", true), ("someday:", false)] where s.hasPrefix(prefix) {
+            for (prefix, anytime) in [("anytime:", true), ("someday:", false)] where s.hasPrefix(prefix) {
                 let rest = String(s.dropFirst(prefix.count))
-                let key: String? = rest == "none" ? nil : rest
-                return group ? .anytimeGroup(group: key) : .somedayGroup(group: key)
+                let group: FfiListKey? = rest == "none" ? nil : try listKey(rest)
+                return anytime ? .anytimeGroup(group: group) : .somedayGroup(group: group)
             }
             switch try container(s) {
             case .area(let id): return .area(id: id)
@@ -516,6 +520,62 @@ private final class Replayer {
             case .heading(let id): return .heading(id: id)
             }
         }
+    }
+
+    // MARK: 视图键（N60）
+    // 样例 JSON 保持字符串基不动，字符串 → 类型化键的映射只在这一层。
+    // 认不出的写法直接抛（测试红），不静默兜底：样例里出现新写法必须在这里补一条。
+
+    private func systemView(_ s: String) throws -> FfiView {
+        switch s {
+        case "inbox": return .inbox
+        case "today": return .today
+        case "upcoming": return .upcoming
+        case "anytime": return .anytime
+        case "someday": return .someday
+        case "logbook": return .logbook
+        case "trash": return .trash
+        default: throw unknown("view", s)
+        }
+    }
+
+    private func listKey(_ s: String) throws -> FfiListKey {
+        switch try container(s) {
+        case .area(let id): return .area(id: id)
+        case .project(let id): return .project(id: id)
+        case .heading(let id): return .heading(id: id)
+        }
+    }
+
+    private func viewKey(_ s: String) throws -> FfiViewKey {
+        // 先按拼写分流，不用 `try? systemView`：`unknown()` 会当场 XCTFail，
+        // 容器键走那条路会留下一条假失败（吞掉 error 也吞不掉已经记下的失败）。
+        switch s {
+        case "inbox", "today", "upcoming", "anytime", "someday", "logbook", "trash":
+            return .system(view: try systemView(s))
+        default:
+            return .list(key: try listKey(s))
+        }
+    }
+
+    private func pageKey(_ s: String) throws -> FfiPageKey {
+        if s.hasPrefix("tag:") {
+            let id = String(s.dropFirst(4))
+            guard !id.isEmpty else { throw unknown("view", s) }
+            return .tag(id: id)
+        }
+        switch s {
+        case "deadlines": return .deadlines
+        case "tomorrow": return .tomorrow
+        case "notes": return .notes
+        case "logged_projects": return .loggedProjects
+        default: break
+        }
+        if s.hasPrefix("day:") { return .on(date: String(s.dropFirst(4))) }
+        if s.hasPrefix("items:") {
+            return .items(ids: s.dropFirst(6).split(separator: ",").map(String.init).filter { !$0.isEmpty })
+        }
+        return .view(key: try viewKey(s))
     }
 
     /// `area:<id>` / `project:<id>` / `heading:<id>`：三个封闭变体，映射到各入参枚举时 switch 穷尽。

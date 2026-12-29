@@ -53,7 +53,7 @@ internal static class TypedInputs
         {
             if (!s.StartsWith(prefix)) continue;
             var rest = s[prefix.Length..];
-            var group = rest == "none" ? null : rest;
+            FfiListKey? group = rest == "none" ? null : ListKey(rest);
             return anytime ? new FfiOrderList.AnytimeGroup(group) : new FfiOrderList.SomedayGroup(group);
         }
         return Container(s) switch
@@ -77,6 +77,61 @@ internal static class TypedInputs
             "heading" => new FfiListTarget.Heading(parts[1]),
             _ => throw Unknown("container key", s),
         };
+    }
+
+    // N60 Stage 4b：视图键入参。样例 JSON 仍是 `today` / `project:<id>` / `day:<日期>` 字符串。
+
+    /// 七个系统视图（`query`）。
+    public static FfiView View(string s) => s switch
+    {
+        "inbox" => FfiView.Inbox,
+        "today" => FfiView.Today,
+        "upcoming" => FfiView.Upcoming,
+        "anytime" => FfiView.Anytime,
+        "someday" => FfiView.Someday,
+        "logbook" => FfiView.Logbook,
+        "trash" => FfiView.Trash,
+        _ => throw Unknown("view", s),
+    };
+
+    /// `area:<id>` / `project:<id>` / `heading:<id>`（空 ID 照旧拒）。
+    public static FfiListKey ListKey(string s) => Container(s) switch
+    {
+        FfiListTarget.Area a => new FfiListKey.Area(a.Id),
+        FfiListTarget.Project p => new FfiListKey.Project(p.Id),
+        FfiListTarget.Heading h => new FfiListKey.Heading(h.Id),
+        _ => throw Unknown("container key", s),
+    };
+
+    /// 系统视图或容器（`view`）。
+    public static FfiViewKey ViewKey(string s) => s switch
+    {
+        "inbox" or "today" or "upcoming" or "anytime" or "someday" or "logbook" or "trash"
+            => new FfiViewKey.System(View(s)),
+        _ => new FfiViewKey.List(ListKey(s)),
+    };
+
+    /// 列表页的数据源（`list_page`）。空标签 ID 照旧拒；日期原样交给核心校验。
+    public static FfiPageKey PageKey(string s)
+    {
+        if (s.StartsWith("tag:"))
+        {
+            var id = s[4..];
+            if (id.Length == 0) throw Unknown("view", s);
+            return new FfiPageKey.Tag(id);
+        }
+        switch (s)
+        {
+            case "deadlines": return new FfiPageKey.Deadlines();
+            case "tomorrow": return new FfiPageKey.Tomorrow();
+            case "notes": return new FfiPageKey.Notes();
+            case "logged_projects": return new FfiPageKey.LoggedProjects();
+        }
+        if (s.StartsWith("day:")) return new FfiPageKey.On(s[4..]);
+        // 旧解析过滤空段（`a,,b` == `a,b`）：样例这一层的等价语义保持不变。
+        if (s.StartsWith("items:"))
+            return new FfiPageKey.Items(s[6..].Split(',').Where(x => x.Length > 0).ToArray());
+        return new FfiPageKey.View(ViewKey(s));
     }
 
     public static FfiWhenInput WhenInput(string when, string? date) => (when, date) switch

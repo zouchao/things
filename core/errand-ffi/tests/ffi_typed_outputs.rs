@@ -14,7 +14,7 @@ use errand_ffi::{
     FfiFindQuery, FfiFindSort, FfiFindStart, FfiGroup, FfiItemKind, FfiItemStatus, FfiLogMode,
     FfiMilestone, FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiScope,
     FfiSearchHitKind, FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent,
-    FfiUrlOutcome,
+    FfiUrlOutcome, FfiView, FfiViewKey,
 };
 
 const TODAY: &str = "2026-12-18";
@@ -173,7 +173,11 @@ fn item_rows_carry_typed_kind_status_bucket_and_repeat_kind() {
     assert!(copies
         .iter()
         .all(|r| r.repeat_kind == Some(FfiRepeatKind::Copy)));
-    let upcoming = core.view("upcoming".into()).unwrap();
+    let upcoming = core
+        .view(FfiViewKey::System {
+            view: FfiView::Upcoming,
+        })
+        .unwrap();
     assert!(upcoming
         .iter()
         .flat_map(|s| &s.rows)
@@ -338,7 +342,7 @@ fn legacy_query_rows_use_the_two_valued_status() {
             ids: vec![b.clone()],
         },
     );
-    let rows = core.query("inbox".into()).unwrap();
+    let rows = core.query(FfiView::Inbox).unwrap();
     for row in rows {
         assert_eq!(row.status, FfiStatus::Completed, "{}", row.title);
     }
@@ -811,18 +815,30 @@ fn view_sections_carry_kind_and_rows() {
         },
     );
 
-    let today = core.view("today".into()).unwrap();
+    let today = core
+        .view(FfiViewKey::System {
+            view: FfiView::Today,
+        })
+        .unwrap();
     assert_eq!(today[0].kind, errand_ffi::FfiSectionKind::Plain);
     assert_eq!(today[1].kind, errand_ffi::FfiSectionKind::Evening);
     assert!(!today[0].rows.is_empty());
-    let upcoming = core.view("upcoming".into()).unwrap();
+    let upcoming = core
+        .view(FfiViewKey::System {
+            view: FfiView::Upcoming,
+        })
+        .unwrap();
     assert_eq!(
         upcoming[0].kind,
         errand_ffi::FfiSectionKind::Day {
             date: "2026-12-25".into()
         }
     );
-    let anytime = core.view("anytime".into()).unwrap();
+    let anytime = core
+        .view(FfiViewKey::System {
+            view: FfiView::Anytime,
+        })
+        .unwrap();
     assert!(anytime.iter().any(|s| matches!(
         s.kind,
         errand_ffi::FfiSectionKind::Container {
