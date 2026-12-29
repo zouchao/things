@@ -2845,17 +2845,13 @@ pub fn send_ipc(socket: String, url: String) -> Result<FfiUrlOutcome, FfiError> 
         retryable: false,
     };
     match errand_cli::client::send(Path::new(&socket), &url) {
-        Ok(errand_cli::Reply::Ok { kind, id, view }) => Ok(FfiUrlOutcome { kind, id, view }),
-        Ok(errand_cli::Reply::Windows { .. }) => Ok(FfiUrlOutcome {
-            kind: "windows".into(),
-            id: None,
-            view: None,
-        }),
-        Ok(errand_cli::Reply::Text { .. }) => Ok(FfiUrlOutcome {
-            kind: "text".into(),
-            id: None,
-            view: None,
-        }),
+        // 回复已在 wire 边界（`Reply::from_line`）解析成变体，这里是穷尽映射，没有兜底。
+        Ok(errand_cli::Reply::Created { id }) => Ok(FfiUrlOutcome::Created { id }),
+        Ok(errand_cli::Reply::ShowItem { id }) => Ok(FfiUrlOutcome::ShowItem { id }),
+        Ok(errand_cli::Reply::ShowView { view }) => Ok(FfiUrlOutcome::ShowView { view }),
+        Ok(errand_cli::Reply::Changed { id }) => Ok(FfiUrlOutcome::Changed { id }),
+        Ok(errand_cli::Reply::Windows { .. }) => Ok(FfiUrlOutcome::Windows),
+        Ok(errand_cli::Reply::Text { .. }) => Ok(FfiUrlOutcome::Text),
         Ok(errand_cli::Reply::Error { code, message }) => Err(failed(&code, message)),
         Err(e) => Err(failed("not_running", e.to_string())),
     }
@@ -2907,30 +2903,41 @@ impl From<WindowState> for FfiWindowState {
     }
 }
 
-/// `errand://` 的结果。`kind`：`created` / `show_item` / `show_view` / `changed`（L2：领域改名、删除）。
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FfiUrlOutcome {
-    pub kind: String,
-    pub id: Option<String>,
-    pub view: Option<String>,
+/// `errand://` 的结果（N58 Stage 3b）：ID / 视图键跟着变体走，
+/// 「created 还带个 view」这种非法态写不出来。
+/// `Windows` / `Text` 是单元变体：布局经 `window_layout` 读、文字经 `errand copy` 拿，
+/// 界面没有要做的（和类型化前一样，Swift 侧这两条照旧不处理）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiUrlOutcome {
+    Created {
+        id: String,
+    },
+    ShowItem {
+        id: String,
+    },
+    /// 视图键仍是字符串（`ViewKey` 的类型化在 Stage 4）。
+    ShowView {
+        view: String,
+    },
+    /// 改了一个已有的对象（L2：领域改名、删除领域）。
+    Changed {
+        id: String,
+    },
+    Windows,
+    Text,
 }
 
 impl From<UrlOutcome> for FfiUrlOutcome {
     fn from(o: UrlOutcome) -> Self {
-        let (kind, id, view) = match o {
-            UrlOutcome::Created { id } => ("created", Some(id), None),
-            UrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
-            UrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
-            UrlOutcome::Changed { id } => ("changed", Some(id), None),
+        match o {
+            UrlOutcome::Created { id } => FfiUrlOutcome::Created { id },
+            UrlOutcome::ShowItem { id } => FfiUrlOutcome::ShowItem { id },
+            UrlOutcome::ShowView { view } => FfiUrlOutcome::ShowView { view },
+            UrlOutcome::Changed { id } => FfiUrlOutcome::Changed { id },
             // 布局本身经 `window_layout` 读；链接只说「这是布局」。
-            UrlOutcome::Windows { .. } => ("windows", None, None),
+            UrlOutcome::Windows { .. } => FfiUrlOutcome::Windows,
             // 文字只回给 `errand copy`（N37），界面没有要做的。
-            UrlOutcome::Text { .. } => ("text", None, None),
-        };
-        FfiUrlOutcome {
-            kind: kind.into(),
-            id,
-            view,
+            UrlOutcome::Text { .. } => FfiUrlOutcome::Text,
         }
     }
 }

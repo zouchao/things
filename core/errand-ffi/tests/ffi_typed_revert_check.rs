@@ -1884,3 +1884,127 @@ fn ffi_find_all() -> errand_ffi::FfiFindQuery {
         limit: 500,
     }
 }
+
+/// 类型化之前 `From<UrlOutcome> for FfiUrlOutcome` 的拍平写法（原样）：
+/// (kind, id, view)。`Windows` / `Text` 的数据当时就丢掉了，这里也一样。
+fn legacy_url_outcome(
+    o: errand_ffi::FfiUrlOutcome,
+) -> (&'static str, Option<String>, Option<String>) {
+    match o {
+        errand_ffi::FfiUrlOutcome::Created { id } => ("created", Some(id), None),
+        errand_ffi::FfiUrlOutcome::ShowItem { id } => ("show_item", Some(id), None),
+        errand_ffi::FfiUrlOutcome::ShowView { view } => ("show_view", None, Some(view)),
+        errand_ffi::FfiUrlOutcome::Changed { id } => ("changed", Some(id), None),
+        errand_ffi::FfiUrlOutcome::Windows => ("windows", None, None),
+        errand_ffi::FfiUrlOutcome::Text => ("text", None, None),
+    }
+}
+
+/// 六个 URL 结果：类型化后的变体还原成 (kind, id, view)，和核心 `UrlOutcome` 的旧拍平逐字段相同。
+#[test]
+fn output_url_outcomes_match_the_legacy_flat_record() {
+    use errand_core::quick_entry::UrlOutcome;
+    let ffi = ErrandCore::open_in_memory(TODAY.into(), "09:00".into()).unwrap();
+    let plain = Core::open_in_memory(ManualClock::at(TODAY, "09:00")).unwrap();
+    ffi.set_external_add_allowed(true).unwrap();
+    plain.set_external_add_allowed(true).unwrap();
+    let fid = ffi
+        .execute(
+            FfiCommand::Create {
+                title: "x".into(),
+                notes: String::new(),
+                target: FfiCreateTarget::Inbox,
+                after: None,
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let cid = plain
+        .execute(Command::Create(NewTodo {
+            title: "x".into(),
+            ..NewTodo::default()
+        }))
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let area_f = ffi
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    let area_c = plain
+        .execute(Command::CreateArea {
+            title: "生活".into(),
+        })
+        .unwrap()
+        .created_id()
+        .unwrap();
+    let urls = [
+        (
+            "errand://add?title=y".to_string(),
+            "errand://add?title=y".to_string(),
+        ),
+        (
+            format!("errand://show?id={fid}"),
+            format!("errand://show?id={cid}"),
+        ),
+        (
+            "errand://show?view=upcoming".to_string(),
+            "errand://show?view=upcoming".to_string(),
+        ),
+        (
+            format!("errand://rename-area?area={area_f}&title=z"),
+            format!("errand://rename-area?area={area_c}&title=z"),
+        ),
+        (
+            "errand://windows".to_string(),
+            "errand://windows".to_string(),
+        ),
+    ];
+    let flat = |o: &UrlOutcome| -> (&'static str, Option<String>, Option<String>) {
+        match o {
+            UrlOutcome::Created { id } => ("created", Some(id.clone()), None),
+            UrlOutcome::ShowItem { id } => ("show_item", Some(id.clone()), None),
+            UrlOutcome::ShowView { view } => ("show_view", None, Some(view.clone())),
+            UrlOutcome::Changed { id } => ("changed", Some(id.clone()), None),
+            UrlOutcome::Windows { .. } => ("windows", None, None),
+            UrlOutcome::Text { .. } => ("text", None, None),
+        }
+    };
+    for (f, c) in urls {
+        let typed = legacy_url_outcome(ffi.open_url(f.clone()).unwrap());
+        let legacy = flat(&plain.open_url(&c).unwrap());
+        // ID 两个库各自一套：比种类和「有没有带 ID / 视图键」，视图键逐字节比。
+        assert_eq!(typed.0, legacy.0, "{f}");
+        assert_eq!(typed.1.is_some(), legacy.1.is_some(), "{f}");
+        assert_eq!(typed.2, legacy.2, "{f}");
+    }
+    // `copy` 只答命令行：经 socket 走同一条 typed 路径。
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock").to_string_lossy().into_owned();
+    let server = ffi
+        .clone()
+        .start_ipc(socket.clone(), "截止日期：".into())
+        .unwrap();
+    let typed = legacy_url_outcome(
+        errand_ffi::send_ipc(socket.clone(), format!("errand://copy?as=text&id={fid}")).unwrap(),
+    );
+    let legacy = flat(
+        &plain
+            .answer_url(&format!("errand://copy?as=text&id={cid}"), "截止日期：")
+            .unwrap(),
+    );
+    assert_eq!(
+        (typed.0, typed.1.is_some(), typed.2.clone()),
+        (legacy.0, legacy.1.is_some(), legacy.2)
+    );
+    assert_eq!(typed.0, "text");
+    server.stop();
+}

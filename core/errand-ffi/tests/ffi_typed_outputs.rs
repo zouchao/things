@@ -13,7 +13,7 @@ use errand_ffi::{
     command_catalog, ErrandCore, FfiCommand, FfiCreateTarget, FfiFindKind, FfiFindQuery,
     FfiFindSort, FfiFindStart, FfiGroup, FfiItemKind, FfiItemStatus, FfiLogMode, FfiMilestone,
     FfiRepeatKind, FfiRepeatMode, FfiRepeatSpec, FfiRepeatState, FfiScope, FfiSearchHitKind,
-    FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent,
+    FfiSearchScope, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiUrlOutcome,
 };
 
 const TODAY: &str = "2026-12-18";
@@ -623,4 +623,64 @@ fn log_mode_round_trips_as_an_enum() {
         core.set_log_mode(mode).unwrap();
         assert_eq!(core.log_mode().unwrap(), mode);
     }
+}
+
+/// N58 Stage 3b：`errand://` 的六个结果各自一个变体，ID / 视图键跟着变体走。
+#[test]
+fn url_outcomes_carry_their_payload() {
+    let core = core();
+    core.set_external_add_allowed(true).unwrap();
+    let created = core.open_url("errand://add?title=x".into()).unwrap();
+    let FfiUrlOutcome::Created { id } = created else {
+        panic!("created");
+    };
+    assert_eq!(
+        core.open_url(format!("errand://show?id={id}")).unwrap(),
+        FfiUrlOutcome::ShowItem { id: id.clone() }
+    );
+    assert_eq!(
+        core.open_url("errand://show?view=upcoming".into()).unwrap(),
+        FfiUrlOutcome::ShowView {
+            view: "upcoming".into()
+        }
+    );
+    let area = core
+        .execute(
+            FfiCommand::CreateArea {
+                title: "生活".into(),
+            },
+            vec![],
+        )
+        .unwrap()
+        .created_id
+        .unwrap();
+    assert_eq!(
+        core.open_url(format!(
+            "errand://rename-area?area={area}&title=%E7%94%9F%E6%B4%BB2"
+        ))
+        .unwrap(),
+        FfiUrlOutcome::Changed { id: area }
+    );
+    assert_eq!(
+        core.open_url("errand://windows".into()).unwrap(),
+        FfiUrlOutcome::Windows
+    );
+    // `copy` 只答命令行：经 socket 走一遍（同一条 typed 路径）。
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("d.sock").to_string_lossy().into_owned();
+    let server = core
+        .clone()
+        .start_ipc(socket.clone(), "截止日期：".into())
+        .unwrap();
+    assert_eq!(
+        errand_ffi::send_ipc(socket.clone(), format!("errand://copy?as=text&id={id}")).unwrap(),
+        FfiUrlOutcome::Text
+    );
+    assert_eq!(
+        errand_ffi::send_ipc(socket.clone(), "errand://show?view=today".into()).unwrap(),
+        FfiUrlOutcome::ShowView {
+            view: "today".into()
+        }
+    );
+    server.stop();
 }

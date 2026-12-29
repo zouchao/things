@@ -730,7 +730,9 @@ fn copy_as_and_list_links_cross_the_binding() {
         .open_url("errand://show?id=all-projects".into())
         .unwrap();
     assert_eq!(
-        (outcome.kind.as_str(), outcome.view.as_deref()),
-        ("show_view", Some("all_projects"))
+        outcome,
+        errand_ffi::FfiUrlOutcome::ShowView {
+            view: "all_projects".into()
+        }
     );
 }

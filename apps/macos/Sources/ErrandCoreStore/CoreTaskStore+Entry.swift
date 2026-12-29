@@ -142,12 +142,16 @@ public extension CoreTaskStore {
     /// 外部入口。新建需要先打开「允许外部添加」，否则抛 `external_add_disabled`。
     func openURL(_ url: String) throws -> URLOutcome {
         let o = try Self.wrap { try core.openUrl(url: url) }
-        switch (o.kind, o.id, o.view.flatMap(ViewID.init(key:))) {
-        case ("created", let id?, _): return .created(id)
-        case ("show_item", let id?, _): return .showItem(id)
-        case ("show_view", _, let view?): return .showView(view)
-        default: throw StoreError.invalid("unexpected url outcome \(o.kind)")
+        // 穷尽 switch（N58）：changed / windows / text 界面没有要做的，行为与类型化前一样——抛 invalid。
+        switch o {
+        case .created(let id): return .created(id)
+        case .showItem(let id): return .showItem(id)
+        case .showView(let view):
+            guard let view = ViewID(key: view) else { break }
+            return .showView(view)
+        case .changed, .windows, .text: break
         }
+        throw StoreError.invalid("unexpected url outcome \(o)")
     }
 
     /// 「允许外部添加」（设置 → 集成），默认关闭。
@@ -186,11 +190,12 @@ private final class OutcomeBridge: IpcObserver, @unchecked Sendable {
     }
 
     func onOutcome(outcome: FfiUrlOutcome) {
-        let result: URLOutcome? = switch (outcome.kind, outcome.id, outcome.view.flatMap(ViewID.init(key:))) {
-        case ("created", let id?, _): .created(id)
-        case ("show_item", let id?, _): .showItem(id)
-        case ("show_view", _, let view?): .showView(view)
-        default: nil
+        // 同上：不认识的三种照旧静默丢弃（N58 只换表示，不改语义）。
+        let result: URLOutcome? = switch outcome {
+        case .created(let id): .created(id)
+        case .showItem(let id): .showItem(id)
+        case .showView(let view): ViewID(key: view).map { .showView($0) }
+        case .changed, .windows, .text: nil
         }
         guard let result else { return }
         let handler = self.handler

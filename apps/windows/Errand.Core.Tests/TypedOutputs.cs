@@ -9,6 +9,23 @@ namespace Errand.Core.Tests;
 
 internal static class TypedOutputs
 {
+    /// payload 枚举是记录类层次，编译器判不了穷尽：兜底分支报出变体名，
+    /// 由 TypedOutputPayloadTests 的反射表保证每个变体都在表里。
+    private static Exception Unmapped(object v) =>
+        new Xunit.Sdk.XunitException($"unmapped variant {v.GetType().Name}");
+
+    /// N58 3b：`errand://` 的结果回到类型化前的扁平写法 (kind, id, view)。
+    public static (string Kind, string? Id, string? View) Flat(FfiUrlOutcome o) => o switch
+    {
+        FfiUrlOutcome.Created v => ("created", v.Id, null),
+        FfiUrlOutcome.ShowItem v => ("show_item", v.Id, null),
+        FfiUrlOutcome.ShowView v => ("show_view", null, v.View),
+        FfiUrlOutcome.Changed v => ("changed", v.Id, null),
+        FfiUrlOutcome.Windows => ("windows", null, null),
+        FfiUrlOutcome.Text => ("text", null, null),
+        _ => throw Unmapped(o),
+    };
+
     public static string Spelling(FfiItemKind k) => k switch
     {
         FfiItemKind.Todo => "todo",

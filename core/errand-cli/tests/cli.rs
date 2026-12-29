@@ -56,11 +56,7 @@ fn add_arguments_become_the_same_url_the_scheme_uses() {
 #[test]
 fn replies_round_trip_through_json() {
     for reply in [
-        Reply::Ok {
-            kind: "created".into(),
-            id: Some("1".into()),
-            view: None,
-        },
+        Reply::Created { id: "1".into() },
         Reply::Error {
             code: "invalid_argument".into(),
             message: "when `x` is not a date".into(),
@@ -159,10 +155,8 @@ fn the_binary_talks_to_a_running_server_and_reports_errors() {
 fn a_second_server_on_the_same_socket_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, server) = serve(dir.path());
-    let err = server::Server::start(&server::socket_path(dir.path()), |_| Reply::Ok {
-        kind: String::new(),
-        id: None,
-        view: None,
+    let err = server::Server::start(&server::socket_path(dir.path()), |_| Reply::Created {
+        id: String::new(),
     })
     .unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
