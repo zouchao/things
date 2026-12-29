@@ -106,6 +106,37 @@ internal static class TypedInputs
         _ => throw Unknown("item status", s),
     };
 
+    /// N58：Find Items 的四个筛选在绑定上是枚举，样例仍是字符串。
+    public static FfiFindKind FindKind(string s) => s switch
+    {
+        "todo" => FfiFindKind.Todo,
+        "heading" => FfiFindKind.Heading,
+        "project" => FfiFindKind.Project,
+        "area" => FfiFindKind.Area,
+        _ => throw Unknown("find kind", s),
+    };
+
+    public static FfiFindStart FindStart(string s) => s switch
+    {
+        "on_date" => FfiFindStart.OnDate,
+        "anytime" => FfiFindStart.Anytime,
+        "someday" => FfiFindStart.Someday,
+        _ => throw Unknown("find start", s),
+    };
+
+    public static FfiFindSort FindSort(string s) => s switch
+    {
+        "title" => FfiFindSort.Title,
+        "start" => FfiFindSort.Start,
+        "reminder" => FfiFindSort.Reminder,
+        "deadline" => FfiFindSort.Deadline,
+        "completion" => FfiFindSort.Completion,
+        "creation" => FfiFindSort.Creation,
+        "modification" => FfiFindSort.Modification,
+        "random" => FfiFindSort.Random,
+        _ => throw Unknown("find sort", s),
+    };
+
     public static FfiRemaining? Remaining(string? s) => s switch
     {
         null => null,

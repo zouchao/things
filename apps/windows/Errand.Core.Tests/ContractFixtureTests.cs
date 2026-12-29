@@ -414,12 +414,12 @@ public class ContractFixtureTests
             bool? Flag(string key) => a.TryGetProperty(key, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : null;
             long? Stamp(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
             return new FfiFindQuery(
-                Opt("kind"), Opt("title"), Opt("notes"), Opt("parent_id"), Flag("is_inbox"),
-                Opt("start"), Opt("start_date"), Flag("evening"), Opt("reminder_from"), Opt("reminder_to"),
-                Opt("deadline"), Opt("tag"), Opt("all_matching_tags"), Opt("status"),
+                Opt("kind") is { } kind ? TypedInputs.FindKind(kind) : null, Opt("title"), Opt("notes"), Opt("parent_id"), Flag("is_inbox"),
+                Opt("start") is { } start ? TypedInputs.FindStart(start) : null, Opt("start_date"), Flag("evening"), Opt("reminder_from"), Opt("reminder_to"),
+                Opt("deadline"), Opt("tag"), Opt("all_matching_tags"), Opt("status") is { } status ? TypedInputs.ItemStatus(status) : null,
                 Stamp("completion_from"), Stamp("completion_to"), Flag("is_logged"),
                 Stamp("creation_from"), Stamp("creation_to"), Stamp("modification_from"), Stamp("modification_to"),
-                Opt("id"), Opt("sort"),
+                Opt("id"), Opt("sort") is { } sort ? TypedInputs.FindSort(sort) : null,
                 a.TryGetProperty("limit", out var limit) ? (uint)limit.GetInt32() : 500u);
         }
 
@@ -529,12 +529,12 @@ public class ContractFixtureTests
             var n = 0;
             foreach (var (got, want) in rows.Zip(expected.EnumerateArray()))
             {
-                Note($"  query row {n++} id={got.Id} title={got.Title} status={got.Status} closed_day={got.ClosedDay ?? "-"}");
+                Note($"  query row {n++} id={got.Id} title={got.Title} status={TypedOutputs.Spelling(got.Status)} closed_day={got.ClosedDay ?? "-"}");
                 var fields = new (string Name, string? Want, string? Got)[]
                 {
                     ("id", Resolve(Str(want, "id")), got.Id),
                     ("title", Str(want, "title"), got.Title),
-                    ("status", Str(want, "status"), got.Status),
+                    ("status", Str(want, "status"), TypedOutputs.Spelling(got.Status)),
                     ("closed_day", want.GetProperty("closed_day").GetString(), got.ClosedDay),
                 };
                 foreach (var (field, w, g) in fields)
@@ -628,12 +628,12 @@ public class ContractFixtureTests
         /// 行字段的名字与 FfiItemRow / 样例一致。
         private static string? Field(FfiItemRow r, string field) => field switch
         {
-            "id" => r.Id, "kind" => r.Kind, "title" => r.Title, "notes" => r.Notes, "status" => r.Status,
-            "start_bucket" => r.StartBucket, "start_date" => r.StartDate, "evening" => B(r.Evening),
+            "id" => r.Id, "kind" => TypedOutputs.Spelling(r.Kind), "title" => r.Title, "notes" => r.Notes, "status" => TypedOutputs.Spelling(r.Status),
+            "start_bucket" => TypedOutputs.Spelling(r.StartBucket), "start_date" => r.StartDate, "evening" => B(r.Evening),
             "deadline" => r.Deadline, "reminder_time" => r.ReminderTime, "area_id" => r.AreaId, "project_id" => r.ProjectId, "heading_id" => r.HeadingId,
             "container_title" => r.ContainerTitle, "closed_day" => r.ClosedDay, "logged" => B(r.Logged),
             "trashed" => B(r.Trashed), "in_today" => B(r.InToday), "overdue" => B(r.Overdue),
-            "repeat_kind" => r.RepeatKind, "repeat_rule_id" => r.RepeatRuleId,
+            "repeat_kind" => r.RepeatKind is { } rk ? TypedOutputs.Spelling(rk) : null, "repeat_rule_id" => r.RepeatRuleId,
             "repeat_template_id" => r.RepeatTemplateId, "occurrence_date" => r.OccurrenceDate,
             "tag_ids" => string.Join(",", r.TagIds), "inherited_tag_ids" => string.Join(",", r.InheritedTagIds),
             "checklist_done" => r.ChecklistDone.ToString(),

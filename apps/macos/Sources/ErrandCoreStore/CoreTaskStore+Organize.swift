@@ -184,7 +184,7 @@ public extension CoreTaskStore {
     }
 
     nonisolated static func result(_ h: FfiSearchHit) -> SearchResult {
-        SearchResult(id: h.id, kind: h.kind, title: h.title, isDone: h.status != "open", inTitle: h.inTitle,
+        SearchResult(id: h.id, kind: searchKind(from: h.kind), title: h.title, isDone: h.status != .open, inTitle: h.inTitle,
                      projectID: h.projectId, isLogged: h.logged, titleRanges: ranges(h.titleRanges),
                      snippet: h.snippet, snippetRanges: ranges(h.snippetRanges))
     }

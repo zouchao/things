@@ -1,0 +1,140 @@
+// N58 Stage 3：输出 record 的枚举 → 契约字符串。样例（JSON）和轨迹仍是字符串基，
+// 投影只在这一层：每个 switch 都没有 default，绑定加一个变体就触发 CS8509，
+// 本项目把它当错误（见 csproj），编译直接过不去。
+// 反方向（Find 的四个筛选入参）在 TypedInputs 里；逐变体的覆盖守卫在 TypedOutputMappingTests。
+
+using Errand.Core;
+
+namespace Errand.Core.Tests;
+
+internal static class TypedOutputs
+{
+    public static string Spelling(FfiItemKind k) => k switch
+    {
+        FfiItemKind.Todo => "todo",
+        FfiItemKind.Project => "project",
+        FfiItemKind.Note => "note",
+    };
+
+    public static string Spelling(FfiSearchHitKind k) => k switch
+    {
+        FfiSearchHitKind.Todo => "todo",
+        FfiSearchHitKind.Project => "project",
+        FfiSearchHitKind.Note => "note",
+        FfiSearchHitKind.Area => "area",
+        FfiSearchHitKind.Heading => "heading",
+        FfiSearchHitKind.Tag => "tag",
+    };
+
+    /// 两值状态（取消已折叠成完成），和 FfiItemStatus 不是一回事。
+    public static string Spelling(FfiStatus s) => s switch
+    {
+        FfiStatus.Open => "open",
+        FfiStatus.Completed => "completed",
+    };
+
+    public static string Spelling(FfiItemStatus s) => s switch
+    {
+        FfiItemStatus.Open => "open",
+        FfiItemStatus.Completed => "completed",
+        FfiItemStatus.Canceled => "canceled",
+    };
+
+    public static string Spelling(FfiStartBucket b) => b switch
+    {
+        FfiStartBucket.Inbox => "inbox",
+        FfiStartBucket.Anytime => "anytime",
+        FfiStartBucket.Someday => "someday",
+        FfiStartBucket.Dated => "dated",
+    };
+
+    public static string Spelling(FfiRepeatKind k) => k switch
+    {
+        FfiRepeatKind.Template => "template",
+        FfiRepeatKind.Copy => "copy",
+        FfiRepeatKind.Forecast => "forecast",
+    };
+
+    public static string Spelling(FfiRepeatState s) => s switch
+    {
+        FfiRepeatState.Active => "active",
+        FfiRepeatState.Waiting => "waiting",
+        FfiRepeatState.Paused => "paused",
+        FfiRepeatState.Stopped => "stopped",
+    };
+
+    public static string Spelling(FfiRepeatMode m) => m switch
+    {
+        FfiRepeatMode.Schedule => "schedule",
+        FfiRepeatMode.AfterCompletion => "after_completion",
+    };
+
+    public static string Spelling(FfiSnapshotKind k) => k switch
+    {
+        FfiSnapshotKind.Daily => "daily",
+        FfiSnapshotKind.PreMigration => "pre_migration",
+        FfiSnapshotKind.PreRestore => "pre_restore",
+    };
+
+    public static string Spelling(FfiLogMode m) => m switch
+    {
+        FfiLogMode.Immediate => "immediate",
+        FfiLogMode.NextDay => "next_day",
+        FfiLogMode.Manual => "manual",
+    };
+
+    public static string Spelling(FfiGroup g) => g switch
+    {
+        FfiGroup.Create => "create",
+        FfiGroup.Edit => "edit",
+        FfiGroup.Select => "select",
+        FfiGroup.Move => "move",
+        FfiGroup.Dates => "dates",
+        FfiGroup.Tags => "tags",
+        FfiGroup.Navigate => "navigate",
+        FfiGroup.Window => "window",
+    };
+
+    public static string Spelling(FfiScope s) => s switch
+    {
+        FfiScope.TextEditing => "text_editing",
+        FfiScope.Popover => "popover",
+        FfiScope.List => "list",
+        FfiScope.Window => "window",
+    };
+
+    public static string Spelling(FfiMilestone m) => m switch
+    {
+        FfiMilestone.M1 => "m1",
+        FfiMilestone.M2 => "m2",
+        FfiMilestone.M3 => "m3",
+        FfiMilestone.V11 => "v1.1",
+    };
+
+    public static string Spelling(FfiFindKind k) => k switch
+    {
+        FfiFindKind.Todo => "todo",
+        FfiFindKind.Heading => "heading",
+        FfiFindKind.Project => "project",
+        FfiFindKind.Area => "area",
+    };
+
+    public static string Spelling(FfiFindStart s) => s switch
+    {
+        FfiFindStart.OnDate => "on_date",
+        FfiFindStart.Anytime => "anytime",
+        FfiFindStart.Someday => "someday",
+    };
+
+    public static string Spelling(FfiFindSort s) => s switch
+    {
+        FfiFindSort.Title => "title",
+        FfiFindSort.Start => "start",
+        FfiFindSort.Reminder => "reminder",
+        FfiFindSort.Deadline => "deadline",
+        FfiFindSort.Completion => "completion",
+        FfiFindSort.Creation => "creation",
+        FfiFindSort.Modification => "modification",
+        FfiFindSort.Random => "random",
+    };
+}

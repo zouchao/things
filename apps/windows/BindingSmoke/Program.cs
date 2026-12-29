@@ -9,7 +9,7 @@ var id = core.CreateTodo("买猫粮");
 core.Complete([id]);
 var rows = core.Query("inbox");
 
-Check(rows.Length == 1 && rows[0].Status == "completed" && rows[0].ClosedDay == "2026-12-18", "query after complete");
+Check(rows.Length == 1 && rows[0].Status == FfiStatus.Completed && rows[0].ClosedDay == "2026-12-18", "query after complete");
 Check(recorder.Revisions.SequenceEqual([1UL, 2UL]), "change revisions");
 
 try

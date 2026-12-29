@@ -336,10 +336,11 @@ public final class CoreTaskStore: TaskStore {
     public func itemInfo(_ id: TaskID) throws -> ItemInfo {
         let i = try Self.wrap { try core.itemInfo(id: id) }
         func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1000) }
-        var info = ItemInfo(id: i.id, isProject: i.kind == "project", title: i.title, status: TaskStatus(rawValue: i.status) ?? .open,
+        let flags = Self.itemFlags(from: i.kind)
+        var info = ItemInfo(id: i.id, isProject: flags.isProject, title: i.title, status: Self.taskStatus(from: i.status),
                         createdAt: date(i.createdAt), updatedAt: date(i.updatedAt), closedAt: i.closedAt.map(date),
                         loggedAt: i.loggedAt.map(date), trashedAt: i.trashedAt.map(date))
-        info.isNote = i.kind == "note"
+        info.isNote = flags.isNote
         return info
     }
 
@@ -413,7 +414,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     public func logMode() throws -> LogMode {
-        LogMode(rawValue: try Self.wrap { try core.logMode() }) ?? .nextDay
+        Self.logMode(from: try Self.wrap { try core.logMode() })
     }
 
     public func hasUnlogged() throws -> Bool { try Self.wrap { try core.hasUnlogged() } }
@@ -548,8 +549,8 @@ public final class CoreTaskStore: TaskStore {
     public func repeatRule(_ id: TaskID) throws -> RepeatRuleInfo {
         let r = try Self.wrap { try core.repeatRule(id: id) }
         return RepeatRuleInfo(
-            id: r.id, templateID: r.templateId, state: RepeatState(rawValue: r.state) ?? .active,
-            setting: RepeatSetting(mode: RepeatMode(rawValue: r.mode) ?? .schedule, rule: r.rrule,
+            id: r.id, templateID: r.templateId, state: Self.repeatState(from: r.state),
+            setting: RepeatSetting(mode: Self.repeatMode(from: r.mode), rule: r.rrule,
                                    anchor: LocalDay(r.anchorDate), leadDays: r.leadDays.map(Int.init), reminderTime: r.reminderTime),
             until: r.untilDate.flatMap(LocalDay.init), remaining: r.remainingCount.map(Int.init),
             nextDate: r.nextDate.flatMap(LocalDay.init))
@@ -693,6 +694,71 @@ public final class CoreTaskStore: TaskStore {
         }
     }
 
+    // MARK: FFI 枚举 → DTO（N58）
+    // 反方向同一套约定：穷尽 switch，绑定加一个变体这里就编译报错，
+    // 不再 `rawValue:) ?? 兜底` 或 `== "..."` 的字符串解码。
+
+    static func taskStatus(from s: FfiItemStatus) -> TaskStatus {
+        switch s {
+        case .open: .open
+        case .completed: .completed
+        case .canceled: .canceled
+        }
+    }
+
+    /// 行的种类在 DTO 里是两个 Bool（isProject / isNote），一次映射出来。
+    static func itemFlags(from k: FfiItemKind) -> (isProject: Bool, isNote: Bool) {
+        switch k {
+        case .todo: (false, false)
+        case .project: (true, false)
+        case .note: (false, true)
+        }
+    }
+
+    static func repeatState(from s: FfiRepeatState) -> RepeatState {
+        switch s {
+        case .active: .active
+        case .waiting: .waiting
+        case .paused: .paused
+        case .stopped: .stopped
+        }
+    }
+
+    static func repeatMode(from m: FfiRepeatMode) -> RepeatMode {
+        switch m {
+        case .schedule: .schedule
+        case .afterCompletion: .afterCompletion
+        }
+    }
+
+    static func logMode(from m: FfiLogMode) -> LogMode {
+        switch m {
+        case .immediate: .immediate
+        case .nextDay: .nextDay
+        case .manual: .manual
+        }
+    }
+
+    static func snapshotKind(from k: FfiSnapshotKind) -> SnapshotRecord.Kind {
+        switch k {
+        case .daily: .daily
+        case .preMigration: .preMigration
+        case .preRestore: .preRestore
+        }
+    }
+
+    /// `SearchResult.kind` 仍是字符串（下游列表、打印、快捷指令按它分派）：这里是唯一的映射点。
+    nonisolated static func searchKind(from k: FfiSearchHitKind) -> String {
+        switch k {
+        case .todo: "todo"
+        case .project: "project"
+        case .note: "note"
+        case .area: "area"
+        case .heading: "heading"
+        case .tag: "tag"
+        }
+    }
+
     static func section(_ s: FfiSection, today: LocalDay) -> TaskSection {
         let day = s.date.flatMap(LocalDay.init)
         let kind: TaskSection.Kind = switch s.kind {
@@ -720,29 +786,30 @@ public final class CoreTaskStore: TaskStore {
 
     static func row(_ r: FfiItemRow, today: LocalDay) -> TaskRow {
         let when: When = switch r.startBucket {
-        case "anytime": .anytime
-        case "someday": .someday
-        case "dated": r.startDate.flatMap(LocalDay.init).map { .on($0, evening: r.evening) } ?? .anytime
-        default: .inbox
+        case .inbox: .inbox
+        case .anytime: .anytime
+        case .someday: .someday
+        case .dated: r.startDate.flatMap(LocalDay.init).map { .on($0, evening: r.evening) } ?? .anytime
         }
+        let flags = itemFlags(from: r.kind)
         let container: Container = if let p = r.projectId { .project(p) } else if let a = r.areaId { .area(a) } else { .none }
-        var row = TaskRow(id: r.id, title: r.title, notes: r.notes, status: TaskStatus(rawValue: r.status) ?? .open,
+        var row = TaskRow(id: r.id, title: r.title, notes: r.notes, status: taskStatus(from: r.status),
                           when: when, deadline: r.deadline.flatMap(LocalDay.init), container: container,
                           containerTitle: r.containerTitle, isInToday: r.inToday,
                           // 今晚组只在计划日当晚（核心的 is_evening_today 用的是同一个比较）。
                           isEveningToday: r.evening && r.startDate == today.description, version: r.version,
-                          isProject: r.kind == "project", tagIDs: r.tagIds,
+                          isProject: flags.isProject, tagIDs: r.tagIds,
                           checklist: r.checklistTotal == 0 ? nil
                               : ChecklistProgress(done: Int(r.checklistDone), total: Int(r.checklistTotal)),
                           headingID: r.headingId)
         row.inheritedTagIDs = r.inheritedTagIds
-        row.isNote = r.kind == "note"
+        row.isNote = flags.isNote
         row.repeatBadge = repeatBadge(r)
         row.reminderTime = r.reminderTime
         row.nextAppear = r.nextAppear.flatMap(LocalDay.init)
         row.closedDay = r.closedDay.flatMap(LocalDay.init)
         row.isLogged = r.logged
-        if r.kind == "project" {
+        if flags.isProject {
             row.projectProgress = ProjectProgress(open: Int(r.projectOpen), done: Int(r.projectCompleted))
         }
         return row
@@ -750,11 +817,15 @@ public final class CoreTaskStore: TaskStore {
 
     static func repeatBadge(_ r: FfiItemRow) -> RepeatBadge? {
         let occurrence = r.occurrenceDate.flatMap(LocalDay.init)
-        switch (r.repeatKind, r.repeatTemplateId, occurrence) {
-        case ("template", _, _): return r.repeatRuleId.map { .template(ruleID: $0) }
-        case ("copy", let t?, let d?): return .copy(templateID: t, occurrence: d)
-        case ("forecast", let t?, let d?): return .forecast(templateID: t, occurrence: d)
-        default: return nil
+        switch r.repeatKind {
+        case .template: return r.repeatRuleId.map { .template(ruleID: $0) }
+        case .copy:
+            guard let t = r.repeatTemplateId, let d = occurrence else { return nil }
+            return .copy(templateID: t, occurrence: d)
+        case .forecast:
+            guard let t = r.repeatTemplateId, let d = occurrence else { return nil }
+            return .forecast(templateID: t, occurrence: d)
+        case nil: return nil
         }
     }
 
@@ -765,7 +836,7 @@ public final class CoreTaskStore: TaskStore {
     }
 
     static func snapshot(_ s: FfiSnapshot) -> SnapshotRecord {
-        SnapshotRecord(path: s.path, kind: SnapshotRecord.Kind(rawValue: s.kind) ?? .daily, appVersion: s.appVersion,
+        SnapshotRecord(path: s.path, kind: snapshotKind(from: s.kind), appVersion: s.appVersion,
                        schemaVersion: s.schemaVersion, createdAt: Date(timeIntervalSince1970: Double(s.createdAt) / 1000),
                        localDay: s.localDay.flatMap(LocalDay.init))
     }

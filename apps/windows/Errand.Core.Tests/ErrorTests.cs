@@ -31,6 +31,6 @@ public class ErrorTests
         var id = core.CreateTodo("买猫粮");
         Assert.Throws<FfiException.Failed>(() => core.Complete([id, "missing"]));
         // 整条命令回滚：存在的那个也没被完成
-        Assert.Equal("open", core.Query("inbox").Single().Status);
+        Assert.Equal(FfiStatus.Open, core.Query("inbox").Single().Status);
     }
 }

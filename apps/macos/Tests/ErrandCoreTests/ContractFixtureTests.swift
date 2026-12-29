@@ -80,7 +80,7 @@ private final class Replayer {
                 for (got, want) in zip(rows, expected) {
                     XCTAssertEqual(got.id, resolve(want["id"] as! String), at)
                     XCTAssertEqual(got.title, want["title"] as? String, at)
-                    XCTAssertEqual(got.status, want["status"] as? String, at)
+                    XCTAssertEqual(Self.spelling(got.status), want["status"] as? String, at)
                     XCTAssertEqual(got.closedDay, want["closed_day"] as? String, at)
                 }
             } else if let key = step["view"] as? String {
@@ -193,7 +193,7 @@ private final class Replayer {
                     XCTAssertTrue(same(got[field], want), "\(at): report \(field) \(String(describing: got[field])), expected \(want)")
                 }
             } else if let input = step["find"] as? [String: Any] {
-                let got = try core.findItems(query: findQuery(input))
+                let got = try core.findItems(query: try findQuery(input))
                 XCTAssertEqual(got, strings(step["expect_ids"]), "\(at): find")
             } else {
                 XCTFail("\(at): unknown step")
@@ -302,13 +302,13 @@ private final class Replayer {
     private static func json(_ r: FfiItemRow) -> [String: Any] {
         func opt(_ s: String?) -> Any { s ?? NSNull() }
         return [
-            "id": r.id, "kind": r.kind, "title": r.title, "notes": r.notes, "status": r.status,
-            "start_bucket": r.startBucket, "start_date": opt(r.startDate), "evening": r.evening,
+            "id": r.id, "kind": spelling(r.kind), "title": r.title, "notes": r.notes, "status": spelling(r.status),
+            "start_bucket": spelling(r.startBucket), "start_date": opt(r.startDate), "evening": r.evening,
             "deadline": opt(r.deadline), "reminder_time": opt(r.reminderTime), "area_id": opt(r.areaId), "project_id": opt(r.projectId),
             "heading_id": opt(r.headingId), "container_title": opt(r.containerTitle),
             "closed_day": opt(r.closedDay), "logged": r.logged, "trashed": r.trashed,
             "in_today": r.inToday, "overdue": r.overdue,
-            "repeat_kind": opt(r.repeatKind), "repeat_rule_id": opt(r.repeatRuleId),
+            "repeat_kind": r.repeatKind.map { spelling($0) } ?? NSNull(), "repeat_rule_id": opt(r.repeatRuleId),
             "repeat_template_id": opt(r.repeatTemplateId), "occurrence_date": opt(r.occurrenceDate),
             "tag_ids": r.tagIds, "inherited_tag_ids": r.inheritedTagIds,
             "checklist_done": r.checklistDone, "checklist_total": r.checklistTotal,
@@ -602,18 +602,95 @@ private final class Replayer {
     }
 
     /// N43 的 Find Items：字段同 `FfiFindQuery`，`*_from` / `*_to` 是区间两端。
-    private func findQuery(_ a: [String: Any]) -> FfiFindQuery {
+    /// N58：四个筛选在绑定上是枚举，样例仍是字符串，映射只在这里（认不出的写法直接抛）。
+    private func findQuery(_ a: [String: Any]) throws -> FfiFindQuery {
         func opt(_ key: String) -> String? { (a[key] as? String).map(resolve) }
         func stamp(_ key: String) -> Int64? { (a[key] as? NSNumber)?.int64Value }
         return FfiFindQuery(
-            kind: opt("kind"), title: opt("title"), notes: opt("notes"), parentId: opt("parent_id"),
-            isInbox: a["is_inbox"] as? Bool, start: opt("start"), startDate: opt("start_date"),
+            kind: try opt("kind").map(findKind), title: opt("title"), notes: opt("notes"), parentId: opt("parent_id"),
+            isInbox: a["is_inbox"] as? Bool, start: try opt("start").map(findStart), startDate: opt("start_date"),
             evening: a["evening"] as? Bool, reminderFrom: opt("reminder_from"), reminderTo: opt("reminder_to"),
             deadline: opt("deadline"), tag: opt("tag"), allMatchingTags: opt("all_matching_tags"),
-            status: opt("status"), completionFrom: stamp("completion_from"), completionTo: stamp("completion_to"),
+            status: try opt("status").map(itemStatus), completionFrom: stamp("completion_from"), completionTo: stamp("completion_to"),
             isLogged: a["is_logged"] as? Bool, creationFrom: stamp("creation_from"), creationTo: stamp("creation_to"),
             modificationFrom: stamp("modification_from"), modificationTo: stamp("modification_to"),
-            id: opt("id"), sort: opt("sort"), limit: (a["limit"] as? NSNumber)?.uint32Value ?? 500)
+            id: opt("id"), sort: try opt("sort").map(findSort), limit: (a["limit"] as? NSNumber)?.uint32Value ?? 500)
+    }
+
+    // MARK: 字符串 ↔ 枚举（N58）：样例保持字符串基，映射只在这一层。
+
+    private func findKind(_ s: String) throws -> FfiFindKind {
+        switch s {
+        case "todo": return .todo
+        case "heading": return .heading
+        case "project": return .project
+        case "area": return .area
+        default: throw unknown("find kind", s)
+        }
+    }
+
+    private func findStart(_ s: String) throws -> FfiFindStart {
+        switch s {
+        case "on_date": return .onDate
+        case "anytime": return .anytime
+        case "someday": return .someday
+        default: throw unknown("find start", s)
+        }
+    }
+
+    private func findSort(_ s: String) throws -> FfiFindSort {
+        switch s {
+        case "title": return .title
+        case "start": return .start
+        case "reminder": return .reminder
+        case "deadline": return .deadline
+        case "completion": return .completion
+        case "creation": return .creation
+        case "modification": return .modification
+        case "random": return .random
+        default: throw unknown("find sort", s)
+        }
+    }
+
+    /// 输出枚举回到样例的字符串写法：穷尽 switch，绑定加变体这里就编译报错。
+    private static func spelling(_ k: FfiItemKind) -> String {
+        switch k {
+        case .todo: return "todo"
+        case .project: return "project"
+        case .note: return "note"
+        }
+    }
+
+    private static func spelling(_ s: FfiItemStatus) -> String {
+        switch s {
+        case .open: return "open"
+        case .completed: return "completed"
+        case .canceled: return "canceled"
+        }
+    }
+
+    private static func spelling(_ s: FfiStatus) -> String {
+        switch s {
+        case .open: return "open"
+        case .completed: return "completed"
+        }
+    }
+
+    private static func spelling(_ b: FfiStartBucket) -> String {
+        switch b {
+        case .inbox: return "inbox"
+        case .anytime: return "anytime"
+        case .someday: return "someday"
+        case .dated: return "dated"
+        }
+    }
+
+    private static func spelling(_ k: FfiRepeatKind) -> String {
+        switch k {
+        case .template: return "template"
+        case .copy: return "copy"
+        case .forecast: return "forecast"
+        }
     }
 
     private func strings(_ tokens: Any?) -> [String] {

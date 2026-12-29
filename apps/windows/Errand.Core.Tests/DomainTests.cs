@@ -17,7 +17,7 @@ public class DomainTests
         var today = core.View("today");
         Assert.Equal(["plain", "evening"], today.Select(s => s.Kind));
         var row = today[0].Rows.Single();
-        Assert.Equal((a, "dated", "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
+        Assert.Equal((a, FfiStartBucket.Dated, "2026-12-18", false), (row.Id, row.StartBucket, row.StartDate, row.Evening));
         Assert.True(row.InToday);
         Assert.Equal(b, today[1].Rows.Single().Id);
         // 计划视图只有有任务的日子（G2）：先是空的，明天新建一项后只有明天这一组。
@@ -35,12 +35,12 @@ public class DomainTests
         var before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var p = core.Execute(new FfiCommand.CreateProject("Rome", "", null), []).CreatedId!;
         var open = core.ItemInfo(p);
-        Assert.Equal((p, "project", "Rome", "open"), (open.Id, open.Kind, open.Title, open.Status));
+        Assert.Equal((p, FfiItemKind.Project, "Rome", FfiItemStatus.Open), (open.Id, open.Kind, open.Title, open.Status));
         Assert.InRange(open.CreatedAt, before, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         Assert.Equal((null, null, null), (open.ClosedAt, open.LoggedAt, open.TrashedAt));
         core.Execute(new FfiCommand.Complete([p]), []);
         var done = core.ItemInfo(p);
-        Assert.Equal("completed", done.Status);
+        Assert.Equal(FfiItemStatus.Completed, done.Status);
         Assert.True(done.ClosedAt >= done.CreatedAt);
     }
 
@@ -58,9 +58,9 @@ public class DomainTests
         var plan = core.View("upcoming").SelectMany(s => s.Rows).Single(r => r.Id == forecastId);
         var got = core.ItemOrForecast(forecastId);
         Assert.Equivalent(plan, got);
-        Assert.Equal(("dated", "2027-01-10", "2027-01-15", "09:00"),
+        Assert.Equal((FfiStartBucket.Dated, "2027-01-10", "2027-01-15", "09:00"),
             (got.StartBucket, got.StartDate, got.Deadline, got.ReminderTime));
-        Assert.Equal(("forecast", t, "2027-01-15"), (got.RepeatKind, got.RepeatTemplateId, got.OccurrenceDate));
+        Assert.Equal((FfiRepeatKind.Forecast, t, "2027-01-15"), (got.RepeatKind, got.RepeatTemplateId, got.OccurrenceDate));
         // 非预测 ID 与 Item() 相同（纯增量，不改既有语义）。
         Assert.Equivalent(core.Item(t), core.ItemOrForecast(t));
         Assert.Equal("2027-01-10", core.NextAppear(t));
@@ -116,7 +116,7 @@ public class DomainTests
         core.Execute(new FfiCommand.SetDeadline([p], "2027-02-03"), []);
         var sections = core.Deadlines();
         Assert.Equal([("overdue", null), ("month", "2027-02-01")], sections.Select(s => (s.Kind, s.Date)));
-        Assert.Equal("project", sections[1].Rows.Single().Kind);
+        Assert.Equal(FfiItemKind.Project, sections[1].Rows.Single().Kind);
         var page = core.ListPage("deadlines", Array.Empty<string>(), false);
         Assert.Equal(2, page.Sections.Length);
     }
@@ -191,7 +191,7 @@ public class DomainTests
             core.Execute(new FfiCommand.Edit(a, "c", null), [new FfiExpected(a, version)]));
         Assert.Equal("conflict", err.code);
         core.Execute(new FfiCommand.Cancel([a]), []);
-        Assert.Equal(("b", "canceled"), (core.Item(a).Title, core.Item(a).Status));
+        Assert.Equal(("b", FfiItemStatus.Canceled), (core.Item(a).Title, core.Item(a).Status));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class DomainTests
         core.Execute(new FfiCommand.Complete([a]), []);
         Assert.Equal("todo.complete", core.History().UndoLabel);
         core.Execute(new FfiCommand.Undo(), []);
-        Assert.Equal("open", core.Item(a).Status);
+        Assert.Equal(FfiItemStatus.Open, core.Item(a).Status);
         core.Execute(new FfiCommand.Redo(), []);
         Assert.Equal("nothing_to_redo", Assert.Throws<FfiException.Failed>(() => core.Execute(new FfiCommand.Redo(), [])).code);
     }
@@ -250,11 +250,43 @@ public class DomainTests
         Assert.Equal("unknown_code", ErrorText.For("unknown_code", "en"));
     }
 
+    /// N58：注是第三种项（不是注释里写的两值）；搜索结果六种；取消在搜索和扁平查询里
+    /// 折叠成完成（两值 FfiStatus），而单行读法仍是三值 FfiItemStatus。
+    [Fact]
+    public void TypedKindsCoverNotesSearchAndTheTwoValuedStatus()
+    {
+        using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
+        var area = core.Execute(new FfiCommand.CreateArea("生活"), []).CreatedId!;
+        var p = core.Execute(new FfiCommand.CreateProject("装修", "", area), []).CreatedId!;
+        var h = core.Execute(new FfiCommand.CreateHeading(p, "第一步"), []).CreatedId!;
+        var t = Create(core, "买猫粮", new FfiCreateTarget.Project(p));
+        var n = core.Execute(new FfiCommand.CreateNote("备注一条", "", new FfiCreateTarget.Project(p), null), []).CreatedId!;
+        var tag = core.Execute(new FfiCommand.CreateTag("家里", null), []).CreatedId!;
+        Assert.Equal(FfiItemKind.Note, core.Item(n).Kind);
+        Assert.Equal(FfiItemKind.Note, core.ItemInfo(n).Kind);
+        Assert.Equal(FfiItemKind.Todo, core.Item(t).Kind);
+        Assert.Equal(FfiItemKind.Project, core.Item(p).Kind);
+
+        FfiSearchHit Hit(string query, string id) =>
+            core.Search(query, FfiSearchScope.Full).Single(x => x.Id == id);
+        Assert.Equal(FfiSearchHitKind.Area, Hit("生活", area).Kind);
+        Assert.Equal(FfiSearchHitKind.Project, Hit("装修", p).Kind);
+        Assert.Equal(FfiSearchHitKind.Heading, Hit("第一步", h).Kind);
+        Assert.Equal(FfiSearchHitKind.Todo, Hit("买猫粮", t).Kind);
+        Assert.Equal(FfiSearchHitKind.Note, Hit("备注", n).Kind);
+        Assert.Equal(FfiSearchHitKind.Tag, Hit("家里", tag).Kind);
+
+        core.Execute(new FfiCommand.Cancel([t]), []);
+        Assert.Equal(FfiItemStatus.Canceled, core.Item(t).Status);
+        Assert.Equal(FfiStatus.Completed, Hit("买猫粮", t).Status);
+        Assert.Equal(FfiStatus.Completed, core.Query("anytime").Single(r => r.Id == t).Status);
+    }
+
     [Fact]
     public void CatalogAndSearchAreExported()
     {
         var catalog = ErrandFfiMethods.CommandCatalog();
-        Assert.Equal("m2", catalog.CurrentMilestone);
+        Assert.Equal(FfiMilestone.M2, catalog.CurrentMilestone);
         Assert.Contains(catalog.Commands, c => c.Id == "todo.restore" && c.Enabled);
         using var core = ErrandCore.OpenInMemory("2026-12-18", "09:00");
         var a = Create(core, "Buy milk", new FfiCreateTarget.Inbox());
