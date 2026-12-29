@@ -197,4 +197,39 @@ final class JiraLookTests: XCTestCase {
             XCTAssertLessThanOrEqual(lastPlain, right + 1, "没有到期时也不越过右边距（窗口 \(windowWidth)）")
         }
     }
+
+    /// 侧边栏的「Jira」入口：16pt 的图标、23pt 的行、和上一组之间一个 15pt 的空行（Things 的侧边栏节奏）。
+    /// 只用公开 API 找那一行（ErrandListTests 不依赖 ErrandSidebar）。
+    func testTheSidebarEntryIsASixteenPointIconOnATwentyThreePointRow() async throws {
+        let controller = try await main()
+        defer { controller.window?.close() }
+        let service = try XCTUnwrap(controller.list.jira as? JiraService)
+        controller.sidebar.jira = service
+        let window = try XCTUnwrap(controller.window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(controller.sidebar.items.contains { $0.view == .jira })
+        func findTable(_ view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for sub in view.subviews { if let found = findTable(sub) { return found } }
+            return nil
+        }
+        let table = try XCTUnwrap(findTable(controller.sidebar.view))
+        table.layoutSubtreeIfNeeded()
+        var jiraRow: Int?
+        for row in 0..<table.numberOfRows {
+            guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView else { continue }
+            if cell.textField?.stringValue == "Jira" { jiraRow = row; break }
+        }
+        let row = try XCTUnwrap(jiraRow, "侧边栏里有 Jira 那一行")
+        XCTAssertEqual(table.rect(ofRow: row).height, 23)
+        XCTAssertEqual(table.rect(ofRow: row - 1).height, 15, "和上一组之间是空行")
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+        let icon = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
+        XCTAssertEqual(icon.image?.size, NSSize(width: 16, height: 16))
+        XCTAssertEqual(cell.textField?.font?.pointSize, 13)
+        // 关掉开关：这一行没了（Review Focus 5 在应用外观里也看一眼）。
+        service.setEnabled(false)
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertFalse(controller.sidebar.items.contains { $0.view == .jira })
+    }
 }
