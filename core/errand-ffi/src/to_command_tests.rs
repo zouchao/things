@@ -789,3 +789,292 @@ fn fallible_conversions_propagate_their_error() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// revert-check：派生之前的**手写 match 原样**（一个字没改，只把函数名加了 legacy_ 前缀）。
+// 它调用的 helper（order_list / repeat_spec / reschedule_to）和几个 `From` 都没动过，
+// 所以两条路的差别只有「match 是谁写的」。
+// ---------------------------------------------------------------------------
+
+fn legacy_to_command(command: FfiCommand) -> Result<Command, FfiError> {
+    Ok(match command {
+        FfiCommand::Create {
+            title,
+            notes,
+            target,
+            after,
+        } => Command::Create(NewTodo {
+            title,
+            notes,
+            target: target.into(),
+            after,
+        }),
+        FfiCommand::CreateNote {
+            title,
+            notes,
+            target,
+            after,
+        } => Command::CreateNote(NewTodo {
+            title,
+            notes,
+            target: target.into(),
+            after,
+        }),
+        FfiCommand::CreateProject { title, notes, area } => {
+            Command::CreateProject { title, notes, area }
+        }
+        FfiCommand::CreateArea { title } => Command::CreateArea { title },
+        FfiCommand::CreateHeading { project, title } => Command::CreateHeading { project, title },
+        FfiCommand::CreateHeadingAt {
+            project,
+            title,
+            before,
+            ids,
+        } => Command::CreateHeadingAt {
+            project,
+            title,
+            before,
+            ids,
+        },
+        FfiCommand::Edit { id, title, notes } => Command::Edit { id, title, notes },
+        FfiCommand::Complete { ids } => Command::Complete { ids },
+        FfiCommand::Cancel { ids } => Command::Cancel { ids },
+        FfiCommand::Reopen { ids } => Command::Reopen { ids },
+        FfiCommand::LogCompleted => Command::LogCompleted,
+        FfiCommand::SetWhen { ids, when } => Command::SetWhen {
+            ids,
+            when: when.into(),
+        },
+        FfiCommand::ShiftWhen { ids, step } => Command::ShiftWhen {
+            ids,
+            step: step.into(),
+        },
+        FfiCommand::SetDeadline { ids, deadline } => Command::SetDeadline { ids, deadline },
+        FfiCommand::ClearDeadline { ids } => Command::ClearDeadline { ids },
+        FfiCommand::ShiftDeadline { ids, step } => Command::ShiftDeadline {
+            ids,
+            step: step.into(),
+        },
+        FfiCommand::Move { ids, to } => Command::Move { ids, to: to.into() },
+        FfiCommand::Reorder {
+            ids,
+            list,
+            after,
+            before,
+        } => Command::Reorder {
+            ids,
+            list: order_list(list)?,
+            after,
+            before,
+        },
+        FfiCommand::Nudge {
+            ids,
+            list,
+            direction,
+        } => Command::Nudge {
+            ids,
+            list: order_list(list)?,
+            direction: direction.into(),
+        },
+        FfiCommand::Delete { ids } => Command::Delete { ids },
+        FfiCommand::Restore { ids, to } => Command::Restore {
+            ids,
+            to: to.map(Into::into),
+        },
+        FfiCommand::SetRepeat { id, spec } => Command::SetRepeat {
+            id,
+            spec: repeat_spec(spec),
+        },
+        FfiCommand::EditRepeat { id, spec } => Command::EditRepeat {
+            id,
+            spec: repeat_spec(spec),
+        },
+        FfiCommand::PauseRepeat { ids } => Command::PauseRepeat { ids },
+        FfiCommand::ResumeRepeat { ids, next } => Command::ResumeRepeat { ids, next },
+        FfiCommand::StopRepeat { ids } => Command::StopRepeat { ids },
+        FfiCommand::CreateNextOccurrence { id } => Command::CreateNextOccurrence { id },
+        FfiCommand::SkipOccurrence { id, date } => Command::SkipOccurrence { id, date },
+        FfiCommand::CompleteOccurrence { id, date } => Command::CompleteOccurrence { id, date },
+        FfiCommand::QuickEntry {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+            tags,
+            new_tags,
+            checklist,
+        } => Command::QuickEntry(EntryInput {
+            title,
+            notes,
+            when,
+            deadline,
+            list,
+            parse_title,
+            ignored,
+            tags,
+            new_tags,
+            checklist,
+        }),
+        FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
+        FfiCommand::CreateTodos {
+            text,
+            target,
+            after,
+        } => Command::CreateTodos {
+            text,
+            target: target.into(),
+            after,
+        },
+        FfiCommand::Undo => Command::Undo,
+        FfiCommand::Redo => Command::Redo,
+        FfiCommand::AddChecklist {
+            item,
+            after,
+            titles,
+        } => Command::AddChecklist {
+            item,
+            after,
+            titles,
+        },
+        FfiCommand::EditChecklist { id, title } => Command::EditChecklist { id, title },
+        FfiCommand::ToggleChecklist { id } => Command::ToggleChecklist { id },
+        FfiCommand::DeleteChecklist { id } => Command::DeleteChecklist { id },
+        FfiCommand::ReorderChecklist { id, after, before } => {
+            Command::ReorderChecklist { id, after, before }
+        }
+        FfiCommand::CreateTag { title, parent } => Command::CreateTag { title, parent },
+        FfiCommand::RenameTag { id, title } => Command::RenameTag { id, title },
+        FfiCommand::SetTagParent { id, parent } => Command::SetTagParent { id, parent },
+        FfiCommand::SetTagShortcut { id, shortcut } => Command::SetTagShortcut { id, shortcut },
+        FfiCommand::DeleteTag { id } => Command::DeleteTag { id },
+        FfiCommand::SetTags { ids, add, remove } => Command::SetTags { ids, add, remove },
+        FfiCommand::ToggleTag { ids, tag } => Command::ToggleTag { ids, tag },
+        FfiCommand::ReorderHeading { id, after, before } => {
+            Command::ReorderHeading { id, after, before }
+        }
+        FfiCommand::RenameHeading { id, title } => Command::RenameHeading { id, title },
+        FfiCommand::ArchiveHeading { id, remaining: r } => Command::ArchiveHeading {
+            id,
+            remaining: r.map(Into::into),
+        },
+        FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
+        FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
+        FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
+        FfiCommand::ConvertToNote { ids } => Command::ConvertToNote { ids },
+        FfiCommand::ConvertToTodo { ids } => Command::ConvertToTodo { ids },
+        FfiCommand::Close {
+            ids,
+            status,
+            remaining: r,
+        } => Command::Close {
+            ids,
+            status: status.into(),
+            remaining: r.map(Into::into),
+        },
+        FfiCommand::EmptyTrash => Command::EmptyTrash,
+        FfiCommand::SetReminder { ids, time } => Command::SetReminder { ids, time },
+        FfiCommand::ClearReminder { ids } => Command::ClearReminder { ids },
+        FfiCommand::MaterialiseOccurrence { id, date } => {
+            Command::MaterialiseOccurrence { id, date }
+        }
+        FfiCommand::RescheduleRule { ids, to } => Command::RescheduleRule {
+            ids,
+            to: reschedule_to(to),
+        },
+        FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
+        FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
+        FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
+        FfiCommand::RenameArea { id, title } => Command::RenameArea { id, title },
+        FfiCommand::DeleteArea { id } => Command::DeleteArea { id },
+        FfiCommand::ReorderArea { id, after, before } => Command::ReorderArea { id, after, before },
+        FfiCommand::ReorderProject {
+            id,
+            area,
+            after,
+            before,
+        } => Command::ReorderProject {
+            id,
+            area,
+            after,
+            before,
+        },
+        FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
+        FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
+        FfiCommand::DeleteForever { ids } => Command::DeleteForever { ids },
+        FfiCommand::SetCompletionDate { ids, at, day } => {
+            Command::SetCompletionDate { ids, at, day }
+        }
+        FfiCommand::SetCreationDate { ids, at } => Command::SetCreationDate { ids, at },
+    })
+}
+
+/// 错误也参加对照：FfiError 没有 PartialEq，比它的三个字段。
+fn outcome(r: Result<Command, FfiError>) -> Result<Command, (String, String, bool)> {
+    r.map_err(
+        |FfiError::Failed {
+             code,
+             message,
+             retryable,
+         }| (code, message, retryable),
+    )
+}
+
+/// 派生出来的 match 与手写 match 在每一个代表值上逐字段相同（含错误路径）。
+#[test]
+fn generated_matches_the_handwritten_match() {
+    let mut inputs: Vec<FfiCommand> = cases().into_iter().map(|(input, _)| input).collect();
+    // 排序列表的失败路径也要对照：错误码、文案、retryable 都一样。
+    for list in [
+        FfiOrderList::AnytimeGroup {
+            group: Some(FfiListKey::Heading { id: s("h") }),
+        },
+        FfiOrderList::SomedayGroup {
+            group: Some(FfiListKey::Area { id: String::new() }),
+        },
+        FfiOrderList::Heading { id: s("h") },
+        FfiOrderList::Today,
+    ] {
+        inputs.push(FfiCommand::Reorder {
+            ids: ids(),
+            list: list.clone(),
+            after: some("a"),
+            before: None,
+        });
+        inputs.push(FfiCommand::Nudge {
+            ids: ids(),
+            list,
+            direction: FfiNudge::Top,
+        });
+    }
+    for input in inputs {
+        assert_eq!(
+            outcome(to_command(input.clone())),
+            outcome(legacy_to_command(input.clone())),
+            "{input:?}"
+        );
+    }
+}
+
+/// 表里覆盖了枚举的每一个变体：加了 FfiCommand 变体而忘了补表，这里就红。
+/// 变体名清单由 derive 生成，和表两边独立。
+#[test]
+fn table_covers_every_variant() {
+    let mut covered: Vec<String> = cases()
+        .iter()
+        .map(|(input, _)| {
+            format!("{input:?}")
+                .split_whitespace()
+                .next()
+                .expect("debug name")
+                .to_string()
+        })
+        .collect();
+    covered.sort();
+    covered.dedup();
+    let mut declared: Vec<String> = TO_COMMAND_VARIANTS.iter().map(|s| s.to_string()).collect();
+    declared.sort();
+    assert_eq!(covered, declared, "守卫表与 FfiCommand 的变体集合不一致");
+}

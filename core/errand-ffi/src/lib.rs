@@ -42,6 +42,8 @@ use errand_core::reminder::{
     PendingReminder, ReminderEntry, ReminderPlan, TimeZoneRules, TzTransition,
 };
 
+use errand_ffi_macros::ToCommand;
+
 use clock::HandleClock;
 pub use clock::SystemClock;
 
@@ -1194,18 +1196,23 @@ impl From<FfiCreateTarget> for CreateTarget {
 }
 
 /// 写命令。每个变体对应核心的一个 `Command`，命令 ID 见 `command_id`。
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+// `to_command` 由 `ToCommand` 派生（N61）：同名直传，非直传的地方逐字段标 `#[to_command(...)]`。
+#[derive(Debug, Clone, PartialEq, uniffi::Enum, ToCommand)]
 pub enum FfiCommand {
+    #[to_command(wrap = NewTodo)]
     Create {
         title: String,
         notes: String,
+        #[to_command(into)]
         target: FfiCreateTarget,
         after: Option<String>,
     },
     /// 新建笔记：参数同 `Create`。笔记没有勾选框、截止日期、提醒和清单。
+    #[to_command(wrap = NewTodo)]
     CreateNote {
         title: String,
         notes: String,
+        #[to_command(into)]
         target: FfiCreateTarget,
         after: Option<String>,
     },
@@ -1245,10 +1252,12 @@ pub enum FfiCommand {
     LogCompleted,
     SetWhen {
         ids: Vec<String>,
+        #[to_command(into)]
         when: FfiWhenInput,
     },
     ShiftWhen {
         ids: Vec<String>,
+        #[to_command(into)]
         step: FfiDayStep,
     },
     SetDeadline {
@@ -1260,21 +1269,26 @@ pub enum FfiCommand {
     },
     ShiftDeadline {
         ids: Vec<String>,
+        #[to_command(into)]
         step: FfiDayStep,
     },
     Move {
         ids: Vec<String>,
+        #[to_command(into)]
         to: FfiListTarget,
     },
     Reorder {
         ids: Vec<String>,
+        #[to_command(try_call = order_list)]
         list: FfiOrderList,
         after: Option<String>,
         before: Option<String>,
     },
     Nudge {
         ids: Vec<String>,
+        #[to_command(try_call = order_list)]
         list: FfiOrderList,
+        #[to_command(into)]
         direction: FfiNudge,
     },
     Delete {
@@ -1283,16 +1297,19 @@ pub enum FfiCommand {
     /// `to` 为空时回原归属；原归属不存在返回 `restore_target_missing`。
     Restore {
         ids: Vec<String>,
+        #[to_command(option_into)]
         to: Option<FfiListTarget>,
     },
     /// 设置重复：任务或项目变成模板。
     SetRepeat {
         id: String,
+        #[to_command(call = repeat_spec)]
         spec: FfiRepeatSpec,
     },
     /// 改规则（`id` 是模板或副本），不能批量。
     EditRepeat {
         id: String,
+        #[to_command(call = repeat_spec)]
         spec: FfiRepeatSpec,
     },
     PauseRepeat {
@@ -1322,6 +1339,7 @@ pub enum FfiCommand {
     },
     /// 快速添加、URL、CLI 的新建（C2）：`parse_title` 时从标题里识别日期；`when` / `deadline` 是
     /// 自然语言或 `YYYY-MM-DD`；`list` 是项目、领域的 ID 或名称；`ignored` 是用户撤回的识别片段。
+    #[to_command(wrap = EntryInput)]
     QuickEntry {
         title: String,
         notes: String,
@@ -1345,6 +1363,7 @@ pub enum FfiCommand {
     /// 列表中粘贴多行：每行一个任务，`target` 同 `Create`；一个撤销组。
     CreateTodos {
         text: String,
+        #[to_command(into)]
         target: FfiCreateTarget,
         after: Option<String>,
     },
@@ -1410,6 +1429,7 @@ pub enum FfiCommand {
     /// 分组里还有未关闭任务时 `remaining` 必须给。
     ArchiveHeading {
         id: String,
+        #[to_command(option_into)]
         remaining: Option<FfiRemaining>,
     },
     RestoreHeading {
@@ -1434,7 +1454,9 @@ pub enum FfiCommand {
     /// `ArchiveHeading`，先用 `open_children` 查数量。
     Close {
         ids: Vec<String>,
+        #[to_command(into)]
         status: FfiItemStatus,
+        #[to_command(option_into)]
         remaining: Option<FfiRemaining>,
     },
     EmptyTrash,
@@ -1455,6 +1477,7 @@ pub enum FfiCommand {
     /// 「只改这一次」直接发日期命令（`ids` 可以是预测行的 ID）。命令 ID `repeat.reschedule`。
     RescheduleRule {
         ids: Vec<String>,
+        #[to_command(call = reschedule_to)]
         to: FfiRescheduleTo,
     },
     /// 标签编辑器里输入新名字回车（G2）：新建标签并加到 `ids` 上，一个撤销组。命令 ID `tag.create`。
@@ -2671,224 +2694,7 @@ fn is_calendar_day(s: &str) -> bool {
 }
 
 #[cfg(test)]
-mod to_command_probe;
-#[cfg(test)]
 mod to_command_tests;
-
-fn to_command(command: FfiCommand) -> Result<Command, FfiError> {
-    Ok(match command {
-        FfiCommand::Create {
-            title,
-            notes,
-            target,
-            after,
-        } => Command::Create(NewTodo {
-            title,
-            notes,
-            target: target.into(),
-            after,
-        }),
-        FfiCommand::CreateNote {
-            title,
-            notes,
-            target,
-            after,
-        } => Command::CreateNote(NewTodo {
-            title,
-            notes,
-            target: target.into(),
-            after,
-        }),
-        FfiCommand::CreateProject { title, notes, area } => {
-            Command::CreateProject { title, notes, area }
-        }
-        FfiCommand::CreateArea { title } => Command::CreateArea { title },
-        FfiCommand::CreateHeading { project, title } => Command::CreateHeading { project, title },
-        FfiCommand::CreateHeadingAt {
-            project,
-            title,
-            before,
-            ids,
-        } => Command::CreateHeadingAt {
-            project,
-            title,
-            before,
-            ids,
-        },
-        FfiCommand::Edit { id, title, notes } => Command::Edit { id, title, notes },
-        FfiCommand::Complete { ids } => Command::Complete { ids },
-        FfiCommand::Cancel { ids } => Command::Cancel { ids },
-        FfiCommand::Reopen { ids } => Command::Reopen { ids },
-        FfiCommand::LogCompleted => Command::LogCompleted,
-        FfiCommand::SetWhen { ids, when } => Command::SetWhen {
-            ids,
-            when: when.into(),
-        },
-        FfiCommand::ShiftWhen { ids, step } => Command::ShiftWhen {
-            ids,
-            step: step.into(),
-        },
-        FfiCommand::SetDeadline { ids, deadline } => Command::SetDeadline { ids, deadline },
-        FfiCommand::ClearDeadline { ids } => Command::ClearDeadline { ids },
-        FfiCommand::ShiftDeadline { ids, step } => Command::ShiftDeadline {
-            ids,
-            step: step.into(),
-        },
-        FfiCommand::Move { ids, to } => Command::Move { ids, to: to.into() },
-        FfiCommand::Reorder {
-            ids,
-            list,
-            after,
-            before,
-        } => Command::Reorder {
-            ids,
-            list: order_list(list)?,
-            after,
-            before,
-        },
-        FfiCommand::Nudge {
-            ids,
-            list,
-            direction,
-        } => Command::Nudge {
-            ids,
-            list: order_list(list)?,
-            direction: direction.into(),
-        },
-        FfiCommand::Delete { ids } => Command::Delete { ids },
-        FfiCommand::Restore { ids, to } => Command::Restore {
-            ids,
-            to: to.map(Into::into),
-        },
-        FfiCommand::SetRepeat { id, spec } => Command::SetRepeat {
-            id,
-            spec: repeat_spec(spec),
-        },
-        FfiCommand::EditRepeat { id, spec } => Command::EditRepeat {
-            id,
-            spec: repeat_spec(spec),
-        },
-        FfiCommand::PauseRepeat { ids } => Command::PauseRepeat { ids },
-        FfiCommand::ResumeRepeat { ids, next } => Command::ResumeRepeat { ids, next },
-        FfiCommand::StopRepeat { ids } => Command::StopRepeat { ids },
-        FfiCommand::CreateNextOccurrence { id } => Command::CreateNextOccurrence { id },
-        FfiCommand::SkipOccurrence { id, date } => Command::SkipOccurrence { id, date },
-        FfiCommand::CompleteOccurrence { id, date } => Command::CompleteOccurrence { id, date },
-        FfiCommand::QuickEntry {
-            title,
-            notes,
-            when,
-            deadline,
-            list,
-            parse_title,
-            ignored,
-            tags,
-            new_tags,
-            checklist,
-        } => Command::QuickEntry(EntryInput {
-            title,
-            notes,
-            when,
-            deadline,
-            list,
-            parse_title,
-            ignored,
-            tags,
-            new_tags,
-            checklist,
-        }),
-        FfiCommand::JumpStart { ids, text } => Command::JumpStart { ids, text },
-        FfiCommand::CreateTodos {
-            text,
-            target,
-            after,
-        } => Command::CreateTodos {
-            text,
-            target: target.into(),
-            after,
-        },
-        FfiCommand::Undo => Command::Undo,
-        FfiCommand::Redo => Command::Redo,
-        FfiCommand::AddChecklist {
-            item,
-            after,
-            titles,
-        } => Command::AddChecklist {
-            item,
-            after,
-            titles,
-        },
-        FfiCommand::EditChecklist { id, title } => Command::EditChecklist { id, title },
-        FfiCommand::ToggleChecklist { id } => Command::ToggleChecklist { id },
-        FfiCommand::DeleteChecklist { id } => Command::DeleteChecklist { id },
-        FfiCommand::ReorderChecklist { id, after, before } => {
-            Command::ReorderChecklist { id, after, before }
-        }
-        FfiCommand::CreateTag { title, parent } => Command::CreateTag { title, parent },
-        FfiCommand::RenameTag { id, title } => Command::RenameTag { id, title },
-        FfiCommand::SetTagParent { id, parent } => Command::SetTagParent { id, parent },
-        FfiCommand::SetTagShortcut { id, shortcut } => Command::SetTagShortcut { id, shortcut },
-        FfiCommand::DeleteTag { id } => Command::DeleteTag { id },
-        FfiCommand::SetTags { ids, add, remove } => Command::SetTags { ids, add, remove },
-        FfiCommand::ToggleTag { ids, tag } => Command::ToggleTag { ids, tag },
-        FfiCommand::ReorderHeading { id, after, before } => {
-            Command::ReorderHeading { id, after, before }
-        }
-        FfiCommand::RenameHeading { id, title } => Command::RenameHeading { id, title },
-        FfiCommand::ArchiveHeading { id, remaining: r } => Command::ArchiveHeading {
-            id,
-            remaining: r.map(Into::into),
-        },
-        FfiCommand::RestoreHeading { id } => Command::RestoreHeading { id },
-        FfiCommand::ConvertHeading { id } => Command::ConvertHeading { id },
-        FfiCommand::ConvertTodo { ids } => Command::ConvertTodo { ids },
-        FfiCommand::ConvertToNote { ids } => Command::ConvertToNote { ids },
-        FfiCommand::ConvertToTodo { ids } => Command::ConvertToTodo { ids },
-        FfiCommand::Close {
-            ids,
-            status,
-            remaining: r,
-        } => Command::Close {
-            ids,
-            status: status.into(),
-            remaining: r.map(Into::into),
-        },
-        FfiCommand::EmptyTrash => Command::EmptyTrash,
-        FfiCommand::SetReminder { ids, time } => Command::SetReminder { ids, time },
-        FfiCommand::ClearReminder { ids } => Command::ClearReminder { ids },
-        FfiCommand::MaterialiseOccurrence { id, date } => {
-            Command::MaterialiseOccurrence { id, date }
-        }
-        FfiCommand::RescheduleRule { ids, to } => Command::RescheduleRule {
-            ids,
-            to: reschedule_to(to),
-        },
-        FfiCommand::CreateTagOn { title, ids } => Command::CreateTagOn { title, ids },
-        FfiCommand::CreateProjectWith { title, ids } => Command::CreateProjectWith { title, ids },
-        FfiCommand::MoveHeading { id, project } => Command::MoveHeading { id, project },
-        FfiCommand::RenameArea { id, title } => Command::RenameArea { id, title },
-        FfiCommand::DeleteArea { id } => Command::DeleteArea { id },
-        FfiCommand::ReorderArea { id, after, before } => Command::ReorderArea { id, after, before },
-        FfiCommand::ReorderProject {
-            id,
-            area,
-            after,
-            before,
-        } => Command::ReorderProject {
-            id,
-            area,
-            after,
-            before,
-        },
-        FfiCommand::DuplicateProject { id } => Command::DuplicateProject { id },
-        FfiCommand::Duplicate { ids } => Command::Duplicate { ids },
-        FfiCommand::DeleteForever { ids } => Command::DeleteForever { ids },
-        FfiCommand::SetCompletionDate { ids, at, day } => {
-            Command::SetCompletionDate { ids, at, day }
-        }
-        FfiCommand::SetCreationDate { ids, at } => Command::SetCreationDate { ids, at },
-    })
-}
 
 /// Find Items 的筛选（N43）。空字段不筛；标签给 ID。区间两端都含，两端相同就是「等于这一刻」。
 /// 创建 / 修改 / 完成用毫秒；提醒用本地墙上时间 `YYYY-MM-DDTHH:MM`（核心里提醒是「开始日 + 时刻」，
