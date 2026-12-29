@@ -88,6 +88,35 @@ internal static class TypedOutputs
         _ => throw Unmapped(o),
     };
 
+    /// N59：变更通知的系统视图回到契约字符串（`View::as_str`）。
+    public static string Spelling(FfiView v) => v switch
+    {
+        FfiView.Inbox => "inbox",
+        FfiView.Today => "today",
+        FfiView.Upcoming => "upcoming",
+        FfiView.Anytime => "anytime",
+        FfiView.Someday => "someday",
+        FfiView.Logbook => "logbook",
+        FfiView.Trash => "trash",
+    };
+
+    /// N59：容器列表回到类型化前的视图键（`list_key_str`）。payload 枚举，兜底由反射表守卫。
+    public static string Key(FfiListKey l) => l switch
+    {
+        FfiListKey.Area v => $"area:{v.Id}",
+        FfiListKey.Project v => $"project:{v.Id}",
+        FfiListKey.Heading v => $"heading:{v.Id}",
+        _ => throw Unmapped(l),
+    };
+
+    /// N59：核心算好的派生视图（扇出结果）回到特殊列表键。
+    public static string Spelling(FfiDerivedView v) => v switch
+    {
+        FfiDerivedView.Repeating => "repeating",
+        FfiDerivedView.Tomorrow => "tomorrow",
+        FfiDerivedView.AllProjects => "all_projects",
+    };
+
     public static string Spelling(FfiItemKind k) => k switch
     {
         FfiItemKind.Todo => "todo",

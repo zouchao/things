@@ -600,14 +600,11 @@ public final class CoreTaskStore: TaskStore {
 
     fileprivate func deliver(_ change: FfiChange) {
         revision = max(revision, change.revision)
-        var views = Set(change.views.compactMap(ViewID.init(key:)))
-        views.formUnion(change.lists.compactMap(ViewID.init(key:)))
-        // 「重复」和「明天」没有自己的视图键：重复命令、跨日（DayClock 生成副本）和改动明天的提交都会通知计划视图。
-        if views.contains(.upcoming) { views.formUnion([.repeating, .tomorrow]) }
-        // 「所有项目」也没有视图键（K3）：改动项目或它的任务（进度、未完成数）、领域的提交都带上那个项目或领域列表。
-        if views.contains(where: { if case .project = $0 { true } else if case .area = $0 { true } else { false } }) {
-            views.insert(.allProjects)
-        }
+        // 扇出规则在核心里（N59：ChangeSet::derived）：「重复」「明天」「所有项目」没有自己的视图键，
+        // 计划视图变动要带上前两个，项目/领域列表变动要带上第三个。这里只把三类键映射成 ViewID。
+        var views = Set(change.views.map(Self.systemView))
+        views.formUnion(change.lists.map(Self.listView))
+        views.formUnion(change.derived.map(Self.derivedView))
         let storeChange = StoreChange(revision: change.revision, ids: Set(change.ids), views: views)
         for (_, listener) in listeners { listener(storeChange) }
     }
@@ -736,6 +733,39 @@ public final class CoreTaskStore: TaskStore {
         case .immediate: .immediate
         case .nextDay: .nextDay
         case .manual: .manual
+        }
+    }
+
+    // MARK: FFI 变更键 → ViewID（N59）
+    // 变更通知的三类键都是封闭枚举，穷尽 switch：绑定加一个变体这里就编译报错，
+    // 不再 `ViewID.init(key:)` 解析字符串（认不出来就悄悄丢掉一个视图）。
+
+    static func systemView(_ v: FfiView) -> ViewID {
+        switch v {
+        case .inbox: .inbox
+        case .today: .today
+        case .upcoming: .upcoming
+        case .anytime: .anytime
+        case .someday: .someday
+        case .logbook: .logbook
+        case .trash: .trash
+        }
+    }
+
+    static func listView(_ l: FfiListKey) -> ViewID {
+        switch l {
+        case .area(let id): .area(id)
+        case .project(let id): .project(id)
+        case .heading(let id): .heading(id)
+        }
+    }
+
+    /// 核心算好的派生列表（K3）：没有系统视图键，扇出规则不在这里。
+    static func derivedView(_ d: FfiDerivedView) -> ViewID {
+        switch d {
+        case .repeating: .repeating
+        case .tomorrow: .tomorrow
+        case .allProjects: .allProjects
         }
     }
 

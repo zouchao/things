@@ -13,7 +13,7 @@ use crate::domain::{
     AreaRow, ContainerKind, ItemInfo, ItemKind, ItemRow, ItemStatus, ListKey, OrderList,
     ProjectRow, Section, SectionKind, Sidebar, ViewKey, ViewResult, When,
 };
-use crate::{CoreError, View};
+use crate::{CoreError, DerivedView, View};
 
 #[cfg(test)]
 mod equivalence;
@@ -849,6 +849,26 @@ pub(crate) fn affected<'a>(
         views.into_iter().map(|n| View::ALL[n]).collect(),
         lists.into_iter().collect(),
     )
+}
+
+/// 通知里还要顺带刷新的派生列表（K3）：「重复」「明天」没有自己的视图键，计划视图变动要带上它们；
+/// 「所有项目」也没有视图键，项目或领域列表变动要带上它。**分组标题不触发**：它不是「所有项目」里的一行。
+///
+/// N59：这两条规则原来只长在 Swift 绑定的 `CoreTaskStore.deliver()` 里（C# 绑定拿不到），
+/// 逐字搬进核心，两个绑定共用。按 `views`/`lists` 的内容推导，不区分是哪条路径发出的通知。
+pub(crate) fn derived(views: &[View], lists: &[ListKey]) -> Vec<DerivedView> {
+    let mut out = Vec::new();
+    if views.contains(&View::Upcoming) {
+        out.push(DerivedView::Repeating);
+        out.push(DerivedView::Tomorrow);
+    }
+    if lists
+        .iter()
+        .any(|l| matches!(l, ListKey::Project(_) | ListKey::Area(_)))
+    {
+        out.push(DerivedView::AllProjects);
+    }
+    out
 }
 
 fn plain(rows: Vec<ItemRow>) -> Vec<Section> {
@@ -2028,4 +2048,21 @@ pub(crate) fn changed_between(
     ids.sort();
     let (views, lists) = affected([&diff], &[]);
     (ids, views, lists)
+}
+
+#[cfg(test)]
+mod derived_keys {
+    use super::*;
+
+    /// 派生视图的键必须还是 `is_special_list` 认的那几个特殊列表键，否则界面拿到键也打不开。
+    #[test]
+    fn derived_keys_are_special_list_keys() {
+        for d in [
+            DerivedView::Repeating,
+            DerivedView::Tomorrow,
+            DerivedView::AllProjects,
+        ] {
+            assert!(is_special_list(d.as_str()), "{}", d.as_str());
+        }
+    }
 }

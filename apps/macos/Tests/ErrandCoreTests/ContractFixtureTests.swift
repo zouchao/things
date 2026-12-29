@@ -260,8 +260,11 @@ private final class Replayer {
             XCTAssertEqual(change.revision, revision.uint64Value, at)
         }
         if expected["ids"] != nil { XCTAssertEqual(change.ids, strings(expected["ids"]), "\(at): ids") }
-        XCTAssertEqual(change.views, strings(expected["views"]), "\(at): views")
-        if expected["lists"] != nil { XCTAssertEqual(change.lists, strings(expected["lists"]), "\(at): lists") }
+        // N59：views/lists 类型化了，样例仍是字符串基：投影回原来的拼写再比（derived 是新字段，样例里没有）。
+        XCTAssertEqual(change.views.map(Self.spelling), strings(expected["views"]), "\(at): views")
+        if expected["lists"] != nil {
+            XCTAssertEqual(change.lists.map(Self.spelling), strings(expected["lists"]), "\(at): lists")
+        }
     }
 
     private func checkSections(_ sections: [FfiSection], _ expected: [[String: Any]], _ at: String) {
@@ -368,7 +371,8 @@ private final class Replayer {
             // A0：没有目标时走收件箱新建。
             guard let target = opt("target") else {
                 let id = try core.createTodo(title: text("title"))
-                return FfiOutcome(createdId: id, unchanged: false, change: FfiChange(revision: 0, ids: [id], views: [], lists: []))
+                return FfiOutcome(createdId: id, unchanged: false,
+                                  change: FfiChange(revision: 0, ids: [id], views: [], lists: [], derived: []))
             }
             command = .create(title: text("title"), notes: text("notes"), target: try createTarget(target), after: opt("after"))
         case "note.create": command = .createNote(title: text("title"), notes: text("notes"), target: try createTarget(text("target")), after: opt("after"))
@@ -740,6 +744,27 @@ private final class Replayer {
         case .week: return "week"
         case .month: return "month"
         case .year: return "year"
+        }
+    }
+
+    /// N59：变更通知的视图键回到样例的字符串（穷尽 switch，绑定加变体这里就编译报错）。
+    private static func spelling(_ v: FfiView) -> String {
+        switch v {
+        case .inbox: return "inbox"
+        case .today: return "today"
+        case .upcoming: return "upcoming"
+        case .anytime: return "anytime"
+        case .someday: return "someday"
+        case .logbook: return "logbook"
+        case .trash: return "trash"
+        }
+    }
+
+    private static func spelling(_ l: FfiListKey) -> String {
+        switch l {
+        case .area(let id): return "area:\(id)"
+        case .project(let id): return "project:\(id)"
+        case .heading(let id): return "heading:\(id)"
         }
     }
 

@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use errand_ffi::{
     command_catalog, command_id, error_codes, ChangeListener, ErrandCore, FfiChange, FfiCommand,
-    FfiCreateTarget, FfiDayStep, FfiError, FfiExpected, FfiItemKind, FfiItemStatus, FfiListTarget,
-    FfiLogMode, FfiMilestone, FfiNudge, FfiOrderList, FfiScope, FfiSearchHitKind, FfiSearchScope,
-    FfiSectionKind, FfiSnapshotKind, FfiStartBucket, FfiStatus, FfiSystemEvent, FfiWhenInput,
+    FfiCreateTarget, FfiDayStep, FfiDerivedView, FfiError, FfiExpected, FfiItemKind, FfiItemStatus,
+    FfiListKey, FfiListTarget, FfiLogMode, FfiMilestone, FfiNudge, FfiOrderList, FfiScope,
+    FfiSearchHitKind, FfiSearchScope, FfiSectionKind, FfiSnapshotKind, FfiStartBucket, FfiStatus,
+    FfiSystemEvent, FfiView, FfiWhenInput,
 };
 
 struct Recorder(Mutex<Vec<FfiChange>>);
@@ -248,9 +249,10 @@ fn change_names_views_and_lists() {
     .unwrap();
     let change = recorder.last();
     assert_eq!(change.ids, vec![a]);
-    assert!(change.views.contains(&"inbox".to_string()));
-    assert!(change.views.contains(&"anytime".to_string()));
-    assert_eq!(change.lists, vec![format!("project:{p}")]);
+    assert!(change.views.contains(&FfiView::Inbox));
+    assert!(change.views.contains(&FfiView::Anytime));
+    assert_eq!(change.lists, vec![FfiListKey::Project { id: p.clone() }]);
+    assert_eq!(change.derived, vec![FfiDerivedView::AllProjects]);
 }
 
 #[test]
@@ -447,7 +449,7 @@ fn log_mode_and_day_clock_tick_notify() {
         recorder.count() > before,
         "day change reaches foreign listeners"
     );
-    assert!(recorder.last().views.contains(&"logbook".to_string()));
+    assert!(recorder.last().views.contains(&FfiView::Logbook));
     assert_eq!(ids(&core, "logbook"), [a]);
     // 「reboot」这种不存在的事件现在写不出来（FfiSystemEvent 是封闭枚举）；
     // 四个合法事件见 ffi_typed_params。
@@ -489,7 +491,23 @@ fn disk_library_snapshots_and_restores() {
     core.subscribe(recorder.clone());
     let change = core.restore(snap.path.clone()).unwrap();
     assert_eq!(ids(&core, "inbox"), std::slice::from_ref(&a));
-    assert_eq!(change.views.len(), 7);
+    assert_eq!(
+        change.views,
+        vec![
+            FfiView::Inbox,
+            FfiView::Today,
+            FfiView::Upcoming,
+            FfiView::Anytime,
+            FfiView::Someday,
+            FfiView::Logbook,
+            FfiView::Trash
+        ]
+    );
+    // N59：恢复通知全部系统视图，所以「重复」「明天」跟着刷（扇出规则在核心里）。
+    assert_eq!(
+        change.derived,
+        vec![FfiDerivedView::Repeating, FfiDerivedView::Tomorrow]
+    );
     assert_eq!(recorder.last().revision, change.revision);
     let kinds: Vec<FfiSnapshotKind> = core
         .snapshots()

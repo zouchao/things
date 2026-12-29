@@ -17,10 +17,10 @@ use errand_core::commands::{Group, Milestone, Scope};
 use errand_core::WindowState;
 use errand_core::{
     commands, AreaRow, ChangeSet, Clock, Command, ContainerKind, Core, CoreError, CreateTarget,
-    DayReport, DayStep, DeletePreview, ErrorCode, Expected, History, ItemInfo, ItemKind, ItemRow,
-    ListKey, ListTarget, LogMode, ManualClock, NewTodo, Nudge, OrderList, Outcome, ProjectRow,
-    SearchHit, SearchHitKind, SearchScope, Section, SectionKind, SnapshotInfo, SnapshotKind,
-    Status, SystemEvent, View, ViewKey, When, WhenInput,
+    DayReport, DayStep, DeletePreview, DerivedView, ErrorCode, Expected, History, ItemInfo,
+    ItemKind, ItemRow, ListKey, ListTarget, LogMode, ManualClock, NewTodo, Nudge, OrderList,
+    Outcome, ProjectRow, SearchHit, SearchHitKind, SearchScope, Section, SectionKind, SnapshotInfo,
+    SnapshotKind, Status, SystemEvent, View, ViewKey, When, WhenInput,
 };
 use errand_core::{
     ChecklistRow, HeadingRow, ItemStatus, ListQuery, PageKey, PasteTarget, Remaining, TagRow,
@@ -76,13 +76,80 @@ fn invalid_argument(message: String) -> FfiError {
     }
 }
 
+/// 变更通知里的系统视图（N59 Stage 4a）：镜像核心 `View` 的七个。
+/// 「重复」「明天」「所有项目」不是系统视图，走 `FfiDerivedView`；容器列表走 `FfiListKey`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiView {
+    Inbox,
+    Today,
+    Upcoming,
+    Anytime,
+    Someday,
+    Logbook,
+    Trash,
+}
+
+/// 受影响的容器列表：镜像核心 `ListKey`，ID 是 payload（类型化前是 `project:<id>` 字符串）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiListKey {
+    Area { id: String },
+    Project { id: String },
+    Heading { id: String },
+}
+
+/// 没有自己视图键的派生列表（K3）：镜像核心 `DerivedView`。
+/// 扇出规则在核心里算（`ChangeSet::derived`），两个绑定照着刷新就行。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiDerivedView {
+    Repeating,
+    Tomorrow,
+    AllProjects,
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiChange {
     pub revision: u64,
     pub ids: Vec<String>,
-    pub views: Vec<String>,
-    /// 受影响的领域、项目、分组标题列表，格式同视图键（`project:<id>`）。
-    pub lists: Vec<String>,
+    pub views: Vec<FfiView>,
+    /// 受影响的领域、项目、分组标题列表。
+    pub lists: Vec<FfiListKey>,
+    /// 还要顺带刷新的派生列表（N59）：计划视图变动带上「重复」「明天」，
+    /// 项目或领域列表变动带上「所有项目」。新增的信息通道，`views`/`lists` 的内容不变。
+    pub derived: Vec<FfiDerivedView>,
+}
+
+impl From<View> for FfiView {
+    fn from(v: View) -> Self {
+        match v {
+            View::Inbox => FfiView::Inbox,
+            View::Today => FfiView::Today,
+            View::Upcoming => FfiView::Upcoming,
+            View::Anytime => FfiView::Anytime,
+            View::Someday => FfiView::Someday,
+            View::Logbook => FfiView::Logbook,
+            View::Trash => FfiView::Trash,
+        }
+    }
+}
+
+impl From<&ListKey> for FfiListKey {
+    fn from(key: &ListKey) -> Self {
+        match key {
+            ListKey::Area(id) => FfiListKey::Area { id: id.clone() },
+            ListKey::Project(id) => FfiListKey::Project { id: id.clone() },
+            ListKey::Heading(id) => FfiListKey::Heading { id: id.clone() },
+        }
+    }
+}
+
+impl From<DerivedView> for FfiDerivedView {
+    fn from(v: DerivedView) -> Self {
+        match v {
+            DerivedView::Repeating => FfiDerivedView::Repeating,
+            DerivedView::Tomorrow => FfiDerivedView::Tomorrow,
+            DerivedView::AllProjects => FfiDerivedView::AllProjects,
+        }
+    }
 }
 
 impl From<&ChangeSet> for FfiChange {
@@ -90,8 +157,13 @@ impl From<&ChangeSet> for FfiChange {
         FfiChange {
             revision: change.revision,
             ids: change.ids.clone(),
-            views: change.views.iter().map(|v| v.as_str().to_owned()).collect(),
-            lists: change.lists.iter().map(list_key_str).collect(),
+            views: change.views.iter().copied().map(FfiView::from).collect(),
+            lists: change.lists.iter().map(FfiListKey::from).collect(),
+            derived: change
+                .derived()
+                .into_iter()
+                .map(FfiDerivedView::from)
+                .collect(),
         }
     }
 }
@@ -2485,14 +2557,6 @@ impl ErrandCore {
                 }
             }
         }
-    }
-}
-
-fn list_key_str(key: &ListKey) -> String {
-    match key {
-        ListKey::Area(id) => format!("area:{id}"),
-        ListKey::Project(id) => format!("project:{id}"),
-        ListKey::Heading(id) => format!("heading:{id}"),
     }
 }
 
