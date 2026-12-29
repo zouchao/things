@@ -19,7 +19,7 @@ import XCTest
 final class TeamsWiringTests: XCTestCase {
     private var apps: [ErrandApplication] = []
     private var dirs: [URL] = []
-    private let d = LocalDay(year: 2026, month: 12, day: 29)
+    private let d = LocalDay.today()
 
     override func setUp() {
         super.setUp()

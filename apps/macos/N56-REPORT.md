@@ -288,9 +288,30 @@ TeamsWiringTests.swift:161 testTeamsMeetingsMergeIntoTheCalendarBlock [] ≠ ["T
 | 对照 | **基线 03d0bbb** | 写死 2026-12-29 | **同样 3 个用例红、同样 6 条断言、同样行号** |
 | 正向 | N56 | `LocalDay.today()`（诊断） | **12 / 0，全绿** |
 
-**建议的一行修法**（不在 N56 范围内，本轮**没有**改它）：把 `TeamsWiringTests.swift:22` 的
-`private let d = LocalDay(year: 2026, month: 12, day: 29)` 换成 `private let d = LocalDay.today()`。
-这不削弱任何断言，只是让 fixture 的日子跟着应用的时钟。要不要做请 coordinator 定。
+**coordinator 已批准并落地**（第二个任务，单独一个 `N56:` 提交）：`TeamsWiringTests.swift:22`
+`private let d = LocalDay(year: 2026, month: 12, day: 29)` → `private let d = LocalDay.today()`。
+**只改这一行**（`git diff --stat`：1 insertion / 1 deletion）：所有断言、期望值、造事件的
+`at(d, 9/10/11/12)` 结构、用例意图一律没动——修法是让 fixture 的日子跟着应用时钟走，不是削弱测试。
+归类与 N54 同：既有测试的环境依赖修复，测试 only，产品零变化。
+
+落地当天（2026-12-30）的验证：
+
+| 步骤 | 结果 |
+| --- | --- |
+| 改之前 `--filter TeamsWiringTests`（HEAD `5124e15`） | 12 executed / **3 个用例红、6 条断言**（与附录里的对照实验一致） |
+| 改之后 `--filter TeamsWiringTests` | **12 executed / 0 failures** |
+| 改之后全套 `SWIFT_TEST_SERIAL=1 scripts/swift-test.sh` | exit 0，**245s，1924 用例 / 91 skipped / 0 failures**；其中 TeamsWiringTests 12 个全过、JiraWiringTests 10 个全过 |
+| 改之后 `scripts/app-smoke.sh` | exit 0，`app smoke: ok` |
+
+全套那一遍的跳过仍是 **91 = 67 个截图探针（默认跳过）＋ 24 个锁屏自跳过**，与修法前一模一样；
+逐 target 与上面第 2 遍的表一致，只有 ErrandAppTests 的 failures 从 3 变成 **0**。
+屏幕仍是锁屏（开跑前 `locked=true asleep=1`、跑完 `locked=true asleep=0`），
+所以「行高/动画真跑一遍」依旧留给醒屏的合并检查。
+core / ffi / C# 这次一行没动（本次提交只有那一个测试文件＋本报告），按 brief 没重跑 cargo / csharp。
+
+**JiraWiringTests 没有动**（brief 要求）：顺手核实它确实与日期无关——`private let d`（第 30 行）
+在整个文件里**没有任何使用点**（没有 `at(d, …)`，也不看今天页的事件），且 12-30 那趟全套里
+它的 10 个用例全绿、0 红。没有失败测试就不改绿测试。
 
 ---
 
@@ -313,10 +334,11 @@ forecast 行的合成现在只有一处（core 的 `forecast_of`，数学走 `Ru
 Swift 桥只做「调读法 ＋ 类型转换」。FFI 面纯增量，两端绑定与测试同步验证。
 Stage 2（命令入参类型化）可以从这个 main 起步。
 
-**留给 coordinator 的两件事**：
-1. 合并检查请在**醒屏解锁**的机器上跑（本轮全程锁屏，24 个量显示器的用例自跳过）。
-2. `TeamsWiringTests` 的 fixture 日期写死 2026-12-29，过午夜必红（附录有对照实验与建议的一行修法）——
-   与 N56 无关，要不要顺手修请定。
+**留给 coordinator 的一件事**：合并检查请在**醒屏解锁**的机器上跑（本轮全程锁屏，
+24 个量显示器的用例自跳过）。
+
+附录里那个既有测试脆弱点（`TeamsWiringTests` 写死 12-29 撞跨午夜）**已按 coordinator 批准落地**，
+不再阻塞合并；证据与落地当天的验证见附录。
 
 ---
 
@@ -330,4 +352,5 @@ Stage 2（命令入参类型化）可以从这个 main 起步。
 | `bfc0425` | 设计与主计划提进 `docs/superpowers/`（照搬，`diff -q` 无差异） |
 | `a7d1f2c` | FFI 增量两个方法 ＋ C# 核对测试 |
 | `bc12bad` | Swift `row(of:)` 塌缩、`setStatus` 改看 badge，5 个新测试 |
-| （本报告） | `apps/macos/N56-REPORT.md` |
+| `5124e15` | 本报告 `apps/macos/N56-REPORT.md` |
+| （本次修法） | `TeamsWiringTests.swift:22` 改 `LocalDay.today()`（一行）＋ 本附录更新为「已批准并落地」 |
