@@ -293,4 +293,49 @@ final class TeamsWiringTests: XCTestCase {
         XCTAssertNil(app.teams)
         XCTAssertNil(app.combinedCalendars)
     }
+
+    // MARK: N67 client_id 存偏好（GUI 从 Finder 启动拿不到 shell 环境）
+
+    /// 读序：偏好非空 → 环境变量 → 占位。空白当作没填。
+    func testClientIDReadsPreferencesBeforeTheEnvironment() {
+        let defaults = scratchDefaults()
+        let library = URL(fileURLWithPath: "/tmp/n67-read-order")
+        let preferences = TeamsPreferences(defaults: defaults, library: library)
+        let env = ["ERRAND_TEAMS_CLIENT_ID": "env-id"]
+        XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: env), "env-id",
+                       "没填偏好时环境变量照旧管用（dev／测试）")
+        preferences.clientID = "pref-id"
+        XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: env), "pref-id",
+                       "偏好优先于环境变量")
+        XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: [:]), "pref-id",
+                       "没有环境变量也拿得到——Finder／open 启动就是这样")
+        preferences.clientID = "   "
+        XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: env), "env-id",
+                       "空白当作没填")
+        preferences.clientID = ""
+        XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: [:]),
+                       AppServices.teamsClientIDPlaceholder)
+    }
+
+    /// 占位只有一处定义（ErrandPlatform 的 OAuthConfig），AppServices 那个是它的别名。
+    func testThereIsOnlyOnePlaceholderDefinition() {
+        XCTAssertEqual(AppServices.teamsClientIDPlaceholder, OAuthConfig.placeholderClientID)
+    }
+
+    /// 工厂给 OAuth 的 config 读的是偏好，而且**用的时候**才读：填完 client_id 不用重启就能登录。
+    func testTheFactorysOAuthConfigFollowsThePreference() {
+        let defaults = scratchDefaults()
+        let library = URL(fileURLWithPath: "/tmp/n67-factory-config")
+        let config = AppServices.teamsOAuthConfig(library: library, defaults: defaults, environment: [:])
+        XCTAssertEqual(config.clientID, AppServices.teamsClientIDPlaceholder)
+        XCTAssertFalse(config.isConfigured, "没填就是占位，登录会被挡下来")
+        TeamsPreferences(defaults: defaults, library: library).clientID = "registered-id"
+        XCTAssertEqual(config.clientID, "registered-id", "同一个 config 就看到新值，不是构造时定死的")
+        XCTAssertTrue(config.isConfigured)
+        let url = GraphAuthURL.authorize(config: config, challenge: "ch", state: "st")
+        let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "client_id" }?.value
+        XCTAssertEqual(id, "registered-id")
+        XCTAssertEqual(config.callbackScheme, "msauth.app.errand.dev", "回调 scheme 没被动过")
+    }
+
 }

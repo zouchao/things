@@ -60,4 +60,43 @@ final class TeamsPreferencesTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "calendar.enabled"))
         XCTAssertNil(defaults.object(forKey: "jira.enabled"))
     }
+
+    // MARK: N67 client_id（Entra 应用注册的公开值，进偏好；token 仍在 Keychain）
+
+    func testClientIDDefaultsToEmpty() {
+        XCTAssertEqual(TeamsPreferences(defaults: defaults).clientID, "")
+    }
+
+    /// 存进去、重新建一个读回来（重启后还在）；清空回到没填。let 也能写（照 enabled）。
+    func testClientIDRoundTrip() {
+        let p = TeamsPreferences(defaults: defaults)
+        p.clientID = "11111111-2222-3333-4444-555555555555"
+        XCTAssertEqual(TeamsPreferences(defaults: defaults).clientID, "11111111-2222-3333-4444-555555555555")
+        p.clientID = ""
+        XCTAssertEqual(TeamsPreferences(defaults: defaults).clientID, "")
+    }
+
+    func testClientIDKeyIsTeamsClientID() {
+        let p = TeamsPreferences(defaults: defaults)
+        p.clientID = "abc"
+        XCTAssertEqual(defaults.object(forKey: "teams.clientID") as? String, "abc")
+    }
+
+    func testClientIDLibraryPrefixIsolation() {
+        let mine = TeamsPreferences(defaults: defaults, library: URL(fileURLWithPath: "/tmp/errand-mine"))
+        let trial = TeamsPreferences(defaults: defaults, library: URL(fileURLWithPath: "/tmp/errand-trial"))
+        mine.clientID = "mine-id"
+        XCTAssertEqual(mine.clientID, "mine-id")
+        XCTAssertEqual(trial.clientID, "", "试用库不继承正式库的 client_id")
+        XCTAssertEqual(TeamsPreferences(defaults: defaults).clientID, "")
+    }
+
+    /// 填 client_id 不等于打开开关，也不碰别的集成的键；偏好里仍然没有秘密。
+    func testClientIDDoesNotTouchTheSwitchOrOtherIntegrations() {
+        let p = TeamsPreferences(defaults: defaults)
+        p.clientID = "abc"
+        XCTAssertFalse(p.enabled)
+        XCTAssertEqual(defaults.dictionaryRepresentation().keys.sorted(), ["teams.clientID"])
+    }
+
 }
