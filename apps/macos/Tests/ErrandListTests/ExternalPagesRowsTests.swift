@@ -247,6 +247,15 @@ final class ExternalPagesRowsTests: XCTestCase {
         XCTAssertEqual(f.list.modelForTesting.rows.map(\.kind), [.notice], "summary 里没有 DOC")
         f.list.setExternalFilter("文档")
         XCTAssertEqual(titles(f), ["补文档"])
+        // 折叠对 Jira 也一样成立（M2 发现原来只钉了「不匹配」，正向那半没钉）：
+        // 全角、大小写不同的写法要真的命中英文 summary。
+        f.jira.stored = [JiraIssue(id: "3", key: "PROJ-3", summary: "Fix LOGIN timeout",
+                                  statusName: "进行中", statusCategory: "indeterminate")]
+        f.jira.changed()
+        for needle in ["login", "LOGIN", "ｌｏｇｉｎ", "  Login  "] {
+            f.list.setExternalFilter(needle)
+            XCTAssertEqual(titles(f), ["Fix LOGIN timeout"], "「\(needle)」要命中")
+        }
     }
 
     /// 筛选后一条都不剩：一行说明，不是一片白。
