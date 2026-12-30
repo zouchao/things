@@ -175,14 +175,24 @@ public final class ErrandMainMenu: NSMenu {
         let number = event.windowNumber
         let chord = press.chord
         return MainActor.assumeIsolated {
+            let window = NSApp.window(withWindowNumber: number)
             // Errand 自己的命令（菜单项带命令 ID）只经路由器：防止重复触发，组字时也不触发。
             // 只替主窗口（多窗口时每一个，M2）路由；别的窗口（快速添加、设置）里不替它们处理命令。
-            if router.owns(NSApp.window(withWindowNumber: number)), router.route(press) { return true }
+            if router.owns(window) {
+                if router.route(press) { return true }
+            } else if let action = CommandRouter.textAction[chord] {
+                // 非路由窗口（设置、快速添加、帮助、查找）里的标准文本键（N62）：菜单的键位匹配被这里接管了，
+                // 不接就谁都不接——edit.copy／edit.paste 这些菜单项不再匹配，字段编辑器自己也不认 ⌘C。
+                // 交给按键所在窗口的响应链（字段编辑器 → … → 窗口），和主窗口文本编辑用的是同一张标准动作表。
+                // 用 tryToPerform 而不是 sendAction(to: nil)：只发给按键所在的窗口（同 ⌘W，不依赖 key 窗口），
+                // 而且 undo:／redo: 不在 NSTextView 上，得沿响应链往上找。
+                return window?.firstResponder?.tryToPerform(action, with: nil) ?? false
+            }
             // 系统的标准菜单项（退出 ⌘Q、隐藏 ⌘H、关闭窗口 ⌘W）不是 Errand 命令，键位表里没有，
             // 路由器不认领；按标准动作发给响应链（关闭窗口发给按键所在的窗口）。
             guard let action = Self.standardActions[chord] else { return false }
             // 关闭窗口发给按键所在的窗口（不依赖 key 窗口）；退出、隐藏发给 NSApp。
-            let target: Any? = action == #selector(NSWindow.performClose(_:)) ? NSApp.window(withWindowNumber: number) : NSApp
+            let target: Any? = action == #selector(NSWindow.performClose(_:)) ? window : NSApp
             return NSApp.sendAction(action, to: target, from: nil)
         }
     }

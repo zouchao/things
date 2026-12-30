@@ -293,6 +293,9 @@ final class NonRoutedTextKeyTests: XCTestCase {
         press(key(8, "c", .command, in: window))
         XCTAssertEqual(text.string(forType: .string), "买牛奶", "⌘C copies the panel's text")
 
+        // 上一步的 ⌘C 已经把板子换成了「买牛奶」；粘贴前放回去，两个断言各看各的。
+        text.clearContents()
+        text.setString("遛狗", forType: .string)
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         press(key(9, "v", .command, in: window))
         XCTAssertEqual(editor.string, "买牛奶遛狗", "⌘V pastes into the panel")
