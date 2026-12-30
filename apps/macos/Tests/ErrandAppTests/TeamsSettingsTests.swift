@@ -386,6 +386,22 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertEqual(settings.teamsClientID.stringValue, "")
     }
 
+    /// 填完 client_id，状态行不再说「还没填」：设置改动后重估状态（照 Jira 那几栏的 reload）。
+    /// 填本身不登录（F2）——浏览器仍然只由登录按钮开。
+    func testFillingTheClientIDClearsTheConfigurationHint() async throws {
+        let f = try fixture(loggedIn: false, enabled: true)
+        f.auth.configured = false
+        await f.service.login()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"])
+        let field = f.settings.teamsClientID
+        field.stringValue = "registered-id"
+        field.sendAction(field.action, to: field.target)
+        await settle { f.service.status != .needsConfiguration }
+        XCTAssertEqual(f.service.status, .needsLogin)
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
+        XCTAssertEqual(f.auth.logins, 0, "填 client_id 本身不登录（F2）")
+    }
+
 }
 
 /// N67：记下每一次写入的秘密存储（包着内存实现）。用来钉住「client_id 不进 Keychain」。

@@ -308,7 +308,7 @@ final class TeamsWiringTests: XCTestCase {
         XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: env), "pref-id",
                        "偏好优先于环境变量")
         XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: [:]), "pref-id",
-                       "没有环境变量也拿得到——Finder／open 启动就是这样")
+                       "没有环境变量也拿得到——从 Finder／Dock 启动就是这样")
         preferences.clientID = "   "
         XCTAssertEqual(AppServices.teamsClientID(library: library, defaults: defaults, environment: env), "env-id",
                        "空白当作没填")
