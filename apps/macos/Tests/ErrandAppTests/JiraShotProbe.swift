@@ -116,6 +116,7 @@ final class JiraShotProbe: XCTestCase {
                                                             localizer: Localizer(languages: ["zh-Hans"]),
                                                             jira: await service(empty: false),
                                                             secrets: InMemorySecretStore())
+                    // N64：Jira 现在是「集成」页里的一节，旧 key 落到那一页并滚到 Jira 节。
                     settings.select(tab: "settings.tab.jira")
                     let settingsWindow = try XCTUnwrap(settings.window)
                     settingsWindow.appearance = appearance

@@ -224,6 +224,12 @@ func integrationHeading(_ key: String, in page: NSView, localizer: Localizer) ->
     viewDescendants(page).compactMap { $0 as? NSTextField }.first { $0.stringValue == localizer[key] }
 }
 
+/// 节容器：生产给它标了旧 tab key 作 identifier（滚动和量间距都按它）。
+@MainActor
+func integrationSectionView(_ key: String, in page: NSView) -> NSView? {
+    viewDescendants(page).first { $0.identifier?.rawValue == key }
+}
+
 /// 控件真的画在窗口里：在窗口里、自己和祖先都没被藏、并且落在滚动视图的可视区内。
 @MainActor
 func assertVisibleInScroll(_ view: NSView, _ what: String,

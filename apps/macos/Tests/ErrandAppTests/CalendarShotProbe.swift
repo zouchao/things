@@ -2,7 +2,7 @@
 // （AppLookHost，N24）；窗口放在最后面（orderBack），不抢前台。N45，浅色、深色各一张：
 // today（今天最上面的灰底块）、upcoming（计划里每天最上面）、tomorrow（明天）、tomorrow-tags（明天带标签筛选条）、
 // tomorrow-multitag（明天，三个标签都选中的多胶囊条）、
-// settings（设置 › 日历事件）、
+// settings（设置 › 集成 › 日历那一节，N64）、
 // denied（系统拒绝了日历权限）。事件全是假的，不读用户的日历。
 
 import AppKit
