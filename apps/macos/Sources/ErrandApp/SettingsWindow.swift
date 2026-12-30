@@ -905,11 +905,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshTeams()
     }
 
-    /// client_id 写本机偏好（公开值，不进 Keychain），两边的空白去掉，写完重画这一节。
+    /// client_id 写本机偏好（公开值，不进 Keychain），两边的空白去掉，写完重估状态＋重画这一节
+    /// （照 jiraFieldEdited 的 reload：填完就不该再说「还没填」）。**不登录**（F2）。
     /// 不重启也生效：OAuthConfig 是用的时候才读偏好的（见 AppServices.teamsOAuthConfig）。
     @objc private func teamsClientIDEdited(_ sender: NSTextField) {
         guard sender === teamsClientID, let teams else { return }
         teams.preferences.clientID = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        teams.reload()
         refreshTeams()
     }
 
