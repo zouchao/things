@@ -25,6 +25,34 @@ final class FakeJiraStore: JiraIssueStore {
     }
 }
 
+/// N63：按 URL 绝对串路由的假 HTTP（ErrandAppTests 内共用，设置页那个用例也用它）。
+/// 没登记的 URL 一律 404——请求发错主机不会被宽容的替身掩盖。
+final class JiraRoutingHTTP: HTTPPerforming, @unchecked Sendable {
+    private let lock = NSLock()
+    private var routes: [String: HTTPResponse]
+    private var recorded: [URLRequest] = []
+
+    init(routes: [String: HTTPResponse]) { self.routes = routes }
+
+    func send(_ request: URLRequest) async throws -> HTTPResponse {
+        nextResult(for: request)
+    }
+
+    private func nextResult(for request: URLRequest) -> HTTPResponse {
+        lock.lock(); defer { lock.unlock() }
+        recorded.append(request)
+        return routes[request.url?.absoluteString ?? ""] ?? HTTPResponse(status: 404, headers: [:], body: Data())
+    }
+
+    var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return recorded }
+    var probes: [URLRequest] { requests.filter { $0.url?.path == "/rest/api/2/serverInfo" } }
+    var searches: [URLRequest] { requests.filter { $0.url?.path == "/rest/api/3/search/jql" } }
+
+    static func ok(_ json: String) -> HTTPResponse {
+        HTTPResponse(status: 200, headers: ["Content-Type": "application/json"], body: Data(json.utf8))
+    }
+}
+
 @MainActor
 final class JiraServiceTests: XCTestCase {
     private var defaults: UserDefaults!
@@ -279,5 +307,65 @@ final class JiraServiceTests: XCTestCase {
         service.setEnabled(false)
         XCTAssertFalse(service.isEnabled)
         XCTAssertFalse(JiraPreferences(defaults: defaults).enabled, "开关写进本机偏好")
+    }
+
+    // MARK: 规范主机与浏览链接（N63）
+
+    /// 真实 JiraRestStore ＋ 假 HTTP：REST 走 serverInfo 的规范主机，浏览链接仍用用户配置的域名。
+    private func customDomainFixture(_ http: JiraRoutingHTTP) throws -> JiraService {
+        let preferences = JiraPreferences(defaults: defaults)
+        preferences.site = "https://cloud.jira.example.com"
+        preferences.email = "me@example.com"
+        preferences.jql = "assignee = currentUser()"
+        preferences.enabled = true
+        let secrets = InMemorySecretStore()
+        try secrets.set("tok", service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+        let service = JiraService(store: JiraRestStore(http: http, secrets: secrets, preferences: preferences),
+                                  preferences: preferences)
+        service.log = { _ in }
+        service.openURL = { _ in true }
+        return service
+    }
+
+    private func customDomainRoutes() -> [String: HTTPResponse] {
+        [
+            "https://cloud.jira.example.com/rest/api/2/serverInfo":
+                JiraRoutingHTTP.ok(#"{"baseUrl":"https://acme.atlassian.net","displayUrl":"https://cloud.jira.example.com"}"#),
+            "https://cloud.jira.example.com/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[],"isLast":true}"#),
+            "https://acme.atlassian.net/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[{"id":"1","key":"PROJ-1","fields":{"summary":"修登录超时","status":{"name":"进行中","statusCategory":{"key":"indeterminate"}}}}],"isLast":true}"#),
+        ]
+    }
+
+    func testBrowseURLKeepsConfiguredDomainAfterCanonicalFetch() async throws {
+        let http = JiraRoutingHTTP(routes: customDomainRoutes())
+        let service = try customDomainFixture(http)
+        await service.reloadAndWait()
+        XCTAssertEqual(service.status, .ready(count: 1))
+        XCTAssertEqual(service.issues().map(\.key), ["PROJ-1"])
+        XCTAssertEqual(http.searches.map { $0.url?.host }, ["acme.atlassian.net"], "REST 走规范主机")
+        XCTAssertEqual(http.probes.count, 1)
+
+        // 浏览器里自定义域名是好的（＝serverInfo 的 displayUrl）：链接不跟着 REST 换主机。
+        var opened: [URL] = []
+        service.openURL = { opened.append($0); return true }
+        service.open(try XCTUnwrap(service.issues().first))
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://cloud.jira.example.com/browse/PROJ-1"])
+    }
+
+    func testServerInfoCredentialsErrorReachesStatus() async throws {
+        let routes = [
+            "https://cloud.jira.example.com/rest/api/2/serverInfo":
+                HTTPResponse(status: 401, headers: [:], body: Data(#"{"errorMessages":["token rejected"]}"#.utf8)),
+            "https://cloud.jira.example.com/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[],"isLast":true}"#),
+        ]
+        let service = try customDomainFixture(JiraRoutingHTTP(routes: routes))
+        await service.reloadAndWait()
+        let expected = JiraError.http(status: 401, message: "token rejected")
+        XCTAssertEqual(service.lastError, expected, "serverInfo 的 401 不静默吞")
+        XCTAssertEqual(service.status, .error(expected.userMessage))
+        XCTAssertTrue(service.issues().isEmpty, "从来没成功过：空态，不是「0 条」的假成功")
     }
 }
