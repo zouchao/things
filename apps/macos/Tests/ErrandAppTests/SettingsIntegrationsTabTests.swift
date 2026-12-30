@@ -364,6 +364,8 @@ final class SettingsIntegrationsTabTests: XCTestCase {
 
     private func assertLandsOn(_ id: String, _ control: NSView, _ settings: SettingsWindowController,
                                file: StaticString = #filePath, line: UInt = #line) throws {
+        // 换了 pane 要再排一遍版：不排的话在 Errand.app 的 SDK 下量到的是没到位的几何（AppLookHost）。
+        try layout(settings)
         let tabs = try XCTUnwrap(settings.tabsForTesting)
         let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
         XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item), file: file, line: line)
@@ -384,6 +386,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         settings.select(tab: "settings.tab.teams")
         XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["calendar", "jira", "teams", "external_add"])
         XCTAssertEqual(settings.selectedIntegrationID, "teams")
+        try layout(settings)
         try assertVisibleInDetail(settings.teamsLogin, "Teams 登录按钮")
     }
 
