@@ -111,7 +111,9 @@ final class ListIconWiringTests: XCTestCase {
             if let icon = icons(in: table.view(atColumn: 0, row: row, makeIfNecessary: true)!).first?.icon { shown.append(icon) }
         }
         XCTAssertEqual(shown, [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash,
-                               .tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes],
+                               .tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes,
+                               // N65：外部源的三页也各有自己的图标（设置页那几栏同族）。
+                               .jira, .teams, .calendar],
                        "every list has its icon (N34: the quick jumps too, as in Things)")
         panel.viewWillDisappear()
     }
