@@ -6,6 +6,9 @@
 // - 翻页靠 nextPageToken ＋ isLast，**没有 total**，所以自己设上限（默认 200 条）；
 // - 认证是 preemptive Basic（base64(email:token)），没有 WWW-Authenticate 挑战；
 // - 429 按 Retry-After 退避；400/401 一律不重试——连续失败会触发 CAPTCHA。
+//
+// N63：企业自定义域名（cloud.jira.example.com 这种）的转发层对部分 api3 端点不转发凭据——
+// 搜索回 200 但静默空、myself 401。所以 REST 请求前先问 serverInfo 要规范主机（见 restHost）。
 
 import ErrandStore
 import Foundation
@@ -24,6 +27,12 @@ public final class JiraRestStore: JiraIssueStore {
     private let secrets: SecretStore
     private let preferences: JiraPreferences
     private let pageLimit: Int
+    /// 规范 REST 主机，**按配置的 site 缓存**（进程内，不落盘、不进 UserDefaults）：
+    /// site 变了就失效；探测失败不缓存，下一次取数再探。
+    private var canonical: (site: String, host: String)?
+    /// 探测撞上的凭证错误（401/403）。退回 siteHost 之后若搜索「成功但一条都没有」，抛它——
+    /// 不然用户看到的是「0 条」的假成功，正是自定义域名静默吞请求的样子。
+    private var probeAuthError: JiraError?
 
     public init(http: HTTPPerforming, secrets: SecretStore, preferences: JiraPreferences, pageLimit: Int = 200) {
         // 调用方已经包过退避就别再包一层（两层会把尝试次数乘起来）。
@@ -46,10 +55,11 @@ public final class JiraRestStore: JiraIssueStore {
 
     public func fetchIssues() async throws -> [JiraIssue] {
         guard isConfigured, let token else { throw JiraError.notConfigured }
-        guard let url = URL(string: "https://\(preferences.siteHost)/rest/api/3/search/jql") else {
+        let authorization = "Basic " + Data("\(preferences.email):\(token)".utf8).base64EncodedString()
+        let host = await restHost(authorization: authorization)
+        guard let url = URL(string: "https://\(host)/rest/api/3/search/jql") else {
             throw JiraError.network("站点地址无效：\(preferences.site)")
         }
-        let authorization = "Basic " + Data("\(preferences.email):\(token)".utf8).base64EncodedString()
 
         var collected: [JiraIssue] = []
         var pageToken: String?
@@ -66,7 +76,36 @@ public final class JiraRestStore: JiraIssueStore {
             guard let next = page.nextPageToken, !next.isEmpty, next != pageToken, !issues.isEmpty else { break }
             pageToken = next
         }
-        return Array(collected.prefix(pageLimit))
+        let issues = Array(collected.prefix(pageLimit))
+        if issues.isEmpty, let probeAuthError { throw probeAuthError }
+        return issues
+    }
+
+    /// REST 该发去哪台主机（N63）。`GET /rest/api/2/serverInfo` 带同样的 Basic 认证，
+    /// 取 `baseUrl` 的主机——自定义域名和规范域名都答得出这个端点，`baseUrl` 是规范的那个。
+    /// `displayUrl` 不用：浏览链接继续用用户配置的域名（JiraService.browseURL，浏览器里它是好的）。
+    /// 探测失败、读不懂、没有 baseUrl：退回配置的 siteHost，与 N63 之前逐字相同。
+    private func restHost(authorization: String) async -> String {
+        let site = preferences.siteHost
+        if let canonical, canonical.site == site { return canonical.host }
+        probeAuthError = nil
+        guard let url = URL(string: "https://\(site)/rest/api/2/serverInfo") else { return site }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        // 走同一个（带 429 退避的）客户端；传输层失败就退回，错误由后面的搜索照旧报出去。
+        guard let response = try? await http.send(request) else { return site }
+        guard response.isSuccess else {
+            if response.status == 401 || response.status == 403 {
+                probeAuthError = .http(status: response.status, message: Self.serverMessage(response))
+            }
+            return site
+        }
+        guard let info = try? JSONDecoder().decode(ServerInfo.self, from: response.body),
+              let host = info.baseUrl.flatMap({ URL(string: $0)?.host }), !host.isEmpty else { return site }
+        canonical = (site, host)
+        return host
     }
 
     private func send(url: URL, authorization: String, pageToken: String?) async throws -> HTTPResponse {
@@ -153,6 +192,9 @@ public final class JiraRestStore: JiraIssueStore {
     }()
 
     // MARK: JSON 形状（只取我们要的字段）
+
+    /// serverInfo 里我们只要 baseUrl（规范主机）。
+    private struct ServerInfo: Decodable { let baseUrl: String? }
 
     private struct SearchPage: Decodable {
         let issues: [Issue]?

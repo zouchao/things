@@ -49,7 +49,9 @@ final class JiraSettingsTests: XCTestCase {
         let defaults: UserDefaults
     }
 
-    private func fixture(configured: Bool = true, languages: [String] = ["zh-Hans"]) throws -> Fixture {
+    /// jiraStore：换成真实数据源（N63 的状态行用例）；默认还是假的。
+    private func fixture(configured: Bool = true, languages: [String] = ["zh-Hans"],
+                         jiraStore: ((JiraPreferences, InMemorySecretStore) -> JiraIssueStore)? = nil) throws -> Fixture {
         let defaults = scratchDefaults()
         let fake = SettingsJiraStore()
         fake.configured = configured
@@ -61,7 +63,7 @@ final class JiraSettingsTests: XCTestCase {
         preferences.site = "errand.atlassian.net"
         preferences.email = "me@example.com"
         preferences.jql = "assignee = currentUser()"
-        let service = JiraService(store: fake, preferences: preferences)
+        let service = JiraService(store: jiraStore?(preferences, secrets) ?? fake, preferences: preferences)
         service.log = { _ in }
         service.openURL = { _ in true }
         let localizer = Localizer(languages: languages)
@@ -233,5 +235,47 @@ final class JiraSettingsTests: XCTestCase {
         settings.select(tab: "settings.tab.jira")
         XCTAssertEqual(settings.jiraEnabled.state, .off)
         XCTAssertFalse(settings.jiraStatus.stringValue.isEmpty)
+    }
+
+    /// N63：serverInfo 说凭据不行（401），退回自定义域名后搜索又是「200 但空」——
+    /// 状态行必须是「凭证失效」，不能显示成「0 条」的假成功。
+    func testServerInfoCredentialsErrorShowsInStatusLine() async throws {
+        let http = JiraRoutingHTTP(routes: [
+            "https://cloud.jira.example.com/rest/api/2/serverInfo":
+                HTTPResponse(status: 401, headers: [:], body: Data(#"{"errorMessages":["token rejected"]}"#.utf8)),
+            "https://cloud.jira.example.com/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[],"isLast":true}"#),
+        ])
+        let f = try fixture { preferences, secrets in
+            preferences.site = "cloud.jira.example.com"
+            preferences.enabled = true
+            return JiraRestStore(http: http, secrets: secrets, preferences: preferences)
+        }
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, localizer["settings.jira.status.credentials"])
+        XCTAssertEqual(f.settings.jiraStatus.textColor, .systemRed)
+        XCTAssertNotEqual(f.settings.jiraStatus.stringValue, L10n.format("settings.jira.status.ready", 0))
+        XCTAssertEqual(http.searches.count, 1, "退回 siteHost 试了一次")
+    }
+
+    /// 修复之后：自定义域名配置直接可用，状态行是「N 条」，REST 发去规范主机。
+    func testCustomDomainConfigFetchesThroughCanonicalHost() async throws {
+        let http = JiraRoutingHTTP(routes: [
+            "https://cloud.jira.example.com/rest/api/2/serverInfo":
+                JiraRoutingHTTP.ok(#"{"baseUrl":"https://acme.atlassian.net","displayUrl":"https://cloud.jira.example.com"}"#),
+            "https://cloud.jira.example.com/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[],"isLast":true}"#),
+            "https://acme.atlassian.net/rest/api/3/search/jql":
+                JiraRoutingHTTP.ok(#"{"issues":[{"id":"1","key":"PROJ-1","fields":{"summary":"修登录超时","status":{"name":"进行中","statusCategory":{"key":"indeterminate"}}}}],"isLast":true}"#),
+        ])
+        let f = try fixture { preferences, secrets in
+            preferences.site = "https://cloud.jira.example.com/"
+            preferences.enabled = true
+            return JiraRestStore(http: http, secrets: secrets, preferences: preferences)
+        }
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.jiraStatus.stringValue, L10n.format("settings.jira.status.ready", 1))
+        XCTAssertEqual(f.settings.jiraSite.stringValue, "https://cloud.jira.example.com/", "不改用户填的站点")
+        XCTAssertEqual(http.searches.map { $0.url?.host }, ["acme.atlassian.net"])
     }
 }
