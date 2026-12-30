@@ -31,6 +31,12 @@ import ErrandSidebar
 import ErrandStore
 import ErrandWidgets
 
+/// `UserDefaults` 本身线程安全（Apple 文档），但 SDK 没给它标 `Sendable`。
+/// N67 的 client_id 闭包要跨隔离域读偏好，所以包这一层；只给这一处用。
+private struct DefaultsBox: @unchecked Sendable {
+    let defaults: UserDefaults
+}
+
 /// 会碰到系统的部分：测试换成替身（不碰真的菜单栏、登录项、通知中心、全局快捷键，不激活、不退出进程）。
 @MainActor
 public struct AppServices {
@@ -57,8 +63,9 @@ public struct AppServices {
     /// N53：Teams 只读会议。第一个参数同上（非默认库的偏好另存一个域）；第二个给 OAuth 的浏览器会话
     /// 一个 presentation anchor（macOS 上 ASWebAuthenticationSession 必须挂在窗口上，这里传设置窗口）。
     /// 退避只包一层：TeamsGraphStore 认得出 RetryingHTTPClient，不会重复包。
+    /// N67：client_id 从这个库的本机偏好读，而且是**用的时候**才读——设置里填完不用重启就能登录。
     public var teams: (URL?, @escaping () -> NSWindow?) -> TeamsService = { library, anchor in
-        let config = OAuthConfig(clientID: AppServices.teamsClientID())
+        let config = AppServices.teamsOAuthConfig(library: library)
         let http = RetryingHTTPClient(inner: URLSessionHTTPClient())
         let auth = GraphAuthenticator(
             tokenClient: GraphTokenClient(http: http, config: config),
@@ -69,14 +76,31 @@ public struct AppServices {
         let store = TeamsGraphStore(http: http, auth: auth, zone: .current)
         return TeamsService(store: store, auth: auth, preferences: TeamsPreferences(library: library))
     }
-    /// 建造期的 client_id 占位：Entra 会拒绝它（服务端的话会显示在设置页的状态行上）。
-    /// 真实值由用户的 Entra 应用注册提供，发布前换成正式注册的那个。
-    public static let teamsClientIDPlaceholder = "00000000-0000-0000-0000-000000000000"
-    /// 真实 client_id 的注入点：环境变量 `ERRAND_TEAMS_CLIENT_ID`。
-    /// **不进偏好设置、不进会随库同步的核心 settings 表**（它不是秘密，但也不该跟着用户的库跑）。
-    public static func teamsClientID(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    /// 建造期的 client_id 占位：Entra 会拒绝它（AADSTS700038）。真身在 `OAuthConfig.placeholderClientID`，
+    /// 这里只是别名——占位串全仓只有一处定义。
+    nonisolated public static let teamsClientIDPlaceholder = OAuthConfig.placeholderClientID
+
+    /// client_id 的读序（N67）：**本机偏好非空 → 环境变量 → 占位**。
+    /// 偏好是 GUI 唯一可行的入口：从 Finder／open 启动的应用**不继承 shell 环境**，
+    /// 所以 N53 只读环境变量对正常用法无效（拿占位去登录，换回来的是 AADSTS700038）。
+    /// 环境变量保留给 dev／测试。client_id 是公开值，进 UserDefaults（按库路径前缀），
+    /// **不进 Keychain、不进会随库同步的核心 settings 表**；token 照旧只在 Keychain。
+    nonisolated public static func teamsClientID(
+        library: URL? = nil, defaults: UserDefaults = .standard,
+        environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let stored = TeamsPreferences(defaults: defaults, library: library).clientID
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !stored.isEmpty { return stored }
         let injected = environment["ERRAND_TEAMS_CLIENT_ID"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return injected.isEmpty ? teamsClientIDPlaceholder : injected
+    }
+
+    /// 工厂给 OAuth 的 config：client_id 用的时候才读，所以设置里填完立刻生效（N67）。
+    nonisolated public static func teamsOAuthConfig(
+        library: URL?, defaults: UserDefaults = .standard,
+        environment: [String: String] = ProcessInfo.processInfo.environment) -> OAuthConfig {
+        let box = DefaultsBox(defaults: defaults)
+        return OAuthConfig(clientID: { teamsClientID(library: library, defaults: box.defaults, environment: environment) })
     }
     /// 装主菜单和按键监视器（测试里不装：主菜单是进程全局的）。
     public var installsMenu = true

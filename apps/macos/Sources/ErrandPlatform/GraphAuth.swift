@@ -36,14 +36,23 @@ public enum PKCE {
     }
 }
 
-/// 一个已注册的 Entra public client。clientID 由使用者提供（建造期占位＋可注入，见 N53 的工厂）。
+/// 一个已注册的 Entra public client。clientID 由使用者提供：N67 起正式值存在本机偏好里
+/// （设置 › 集成 › Teams 那一栏），建造期是占位；能不能拿去登录看 `isConfigured`。
 public struct OAuthConfig: Sendable {
+    /// 建造期的占位 client_id：Entra 会拒绝它（AADSTS700038），所以占位时根本不开浏览器（N67）。
+    /// **全仓只有这一处定义**，`AppServices.teamsClientIDPlaceholder` 是它的别名。
+    public static let placeholderClientID = "00000000-0000-0000-0000-000000000000"
+
     /// `offline_access` 才发 refresh_token；只要 `Calendars.Read`（会议就在 calendarView 里）。
     public static let defaultScopes = ["openid", "profile", "offline_access", "Calendars.Read"]
     /// 自定义 scheme 回调：`msauth.<bundle-id>://auth`（要在 Info.plist 的 CFBundleURLTypes 里注册）。
     public static let defaultRedirectURI = "msauth.app.errand.dev://auth"
 
-    public let clientID: String
+    /// client_id 的来源（N67）：默认是构造时给定的常量；应用工厂给的是读偏好的闭包，
+    /// 所以用户在设置里填完，下一次授权 URL 和 token 请求就用新值，**不用重启应用**。
+    /// config 是值类型，authenticator 和 token client 各拿一份拷贝，但读的是同一个来源，不会两半不一致。
+    private let clientIDProvider: @Sendable () -> String
+    public var clientID: String { clientIDProvider() }
     public let authority: String
     public let redirectURI: String
     public let scopes: [String]
@@ -51,10 +60,22 @@ public struct OAuthConfig: Sendable {
     public init(clientID: String, authority: String = "common",
                 redirectURI: String = OAuthConfig.defaultRedirectURI,
                 scopes: [String] = OAuthConfig.defaultScopes) {
-        self.clientID = clientID
+        self.init(clientID: { clientID }, authority: authority, redirectURI: redirectURI, scopes: scopes)
+    }
+
+    public init(clientID: @escaping @Sendable () -> String, authority: String = "common",
+                redirectURI: String = OAuthConfig.defaultRedirectURI,
+                scopes: [String] = OAuthConfig.defaultScopes) {
+        self.clientIDProvider = clientID
         self.authority = authority
         self.redirectURI = redirectURI
         self.scopes = scopes
+    }
+
+    /// 注册过的应用才能登录：空、纯空白、占位都不算配置好（N67 的防占位判据，只有这一处）。
+    public var isConfigured: Bool {
+        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !id.isEmpty && id != Self.placeholderClientID
     }
 
     /// ASWebAuthenticationSession 认的回调 scheme（redirectURI 的 scheme 部分）。
