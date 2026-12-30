@@ -292,4 +292,31 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertFalse(settings.teamsLogin.isEnabled)
         XCTAssertFalse(settings.teamsReload.isEnabled)
     }
+
+    // MARK: N67 没配置 client_id 时的状态行
+
+    /// 引导文案（不是错误红字）；登录按钮仍可点，点了走这一档、不弹浏览器。
+    func testTheStatusRowExplainsHowToGetAClientID() async throws {
+        let f = try fixture(loggedIn: false, enabled: true)
+        f.auth.configured = false
+        press(f.settings.teamsLogin)
+        await settle { f.service.status == .needsConfiguration }
+        XCTAssertEqual(f.auth.logins, 0, "占位时点登录也不开浏览器")
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"])
+        XCTAssertEqual(f.settings.teamsStatus.textColor, .secondaryLabelColor)
+        XCTAssertTrue(f.settings.teamsLogin.isEnabled, "按钮仍可点")
+        XCTAssertNotEqual(localizer["settings.teams.status.needs_configuration"],
+                          localizer["settings.teams.status.needs_login"], "两档不是同一句话")
+    }
+
+    /// 英文那一遍也不是中文兜底。
+    func testTheNeedsConfigurationTextIsLocalizedInEnglishToo() async throws {
+        let f = try fixture(loggedIn: false, enabled: true, languages: ["en"])
+        let english = Localizer(languages: ["en"])
+        f.auth.configured = false
+        await f.service.login()
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, english["settings.teams.status.needs_configuration"])
+        XCTAssertNotEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"])
+    }
+
 }

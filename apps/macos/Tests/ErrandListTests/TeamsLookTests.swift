@@ -39,6 +39,7 @@ private final class LookTeamsStore: TeamsEventStoring {
 @MainActor
 private final class LookTeamsAuth: TeamsAuthenticating {
     var isLoggedIn: Bool { true }
+    var isConfigured: Bool { true }
     func login() async throws {}
 }
 

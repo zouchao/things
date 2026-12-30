@@ -82,6 +82,14 @@ final class GraphAuthenticatorTests: XCTestCase {
                                   web: web, secrets: secrets, config: config, now: { now })
     }
 
+    /// N67：换一个 client_id 造会话层（其余照旧：假 web、假 http、内存秘密）。
+    private func authenticator(clientID: String) -> GraphAuthenticator {
+        let config = OAuthConfig(clientID: clientID)
+        let now = self.now
+        return GraphAuthenticator(tokenClient: GraphTokenClient(http: FakeHTTP([]), config: config, now: { now }),
+                                  web: web, secrets: secrets, config: config, now: { now })
+    }
+
     private func stored(_ account: String) -> String? {
         secrets.get(service: GraphAuthenticator.secretService, account: account)
     }
@@ -330,4 +338,15 @@ final class GraphAuthenticatorTests: XCTestCase {
         XCTAssertNotNil(secrets.get(service: "teams", account: "expires"))
         XCTAssertNil(secrets.get(service: "jira", account: "token"), "别写进 Jira 的位置")
     }
+
+    // MARK: N67 有没有真的 client_id
+
+    /// 服务据此决定要不要开浏览器：占位、空、纯空白都不算配置好；注册过的才算。
+    func testIsConfiguredIsFalseForThePlaceholderAndBlank() {
+        XCTAssertFalse(authenticator(clientID: OAuthConfig.placeholderClientID).isConfigured)
+        XCTAssertFalse(authenticator(clientID: "").isConfigured)
+        XCTAssertFalse(authenticator(clientID: "   ").isConfigured)
+        XCTAssertTrue(authenticator(clientID: "client-123").isConfigured)
+    }
+
 }
