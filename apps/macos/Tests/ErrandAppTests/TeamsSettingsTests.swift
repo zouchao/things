@@ -319,4 +319,85 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertNotEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"])
     }
 
+
+    // MARK: N67 client_id 输入项
+
+    /// 公开值：直接显示当前存着的那个，明文可编辑（不是密码框）。
+    func testTheClientIDFieldShowsTheStoredValue() throws {
+        let f = try fixture()
+        XCTAssertEqual(f.settings.teamsClientID.identifier?.rawValue, "settings.teams.client_id")
+        XCTAssertEqual(f.settings.teamsClientID.stringValue, "", "没填就是空的")
+        XCTAssertEqual(f.settings.teamsClientID.placeholderString, localizer["settings.teams.client_id.placeholder"])
+        XCTAssertTrue(f.settings.teamsClientID.isEditable)
+        XCTAssertTrue(f.settings.teamsClientID.isEnabled)
+        XCTAssertFalse(f.settings.teamsClientID is NSSecureTextField, "client_id 不是秘密，不打码")
+        let stored = try fixture()
+        stored.preferences.clientID = "11111111-2222-3333-4444-555555555555"
+        stored.settings.refreshTeams()
+        XCTAssertEqual(stored.settings.teamsClientID.stringValue, "11111111-2222-3333-4444-555555555555")
+    }
+
+    /// 回车（action）写本机偏好＋重画；两边空白去掉；清空也写得进去。
+    func testEditingTheClientIDWritesThePreference() throws {
+        let f = try fixture()
+        let field = f.settings.teamsClientID
+        field.stringValue = "  registered-id  "
+        field.sendAction(field.action, to: field.target)
+        XCTAssertEqual(f.preferences.clientID, "registered-id")
+        XCTAssertEqual(TeamsPreferences(defaults: f.defaults).clientID, "registered-id", "落在本机偏好里")
+        XCTAssertEqual(field.stringValue, "registered-id", "重画显示规范化后的值")
+        field.stringValue = ""
+        field.sendAction(field.action, to: field.target)
+        XCTAssertEqual(f.preferences.clientID, "", "清空回到没填")
+    }
+
+    /// Tab／点到别处（编辑结束通知）也写盘——和 Jira 那几栏一样。
+    func testEndingEditingAlsoWritesThePreference() throws {
+        let f = try fixture()
+        f.settings.teamsClientID.stringValue = " typed-id "
+        f.settings.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification,
+                                                         object: f.settings.teamsClientID))
+        XCTAssertEqual(f.preferences.clientID, "typed-id")
+    }
+
+    /// client_id 进偏好、不进 Keychain：这一栏写完，秘密存储里一个字节都没有。
+    func testTheClientIDGoesToPreferencesNotTheKeychain() throws {
+        let f = try fixture()
+        let secrets = RecordingSecretStore()
+        let core = try CoreTaskStore.inMemory(today: d)
+        let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer, teams: f.service, secrets: secrets)
+        settings.select(tab: "settings.tab.teams")
+        settings.teamsClientID.stringValue = "registered-id"
+        settings.teamsClientID.sendAction(settings.teamsClientID.action, to: settings.teamsClientID.target)
+        XCTAssertEqual(f.preferences.clientID, "registered-id")
+        XCTAssertTrue(secrets.writes.isEmpty, "写 client_id 一次也没往钥匙串里放东西")
+        XCTAssertEqual(f.defaults.dictionaryRepresentation().keys.filter { $0.contains("teams") }.sorted(),
+                       ["teams.clientID", "teams.enabled"])
+    }
+
+    /// 没接 Teams 时这一栏不可用（没地方写），但这一节照旧建得起来。
+    func testWithoutAServiceTheClientIDFieldIsDisabled() throws {
+        let core = try CoreTaskStore.inMemory(today: d)
+        let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                                localizer: localizer, secrets: InMemorySecretStore())
+        settings.select(tab: "settings.tab.teams")
+        XCTAssertFalse(settings.teamsClientID.isEnabled)
+        XCTAssertEqual(settings.teamsClientID.stringValue, "")
+    }
+
+}
+
+/// N67：记下每一次写入的秘密存储（包着内存实现）。用来钉住「client_id 不进 Keychain」。
+private final class RecordingSecretStore: SecretStore {
+    private let inner = InMemorySecretStore()
+    private(set) var writes: [(service: String, account: String, value: String)] = []
+
+    func set(_ secret: String, service: String, account: String) throws {
+        writes.append((service, account, secret))
+        try inner.set(secret, service: service, account: account)
+    }
+
+    func get(service: String, account: String) -> String? { inner.get(service: service, account: account) }
+    func delete(service: String, account: String) throws { try inner.delete(service: service, account: account) }
 }
