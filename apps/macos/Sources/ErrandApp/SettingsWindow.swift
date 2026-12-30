@@ -1,9 +1,12 @@
-// 设置（⌘,，ui-design §5.10）。「常规」的移入日志，「快速添加」的全局快捷键录制（C2），
-// 「集成」的允许外部添加（C2，design.md §9.1），「高级」的数据位置、备份与恢复；
+// 设置（⌘,，ui-design §5.10）。N64 起是 5 个 tab：常规／快速添加／提醒／集成／高级。
+// 「常规」的移入日志、在菜单栏显示图标（C5，requirements §2.3a）；「快速添加」的全局快捷键录制（C2）；
 // 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）、开机时启动（C5）；
-// 「常规」的在菜单栏显示图标（C5，requirements §2.3a）；
-// 「日历事件」（N45，Things → 设置 → Calendar Events）：总开关、勾选的日历、系统权限状态。
-// 「Teams」（N53）：总开关、「登录 Microsoft」、账号/状态行、刷新。登录只由这一页显式触发（F2）。
+// 「高级」的数据位置、备份与恢复。
+// 「集成」原来是日历／Jira／Teams 三个独立 tab ＋ 允许外部添加一页，N64 收成四个分组节
+// （日历 → Jira → Teams → 外部添加），整页纵向滚动；select(tab:) 仍认旧的三个 tab key。
+// 各节内容：日历事件（N45）总开关、勾选的日历、系统权限状态；Jira（N51）站点／邮箱／token／JQL；
+// Teams（N53）总开关、「登录 Microsoft」、账号/状态行、刷新——登录只由这一节显式触发（F2）；
+// 外部添加（C2，design.md §9.1）默认关闭。
 
 import AppKit
 import ErrandCommands
@@ -495,7 +498,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         NSWorkspace.shared.open(url)
     }
 
-    // MARK: 日历事件（N45，Things → 设置 → Calendar Events）
+    // MARK: 集成 › 日历事件（N45，Things → 设置 → Calendar Events；N64 起是集成页的一节）
 
     /// 总开关 + 勾选的日历（支持文章 2803583：「Check the box for Show Calendar Events in Today and Upcoming
     /// lists」，再「Check the boxes for the calendars you'd like to see」）。账户分组和颜色点是 Errand 自己加的，
@@ -636,7 +639,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         NSWorkspace.shared.open(url)
     }
 
-    // MARK: Jira（N51，只读工单）
+    // MARK: 集成 › Jira（N51，只读工单；N64 起是集成页的一节）
 
     /// 总开关 ＋ 站点／邮箱／API token／JQL ＋「验证／刷新」＋ 状态行。结构照 calendarPane。
     /// token 是秘密：写 Keychain（SecretStore），**不**写 UserDefaults、不写核心设置表；
@@ -790,7 +793,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshJira()
     }
 
-    // MARK: Teams（N53，只读会议）
+    // MARK: 集成 › Teams（N53，只读会议；N64 起是集成页的一节）
 
     /// 总开关 ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
