@@ -8,6 +8,7 @@ import ErrandCoreStore
 import ErrandList
 import ErrandPlatform
 import ErrandStore
+import CryptoKit
 import ErrandTestSupport
 import XCTest
 @testable import ErrandApp
@@ -37,52 +38,61 @@ final class IntegrationPanelWiringTests: XCTestCase {
         return dir
     }
 
-    private func launched(defaults: UserDefaults) throws -> SettingsWindowController {
-        let t = TestApp(directory: try directory(), defaults: defaults)
+    /// 同一个库再开一次就传同一个目录：面板成员按库路径前缀存，换目录就是换库。
+    private func launched(defaults: UserDefaults, directory dir: URL? = nil) throws -> SettingsWindowController {
+        let t = TestApp(directory: try dir ?? directory(), defaults: defaults)
         apps.append(t)
         t.launch()
         t.app.main?.onSettings?()
         return try XCTUnwrap(t.app.settings)
     }
 
+    /// 这些临时库都不是默认库，所以偏好键带库前缀（照 TeamsPreferences）。
+    private func panelKey(library: URL) -> String {
+        let digest = SHA256.hash(data: Data(library.standardizedFileURL.resolvingSymlinksInPath().path.utf8))
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
+        return "lib-\(digest)/integrations.panel"
+    }
+
     /// 设置窗口读的就是应用注入的那份偏好：在里面移除一个，注入的 defaults 里看得见，
     /// 用户的 UserDefaults.standard 一个键都不多。
     func testTheApplicationHandsItsDefaultsToThePanel() throws {
         let defaults = scratchDefaults()
-        let settings = try launched(defaults: defaults)
+        let dir = try directory()
+        let settings = try launched(defaults: defaults, directory: dir)
         XCTAssertEqual(settings.integrationRegistry.members.map(\.id), ["calendar", "jira", "teams", "external_add"])
         XCTAssertTrue(settings.integrationRegistry.remove(id: "teams"))
-        XCTAssertEqual(defaults.stringArray(forKey: "integrations.panel"), ["calendar", "jira", "external_add"],
-                       "面板成员落在应用注入的偏好里")
+        XCTAssertEqual(defaults.stringArray(forKey: panelKey(library: AppPaths(directory: dir).library)),
+                       ["calendar", "jira", "external_add"], "面板成员落在应用注入的偏好里（这个库的前缀下）")
+        XCTAssertNil(defaults.stringArray(forKey: "integrations.panel"), "非默认库不写不带前缀的那份")
     }
 
     /// 同一个库再开一次设置（新窗口）读回来还是少了那一个。
     func testThePanelSurvivesANewSettingsWindowOnTheSameLibrary() throws {
         let defaults = scratchDefaults()
-        let first = try launched(defaults: defaults)
+        let dir = try directory()
+        let first = try launched(defaults: defaults, directory: dir)
         XCTAssertTrue(first.integrationRegistry.remove(id: "jira"))
-        let second = try launched(defaults: defaults)
+        // 同一个库不能同时开两个实例（库锁）：先关掉这一个，再当作「重启」开一次。
+        for t in apps { t.app.shutdown() }
+        apps.removeAll()
+        let second = try launched(defaults: defaults, directory: dir)
         XCTAssertEqual(second.integrationRegistry.members.map(\.id), ["calendar", "teams", "external_add"])
     }
 
-    /// 试用库（非默认库）另存一份：正式库把面板改成两个，试用库还是默认四个。
-    func testATrialLibraryKeepsItsOwnPanel() throws {
+    /// 两个库各存各的面板（同一份 defaults，不同库路径前缀）：一个改成两个，另一个还是默认四个。
+    func testTwoLibrariesKeepTheirOwnPanels() throws {
         let defaults = scratchDefaults()
-        let standard = try launched(defaults: defaults)
-        XCTAssertTrue(standard.integrationRegistry.remove(id: "teams"))
-        XCTAssertTrue(standard.integrationRegistry.remove(id: "external_add"))
-        XCTAssertEqual(standard.integrationRegistry.members.map(\.id), ["calendar", "jira"])
+        let mine = try launched(defaults: defaults)
+        XCTAssertTrue(mine.integrationRegistry.remove(id: "teams"))
+        XCTAssertTrue(mine.integrationRegistry.remove(id: "external_add"))
+        XCTAssertEqual(mine.integrationRegistry.members.map(\.id), ["calendar", "jira"])
 
-        let trialDir = try directory()
-        let t = TestApp(directory: trialDir, defaults: defaults)
-        apps.append(t)
-        t.launch()
-        t.app.main?.onSettings?()
-        let trial = try XCTUnwrap(t.app.settings)
-        // 这个 TestApp 的目录不是 AppPaths.standard，所以走按库前缀那一份。
+        let trial = try launched(defaults: defaults)
         XCTAssertEqual(trial.integrationRegistry.members.map(\.id), ["calendar", "jira", "teams", "external_add"],
-                       "试用库不继承正式库的面板")
+                       "另一个库不继承这一个的面板")
         XCTAssertTrue(trial.integrationRegistry.remove(id: "calendar"))
-        XCTAssertEqual(standard.integrationRegistry.members.map(\.id), ["calendar", "jira"], "试用库改不动正式库")
+        XCTAssertEqual(mine.integrationRegistry.members.map(\.id), ["calendar", "jira"], "另一个库改不动这一个")
+        XCTAssertEqual(trial.integrationRegistry.members.map(\.id), ["jira", "teams", "external_add"])
     }
 }
