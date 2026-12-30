@@ -87,11 +87,14 @@ final class FakeTeamsStore: TeamsEventStoring {
 final class FakeTeamsAuth: TeamsAuthenticating {
     var loggedIn = false
     var failure: Error?
+    /// N67：Entra 应用注册过没有（占位/空 client_id 就是 false）。默认 true，老用例照旧。
+    var configured = true
     /// 登录成功后数据源就有权限了（真的 GraphAuthenticator 存下 token 后 store.access 变 granted）。
     var store: FakeTeamsStore?
     private(set) var logins = 0
 
     var isLoggedIn: Bool { loggedIn }
+    var isConfigured: Bool { configured }
 
     func login() async throws {
         logins += 1
@@ -560,4 +563,51 @@ final class TeamsServiceTests: XCTestCase {
         XCTAssertEqual(notified, 1)
         XCTAssertEqual(f.service.events(on: d).map(\.title), ["周会", "新会"])
     }
+
+    // MARK: N67 防占位：没有真的 client_id 就不开浏览器（AADSTS700038 的代码侧）
+
+    /// 占位/空 client_id：点登录也**不调 auth.login()**、不抓数，状态是 needsConfiguration。
+    func testLoginWithoutAConfiguredClientIDNeverOpensTheBrowser() async {
+        let f = fixture(loggedIn: false)
+        f.auth.configured = false
+        f.store.stored = [event("周会")]
+        var notified = 0
+        f.service.onStatus = { notified += 1 }
+        await f.service.login()
+        XCTAssertEqual(f.auth.logins, 0, "占位 client_id 不调 auth.login()——浏览器根本不打开")
+        XCTAssertEqual(f.store.fetches, 0)
+        XCTAssertEqual(f.store.accessRequests, 0)
+        XCTAssertEqual(f.service.status, .needsConfiguration)
+        XCTAssertNil(f.service.lastError, "没配置不是错误，是一句引导")
+        XCTAssertGreaterThan(notified, 0, "设置页要据此重画")
+        await spin()
+        XCTAssertEqual(f.auth.logins, 0, "也没排一个稍后再弹的任务")
+    }
+
+    /// 填好之后同一个服务就能登录（不是永久禁用）。
+    func testLoginWorksOnceTheClientIDIsConfigured() async {
+        let f = fixture(loggedIn: false)
+        f.auth.configured = false
+        f.store.stored = [event("周会")]
+        await f.service.login()
+        XCTAssertEqual(f.service.status, .needsConfiguration)
+        XCTAssertEqual(f.auth.logins, 0)
+        f.auth.configured = true
+        await f.service.login()
+        XCTAssertEqual(f.auth.logins, 1)
+        XCTAssertEqual(f.service.status, .ready)
+        XCTAssertEqual(f.service.events(on: d).map(\.title), ["周会"])
+    }
+
+    /// 只挡「登录」这一下：已经有凭证的用户照常取数、照常显示会议。
+    func testAnExistingSignInStillFetchesWhileUnconfigured() async {
+        let f = fixture()
+        f.auth.configured = false
+        f.store.stored = [event("周会")]
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.service.status, .ready)
+        XCTAssertEqual(f.service.events(on: d).map(\.title), ["周会"])
+        XCTAssertEqual(f.auth.logins, 0)
+    }
+
 }

@@ -109,6 +109,10 @@ public final class GraphAuthenticator {
         self.now = now
     }
 
+    /// N67：这个会话层拿着的 client_id 是不是注册过的应用（占位/空都不算）。
+    /// 判据在 `OAuthConfig.isConfigured`，这里只转出去——服务据此决定要不要开浏览器。
+    public var isConfigured: Bool { config.isConfigured }
+
     /// 有 access token，且要么还没过期、要么有 refresh_token 能静默续。
     /// 刷新失败后这里仍是 true：凭证还在，设置页据此给「重新登录」，列表继续显示上次缓存（F3）。
     public var isLoggedIn: Bool {

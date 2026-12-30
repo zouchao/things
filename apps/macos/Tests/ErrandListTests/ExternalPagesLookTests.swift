@@ -60,6 +60,7 @@ private final class LookPagesTeamsStore: TeamsEventStoring {
 @MainActor
 private final class LookPagesTeamsAuth: TeamsAuthenticating {
     var isLoggedIn: Bool { true }
+    var isConfigured: Bool { true }
     func login() async throws {}
 }
 

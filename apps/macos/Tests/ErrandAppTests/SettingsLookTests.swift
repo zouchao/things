@@ -150,4 +150,39 @@ final class SettingsLookTests: XCTestCase {
             self.settings = nil
         }
     }
+
+    /// N67：Teams 那一节的 client_id 输入项浅色／深色都真的看得见，标签和分组标题同一条左边缘线，
+    /// 框在标签右边、和 Jira 那几栏一样宽。只量点、不取像素（同这一类里另外两条）。
+    func testTheTeamsClientIDFieldIsVisibleInBothAppearances() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: name))
+            let settings = try fixture()
+            let window = try XCTUnwrap(settings.window)
+            window.appearance = NSApp.appearance
+            settings.select(tab: "settings.tab.teams")
+            let page = try integrationPage(of: settings)
+            let document = try XCTUnwrap((page as? NSScrollView)?.documentView)
+            document.layoutSubtreeIfNeeded()
+            let field = settings.teamsClientID
+            try assertVisibleInScroll(field, "Teams client_id 输入框（\(name.rawValue)）")
+            let label = try XCTUnwrap(viewDescendants(page).compactMap { $0 as? NSTextField }
+                .first { $0.stringValue == localizer["settings.teams.client_id"] }, "client_id 的标签")
+            try assertVisibleInScroll(label, "client_id 标签（\(name.rawValue)）")
+            let heading = try XCTUnwrap(integrationHeading("settings.tab.teams", in: page, localizer: localizer))
+            let headingFrame = heading.convert(heading.bounds, to: document)
+            let labelFrame = label.convert(label.bounds, to: document)
+            let fieldFrame = field.convert(field.bounds, to: document)
+            XCTAssertEqual(labelFrame.minX + label.alignmentRectInsets.left,
+                           headingFrame.minX + heading.alignmentRectInsets.left,
+                           "标签和分组标题同一条左边缘线（\(name.rawValue)）")
+            XCTAssertGreaterThan(fieldFrame.minX, labelFrame.maxX, "输入框在标签右边（\(name.rawValue)）")
+            XCTAssertEqual(fieldFrame.width, 320, "和 Jira 那几栏一样宽（\(name.rawValue)）")
+            XCTAssertEqual(labelFrame.midY, fieldFrame.midY, accuracy: 2, "标签和输入框同一行（\(name.rawValue)）")
+            XCTAssertTrue(field.isEditable)
+            XCTAssertFalse(field is NSSecureTextField, "公开值不打码")
+            window.close()
+            self.settings = nil
+        }
+    }
+
 }

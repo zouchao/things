@@ -251,4 +251,57 @@ final class GraphAuthTests: XCTestCase {
         XCTAssertEqual(a, GraphToken(accessToken: "a", refreshToken: "r", expiresAt: now))
         XCTAssertNotEqual(a, GraphToken(accessToken: "b", refreshToken: "r", expiresAt: now))
     }
+
+    // MARK: N67 client_id 有没有真的注册过
+
+    /// 占位（全零）和空白都不是「已配置」：拿它去 authorize 只会换来 AADSTS700038。
+    func testThePlaceholderAndBlankClientIDsAreNotConfigured() {
+        XCTAssertEqual(OAuthConfig.placeholderClientID, "00000000-0000-0000-0000-000000000000")
+        XCTAssertFalse(OAuthConfig(clientID: OAuthConfig.placeholderClientID).isConfigured)
+        XCTAssertFalse(OAuthConfig(clientID: "").isConfigured)
+        XCTAssertFalse(OAuthConfig(clientID: "   ").isConfigured)
+        XCTAssertFalse(OAuthConfig(clientID: "  " + OAuthConfig.placeholderClientID + "  ").isConfigured)
+        XCTAssertTrue(OAuthConfig(clientID: "client-123").isConfigured)
+        XCTAssertTrue(OAuthConfig(clientID: "  client-123  ").isConfigured)
+    }
+
+    /// client_id 是**用的时候**才读的：用户在设置里填完，授权 URL 和 token 请求下一次就用新值，
+    /// 不用重启应用。两处共用同一个来源（config 是值类型，两份拷贝也要一起变）。
+    func testTheClientIDIsReadWhenItIsUsed() async throws {
+        let box = ClientIDBox("first-id")
+        let config = OAuthConfig(clientID: { box.value })
+        let http = FakeHTTP([ok(#"{"access_token":"a","expires_in":3600}"#),
+                             ok(#"{"access_token":"b","expires_in":3600}"#)])
+        let now = self.now
+        let client = GraphTokenClient(http: http, config: config, now: { now })
+        XCTAssertEqual(config.clientID, "first-id")
+        XCTAssertTrue(config.isConfigured)
+        XCTAssertEqual(query(GraphAuthURL.authorize(config: config, challenge: "ch", state: "st"))["client_id"], "first-id")
+        _ = try await client.exchange(code: "c", verifier: "v")
+        XCTAssertEqual(http.lastForm["client_id"], "first-id")
+
+        box.value = "second-id"
+        XCTAssertEqual(config.clientID, "second-id")
+        XCTAssertEqual(query(GraphAuthURL.authorize(config: config, challenge: "ch", state: "st"))["client_id"], "second-id")
+        _ = try await client.refresh("r")
+        XCTAssertEqual(http.lastForm["client_id"], "second-id", "token 请求和授权 URL 读的是同一个来源")
+
+        // 清空回到占位：isConfigured 也跟着变（不是构造时算一次的）。
+        box.value = OAuthConfig.placeholderClientID
+        XCTAssertFalse(config.isConfigured)
+    }
+
+}
+
+/// 可变的 client_id 来源（假的用户偏好）：闭包要 @Sendable，所以加锁。
+private final class ClientIDBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: String
+
+    init(_ value: String) { stored = value }
+
+    var value: String {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); defer { lock.unlock() }; stored = newValue }
+    }
 }
