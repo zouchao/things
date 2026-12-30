@@ -38,7 +38,7 @@ final class ReminderGapShotProbe: XCTestCase {
                                             dispatcher: KeyDispatcher(catalog: .shared, keymap: .standard),
                                             defaults: scratchDefaults(), frameAutosaveName: nil)
             let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                    localizer: localizer)
+                                                    localizer: localizer, secrets: InMemorySecretStore())
             settings.select(tab: "settings.tab.reminders")
             let window = try XCTUnwrap(main.window), pane = try XCTUnwrap(settings.window)
             window.setFrame(NSRect(x: 120, y: 120, width: 900, height: 420), display: true)

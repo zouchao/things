@@ -35,6 +35,9 @@ import ErrandWidgets
 @MainActor
 public struct AppServices {
     public var defaults: UserDefaults = .standard
+    /// 设置页读 API token 用的秘密存储（N66）。生产走用户真的钥匙串；测试注入 `InMemorySecretStore()`，
+    /// 单元测试不该去读用户的秘密（ad-hoc 重签的测试宿主认不出钥匙串 ACL，会弹授权框）。
+    public var secrets: SecretStore = KeychainSecretStore()
     public var hotKeys: HotKeyRegistering = CarbonHotKeyRegistrar()
     public var statusItem: () -> StatusItemHosting = { SystemStatusItem() }
     /// Dock 图标上的数字（N36）；nil 是没有。
@@ -741,7 +744,7 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference,
                                                     badgePreference: badgePreference, calendar: calendar,
-                                                    jira: jira, teams: teams)
+                                                    jira: jira, teams: teams, secrets: services.secrets)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }

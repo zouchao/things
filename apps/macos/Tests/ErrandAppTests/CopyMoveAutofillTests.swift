@@ -231,7 +231,8 @@ final class CopyMoveAutofillTests: XCTestCase {
                                         registrar: FakeHotKeys())
         quick.start()
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: FileManager.default.temporaryDirectory),
-                                                localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick)
+                                                localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick,
+                                                secrets: InMemorySecretStore())
         _ = settings.window?.contentViewController?.view
         XCTAssertEqual(settings.autofillHotKeyLabel.stringValue, "⌃⌥Space")
         let cmdShiftK = HotKeyCombo(keyCode: 40, modifiers: [.command, .shift])

@@ -79,6 +79,7 @@ final class JiraWiringTests: XCTestCase {
         services.statusItem = { FakeStatusItem() }
         services.loginItem = FakeLoginItem()
         services.reminders = { ReminderService(center: FakeCenter(), library: $0) }
+        services.secrets = InMemorySecretStore()
         services.installsMenu = false
         services.jira = { _ in service }
         let app = ErrandApplication(paths: AppPaths(directory: dir), localizer: Localizer(languages: ["zh-Hans"]),

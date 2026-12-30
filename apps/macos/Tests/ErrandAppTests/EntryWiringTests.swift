@@ -141,7 +141,8 @@ final class EntryWiringTests: XCTestCase {
         let defaults = scratchDefaults()
         let quick = QuickAddCoordinator(store: store, localizer: Localizer(languages: ["zh-Hans"]), defaults: defaults)
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: dir),
-                                                localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick)
+                                                localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick,
+                                                secrets: InMemorySecretStore())
         XCTAssertEqual(settings.externalAddToggle.state, .off)
         settings.externalAddToggle.state = .on
         settings.externalAddToggle.sendAction(settings.externalAddToggle.action, to: settings.externalAddToggle.target)

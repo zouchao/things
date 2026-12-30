@@ -7,6 +7,7 @@
 import AppKit
 import ErrandCommands
 import ErrandCoreStore
+import ErrandPlatform
 import ErrandStore
 import ErrandTestSupport
 import XCTest
@@ -47,7 +48,7 @@ final class AppBadgeShotProbe: XCTestCase {
             let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
                                                     localizer: localizer,
                                                     statusItemPreference: StatusItemPreference(defaults: scratchDefaults()),
-                                                    badgePreference: preference)
+                                                    badgePreference: preference, secrets: InMemorySecretStore())
             let pane = try XCTUnwrap(settings.window)
             pane.appearance = NSAppearance(named: appearance)
             pane.orderBack(nil)

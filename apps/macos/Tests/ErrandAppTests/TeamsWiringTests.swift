@@ -91,6 +91,7 @@ final class TeamsWiringTests: XCTestCase {
         services.statusItem = { FakeStatusItem() }
         services.loginItem = FakeLoginItem()
         services.reminders = { ReminderService(center: FakeCenter(), library: $0) }
+        services.secrets = InMemorySecretStore()
         services.installsMenu = false
         services.calendars = { _ in apple }
         services.teams = { _, _ in service }

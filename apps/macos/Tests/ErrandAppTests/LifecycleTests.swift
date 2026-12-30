@@ -80,6 +80,7 @@ final class TestApp {
     init(directory: URL, defaults: UserDefaults, installsMenu: Bool = false, restoresWindows: Bool = false) {
         var services = AppServices()
         services.defaults = defaults
+        services.secrets = InMemorySecretStore()
         services.hotKeys = hotKeys
         let status = status, login = login, center = center
         services.statusItem = { status }

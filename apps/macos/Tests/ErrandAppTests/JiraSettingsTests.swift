@@ -229,7 +229,7 @@ final class JiraSettingsTests: XCTestCase {
     func testWithoutAServiceThePaneStillBuilds() throws {
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 29))
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                localizer: localizer)
+                                                localizer: localizer, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.jira")
         XCTAssertEqual(settings.jiraEnabled.state, .off)
         XCTAssertFalse(settings.jiraStatus.stringValue.isEmpty)

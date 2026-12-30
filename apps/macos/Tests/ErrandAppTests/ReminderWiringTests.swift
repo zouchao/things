@@ -343,7 +343,8 @@ final class ReminderWiringTests: XCTestCase {
         for language in ["zh-Hans", "en"] {
             let l = Localizer(languages: [language])
             L10n.current = l
-            let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")), localizer: l)
+            let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")), localizer: l,
+                                                    secrets: InMemorySecretStore())
             var status = ReminderStatus()
             status.uncovered = 2
             status.earliestUncovered = "2026-12-18T20:00"
