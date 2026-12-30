@@ -636,6 +636,7 @@
   "settings.teams.status.no_service": "Teams is not available in this build.",
   "settings.teams.status.disabled": "Off. Turn it on to see your meetings.",
   "settings.teams.status.needs_login": "Not signed in yet. Sign in with Microsoft to see your meetings.",
+  "settings.teams.status.needs_configuration": "No client ID yet. Register an app in the Entra portal (public client, redirect URI msauth.app.errand.dev://auth), paste its Application (client) ID into the field above, then sign in. Errand will not open a browser until it is filled in.",
   "settings.teams.status.loading": "Loading…",
   "settings.teams.status.ready": "Signed in. Your meetings show beside your to-dos.",
   "settings.teams.status.credentials": "The Microsoft sign-in has expired or lacks permission. Sign in again.",

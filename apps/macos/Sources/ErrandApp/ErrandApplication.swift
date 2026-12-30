@@ -102,6 +102,7 @@ public struct AppServices {
         let box = DefaultsBox(defaults: defaults)
         return OAuthConfig(clientID: { teamsClientID(library: library, defaults: box.defaults, environment: environment) })
     }
+
     /// 装主菜单和按键监视器（测试里不装：主菜单是进程全局的）。
     public var installsMenu = true
     public var activate: () -> Void = { NSApp.activate(ignoringOtherApps: true) }

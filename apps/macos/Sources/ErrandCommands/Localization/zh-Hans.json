@@ -636,6 +636,7 @@
   "settings.teams.status.no_service": "这个构建里没有 Teams。",
   "settings.teams.status.disabled": "已关闭。打开开关就能看到会议。",
   "settings.teams.status.needs_login": "还没登录。点「登录 Microsoft」就能看到会议。",
+  "settings.teams.status.needs_configuration": "还没填客户端 ID。先在 Entra 门户注册一个应用（公共客户端，重定向 URI 用 msauth.app.errand.dev://auth），把「应用程序(客户端) ID」填进上面那一栏，再点登录。没填之前 Errand 不会打开浏览器。",
   "settings.teams.status.loading": "正在读取…",
   "settings.teams.status.ready": "已登录，会议显示在待办旁边。",
   "settings.teams.status.credentials": "Microsoft 登录已过期或权限不足，请重新登录。",

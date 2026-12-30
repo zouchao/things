@@ -32,19 +32,24 @@ public protocol TeamsEventStoring: CalendarEventStore {
 
 extension TeamsGraphStore: TeamsEventStoring {}
 
-/// 服务要的登录：有没有凭证可试，以及**显式**登录。真实实现是 N52 的 `GraphAuthenticator`。
+/// 服务要的登录：有没有凭证可试、client_id 配好了没有，以及**显式**登录。
+/// 真实实现是 N52 的 `GraphAuthenticator`。
 /// 注意 `isLoggedIn` 只表示「有凭证」：静默刷新失败后它仍是 true（设置页据此给「重新登录」）。
 @MainActor
 public protocol TeamsAuthenticating: AnyObject {
     var isLoggedIn: Bool { get }
+    /// N67：Entra 应用注册过没有（client_id 不是空、也不是占位）。判据只有 `OAuthConfig.isConfigured` 一处，
+    /// 服务只问结果，不自己再存一份 client_id。
+    var isConfigured: Bool { get }
     func login() async throws
 }
 
 extension GraphAuthenticator: TeamsAuthenticating {}
 
 /// 设置页状态行的来源。`.error` 带的是兜底文案；设置页按 `lastError` 分支接 en/zh-Hans。
+/// `.needsConfiguration`（N67）：还没填 client_id，登录被挡在服务里，浏览器根本没打开。
 public enum TeamsStatus: Equatable {
-    case disabled, needsLogin, loading, ready, error(String)
+    case disabled, needsConfiguration, needsLogin, loading, ready, error(String)
 }
 
 @MainActor
@@ -166,7 +171,16 @@ public final class TeamsService: CalendarEventsProviding {
     }
 
     /// 设置页的「登录 Microsoft」：唯一开浏览器的地方（F2）。成功后抓一次窗口。
+    /// N67：client_id 还是占位/空的时候**不调 auth.login()**——拿全零的 client_id 开浏览器，
+    /// 换回来的只会是微软的 AADSTS700038。改成一句引导（needsConfiguration），浏览器一下也不开。
     public func login() async {
+        guard auth.isConfigured else {
+            lastError = nil
+            status = .needsConfiguration
+            log("teams: sign-in needs a client_id first")
+            notify()
+            return
+        }
         let previous = status
         do {
             try await auth.login()

@@ -848,6 +848,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         guard let teams else { return localizer["settings.teams.status.no_service"] }
         switch teams.status {
         case .disabled: return localizer["settings.teams.status.disabled"]
+        case .needsConfiguration: return localizer["settings.teams.status.needs_configuration"]
         case .needsLogin: return localizer["settings.teams.status.needs_login"]
         case .loading: return localizer["settings.teams.status.loading"]
         case .ready: return localizer["settings.teams.status.ready"]
