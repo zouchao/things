@@ -42,6 +42,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let hotKeyStatus = NSTextField(wrappingLabelWithString: "")
     private var recorder: Any?
     private var tabs: NSTabViewController?
+    /// N64：日历／Jira／Teams 收进「集成」页，和「允许外部添加」一起成为四个分组节。
+    /// 这四个 key 现在指节，不是 tab：select(tab:) 还认它们，落到集成页并滚到对应节。
+    static let integrationKeys = ["settings.tab.calendar", "settings.tab.jira", "settings.tab.teams",
+                                  "settings.external_add.section"]
+    /// 节容器，按 key 存着（滚到某一节要用）。
+    private var integrationSections: [String: NSView] = [:]
+    private let integrationsScroll = NSScrollView()
     private let reminders: ReminderService?
     /// N51：Jira 只读工单。nil 时这一页只说明功能（列表演示、没有 Jira 的测试）。
     private let jira: JiraService?
@@ -101,8 +108,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private var keyObserver: NSObjectProtocol?
 
     /// 切到某一页（资源键作标识，例如首次录制快捷键时打开「快速添加」）。
+    /// N64：日历／Jira／Teams 三个旧 key 映射到「集成」页，并滚到对应节；刷新钩子照旧按原 key 走。
     func select(tab key: String) {
-        guard let tabs, let i = tabs.tabViewItems.firstIndex(where: { $0.identifier as? String == key }) else { return }
+        guard let tabs else { return }
+        let section = Self.integrationKeys.contains(key)
+        let target = section ? "settings.tab.integrations" : key
+        guard let i = tabs.tabViewItems.firstIndex(where: { $0.identifier as? String == target }) else { return }
         tabs.selectedTabViewItemIndex = i
         if key == "settings.tab.calendar" {
             calendar?.settingsOpened()
@@ -110,6 +121,21 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         }
         if key == "settings.tab.jira" { refreshJira() }
         if key == "settings.tab.teams" { refreshTeams() }
+        if section { scrollToIntegration(key) }
+    }
+
+    /// 把某一节滚进可视区：节的顶边对齐视口顶边（滚过头 AppKit 自己夹住）。
+    private func scrollToIntegration(_ key: String) {
+        guard let section = integrationSections[key], let document = integrationsScroll.documentView else { return }
+        // 窗口还没排过版时几何是假的：先把整条链排一遍再量。
+        tabs?.view.layoutSubtreeIfNeeded()
+        document.layoutSubtreeIfNeeded()
+        let height = integrationsScroll.contentView.bounds.height
+        guard height > 0 else { return }
+        let frame = section.convert(section.bounds, to: document)
+        // documentView 不翻转坐标系时，视觉上的「顶边」是 maxY。
+        let y = document.isFlipped ? frame.minY : frame.maxY - height
+        document.scrollToVisible(NSRect(x: frame.minX, y: y, width: frame.width, height: height))
     }
 
     var tabsForTesting: NSTabViewController? { tabs }
@@ -145,9 +171,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             tabs.addTabViewItem(item("settings.tab.quick_add", "keyboard", quickAddPane()))
         }
         tabs.addTabViewItem(item("settings.tab.reminders", "bell", remindersPane()))
-        tabs.addTabViewItem(item("settings.tab.calendar", "calendar", calendarPane()))
-        tabs.addTabViewItem(item("settings.tab.jira", "ticket", jiraPane()))
-        tabs.addTabViewItem(item("settings.tab.teams", "video", teamsPane()))
         tabs.addTabViewItem(item("settings.tab.integrations", "link", integrationsPane()))
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
@@ -477,7 +500,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// 总开关 + 勾选的日历（支持文章 2803583：「Check the box for Show Calendar Events in Today and Upcoming
     /// lists」，再「Check the boxes for the calendars you'd like to see」）。账户分组和颜色点是 Errand 自己加的，
     /// 文章里没有这一页的图。
-    private func calendarPane() -> NSView {
+    private func calendarPane() -> NSStackView {
         calendarEnabled.setButtonType(.switch)
         calendarEnabled.title = localizer["settings.calendar.enabled"]
         calendarEnabled.target = self
@@ -618,7 +641,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// 总开关 ＋ 站点／邮箱／API token／JQL ＋「验证／刷新」＋ 状态行。结构照 calendarPane。
     /// token 是秘密：写 Keychain（SecretStore），**不**写 UserDefaults、不写核心设置表；
     /// 也不把存着的 token 读回输入框（占位文字说明它存着）。
-    private func jiraPane() -> NSView {
+    private func jiraPane() -> NSStackView {
         jiraEnabled.setButtonType(.switch)
         jiraEnabled.title = localizer["settings.jira.enabled"]
         jiraEnabled.target = self
@@ -772,7 +795,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// 总开关 ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
     /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
-    private func teamsPane() -> NSView {
+    private func teamsPane() -> NSStackView {
         teamsEnabled.setButtonType(.switch)
         teamsEnabled.title = localizer["settings.teams.enabled"]
         teamsEnabled.target = self
@@ -871,9 +894,63 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshTeams()
     }
 
-    // MARK: 集成：允许外部添加（design.md §9.1，默认关闭）
+    // MARK: 集成（N64：日历 → Jira → Teams → 外部添加，四个分组节）
 
+    /// 四节收在一页：每节＝分组标题（复用旧 tab 的文案键，不新造同义词）＋原来那一页的内容。
+    /// 四节加起来比窗口高，所以整页套一个纵向滚动视图；别的 tab 一个字节不动。
     private func integrationsPane() -> NSView {
+        let sections = NSStackView()
+        sections.orientation = .vertical
+        sections.alignment = .leading
+        sections.spacing = 18
+        sections.edgeInsets = NSEdgeInsets(top: 16, left: 0, bottom: 20, right: 0)
+        sections.translatesAutoresizingMaskIntoConstraints = false
+        let entries: [(String, NSStackView)] = [("settings.tab.calendar", calendarPane()),
+                                                ("settings.tab.jira", jiraPane()),
+                                                ("settings.tab.teams", teamsPane()),
+                                                ("settings.external_add.section", externalAddPane())]
+        for (key, body) in entries {
+            let section = integrationSection(key, body)
+            integrationSections[key] = section
+            sections.addArrangedSubview(section)
+            section.widthAnchor.constraint(equalTo: sections.widthAnchor).isActive = true
+        }
+        integrationsScroll.documentView = sections
+        integrationsScroll.hasVerticalScroller = true
+        integrationsScroll.drawsBackground = false
+        integrationsScroll.autoresizingMask = [.width, .height]
+        integrationsScroll.frame = NSRect(x: 0, y: 0, width: 560, height: 380)
+        NSLayoutConstraint.activate([
+            sections.leadingAnchor.constraint(equalTo: integrationsScroll.contentView.leadingAnchor),
+            sections.topAnchor.constraint(equalTo: integrationsScroll.contentView.topAnchor),
+            sections.widthAnchor.constraint(equalTo: integrationsScroll.contentView.widthAnchor),
+        ])
+        return integrationsScroll
+    }
+
+    /// 一节：分组标题 ＋ 原来那一页的内容。控件、行为、状态行、刷新钩子都照旧，
+    /// 只把原来「整页」的上下留白（20pt）收成「一节」的（6/4pt），横向 24pt 不动。
+    private func integrationSection(_ key: String, _ body: NSStackView) -> NSView {
+        let title = NSTextField(labelWithString: localizer[key])
+        title.font = .systemFont(ofSize: 13, weight: .semibold)
+        let heading = NSStackView(views: [title])
+        heading.edgeInsets = NSEdgeInsets(top: 0, left: 24, bottom: 0, right: 24)
+        body.edgeInsets = NSEdgeInsets(top: 6, left: 24, bottom: 4, right: 24)
+        body.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [heading, body])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.identifier = NSUserInterfaceItemIdentifier(key)
+        stack.setAccessibilityIdentifier(key)
+        body.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        return stack
+    }
+
+    // MARK: 集成 › 外部添加（design.md §9.1，默认关闭）
+
+    private func externalAddPane() -> NSStackView {
         externalAddToggle.setButtonType(.switch)
         externalAddToggle.title = localizer["settings.external_add"]
         externalAddToggle.state = ((try? store.externalAddAllowed()) ?? false) ? .on : .off
@@ -891,7 +968,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         do { try store.setExternalAddAllowed(externalAddToggle.state == .on) } catch { onError?(error) }
     }
 
-    private func pane(_ views: [NSView]) -> NSView {
+    private func pane(_ views: [NSView]) -> NSStackView {
         let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -952,7 +1029,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         backups.reload()
         table.reloadData()
         if let tabs, tabs.tabViewItems.indices.contains(tabs.selectedTabViewItemIndex),
-           tabs.tabViewItems[tabs.selectedTabViewItemIndex].identifier as? String == "settings.tab.calendar" {
+           tabs.tabViewItems[tabs.selectedTabViewItemIndex].identifier as? String == "settings.tab.integrations" {
             calendar?.settingsOpened()
         }
         refreshCalendar()
