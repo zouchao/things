@@ -55,6 +55,7 @@ public final class TeamsService: CalendarEventsProviding {
     private let now: () -> Date
     private let pollInterval: TimeInterval
     /// 滚动窗口：今天往前 before 天、往后 after 天（覆盖 Today／明天／计划的七天）。
+    /// 默认值就是 N65 两个外部事件页显示的窗口（`ExternalEventWindow`），所以那两页不触发窗口外补抓。
     private let window: (before: Int, after: Int)
 
     private var subscribers: [UInt64: () -> Void] = [:]
@@ -85,7 +86,7 @@ public final class TeamsService: CalendarEventsProviding {
 
     public init(store: TeamsEventStoring, auth: TeamsAuthenticating, preferences: TeamsPreferences,
                 now: @escaping () -> Date = Date.init, pollInterval: TimeInterval = 300,
-                window: (before: Int, after: Int) = (1, 8)) {
+                window: (before: Int, after: Int) = (ExternalEventWindow.before, ExternalEventWindow.after)) {
         self.store = store
         self.auth = auth
         self.preferences = preferences

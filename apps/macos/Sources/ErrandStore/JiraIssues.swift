@@ -48,11 +48,18 @@ public protocol JiraIssueStore: AnyObject {
 /// 列表要的只读接口（JiraService 实现），形状照 CalendarEventsProviding。
 @MainActor
 public protocol JiraIssuesProviding: AnyObject {
+    /// 功能开没开（N65）：没开时这一页是引导去设置的空态。入口本身照旧显示（可发现性）。
+    /// 默认 true：不关心这件事的替身照旧。
+    var isEnabled: Bool { get }
     func issues() -> [JiraIssue]
     func subscribe(_ handler: @escaping () -> Void) -> UInt64
     func unsubscribe(_ token: UInt64)
     func open(_ issue: JiraIssue)
     func listOpened()
+}
+
+public extension JiraIssuesProviding {
+    var isEnabled: Bool { true }
 }
 
 /// 设置页状态行的真相来源（F3：出错时列表保留上次缓存，这里必须说清出了什么错）。

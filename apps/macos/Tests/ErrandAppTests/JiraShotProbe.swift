@@ -94,7 +94,6 @@ final class JiraShotProbe: XCTestCase {
                                                       defaults: scratchDefaults(), frameAutosaveName: nil)
                 let jira = await service(empty: empty)
                 controller.list.jira = jira
-                controller.sidebar.jira = jira
                 let window = try XCTUnwrap(controller.window)
                 window.appearance = appearance
                 window.setFrame(NSRect(x: 100, y: 100, width: 900, height: 560), display: true)
@@ -103,10 +102,10 @@ final class JiraShotProbe: XCTestCase {
                 controller.list.tableForTesting.layoutSubtreeIfNeeded()
                 try capture(window, to: "\(dir)/errand-jira-\(empty ? "empty" : "list")-\(label).png")
                 if !empty {
-                    // 关掉功能：侧边栏的 Jira 入口跟着消失（列表这一页还开着）。
+                    // N65：关掉功能时这一页的样子（侧边栏本来就没有 Jira 入口了）。
                     jira.setEnabled(false)
                     controller.list.tableForTesting.layoutSubtreeIfNeeded()
-                    try capture(window, to: "\(dir)/errand-jira-sidebar-off-\(label).png")
+                    try capture(window, to: "\(dir)/errand-jira-off-\(label).png")
                     jira.setEnabled(true)
                 }
                 window.close()

@@ -915,5 +915,17 @@
   "widget.description": "See the to-dos in a list: Today, Upcoming, a project or area, or a tag.",
   "widget.day_left": "1d left",
   "widget.days_left": "%dd left",
-  "widget.days_overdue": "%dd ago"
+  "widget.days_overdue": "%dd ago",
+  "jump.jira": "Jira",
+  "jump.teams": "Teams",
+  "jump.calendar": "Calendar",
+  "view.teams": "Teams",
+  "view.calendar": "Calendar",
+  "jira.disabled": "Jira is off. Turn it on in Settings › Jira, and your issues show up here.",
+  "teams.empty": "No Teams meetings between yesterday and the next eight days.",
+  "teams.disabled": "Teams is off. Turn it on and sign in to Microsoft in Settings › Teams.",
+  "calendar.empty": "No calendar events between yesterday and the next eight days.",
+  "calendar.disabled": "Calendar events are off. Turn them on in Settings › Calendar Events.",
+  "external.filter_placeholder": "Filter by title",
+  "external.no_matches": "Nothing matches “%@”."
 }

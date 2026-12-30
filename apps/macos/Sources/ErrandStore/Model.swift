@@ -118,7 +118,13 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     case items([String])
     /// 「Jira」（N51）：只读的外部工单列表。**核心不服务它**——行由应用层的 JiraPresentation 给
     /// （loadPage 对 .jira 短路），标题走 RowFormat.listTitle 的回退。只读：不能新建、不能排序。
+    /// N65 起不在侧边栏里，入口是快速查找的 jira。
     case jira
+    /// 「Teams」（N65）：只读的会议列表，窗口内的 Teams 会议按天分组。和 .jira 一样核心不服务它
+    /// （loadPage 短路、行由 TeamsPresentation 给、标题走 RowFormat.listTitle 的回退）。
+    case teams
+    /// 「日历」（N65）：只读的 Apple 日历事件列表，同一个窗口按天分组。形状照 .teams。
+    case calendar
 
     public static let system: [ViewID] = [.inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash]
 
@@ -145,6 +151,8 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .notes: "notes"
         case .items(let ids): "items:\(ids.joined(separator: ","))"
         case .jira: "jira"
+        case .teams: "teams"
+        case .calendar: "calendar"
         }
     }
 
@@ -154,7 +162,7 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
             self = system
             return
         }
-        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .notes, .jira].first(where: { $0.description == key }) {
+        if let list = [ViewID.repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .notes, .jira, .teams, .calendar].first(where: { $0.description == key }) {
             self = list
             return
         }
@@ -179,14 +187,14 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
     /// 只读列表：不能新建、不能手动排序（日志、垃圾箱按时间排；计划按日期排）。
     public var allowsManualOrder: Bool {
         switch self {
-        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: false
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar: false
         default: true
         }
     }
 
     public var allowsCreate: Bool {
         switch self {
-        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: false
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar: false
         default: true
         }
     }
@@ -197,6 +205,15 @@ public enum ViewID: Hashable, Sendable, CustomStringConvertible {
         case .tomorrow: today.adding(days: 1)
         case .day(let day): day
         default: nil
+        }
+    }
+
+    /// 外部数据页（N51 的 Jira、N65 的 Teams／日历）：核心不服务这个键，行由应用层的 presentation 给
+    /// （`loadPage` 短路），标题走 `RowFormat.listTitle` 的回退。只读，入口在快速查找里，不在侧边栏。
+    public var isExternalPage: Bool {
+        switch self {
+        case .jira, .teams, .calendar: true
+        default: false
         }
     }
 
@@ -430,7 +447,7 @@ public enum MoveDestination: Hashable, Sendable {
         case .trash: self = .trash
         case .project(let id): self = .project(id)
         case .area(let id): self = .area(id)
-        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira:
+        case .upcoming, .logbook, .heading, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira, .teams, .calendar:
             return nil
         }
     }

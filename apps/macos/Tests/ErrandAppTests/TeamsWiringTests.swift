@@ -147,9 +147,9 @@ final class TeamsWiringTests: XCTestCase {
         // 多开的窗口接同一个 composite。
         let second = try XCTUnwrap(f.app.newWindow(showing: .today))
         XCTAssertTrue(second.list.calendar === f.app.combinedCalendars)
-        // Jira（N51）的接线没被动过。
+        // Jira 的列表接线没被动过（N65 起侧边栏没有 Jira 入口）。
         XCTAssertTrue(window.list.jira === f.app.jira)
-        XCTAssertTrue(window.sidebar.jira === f.app.jira)
+        XCTAssertFalse(window.sidebar.items.contains { $0.view == .jira })
     }
 
     /// Teams 会议和 Apple 事件在同一个事件块里（今天页），按时间排。

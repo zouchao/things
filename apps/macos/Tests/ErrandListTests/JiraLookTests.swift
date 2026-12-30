@@ -208,16 +208,16 @@ final class JiraLookTests: XCTestCase {
         }
     }
 
-    /// 侧边栏的「Jira」入口：16pt 的图标、23pt 的行、和上一组之间一个 15pt 的空行（Things 的侧边栏节奏）。
-    /// 只用公开 API 找那一行（ErrandListTests 不依赖 ErrandSidebar）。
-    func testTheSidebarEntryIsASixteenPointIconOnATwentyThreePointRow() async throws {
+    /// N65（取代 N51 的侧边栏入口）：侧边栏**没有** Jira 那一行，节奏照旧——
+    /// 16pt 的图标、23pt 的行、组之间 15pt 的空行；固定的三组后面没有第四组（这个库里没有自己的列表，
+    /// 所以连横线也没有）。只用公开 API（ErrandListTests 不依赖 ErrandSidebar）。
+    func testTheSidebarHasNoJiraEntryAndKeepsItsRhythm() async throws {
         let controller = try await main()
         defer { controller.window?.close() }
-        let service = try XCTUnwrap(controller.list.jira as? JiraService)
-        controller.sidebar.jira = service
         let window = try XCTUnwrap(controller.window)
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertTrue(controller.sidebar.items.contains { $0.view == .jira })
+        XCTAssertEqual(controller.sidebar.items.map(\.view),
+                       [.inbox, .today, .upcoming, .anytime, .someday, .logbook])
         func findTable(_ view: NSView) -> NSTableView? {
             if let table = view as? NSTableView { return table }
             for sub in view.subviews { if let found = findTable(sub) { return found } }
@@ -225,21 +225,26 @@ final class JiraLookTests: XCTestCase {
         }
         let table = try XCTUnwrap(findTable(controller.sidebar.view))
         table.layoutSubtreeIfNeeded()
-        var jiraRow: Int?
-        for row in 0..<table.numberOfRows {
-            guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView else { continue }
-            if cell.textField?.stringValue == "Jira" { jiraRow = row; break }
+        // 三组固定列表 ＋ 两个组间空行，没有 Jira 那一组（它以前是「空行 ＋ 一行」两行）。
+        XCTAssertEqual(table.numberOfRows, 8)
+        XCTAssertEqual(table.rect(ofRow: 1).height, 15, "组之间是 15pt 的空行")
+        XCTAssertEqual(table.rect(ofRow: 6).height, 15)
+        var titles: [String] = []
+        for row in [0, 2, 3, 4, 5, 7] {
+            XCTAssertEqual(table.rect(ofRow: row).height, 23, "第 \(row) 行是 23pt")
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+            titles.append(cell.textField?.stringValue ?? "")
+            let icon = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
+            XCTAssertEqual(icon.image?.size, NSSize(width: 16, height: 16))
+            XCTAssertEqual(cell.textField?.font?.pointSize, 13)
         }
-        let row = try XCTUnwrap(jiraRow, "侧边栏里有 Jira 那一行")
-        XCTAssertEqual(table.rect(ofRow: row).height, 23)
-        XCTAssertEqual(table.rect(ofRow: row - 1).height, 15, "和上一组之间是空行")
-        let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
-        let icon = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
-        XCTAssertEqual(icon.image?.size, NSSize(width: 16, height: 16))
-        XCTAssertEqual(cell.textField?.font?.pointSize, 13)
-        // 关掉开关：这一行没了（Review Focus 5 在应用外观里也看一眼）。
+        XCTAssertEqual(titles, ["收件箱", "今天", "计划", "随时", "某天", "日志"])
+        XCTAssertFalse(titles.contains("Jira"))
+        // 开关拨到关：侧边栏照旧一行不变（入口彻底去掉了，不是「关着才没有」）。
+        let service = try XCTUnwrap(controller.list.jira as? JiraService)
         service.setEnabled(false)
         window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.numberOfRows, 8)
         XCTAssertFalse(controller.sidebar.items.contains { $0.view == .jira })
     }
 }

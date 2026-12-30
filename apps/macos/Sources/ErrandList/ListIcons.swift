@@ -32,6 +32,10 @@ public enum ListIcon: String, CaseIterable, Sendable {
     case notes
     /// 「Jira」（N51，Errand 自己的）：Things 没有外部工单列表，画一张打了孔的标签（票据）。
     case jira
+    /// 「Teams」（N65，Errand 自己的）：摄像机，和设置 › Teams 那一栏同一个 SF symbol（video）。
+    case teams
+    /// 「日历」（N65，Errand 自己的）：日历，和设置 › 日历事件那一栏同一个 SF symbol（calendar）。
+    case calendar
 
     /// 图标画在哪里：侧边栏里领域、项目是灰色，内容区里是绿色、蓝色（K3）。
     public enum Place: Sendable { case sidebar, content }
@@ -55,6 +59,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .loggedProjects: self = .loggedProjects
         case .notes: self = .notes
         case .jira: self = .jira
+        case .teams: self = .teams
+        case .calendar: self = .calendar
         case .heading, .tag, .items: return nil
         }
     }
@@ -101,6 +107,8 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .notes: Theme.listNotes
         case .deadlines: Theme.deadlineIcon
         case .jira: Theme.listJira
+        case .teams: Theme.listTeams
+        case .calendar: Theme.listCalendar
         }
     }
 
@@ -115,7 +123,17 @@ public enum ListIcon: String, CaseIterable, Sendable {
         case .logbook: .logbook
         case .area: .area
         case .deadlines: .deadline
-        case .trash, .project, .allProjects, .loggedProjects, .day, .repeating, .notes, .jira: nil
+        case .trash, .project, .allProjects, .loggedProjects, .day, .repeating, .notes, .jira, .teams, .calendar: nil
+        }
+    }
+
+    /// 用 SF symbol 画的图标（N65）：和设置页那几栏的图标同族（Jira 是 ticket、Teams 是 video、日历是 calendar）。
+    /// 别的图标要么是 Things 官方符号（`symbol`），要么自己画。
+    public var systemSymbol: String? {
+        switch self {
+        case .teams: "video"
+        case .calendar: "calendar"
+        default: nil
         }
     }
 
@@ -154,6 +172,7 @@ public enum ListIcon: String, CaseIterable, Sendable {
             symbol.draw(in: rect, color: color)
             return
         }
+        if let name = systemSymbol { return drawSystemSymbol(name, in: rect, color: color) }
         if self == .repeating { return RepeatMarkImage.drawBadge(in: rect.insetBy(dx: rect.width / 16, dy: rect.height / 16)) }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         // 自己画的：16×16 的网格，按 rect 缩放
@@ -174,6 +193,29 @@ public enum ListIcon: String, CaseIterable, Sendable {
 
     /// 按当前的绘制外观解析动态颜色。
     private static func resolve(_ color: NSColor) -> NSColor { ThingsSymbol.resolve(color) }
+
+    /// SF symbol（N65）：按字形自己的比例缩放、居中，四周留出 1/8 的边距（不贴边、不被裁），
+    /// 再用这个图标的主色染一遍。染色在**另一张图**里做（sourceAtop 只染画到的像素），
+    /// 免得把目标上下文里已经画好的东西一起染了。
+    private func drawSystemSymbol(_ name: String, in rect: NSRect, color: NSColor) {
+        let box = rect.insetBy(dx: rect.width / 8, dy: rect.height / 8)
+        let config = NSImage.SymbolConfiguration(pointSize: box.height, weight: .regular)
+        guard let glyph = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return }
+        let size = glyph.size
+        guard size.width > 0, size.height > 0 else { return }
+        let scale = min(box.width / size.width, box.height / size.height)
+        let target = NSSize(width: size.width * scale, height: size.height * scale)
+        let tinted = NSImage(size: target, flipped: false) { r in
+            glyph.draw(in: r)
+            color.set()
+            r.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.cacheMode = .never
+        tinted.draw(in: NSRect(x: box.midX - target.width / 2, y: box.midY - target.height / 2,
+                              width: target.width, height: target.height))
+    }
 
     /// 灰色垃圾桶描边：盖子、把手、桶身和两条竖线。
     private func drawBin(_ color: NSColor) {

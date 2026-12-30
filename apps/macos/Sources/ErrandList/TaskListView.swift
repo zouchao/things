@@ -182,6 +182,29 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         }
     }
     private var jiraToken: UInt64?
+    /// Teams 会议（N65）：搜索里「Teams」那一页的数据源。和 `calendar` 分开——那个是合并源，
+    /// 供今天／计划／某一天用；这一页只要 Teams 那一侧。只读，不入库、不算计数。
+    public var teams: CalendarEventsProviding? {
+        didSet {
+            if let token = teamsToken { oldValue?.unsubscribe(token) }
+            teamsToken = teams?.subscribe { [weak self] in self?.refresh() }
+            if currentView == .teams { teams?.dayListOpened() }
+            refresh()
+        }
+    }
+    private var teamsToken: UInt64?
+    /// Apple 日历（N65）：搜索里「日历」那一页的数据源（不含 Teams 会议）。
+    public var appleCalendar: CalendarEventsProviding? {
+        didSet {
+            if let token = appleCalendarToken { oldValue?.unsubscribe(token) }
+            appleCalendarToken = appleCalendar?.subscribe { [weak self] in self?.refresh() }
+            if currentView == .calendar { appleCalendar?.dayListOpened() }
+            refresh()
+        }
+    }
+    private var appleCalendarToken: UInt64?
+    /// 三个外部页的页内筛选（N65）：按标题客户端过滤，折叠和快速查找共用 TextMatch。换列表就清空。
+    public private(set) var externalFilter = ""
     /// 完成或取消选中项（requirements §2.3 末尾）：应用层查剩余子项、必要时询问，再发关闭命令。
     /// 没有设置时直接改状态（B3 的列表演示和测试）。
     public var onConfirmClose: (([TaskID], TaskStatus) -> Void)?
@@ -271,6 +294,17 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         calendarToken = nil
         if let jiraToken { jira?.unsubscribe(jiraToken) }
         jiraToken = nil
+        if let teamsToken { teams?.unsubscribe(teamsToken) }
+        teamsToken = nil
+        if let appleCalendarToken { appleCalendar?.unsubscribe(appleCalendarToken) }
+        appleCalendarToken = nil
+    }
+
+    /// 页内筛选改了（N65）：重查这一页。只有三个外部页读它，别的列表一个字节没动。
+    public func setExternalFilter(_ text: String) {
+        guard text != externalFilter else { return }
+        externalFilter = text
+        refresh()
     }
 
     public override func loadView() {
@@ -322,11 +356,9 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
         model.collapse()
         model.select([])
         syncCardChecklist()
-        if currentView != view { tagFilters = []; showsLaterHere = false; pages = 1 }
+        if currentView != view { tagFilters = []; showsLaterHere = false; pages = 1; externalFilter = "" }
         currentView = view
-        // 第一次打开按天显示的列表时请求日历权限（只一次；功能关着或已经决定过的不请求）。
-        if Self.showsEvents(view) { calendar?.dayListOpened() }
-        if view == .jira { jira?.listOpened() }
+        openSources(for: view)
         _ = self.view
         table.setAccessibilityLabel(title(of: view))
         refresh(opening: true)
@@ -362,8 +394,10 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let next = TaskListModel(result: result, today: store.today, tagTitles: tagTitles, expandedGroups: expandedGroups,
                                      later: later, limit: isLogbook ? pages * Self.itemsPerPage : nil,
                                      offersLogNow: isLogbook && hasUnlogged,
-                                     calendar: calendarPresentation(result, today: store.today),
-                                     jira: jiraPresentation())
+                                     calendar: calendarPagePresentation(result, today: store.today),
+                                     jira: jiraPresentation(),
+                                     teams: teamsPresentation(),
+                                     externalFilter: externalFilter)
             if let edit = model.replace(with: next) { submit(edit) }
             if let movedOut { model.insertNotice(movedOut.title, at: movedOut.index) }
             reloadingCard = true
@@ -409,9 +443,50 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
     }
 
     /// 这次重查要显示的工单：只有「Jira」这一页问服务要（同步读缓存，网络绝不阻塞主线程）。
+    /// 没接来源就是「还没打开」：这一页给引导去设置的空态，不是一片白。
     private func jiraPresentation() -> JiraPresentation {
-        guard currentView == .jira, let jira else { return JiraPresentation() }
-        return JiraPresentation(issues: jira.issues())
+        guard currentView == .jira else { return JiraPresentation() }
+        return JiraPresentation(issues: jira?.issues() ?? [], isEnabled: jira?.isEnabled ?? false)
+    }
+
+    /// 这次重查要显示的 Teams 会议：只有「Teams」这一页问来源要，窗口照 ExternalEventWindow。
+    private func teamsPresentation() -> TeamsPresentation {
+        guard currentView == .teams, let store else { return TeamsPresentation(isEnabled: false) }
+        guard let teams else { return TeamsPresentation(isEnabled: false) }
+        var presentation = TeamsPresentation(isEnabled: teams.isEnabled)
+        for day in ExternalEventWindow.days(today: store.today) { presentation.events[day] = teams.events(on: day) }
+        return presentation
+    }
+
+    /// 搜索里「日历」这一页要显示的事件：同一个窗口，只问 Apple 那一侧。
+    /// 今天／计划／某一天照旧走 calendarPresentation（合并源）。
+    private func calendarPagePresentation(_ result: ViewResult, today: LocalDay) -> CalendarPresentation {
+        guard currentView == .calendar else { return calendarPresentation(result, today: today) }
+        guard let appleCalendar else { return CalendarPresentation(isEnabled: false) }
+        var presentation = CalendarPresentation(isEnabled: appleCalendar.isEnabled)
+        for day in ExternalEventWindow.days(today: today) { presentation.events[day] = appleCalendar.events(on: day) }
+        return presentation
+    }
+
+    /// 打开这一页时通知哪个来源：三个外部页各自一个，按天显示的列表走合并源
+    /// （第一次打开时请求日历权限，只一次；功能关着或已经决定过的不请求）。
+    private func openSources(for view: ViewID) {
+        switch view {
+        case .jira: jira?.listOpened()
+        case .teams: teams?.dayListOpened()
+        case .calendar: appleCalendar?.dayListOpened()
+        default: if Self.showsEvents(view) { calendar?.dayListOpened() }
+        }
+    }
+
+    /// 点一行事件交给谁（N65）：Teams 页交给 Teams（joinUrl／webLink），日历页交给 Apple 日历，
+    /// 别的列表交给合并源（它按 calendarID 路由）。
+    private func eventOpener(for view: ViewID?) -> CalendarEventsProviding? {
+        switch view {
+        case .teams: teams
+        case .calendar: appleCalendar
+        default: calendar
+        }
     }
 
     private func storeDidChange(_ change: StoreChange) {
@@ -576,8 +651,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             let cell = (tableView.makeView(withIdentifier: id, owner: self) as? CalendarEventView) ?? CalendarEventView(identifier: id)
             cell.configure(item)
             cell.onOpen = { [weak self] in
-                guard let event = item.event else { return }
-                self?.calendar?.open(event)
+                guard let self, let event = item.event else { return }
+                self.eventOpener(for: self.currentView)?.open(event)
             }
             return cell
         }
@@ -592,8 +667,8 @@ public final class TaskListController: NSViewController, NSTableViewDataSource, 
             return cell
         }
         if item.kind == .notice {
-            // 「Jira」页的空态是一句说明，没有「好」按钮（不是「移出列表」那种提示条）。
-            if currentView == .jira {
+            // 三个外部页（Jira／Teams／日历）的空态是一句说明，没有「好」按钮（不是「移出列表」那种提示条）。
+            if currentView?.isExternalPage == true {
                 let id = NSUserInterfaceItemIdentifier("JiraEmpty")
                 let cell = (tableView.makeView(withIdentifier: id, owner: self) as? JiraEmptyView) ?? JiraEmptyView(identifier: id)
                 cell.configure(title: item.title)

@@ -14,11 +14,15 @@ public struct CalendarPresentation: Sendable {
     public var events: [LocalDay: [CalendarEvent]]
     public var zone: TimeZone
     public var locale: Locale
+    /// 功能开没开（N65）：只有搜索里的「日历」这一页读它（今天／计划照旧不读）。
+    public var isEnabled: Bool
 
-    public init(events: [LocalDay: [CalendarEvent]] = [:], zone: TimeZone = .current, locale: Locale = .current) {
+    public init(events: [LocalDay: [CalendarEvent]] = [:], zone: TimeZone = .current, locale: Locale = .current,
+                isEnabled: Bool = true) {
         self.events = events
         self.zone = zone
         self.locale = locale
+        self.isEnabled = isEnabled
     }
 }
 

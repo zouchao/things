@@ -1,6 +1,7 @@
 // 任务列表的交互模型：行顺序与分组、原地展开与编辑草稿、选择、拖拽排序和它的键盘等价。
 // 纯 Swift，不依赖 AppKit，方便单测；NSTableView 的数据源和代理只读写这个模型。
 
+import ErrandCommands
 import ErrandStore
 import Foundation
 
@@ -322,7 +323,9 @@ public struct TaskListModel: Sendable {
     public init(result: ViewResult, today: LocalDay, tagTitles: [String: String] = [:], expandedGroups: Set<String> = [],
                 later: LaterItems? = nil, limit: Int? = nil, offersLogNow: Bool = false,
                 calendar: CalendarPresentation = CalendarPresentation(),
-                jira: JiraPresentation = JiraPresentation()) {
+                jira: JiraPresentation = JiraPresentation(),
+                teams: TeamsPresentation = TeamsPresentation(),
+                externalFilter: String = "") {
         view = result.view
         var room = limit ?? .max
         var sections = result.sections
@@ -368,13 +371,47 @@ public struct TaskListModel: Sendable {
         }
         if offersLogNow { rows.insert(.logNow, at: 0) }
         placeEvents(calendar, today: today)
-        placeJira(jira, today: today)
+        let filter = externalFilter.trimmingCharacters(in: .whitespaces)
+        placeJira(jira, today: today, filter: filter)
+        placeTeams(teams, today: today, filter: filter)
+        placeCalendarPage(calendar, today: today, filter: filter)
+    }
+
+    /// 外部页（Jira／Teams／日历）的一行说明：空态、未启用、筛选无匹配都用它（只读，不能选）。
+    static func externalNotice(_ title: String, id: String) -> Row {
+        var row = Row(id: id, title: title)
+        row.kind = .notice
+        return row
     }
 
     /// Jira 工单（N51）：整页都是工单。核心不服务这个视图（loadPage 短路），行全从这里来。
-    private mutating func placeJira(_ jira: JiraPresentation, today: LocalDay) {
+    /// N65：功能没开时是引导去设置的一行；页内筛选按已取回工单的 summary 过滤（服务端 JQL 搜索不在这一轮）。
+    private mutating func placeJira(_ jira: JiraPresentation, today: LocalDay, filter: String) {
         guard view == .jira else { return }
-        rows = JiraRows.rows(jira.issues, section: .plain, today: today)
+        guard jira.isEnabled else {
+            rows = [Self.externalNotice(L10n["jira.disabled"], id: "jira:disabled")]
+            return
+        }
+        let needle = TextMatch.fold(filter)
+        let issues = needle.isEmpty ? jira.issues : jira.issues.filter { TextMatch.matches($0.summary, needle) }
+        if !needle.isEmpty, issues.isEmpty {
+            rows = [Self.externalNotice(L10n.format("external.no_matches", filter), id: "jira:no_matches")]
+            return
+        }
+        rows = JiraRows.rows(issues, section: .plain, today: today)
+    }
+
+    /// Teams 会议（N65）：窗口内的会议按天分组，整页都是会议。形状照 placeJira。
+    private mutating func placeTeams(_ teams: TeamsPresentation, today: LocalDay, filter: String) {
+        guard view == .teams else { return }
+        rows = ExternalEventRows.rows(teams.calendar, view: .teams, today: today, key: "teams", filter: filter)
+    }
+
+    /// 日历事件（N65）：搜索里的「日历」这一页，窗口内的 Apple 事件按天分组。
+    /// 今天／计划里的日历事件走 placeEvents（那条路不读 isEnabled，也不筛选）。
+    private mutating func placeCalendarPage(_ calendar: CalendarPresentation, today: LocalDay, filter: String) {
+        guard view == .calendar else { return }
+        rows = ExternalEventRows.rows(calendar, view: .calendar, today: today, key: "calendar", filter: filter)
     }
 
     /// 日历事件（N45）：今天、明天、某一天的页在最上面摆一整块；计划里摆在每一天标题下面、任务上面。

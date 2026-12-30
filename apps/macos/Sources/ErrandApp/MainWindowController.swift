@@ -171,6 +171,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         headerBar.onFilter = { [weak self] pick in self?.list.pickTagFilter(pick) }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
         headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
+        headerBar.onSearch = { [weak self] text in self?.list.setExternalFilter(text) }
         toolbar.onPress = { [weak self] id in self?.handler.perform(id) }
 
         split = NSSplitViewController()
@@ -321,8 +322,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .project, .heading: .project
         case .area: .area
         case .tomorrow, .day: .day
-        // Jira（N51）也是只读过滤视图：不能新建、不能粘贴、不能往里拖。
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: .filtered
+        // Jira（N51）、Teams／日历（N65）也是只读过滤视图：不能新建、不能粘贴、不能往里拖。
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar: .filtered
         }
     }
 
@@ -1114,7 +1115,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
-        headerBar.update(header: list.header, isTrash: currentView == .trash, afterNotes: !projectNotes.isHidden, tagNames: [:])
+        // 页内筛选框（N65）：只有三个外部页有。
+        headerBar.update(header: list.header, isTrash: currentView == .trash, afterNotes: !projectNotes.isHidden, tagNames: [:],
+                         search: currentView.isExternalPage ? list.externalFilter : nil)
     }
 
     /// 标题下面的几行（N15）：项目的 When、截止日、标签，领域只有标签。
@@ -1218,6 +1221,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .loggedProjects: show(.loggedProjects)
             case .deadlines: show(.deadlines)
             case .repeating: show(.repeating)
+            // N65：外部源不占侧边栏，入口就是这三项。
+            case .jira: show(.jira)
+            case .teams: show(.teams)
+            case .calendar: show(.calendar)
             }
         case .day(let day): if let day = LocalDay(day) { show(.day(day)) }
         case .tag(let id): show(.tag(id))

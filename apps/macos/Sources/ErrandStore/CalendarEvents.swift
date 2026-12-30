@@ -96,6 +96,8 @@ public protocol CalendarEventStore: AnyObject {
 /// 列表要的日历事件。实现在应用层（CalendarService），列表只读它、订阅它、把点击交给它。
 @MainActor
 public protocol CalendarEventsProviding: AnyObject {
+    /// 功能开没开（N65）：没开时外部页是引导去设置的空态。默认 true：不关心这件事的替身照旧。
+    var isEnabled: Bool { get }
     /// 这一天要显示的事件，已经排好序（全天、跨天的续日在前，其余按开始时间）。关着或没权限时是空的。
     func events(on day: LocalDay) -> [CalendarEvent]
     func subscribe(_ handler: @escaping () -> Void) -> UInt64
@@ -104,6 +106,23 @@ public protocol CalendarEventsProviding: AnyObject {
     func open(_ event: CalendarEvent)
     /// 打开了一个按天显示的列表。功能开着而系统还没决定过时，在这里请求一次权限。
     func dayListOpened()
+}
+
+public extension CalendarEventsProviding {
+    var isEnabled: Bool { true }
+}
+
+/// 外部事件页（N65：搜索里的 Teams／日历）显示的时间窗口：今天往前 1 天、往后 8 天。
+/// **TeamsService 的默认滚动窗口用的就是它**，所以打开这两页不会触发窗口外的按需补抓；
+/// Apple 日历按天读本来就支持任意一天。两边同一个来源，改一处两边一起动。
+public enum ExternalEventWindow {
+    public static let before = 1
+    public static let after = 8
+
+    /// 窗口里的日子，按日期升序（昨天、今天、往后八天）。
+    public static func days(today: LocalDay) -> [LocalDay] {
+        (-before...after).map { today.adding(days: $0) }
+    }
 }
 
 /// 按天摆事件的规则。纯函数，方便单测。

@@ -915,5 +915,17 @@
   "widget.description": "看一个列表里的待办：今天、计划、某个项目或领域，或者一个标签。",
   "widget.day_left": "剩 1 天",
   "widget.days_left": "剩 %d 天",
-  "widget.days_overdue": "已过 %d 天"
+  "widget.days_overdue": "已过 %d 天",
+  "jump.jira": "Jira",
+  "jump.teams": "Teams",
+  "jump.calendar": "日历",
+  "view.teams": "Teams",
+  "view.calendar": "日历",
+  "jira.disabled": "Jira 还没打开。在设置 › Jira 里打开它，这里就会显示你的工单。",
+  "teams.empty": "昨天到往后八天里没有 Teams 会议。",
+  "teams.disabled": "Teams 还没打开。在设置 › Teams 里打开它并登录 Microsoft。",
+  "calendar.empty": "昨天到往后八天里没有日历事件。",
+  "calendar.disabled": "日历事件还没打开。在设置 › 日历事件里打开它。",
+  "external.filter_placeholder": "按标题筛选",
+  "external.no_matches": "没有匹配「%@」的项。"
 }

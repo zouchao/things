@@ -26,6 +26,7 @@ final class AppLookTests: XCTestCase {
             "ThingsRowTests", "TaskListModelTests", "TaskListModelSectionTests", "GroupedListTests", "AreaUpcomingTests",
             "DeadlinesListTests", "AllProjectsTests", "RepeatRowTests", "RepeatLookTests", "HoverDateIconTests",
             "DateChipRowTests", "NewTaskEditingTests", "ThingsSymbolWiringTests", "JiraLookTests", "TeamsLookTests",
+            "ExternalPagesLookTests",
             "CardContentsTests", "CardTagFieldTests", "CardTagsTests", "NotesHeightTests", "NotesMarkdownEditorTests",
             "CodeBlockTests", "ChecklistDesignTests", "ChecklistDragTests", "ChecklistInteractionTests",
         ])
