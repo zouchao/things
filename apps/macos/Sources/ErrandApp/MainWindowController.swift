@@ -321,8 +321,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         case .project, .heading: .project
         case .area: .area
         case .tomorrow, .day: .day
-        // Jira（N51）也是只读过滤视图：不能新建、不能粘贴、不能往里拖。
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira: .filtered
+        // Jira（N51）、Teams／日历（N65）也是只读过滤视图：不能新建、不能粘贴、不能往里拖。
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar: .filtered
         }
     }
 
@@ -1218,6 +1218,10 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
             case .loggedProjects: show(.loggedProjects)
             case .deadlines: show(.deadlines)
             case .repeating: show(.repeating)
+            // N65：外部源不占侧边栏，入口就是这三项。
+            case .jira: show(.jira)
+            case .teams: show(.teams)
+            case .calendar: show(.calendar)
             }
         case .day(let day): if let day = LocalDay(day) { show(.day(day)) }
         case .tag(let id): show(.tag(id))

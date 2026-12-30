@@ -10,7 +10,11 @@ import ErrandCommands
 import Foundation
 
 public enum QuickJump: String, Sendable, CaseIterable {
-    case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", notes, settings
+    case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", notes
+    /// Jira／Teams／日历（N65，用户拍板）：外部源不在侧边栏放图标，搜索里各有单独一页。
+    /// **启用与否都显示**（可发现性）；未启用时页内是引导去设置的空态。设置仍是最后一项。
+    case jira, teams, calendar
+    case settings
 
     public var resourceKey: String { "jump.\(rawValue)" }
 
@@ -19,6 +23,9 @@ public enum QuickJump: String, Sendable, CaseIterable {
     public var aliases: [String] {
         switch self {
         case .deadlines: ["ddl"]
+        case .jira: ["工单", "issue"]
+        case .teams: ["会议", "meeting"]
+        case .calendar: ["事件", "event"]
         default: []
         }
     }

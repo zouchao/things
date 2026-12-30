@@ -27,7 +27,9 @@ final class QuickFindModelTests: XCTestCase {
         XCTAssertEqual(lists.first?.title, "收件箱")
         XCTAssertEqual(model.sections[1].items.map(\.destination), [
             .quickJump(.tomorrow), .quickJump(.deadlines), .quickJump(.repeating),
-            .quickJump(.allProjects), .quickJump(.loggedProjects), .quickJump(.notes), .quickJump(.settings),
+            .quickJump(.allProjects), .quickJump(.loggedProjects), .quickJump(.notes),
+            // N65：外部源的三页接在笔记后面，设置仍是最后一项。
+            .quickJump(.jira), .quickJump(.teams), .quickJump(.calendar), .quickJump(.settings),
         ])
         XCTAssertEqual(model.selected?.destination, .list(.inbox))
         XCTAssertNil(model.pendingSearch, "empty query never asks the core")

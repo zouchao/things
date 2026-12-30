@@ -127,7 +127,7 @@ public final class CoreTaskStore: TaskStore {
         case .tomorrow, .day:
             guard let day = view.day(today: today) else { break }
             return .on(date: day.description)
-        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira:
+        case .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar:
             break
         }
         throw StoreError.invalid("cannot create in \(view)")
@@ -146,7 +146,7 @@ public final class CoreTaskStore: TaskStore {
         case .tomorrow, .day:
             guard let day = view.day(today: today) else { break }
             return .on(date: day.description)
-        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira:
+        case .upcoming, .logbook, .trash, .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .notes, .items, .jira, .teams, .calendar:
             break
         }
         throw StoreError.invalid("cannot reorder in \(view)")
@@ -698,7 +698,7 @@ public final class CoreTaskStore: TaskStore {
 
     /// `core.view(key:)` 的键：七个系统视图＋三种容器。
     /// 其余 ViewID 在 `query()` 里走不到这：标签／截止／明天／某一天／笔记／已归档／特殊列表
-    /// 转 `page()`，重复／所有项目走各自的查询，Jira 由 `loadPage` 短路。
+    /// 转 `page()`，重复／所有项目走各自的查询，Jira／Teams／日历由 `loadPage` 短路。
     static func viewKey(_ view: ViewID) throws -> FfiViewKey {
         switch view {
         case .inbox: .system(view: .inbox)
@@ -711,13 +711,13 @@ public final class CoreTaskStore: TaskStore {
         case .project(let id): .list(key: .project(id: id))
         case .area(let id): .list(key: .area(id: id))
         case .heading(let id): .list(key: .heading(id: id))
-        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira:
+        case .tag, .repeating, .deadlines, .allProjects, .loggedProjects, .tomorrow, .day, .notes, .items, .jira, .teams, .calendar:
             throw StoreError.invalid("not a view key: \(view)")
         }
     }
 
     /// `core.listPage(key:)` 的键。重复、所有项目在 `page()` 上一行短路（它们不是核心的页面键），
-    /// Jira 由 `loadPage` 短路。「明天」仍是核心的 Tomorrow（随日子走），不是固定的一天。
+    /// Jira／Teams／日历由 `loadPage` 短路。「明天」仍是核心的 Tomorrow（随日子走），不是固定的一天。
     /// 日期照旧 `YYYY-MM-DD` 字符串（日期边界刻意保留 String）。
     static func pageKey(_ view: ViewID) throws -> FfiPageKey {
         switch view {
@@ -730,7 +730,7 @@ public final class CoreTaskStore: TaskStore {
         case .items(let ids): .items(ids: ids)
         case .inbox, .today, .upcoming, .anytime, .someday, .logbook, .trash, .project, .area, .heading:
             .view(key: try viewKey(view))
-        case .repeating, .allProjects, .jira:
+        case .repeating, .allProjects, .jira, .teams, .calendar:
             throw StoreError.invalid("not a list page: \(view)")
         }
     }

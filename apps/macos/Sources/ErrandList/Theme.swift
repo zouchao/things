@@ -55,6 +55,11 @@ public enum Theme {
     /// 「Jira」（N51，Errand 自己的列表）：Things 没有外部工单列表，取 Jira 自己的蓝（#2684FF），
     /// 和别的列表图标两两分得开；深色下提亮。
     public static let listJira = token("list-jira", light: 0x2684FF, dark: 0x4C9AFF)
+    /// 「Teams」（N65，Errand 自己的列表）：Teams 紫，和会议行上那个日历颜色同一个
+    /// （GraphCalendar.color = 0.38/0.40/0.78 ≈ #6166C7）；深色下提亮。
+    public static let listTeams = token("list-teams", light: 0x6166C7, dark: 0x8A8FE0)
+    /// 「日历」（N65，Errand 自己的列表）：Apple「日历」自己的红，和计划的粉、截止日的红都分得开；深色下提亮。
+    public static let listCalendar = token("list-calendar", light: 0xE03B30, dark: 0xFF6F66)
     /// 工单行左边的状态色点，按 Jira 的 statusCategory 取色（new / indeterminate / done）：
     /// 待办是中性灰蓝、进行中是蓝、完成是绿（Jira 自己的三档）。
     public static let jiraStatusNew = token("jira-status-new", light: 0x6B778C, dark: 0x8C9BAB)

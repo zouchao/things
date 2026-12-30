@@ -547,8 +547,6 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // N53：注入合并后的事件来源（原来是直接注入 calendar）。Jira 的接线照旧。
         window.list.calendar = combinedCalendars
         window.list.jira = jira
-        // 侧边栏的「Jira」入口按本机偏好显隐（N51）：开关 → 服务通知 → 侧边栏重建。
-        window.sidebar.jira = jira
         window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         if let status = reminders?.status { window.showReminderStatus(status) }
         window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
@@ -799,7 +797,3 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         if !isSecondInstance { Self.log("quit") }
     }
 }
-
-/// N51：`JiraService` 本来就有侧边栏要的两个成员（`isEnabled`、`onStatus`），这里只是把它认下来。
-/// ErrandSidebar 不依赖 ErrandApp，所以协议在那边，conformance 在这边。
-extension JiraService: JiraSidebarSource {}

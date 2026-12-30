@@ -68,6 +68,8 @@ public struct Localizer: Sendable {
 public enum QuickJumpKeys {
     public static let all = [
         "jump.tomorrow", "jump.deadlines", "jump.repeating", "jump.all_projects", "jump.logged_projects", "jump.notes",
+        // N65：外部源不占侧边栏，入口在快速查找里（Jira／Teams／日历）。
+        "jump.jira", "jump.teams", "jump.calendar",
         "jump.settings",
     ]
 }

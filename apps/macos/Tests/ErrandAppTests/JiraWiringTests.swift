@@ -113,30 +113,33 @@ final class JiraWiringTests: XCTestCase {
         XCTAssertNotNil(services.jira(nil))
     }
 
-    func testWireInjectsListAndSidebar() throws {
+    /// N65：只注入列表，侧边栏不再有 Jira 入口（那一组去掉了）。
+    func testWireInjectsTheListOnly() throws {
         let f = try launched()
         let window = try XCTUnwrap(f.app.main)
         XCTAssertTrue(window.list.jira === f.app.jira)
-        XCTAssertTrue(window.sidebar.jira === f.app.jira)
         XCTAssertTrue(f.app.jira === f.service)
-        // 多开的窗口也接上。
+        XCTAssertFalse(window.sidebar.items.contains { $0.view == .jira })
+        // 多开的窗口也接上列表，侧边栏一样没有 Jira。
         let second = try XCTUnwrap(f.app.newWindow(showing: .today))
         XCTAssertTrue(second.list.jira === f.app.jira)
-        XCTAssertTrue(second.sidebar.jira === f.app.jira)
+        XCTAssertFalse(second.sidebar.items.contains { $0.view == .jira })
     }
 
-    /// Review Focus 5 的端到端一遍：真的应用里拨动开关，侧边栏跟着出现／消失。
-    func testTheSidebarEntryFollowsTheSwitchInTheRealApp() throws {
+    /// N65（取代 N51 Review Focus 5）：真的应用里拨动开关，侧边栏一行也不变；
+    /// 这一页仍然开得了，行来自服务，核心一条都没查。
+    func testTheSwitchLeavesTheSidebarAloneInTheRealApp() throws {
         let f = try launched()
         let window = try XCTUnwrap(f.app.main)
-        XCTAssertFalse(window.sidebar.items.contains { $0.view == .jira })
+        let views = window.sidebar.items.map(\.view)
+        XCTAssertFalse(views.contains(.jira))
         f.service.setEnabled(true)
-        XCTAssertTrue(window.sidebar.items.contains { $0.view == .jira })
+        XCTAssertEqual(window.sidebar.items.map(\.view), views)
         // 点开这一页：行来自服务，核心一条都没查。
         window.show(.jira)
         XCTAssertEqual(window.list.modelForApp.rows.map(\.kind), [.notice], "还没取回来，先空态")
         f.service.setEnabled(false)
-        XCTAssertFalse(window.sidebar.items.contains { $0.view == .jira })
+        XCTAssertEqual(window.sidebar.items.map(\.view), views)
     }
 
     func testTheJiraListShowsIssuesAfterAFetch() async throws {
@@ -195,10 +198,12 @@ final class JiraWiringTests: XCTestCase {
         XCTAssertEqual(f.store.fetches, before + 1)
     }
 
-    /// 设置页拿到同一个服务：在那里拨动开关，应用的服务和侧边栏一起变。
+    /// 设置页拿到同一个服务：在那里拨动开关，应用的服务跟着变。
+    /// N65：侧边栏不再有 Jira 入口，所以开关不再改侧边栏一行；这一页仍然从快速查找进得去。
     func testSettingsGetsTheSameService() throws {
         let f = try launched()
         let window = try XCTUnwrap(f.app.main)
+        let views = window.sidebar.items.map(\.view)
         window.onSettings?()
         let settings = try XCTUnwrap(f.app.settings)
         settings.select(tab: "settings.tab.jira")
@@ -206,7 +211,9 @@ final class JiraWiringTests: XCTestCase {
         settings.jiraEnabled.state = .on
         settings.jiraEnabled.sendAction(settings.jiraEnabled.action, to: settings.jiraEnabled.target)
         XCTAssertTrue(f.service.isEnabled)
-        XCTAssertTrue(window.sidebar.items.contains { $0.view == .jira }, "设置页的开关也传到侧边栏")
+        XCTAssertEqual(window.sidebar.items.map(\.view), views, "开关不动侧边栏")
+        window.show(.jira)
+        XCTAssertEqual(window.currentView, .jira, "页仍然开得了")
     }
 
     /// `--smoke`：不构造 Jira（不读钥匙串、不出网），和日历、提醒一样。
