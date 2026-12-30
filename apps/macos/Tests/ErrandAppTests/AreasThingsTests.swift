@@ -7,6 +7,7 @@
 import AppKit
 import ErrandCommands
 import ErrandCoreStore
+import ErrandPlatform
 import ErrandStore
 import ErrandTestSupport
 import XCTest
@@ -162,7 +163,8 @@ final class AreasThingsTests: XCTestCase {
     func testTheSettingIsInGeneral() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let settings = SettingsWindowController(store: store, paths: AppPaths(directory: dir), localizer: Localizer(languages: ["zh-Hans"]))
+        let settings = SettingsWindowController(store: store, paths: AppPaths(directory: dir), localizer: Localizer(languages: ["zh-Hans"]),
+                                                secrets: InMemorySecretStore())
         XCTAssertEqual(settings.groupToday.title, "在今天列表中分组待办事项")
         XCTAssertEqual(settings.groupToday.state, .off)
         settings.groupToday.state = .on

@@ -34,7 +34,7 @@ final class CalendarSettingsTests: XCTestCase {
         service.log = { _ in }
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 18))
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                localizer: localizer, calendar: service)
+                                                localizer: localizer, calendar: service, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.calendar")
         return (settings, service, fake)
     }

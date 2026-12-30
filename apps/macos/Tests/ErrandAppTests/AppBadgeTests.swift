@@ -144,7 +144,8 @@ final class AppBadgeTests: XCTestCase {
             preference.mode = .today
             let settings = SettingsWindowController(store: try CoreTaskStore.inMemory(today: d),
                                                     paths: AppPaths(directory: FileManager.default.temporaryDirectory),
-                                                    localizer: Localizer(languages: [language]), badgePreference: preference)
+                                                    localizer: Localizer(languages: [language]), badgePreference: preference,
+                                                    secrets: InMemorySecretStore())
             XCTAssertEqual(settings.badgeCount.itemTitles, options)
             XCTAssertEqual(settings.badgeCount.indexOfSelectedItem, 2, "shows the stored choice")
             XCTAssertEqual(settings.badgeCount.accessibilityLabel(), label)

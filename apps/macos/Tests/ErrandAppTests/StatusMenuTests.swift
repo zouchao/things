@@ -118,7 +118,8 @@ final class StatusMenuTests: XCTestCase {
         let login = FakeLoginItem()
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: FileManager.default.temporaryDirectory),
                                                 localizer: Localizer(languages: ["zh-Hans"]), loginItem: login,
-                                                statusItemPreference: StatusItemPreference(defaults: defaults()))
+                                                statusItemPreference: StatusItemPreference(defaults: defaults()),
+                                                secrets: InMemorySecretStore())
         _ = settings.window?.contentViewController?.view
         XCTAssertEqual(settings.launchAtLogin.state, .off, "off by default")
         XCTAssertEqual(login.calls, [], "opening settings never registers")
@@ -151,7 +152,7 @@ final class StatusMenuTests: XCTestCase {
         var changes: [Bool] = []
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: FileManager.default.temporaryDirectory),
                                                 localizer: Localizer(languages: ["zh-Hans"]), loginItem: FakeLoginItem(),
-                                                statusItemPreference: prefs)
+                                                statusItemPreference: prefs, secrets: InMemorySecretStore())
         settings.onStatusItemVisible = { changes.append($0) }
         _ = settings.window?.contentViewController?.view
         XCTAssertEqual(settings.showStatusItem.state, .on)

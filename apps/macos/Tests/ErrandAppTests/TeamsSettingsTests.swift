@@ -64,7 +64,7 @@ final class TeamsSettingsTests: XCTestCase {
         L10n.current = localizer
         let core = try CoreTaskStore.inMemory(today: d)
         let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                localizer: localizer, teams: service)
+                                                localizer: localizer, teams: service, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.teams")
         return Fixture(settings: settings, service: service, store: store, auth: auth,
                        preferences: preferences, defaults: defaults)
@@ -265,7 +265,7 @@ final class TeamsSettingsTests: XCTestCase {
     func testWithoutAServiceThePaneStillBuilds() throws {
         let core = try CoreTaskStore.inMemory(today: d)
         let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                localizer: localizer)
+                                                localizer: localizer, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.teams")
         XCTAssertEqual(settings.teamsEnabled.state, .off)
         XCTAssertFalse(settings.teamsStatus.stringValue.isEmpty)

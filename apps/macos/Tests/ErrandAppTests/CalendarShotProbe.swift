@@ -160,7 +160,8 @@ final class CalendarShotProbe: XCTestCase {
             for (access, file) in [(CalendarAccess.granted, "settings"), (.denied, "denied")] {
                 let settings = SettingsWindowController(store: store,
                                                         paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
-                                                        localizer: localizer, calendar: service(access))
+                                                        localizer: localizer, calendar: service(access),
+                                                        secrets: InMemorySecretStore())
                 settings.select(tab: "settings.tab.calendar")
                 let pane = try XCTUnwrap(settings.window)
                 pane.orderBack(nil)
