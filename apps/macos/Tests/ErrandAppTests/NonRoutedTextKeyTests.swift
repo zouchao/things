@@ -3,6 +3,10 @@
 // （CommandMenuBuilder.item(for:)）。这里装上真实的主菜单和按键监视器，按键经 NSApp.sendEvent 走完整的
 // AppKit 路径（和 AppKeyRoutingTests 一样），看这些键到底落在文本上还是落在主窗口的列表命令上。
 //
+// 不量行高、不量像素、不等动画，所以不用 requireAwakeDisplay（同 AppKeyRoutingTests）：
+// 按键按 windowNumber 找窗口，动作发给那个窗口的响应链，与屏幕亮不亮无关。
+// 醒屏（dict_locked=0 asleep=0）和锁屏（dict_locked=1，caffeinate 热身）两种状态下都实测全绿。
+//
 // 剪贴板：文本框的标准 copy:／paste: 只认 NSPasteboard.general。测试不碰用户的剪贴板，
 // 把 generalPasteboard 临时换成私有的板子（ScratchPasteboard）；列表命令的板子是另一个私有板子
 // （handler.pasteboard），两者分得开：文本拷贝进前者，列表拷贝进后者。
@@ -99,7 +103,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     // MARK: 设置窗口：标准文本键归文本
 
     func testCommandCInSettingsCopiesTheSelectedTextNotTheSelectedToDo() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, _, _) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand.atlassian.net")
@@ -115,7 +118,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     func testCommandVInSettingsPastesIntoTheFieldNotTheList() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (_, store, _) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "站点：")
@@ -131,7 +133,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     func testCommandXInSettingsCutsTheSelectedText() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (_, store, _) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand.atlassian.net")
@@ -147,7 +148,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     func testCommandAInSettingsSelectsTheWholeField() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, _, id) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand.atlassian.net")
@@ -161,7 +161,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     func testCommandZInSettingsUndoesTypingInTheField() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (_, store, _) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand")
@@ -179,7 +178,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     // MARK: 主窗口对照：一个字都不能变
 
     func testCommandCInTheListStillCopiesTheSelectedToDos() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, _, _) = try mainWindow(t, title: "浇花")
         let window = try XCTUnwrap(main.window)
@@ -192,7 +190,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     func testCommandVInTheListStillPastesToDos() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, store, _) = try mainWindow(t)
         let window = try XCTUnwrap(main.window)
@@ -209,7 +206,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     /// 主窗口那条 `sendAction(to: nil)` 在进程里找不到响应者，所以这里钉住的是分派结论和「库没被动」：
     /// 焦点上下文是文本编辑、⌘Z 分派成 .text、按下之后库的修订号和撤销历史一个都没变。
     func testCommandZInTheNotesEditorIsStillTextUndoNotALibraryUndo() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, store, id) = try mainWindow(t)
         let window = try XCTUnwrap(main.window)
@@ -230,9 +226,45 @@ final class NonRoutedTextKeyTests: XCTestCase {
         XCTAssertEqual(notes.string, "带水壶", "no list command touched the notes")
     }
 
+    /// 快速查找面板（主窗口挂出来的 AnchoredPanel，也不在 routesWindow 里）：⌘C 拷贝查找框里的文字。
+    func testCommandCInTheQuickFindPanelCopiesTheQuery() throws {
+        let t = try launch()
+        let (main, _, _) = try mainWindow(t)
+        main.openQuickFind(typing: nil)
+        let panel = try XCTUnwrap(main.popoverControllerForTesting as? QuickFindPanelController)
+        let field = panel.fieldForTesting
+        let window = try XCTUnwrap(field.window)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView, "the query field is focused")
+        editor.insertText("发票", replacementRange: editor.selectedRange())
+        editor.setSelectedRange(NSRange(location: 0, length: 2))
+        text.clearContents()
+        defer { window.orderOut(nil) }
+
+        press(key(8, "c", .command, in: window))
+
+        XCTAssertEqual(text.string(forType: .string), "发票", "⌘C copies the query text")
+        XCTAssertNil(list.string(forType: .string), "not the main window's selected to-do")
+    }
+
+    /// 帮助窗口只有只读文字：⌘C 照旧什么都不做，更不会拷贝主窗口的选中项。
+    func testCommandCInTheHelpWindowStillDoesNothing() throws {
+        let t = try launch()
+        let (main, _, _) = try mainWindow(t)
+        let before = Set(NSApp.windows.map { ObjectIdentifier($0) })
+        main.onShortcutHelp?()
+        let window = try XCTUnwrap(NSApp.windows.first { !before.contains(ObjectIdentifier($0)) })
+        defer { window.orderOut(nil) }
+        text.clearContents()
+
+        press(key(8, "c", .command, in: window))
+
+        XCTAssertNil(text.string(forType: .string))
+        XCTAssertNil(list.string(forType: .string), "the list selection is not copied either")
+        XCTAssertNil(main.list.lastAnnouncement)
+    }
+
     /// 设置窗口里不带修饰键的 ⌫：删字，不是列表的 todo.delete（其余键保持现状）。
     func testPlainDeleteInSettingsDeletesACharacterNotTheSelectedToDo() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (_, store, id) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand")
@@ -246,7 +278,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
 
     /// 设置窗口里 Errand 自己的命令键（⇧⌘R 重复…）仍然什么都不做，不落到主窗口的选中项上。
     func testCommandKeysOfErrandStillDoNothingInSettings() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, store, id) = try mainWindow(t)
         let (window, _, editor) = try settingsField(t, "errand")
@@ -260,7 +291,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
 
     /// 标准键 ⌘W 照旧关按键所在的窗口（设置窗口），不是主窗口。
     func testCommandWStillClosesTheSettingsWindowItself() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (main, _, _) = try mainWindow(t)
         let (window, _, _) = try settingsField(t, "errand")
@@ -275,7 +305,6 @@ final class NonRoutedTextKeyTests: XCTestCase {
     // MARK: 别的非路由窗口
 
     func testTextKeysInTheQuickAddPanelStayInThePanel() throws {
-        try requireAwakeDisplay("no window can become key otherwise")
         let t = try launch()
         let (_, store, _) = try mainWindow(t)
         let quickAdd = try XCTUnwrap(t.app.quickAdd)
