@@ -377,16 +377,21 @@ final class JiraRestStoreTests: XCTestCase {
         return request
     }
 
-    /// 整个请求逐字对照：URL、方法、全部头、请求体（字节，外加逐字段兜底）。
+    /// 整个请求逐字对照：URL、方法、全部头、请求体。
+    /// 请求体先按 `sortedKeys` 规范化再比字节：JSON 对象的键序由 Foundation 枚举字典的顺序决定，
+    /// **跨进程不稳定**（同一份内容能排出不同的字节序），那不是行为的一部分；规范化之后
+    /// 逐字节相等＝每个键、每个值、数组顺序全都相同。另加一次逐字段对照，红的时候更好读。
     private func assertVerbatim(_ actual: URLRequest, _ expected: URLRequest,
                                 file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(actual.url?.absoluteString, expected.url?.absoluteString, file: file, line: line)
         XCTAssertEqual(actual.httpMethod, expected.httpMethod, file: file, line: line)
         XCTAssertEqual(actual.allHTTPHeaderFields ?? [:], expected.allHTTPHeaderFields ?? [:], file: file, line: line)
-        XCTAssertEqual(actual.httpBody, expected.httpBody, "请求体逐字节相同", file: file, line: line)
         let actualJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(actual.httpBody)) as? NSDictionary)
         let expectedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(expected.httpBody)) as? NSDictionary)
         XCTAssertEqual(actualJSON, expectedJSON, file: file, line: line)
+        XCTAssertEqual(try JSONSerialization.data(withJSONObject: actualJSON, options: [.sortedKeys]),
+                       try JSONSerialization.data(withJSONObject: expectedJSON, options: [.sortedKeys]),
+                       "请求体规范化后逐字节相同", file: file, line: line)
     }
 
     func testSearchUsesServerInfoBaseURLHost() async throws {
