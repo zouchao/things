@@ -76,14 +76,18 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         return controller
     }
 
-    /// 把窗口摆到后面（不抢前台）并排一遍版：量位置之前界面得是真的排过的。
+    /// 切到集成页、把窗口摆到后面（不抢前台）并排一遍版：量位置之前界面得是真的排过的。
+    /// ＋ 的菜单换成不弹的替身：NSMenu.popUp 是模态循环，会把整趟测试挂住。
     private func layout(_ settings: SettingsWindowController) throws {
+        settings.presentIntegrationAddMenu = { _, _ in }
+        settings.select(tab: "settings.tab.integrations")
         let window = try XCTUnwrap(settings.window)
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
     private func press(_ button: NSButton) { button.sendAction(button.action, to: button.target) }
+    private func flip(_ control: NSControl) { control.sendAction(control.action, to: control.target) }
 
     // MARK: 形状：5 个 tab 不变
 
@@ -130,9 +134,9 @@ final class SettingsIntegrationsTabTests: XCTestCase {
             XCTAssertFalse(row.icon.isHidden)
             XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey], "\(row.pluginID) 的徽章")
             XCTAssertFalse(row.badge.isHidden)
-            XCTAssertEqual(row.toggle.buttonType, .switch, "\(row.pluginID) 是开关不是勾选框")
+            XCTAssertTrue(row.toggle is NSSwitch, "\(row.pluginID) 是滑动 switch 不是勾选框")
             XCTAssertFalse(row.toggle.isHidden)
-            XCTAssertNotNil(row.window, "\(row.pluginID) 那一行真的在窗口里")
+            XCTAssertNotNil(row.view.window, "\(row.pluginID) 那一行真的在窗口里")
         }
     }
 
@@ -160,6 +164,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         XCTAssertEqual(masterFrame.minX, 0, accuracy: 0.5, "左列表贴左边")
         XCTAssertGreaterThan(detailFrame.minX, masterFrame.maxX - 1, "右详情在左列表右边")
         XCTAssertEqual(detailFrame.maxX, page.bounds.width, accuracy: 0.5, "右详情到右边缘")
+        XCTAssertGreaterThanOrEqual(detailFrame.width, 472, "右详情装得下现有 pane（标签 96＋8＋框 320＋左右 24）")
         XCTAssertEqual(masterFrame.height, page.bounds.height, accuracy: 0.5, "左列表整列到底")
     }
 
@@ -173,15 +178,15 @@ final class SettingsIntegrationsTabTests: XCTestCase {
             let row = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == id })
             XCTAssertEqual(row.toggle.state, .off, "\(id) 默认关")
             row.toggle.state = .on
-            press(row.toggle)
+            flip(row.toggle)
             XCTAssertTrue(try XCTUnwrap(registry.plugin(id: id)).isEnabled, "\(id) 拨一下就开")
             row.toggle.state = .off
-            press(row.toggle)
+            flip(row.toggle)
             XCTAssertFalse(try XCTUnwrap(registry.plugin(id: id)).isEnabled, "\(id) 拨回去就关")
         }
         let external = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == "external_add" })
         external.toggle.state = .on
-        press(external.toggle)
+        flip(external.toggle)
         XCTAssertTrue(try XCTUnwrap(core).externalAddAllowed(), "外部添加落在核心里")
     }
 
@@ -195,7 +200,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         press(settings.jiraEnabled)
         XCTAssertEqual(row.toggle.state, .on, "右详情打开，左行跟着开")
         row.toggle.state = .off
-        press(row.toggle)
+        flip(row.toggle)
         XCTAssertEqual(settings.jiraEnabled.state, .off, "左行关掉，右详情跟着关")
         XCTAssertFalse(try XCTUnwrap(settings.integrationRegistry.plugin(id: "jira")).isEnabled)
     }
@@ -230,7 +235,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let detail = try XCTUnwrap(settings.integrationDetailForTesting)
         XCTAssertTrue(viewDescendants(detail).contains(settings.teamsClientID))
         settings.teamsClientID.stringValue = "11111111-2222-3333-4444-555555555555"
-        press(settings.teamsClientID)
+        settings.teamsClientID.sendAction(settings.teamsClientID.action, to: settings.teamsClientID.target)
         XCTAssertEqual(settings.teamsClientID.stringValue, "11111111-2222-3333-4444-555555555555")
         XCTAssertNotEqual(settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"],
                           "填完就不再说「还没填」")

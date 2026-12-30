@@ -102,7 +102,7 @@ final class JiraSettingsTests: XCTestCase {
         let row = try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "jira" })
         XCTAssertEqual(row.name.stringValue, "Jira", "行名复用旧 tab 的文案")
         XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey])
-        XCTAssertEqual(row.toggle.buttonType, .switch)
+        XCTAssertTrue(row.toggle is NSSwitch, "行上是滑动 switch 不是勾选框")
         XCTAssertNotNil(row.icon.image)
         let detail = try integrationDetail(of: f.settings)
         XCTAssertTrue(viewDescendants(detail).contains(f.settings.jiraSite), "站点输入框在右详情里")

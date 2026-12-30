@@ -106,7 +106,7 @@ final class TeamsSettingsTests: XCTestCase {
         let row = try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "teams" })
         XCTAssertEqual(row.name.stringValue, "Teams", "行名复用旧 tab 的文案")
         XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey])
-        XCTAssertEqual(row.toggle.buttonType, .switch)
+        XCTAssertTrue(row.toggle is NSSwitch, "行上是滑动 switch 不是勾选框")
         XCTAssertNotNil(row.icon.image)
         try assertVisibleInDetail(row.name, "Teams 行名")
         try assertVisibleInDetail(f.settings.teamsLogin, "Teams 登录按钮")

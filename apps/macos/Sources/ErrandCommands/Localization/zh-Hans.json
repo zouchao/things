@@ -932,5 +932,8 @@
   "external.filter_placeholder": "按标题筛选",
   "external.no_matches": "没有匹配「%@」的项。",
   "settings.integrations.badge.builtin": "内置",
-  "settings.integrations.badge.plugin": "插件"
+  "settings.integrations.badge.plugin": "插件",
+  "settings.integrations.add": "加一个集成",
+  "settings.integrations.remove": "把选中的集成移出面板",
+  "settings.integrations.add.none": "没有可加的集成了"
 }

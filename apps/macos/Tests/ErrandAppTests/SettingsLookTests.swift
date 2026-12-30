@@ -67,6 +67,7 @@ final class SettingsLookTests: XCTestCase {
                                                   calendar: calendar, jira: jira, teams: teams,
                                                   secrets: InMemorySecretStore(), integrationDefaults: defaults)
         settings = controller
+        controller.presentIntegrationAddMenu = { _, _ in }
         let window = try XCTUnwrap(controller.window)
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
@@ -89,7 +90,8 @@ final class SettingsLookTests: XCTestCase {
             let settings = try fixture()
             let window = try XCTUnwrap(settings.window)
             window.appearance = NSApp.appearance
-            XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 560, height: 440), "窗口尺寸没变")
+            // N68 重锚：master-detail 的右详情要装得下现有 pane（472pt），窗口从 560 加宽到 700。
+            XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 700, height: 440), "窗口 700×440")
             settings.select(tab: "settings.tab.integrations")
             let page = try integrationPage(of: settings)
             let master = try XCTUnwrap(settings.integrationMasterForTesting)
@@ -97,8 +99,9 @@ final class SettingsLookTests: XCTestCase {
             let masterFrame = master.convert(master.bounds, to: page)
             let detailFrame = detail.convert(detail.bounds, to: page)
             XCTAssertEqual(masterFrame.width, 220, accuracy: 0.5, "左列表 220pt（\(name.rawValue)）")
-            XCTAssertEqual(detailFrame.width, 340, accuracy: 0.5, "右详情占剩下的 340pt（\(name.rawValue)）")
-            XCTAssertEqual(masterFrame.maxX, detailFrame.minX, accuracy: 0.5, "两半挨着，不留缝（\(name.rawValue)）")
+            XCTAssertEqual(detailFrame.width, 479, accuracy: 0.5, "右详情占剩下的 479pt（\(name.rawValue)）")
+            XCTAssertEqual(detailFrame.minX - masterFrame.maxX, 1, accuracy: 0.5, "两半之间只有 1pt 分隔线（\(name.rawValue)）")
+            XCTAssertEqual(detailFrame.maxX, page.bounds.width, accuracy: 0.5, "右详情到右边缘（\(name.rawValue)）")
 
             let rows = settings.integrationRows
             XCTAssertEqual(rows.count, 4)
@@ -161,7 +164,7 @@ final class SettingsLookTests: XCTestCase {
                 XCTAssertLessThanOrEqual(frame.maxX, document.frame.width,
                                          "\(entry.key) 的配置控件不越右边界（\(name.rawValue)）")
                 let row = try XCTUnwrap(settings.integrationRows.first { $0.name.stringValue == localizer[entry.key] })
-                XCTAssertNotNil(row.window, "\(entry.key) 的行在窗口里（\(name.rawValue)）")
+                XCTAssertNotNil(row.view.window, "\(entry.key) 的行在窗口里（\(name.rawValue)）")
                 XCTAssertFalse(row.name.isHidden, "\(entry.key) 的行名露着（\(name.rawValue)）")
                 XCTAssertFalse(row.name.visibleRect.isEmpty, "\(entry.key) 的行名真的看得见（\(name.rawValue)）")
             }
@@ -181,6 +184,7 @@ final class SettingsLookTests: XCTestCase {
             let window = try XCTUnwrap(settings.window)
             window.appearance = NSApp.appearance
             settings.select(tab: "settings.tab.teams")
+            window.contentView?.layoutSubtreeIfNeeded()
             let detail = try integrationDetail(of: settings)
             let document = try XCTUnwrap(detail.documentView)
             document.layoutSubtreeIfNeeded()
