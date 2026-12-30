@@ -556,6 +556,7 @@
   "settings.data_location": "数据位置：",
   "settings.external_add": "允许外部添加",
   "settings.external_add.note": "允许 errand:// 链接和 errand 命令行新建待办。不用时请保持关闭，否则网页可能向你的列表里添加待办。",
+  "settings.external_add.section": "外部添加",
   "settings.hotkey": "快速添加快捷键：",
   "settings.hotkey.autofill": "快速添加并自动填充：",
   "settings.hotkey.autofill.note": "在浏览器里按下时，网页标题作为标题、网址放进备注；在其他应用里取选中的文字。第一次读浏览器时系统会询问是否允许 Errand 控制它。",

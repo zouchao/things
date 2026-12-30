@@ -81,13 +81,29 @@ final class JiraSettingsTests: XCTestCase {
         field.sendAction(field.action, to: field.target)
     }
 
+    /// N64：Jira 不再是独立 tab，而是「集成」页里的一个分组节。旧的四个断言（tabViewItems 里有
+    /// settings.tab.jira、label == "Jira"、image 非空、选中下标就是它）按新形状重锚，一条不放松：
+    /// tab 集合精确、集成 item 的 label/image、旧 key 落到集成 item、分组标题仍是 "Jira"、站点框在屏内。
     func testJiraTabExists() throws {
         let f = try fixture()
         let tabs = try XCTUnwrap(f.settings.tabsForTesting)
-        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.jira" })
-        XCTAssertEqual(item.label, "Jira")
+        // 这个 fixture 不给 quickAdd，「快速添加」那一页本来就不建（生产里给了才是 5 个，
+        // 完整 5 个由 SettingsIntegrationsTabTests.testThereAreExactlyFiveTabsAndTheOldThreeAreGone 钉住）。
+        XCTAssertEqual(tabs.tabViewItems.map { $0.identifier as? String },
+                       ["settings.tab.general", "settings.tab.reminders", "settings.tab.integrations", "settings.tab.advanced"])
+        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
+        XCTAssertEqual(item.label, "集成")
         XCTAssertNotNil(item.image)
-        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
+        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item), "旧 key 落到集成页")
+        let window = try XCTUnwrap(f.settings.window)
+        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let page = try integrationPage(of: f.settings)
+        let title = try XCTUnwrap(integrationHeading("settings.tab.jira", in: page, localizer: localizer))
+        XCTAssertEqual(title.stringValue, "Jira", "分组标题复用旧 tab 的文案")
+        XCTAssertTrue(viewDescendants(page).contains(f.settings.jiraSite), "站点输入框搬进了集成页")
+        try assertVisibleInScroll(title, "Jira 分组标题")
+        try assertVisibleInScroll(f.settings.jiraSite, "Jira 站点输入框")
     }
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {

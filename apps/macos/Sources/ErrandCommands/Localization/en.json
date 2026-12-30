@@ -556,6 +556,7 @@
   "settings.data_location": "Data location:",
   "settings.external_add": "Allow external add",
   "settings.external_add.note": "Lets errand:// links and the errand command add to-dos. Keep it off unless you use them: a web page could otherwise add to-dos.",
+  "settings.external_add.section": "External add",
   "settings.hotkey": "Quick Entry shortcut:",
   "settings.hotkey.autofill": "Quick Entry with Autofill:",
   "settings.hotkey.autofill.note": "In a browser the page title becomes the title and the address goes into the notes; in other apps the selected text is used. The first time, macOS asks whether Errand may control the browser.",
