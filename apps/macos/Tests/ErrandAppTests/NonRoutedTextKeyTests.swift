@@ -24,6 +24,7 @@ import XCTest
 @MainActor
 final class NonRoutedTextKeyTests: XCTestCase {
     private var test: TestApp?
+    private var settings: SettingsWindowController?
     private var dir: URL?
     private var savedMenu: NSMenu?
     /// 文本框的标准动作读写它（顶掉 NSPasteboard.general）。
@@ -40,6 +41,8 @@ final class NonRoutedTextKeyTests: XCTestCase {
 
     override func tearDown() {
         ScratchPasteboard.uninstall()
+        settings?.window?.orderOut(nil)
+        settings = nil
         test?.app.shutdown()
         test = nil
         NSApp.mainMenu = savedMenu
@@ -85,10 +88,14 @@ final class NonRoutedTextKeyTests: XCTestCase {
     }
 
     /// 设置 › Jira 的站点文本框（SettingsWindow 里唯一一组可编辑的单行文本框），光标全选。
+    /// secrets 注入内存替身：默认参是 KeychainSecretStore，会去读用户真钥匙串（ad-hoc 重签的嵌套宿主里
+    /// 还会弹授权框把整趟测试拖红）。窗口是同一个 SettingsWindowController、同一组页，只是秘密存储换了。
     private func settingsField(_ t: TestApp, _ value: String) throws -> (NSWindow, NSTextField, NSTextView) {
-        let main = try XCTUnwrap(t.app.main)
-        main.onSettings?()
-        let settings = try XCTUnwrap(t.app.settings)
+        let settings = SettingsWindowController(store: try XCTUnwrap(t.app.store), paths: t.app.paths,
+                                                localizer: Localizer(languages: ["zh-Hans"]),
+                                                secrets: InMemorySecretStore())
+        self.settings = settings
+        settings.showWindow(nil)
         settings.select(tab: "settings.tab.jira")
         let window = try XCTUnwrap(settings.window)
         window.makeKeyAndOrderFront(nil)
