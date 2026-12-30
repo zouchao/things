@@ -281,13 +281,17 @@ final class IntegrationRegistryTests: XCTestCase {
     /// 试用库前缀：两个库各存各的面板成员（照 TeamsPreferences 的按库 SHA256 前缀）。
     func testPanelMembershipIsIsolatedPerLibrary() {
         let defaults = scratchDefaults()
-        let mine = IntegrationPanelPreferences(defaults: defaults, library: URL(fileURLWithPath: "/tmp/errand-mine"))
+        let standard = IntegrationPanelPreferences(defaults: defaults)
         let trial = IntegrationPanelPreferences(defaults: defaults, library: URL(fileURLWithPath: "/tmp/errand-trial"))
-        mine.members = ["jira", "teams"]
-        XCTAssertEqual(mine.members, ["jira", "teams"])
+        standard.members = ["jira", "teams"]
+        XCTAssertEqual(standard.members, ["jira", "teams"])
         XCTAssertNil(trial.members, "试用库没存过就是没存过（用默认四个）")
-        XCTAssertNil(IntegrationPanelPreferences(defaults: defaults).members)
         XCTAssertEqual(defaults.stringArray(forKey: "integrations.panel"), ["jira", "teams"], "正式库不带前缀")
+        trial.members = ["teams"]
+        XCTAssertEqual(trial.members, ["teams"])
+        XCTAssertEqual(standard.members, ["jira", "teams"], "试用库改不动正式库")
+        XCTAssertNil(defaults.stringArray(forKey: "integrations.panel")?.first { $0.hasPrefix("lib-") },
+                     "键上不带别库的前缀")
     }
 
     func testPanelMembershipRoundTripsAndClears() {

@@ -51,6 +51,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                   "settings.external_add.section"]
     /// 节容器，按 key 存着（滚到某一节要用）。
     private var integrationSections: [String: NSView] = [:]
+    /// N68：每个集成的配置 pane 只造一次（控件是同一批）。
+    private var integrationPanes: [String: NSView] = [:]
     private let integrationsScroll = NSScrollView()
     private let reminders: ReminderService?
     /// N51：Jira 只读工单。nil 时这一页只说明功能（列表演示、没有 Jira 的测试）。
@@ -76,6 +78,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let calendarEmpty = NSTextField(wrappingLabelWithString: "")
     private let calendarHeader = NSTextField(labelWithString: "")
     private let calendarScroll = NSScrollView()
+    /// N68：集成插件的目录与面板成员（内部注册表）。描述符包装下面这些服务和现有的 pane 构造器，
+    /// 服务接线照旧；平台值可注入，所以「windows 无 Apple 日历」是测得出来的。
+    let integrationRegistry: IntegrationRegistry
     /// N53：Teams 只读会议。nil 时这一页只说明功能（列表演示、没有 Teams 的测试）。
     private let teams: TeamsService?
     let teamsEnabled = NSButton()
@@ -150,7 +155,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 statusItemPreference: StatusItemPreference = StatusItemPreference(),
                 badgePreference: AppBadgePreference = AppBadgePreference(),
                 calendar: CalendarService? = nil, jira: JiraService? = nil, teams: TeamsService? = nil,
-                secrets: SecretStore = KeychainSecretStore()) {
+                secrets: SecretStore = KeychainSecretStore(),
+                integrationDefaults: UserDefaults = .standard, integrationLibrary: URL? = nil,
+                integrationPlatform: IntegrationPlatform = .macOS) {
         self.reminders = reminders
         self.calendar = calendar
         self.jira = jira
@@ -164,11 +171,16 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         self.localizer = localizer
         self.quickAdd = quickAdd
         backups = BackupListModel(store: store, localizer: { localizer[$0] })
+        integrationRegistry = IntegrationRegistry(plugins: [], platform: integrationPlatform,
+                                                  preferences: IntegrationPanelPreferences(defaults: integrationDefaults,
+                                                                                           library: integrationLibrary))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 440),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
         window.title = localizer["command.app.settings"].replacingOccurrences(of: "…", with: "")
         window.isReleasedWhenClosed = false
         super.init(window: window)
+        // 描述符包住的是**这个窗口**现有的 pane 构造器和启用态，所以 super.init 之后才装。
+        integrationRegistry.setPlugins(integrationDescriptors())
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         tabs.addTabViewItem(item("settings.tab.general", "gearshape", generalPane()))
@@ -924,6 +936,63 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     @objc private func teamsReloadPressed() {
         teams?.reload()
         refreshTeams()
+    }
+
+    // MARK: 集成插件的注册表（N68）
+
+    /// 内部注册表的四条描述符，顺序就是目录顺序。**服务接线零变化**：启用态和配置 pane
+    /// 都是现有那几份（calendar/jira/teams 服务、核心的「允许外部添加」、四个 pane 构造器）。
+    /// 日历声明只支持 macOS——Apple 日历在 windows 上没有，目录和面板都按这一条过滤。
+    private func integrationDescriptors() -> [IntegrationDescriptor] {
+        let all: Set<IntegrationPlatform> = [.macOS, .windows]
+        return [
+            IntegrationDescriptor(id: "calendar", nameKey: "settings.tab.calendar", symbolName: "calendar",
+                                  platforms: [.macOS],
+                                  enabled: { [weak self] in self?.calendar?.isEnabled ?? false },
+                                  setEnabled: { [weak self] on in
+                                      self?.calendar?.setEnabled(on)
+                                      self?.refreshCalendar()
+                                  },
+                                  pane: { [weak self] in self?.integrationPane(for: "calendar") ?? NSView() }),
+            IntegrationDescriptor(id: "jira", nameKey: "settings.tab.jira", symbolName: "checklist",
+                                  platforms: all,
+                                  enabled: { [weak self] in self?.jira?.isEnabled ?? false },
+                                  setEnabled: { [weak self] on in
+                                      self?.jira?.setEnabled(on)
+                                      self?.refreshJira()
+                                  },
+                                  pane: { [weak self] in self?.integrationPane(for: "jira") ?? NSView() }),
+            IntegrationDescriptor(id: "teams", nameKey: "settings.tab.teams", symbolName: "person.2",
+                                  platforms: all,
+                                  enabled: { [weak self] in self?.teams?.isEnabled ?? false },
+                                  setEnabled: { [weak self] on in
+                                      self?.teams?.setEnabled(on)
+                                      self?.refreshTeams()
+                                  },
+                                  pane: { [weak self] in self?.integrationPane(for: "teams") ?? NSView() }),
+            IntegrationDescriptor(id: "external_add", nameKey: "settings.external_add.section", symbolName: "link",
+                                  platforms: all,
+                                  enabled: { [weak self] in (try? self?.store.externalAddAllowed()) ?? false },
+                                  setEnabled: { [weak self] on in
+                                      guard let self else { return }
+                                      do { try self.store.setExternalAddAllowed(on) } catch { self.onError?(error) }
+                                  },
+                                  pane: { [weak self] in self?.integrationPane(for: "external_add") ?? NSView() }),
+        ]
+    }
+
+    /// 一个集成一份配置 pane：控件是同一批（不是每次选中都新造一套），所以状态、输入、
+    /// 焦点都还在原处。构造器本身一个字节没改。
+    private func integrationPane(for id: String) -> NSView {
+        if let pane = integrationPanes[id] { return pane }
+        let pane: NSView = switch id {
+        case "calendar": calendarPane()
+        case "jira": jiraPane()
+        case "teams": teamsPane()
+        default: externalAddPane()
+        }
+        integrationPanes[id] = pane
+        return pane
     }
 
     // MARK: 集成（N64：日历 → Jira → Teams → 外部添加，四个分组节）
