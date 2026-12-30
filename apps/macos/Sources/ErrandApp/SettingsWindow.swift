@@ -79,6 +79,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// N53：Teams 只读会议。nil 时这一页只说明功能（列表演示、没有 Teams 的测试）。
     private let teams: TeamsService?
     let teamsEnabled = NSButton()
+    /// N67：Entra 应用注册的 client_id。公开值，明文显示、明文存本机偏好（不进 Keychain）。
+    let teamsClientID = NSTextField()
     let teamsLogin = NSButton()
     let teamsAccount = NSTextField(labelWithString: "")
     let teamsStatus = NSTextField(wrappingLabelWithString: "")
@@ -795,9 +797,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › Teams（N53，只读会议；N64 起是集成页的一节）
 
-    /// 总开关 ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
+    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
     /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
+    /// N67：client_id 在这一页填。它是公开值（登录时就明摆在浏览器地址栏里），所以显示当前值、
+    /// 明文可编辑、写本机偏好；**不进 Keychain、不进会随库同步的核心设置表**。
     private func teamsPane() -> NSStackView {
         teamsEnabled.setButtonType(.switch)
         teamsEnabled.title = localizer["settings.teams.enabled"]
@@ -805,6 +809,17 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         teamsEnabled.action = #selector(teamsEnabledChanged)
         let note = NSTextField(wrappingLabelWithString: localizer["settings.teams.note"])
         note.textColor = .secondaryLabelColor
+        teamsClientID.identifier = NSUserInterfaceItemIdentifier("settings.teams.client_id")
+        teamsClientID.placeholderString = localizer["settings.teams.client_id.placeholder"]
+        teamsClientID.target = self
+        teamsClientID.action = #selector(teamsClientIDEdited(_:))
+        teamsClientID.delegate = self
+        teamsClientID.setAccessibilityLabel(localizer["settings.teams.client_id"])
+        teamsClientID.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        let clientIDLabel = NSTextField(labelWithString: localizer["settings.teams.client_id"])
+        clientIDLabel.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        let clientID = NSStackView(views: [clientIDLabel, teamsClientID])
+        clientID.spacing = 8
         let accountLabel = NSTextField(labelWithString: localizer["settings.teams.account"])
         teamsAccount.setAccessibilityIdentifier("settings.teams.account")
         let account = NSStackView(views: [accountLabel, teamsAccount])
@@ -817,15 +832,18 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let buttons = NSStackView(views: [teamsLogin, teamsReload])
         buttons.spacing = 8
         teamsStatus.setAccessibilityIdentifier("settings.teams.status")
-        let stack = pane([teamsEnabled, note, account, buttons, teamsStatus])
+        let stack = pane([teamsEnabled, note, clientID, account, buttons, teamsStatus])
         for v in [note, teamsStatus] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
         refreshTeams()
         return stack
     }
 
-    /// 重画这一页：开关、账号行、登录按钮的标题、状态行。取数回来时 onStatus 会调到这里。
+    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、状态行。取数回来时 onStatus 会调到这里。
     func refreshTeams() {
         teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
+        // 正在编辑时不覆盖（取数回来时 onStatus 会调到这里，照 refreshJira）。
+        if teamsClientID.currentEditor() == nil { teamsClientID.stringValue = teams?.preferences.clientID ?? "" }
+        teamsClientID.isEnabled = teams != nil
         let signedIn = teams?.isSignedIn ?? false
         teamsAccount.stringValue = localizer[signedIn ? "settings.teams.account.signed_in"
                                                       : "settings.teams.account.signed_out"]
@@ -884,6 +902,14 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     @objc private func teamsEnabledChanged() {
         teams?.setEnabled(teamsEnabled.state == .on)
+        refreshTeams()
+    }
+
+    /// client_id 写本机偏好（公开值，不进 Keychain），两边的空白去掉，写完重画这一节。
+    /// 不重启也生效：OAuthConfig 是用的时候才读偏好的（见 AppServices.teamsOAuthConfig）。
+    @objc private func teamsClientIDEdited(_ sender: NSTextField) {
+        guard sender === teamsClientID, let teams else { return }
+        teams.preferences.clientID = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         refreshTeams()
     }
 
@@ -1083,9 +1109,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 }
 
 extension SettingsWindowController: NSTextFieldDelegate, NSTextViewDelegate {
-    /// 站点／邮箱／token 编辑结束（回车、Tab、点到别处）才写盘＋刷新。
+    /// 站点／邮箱／token／Teams 的 client_id 编辑结束（回车、Tab、点到别处）才写盘＋刷新。
     public func controlTextDidEndEditing(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
+        if field === teamsClientID {
+            teamsClientIDEdited(field)
+            return
+        }
         jiraFieldEdited(field)
     }
 
