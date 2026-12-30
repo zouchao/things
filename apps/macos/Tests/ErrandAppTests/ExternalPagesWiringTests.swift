@@ -7,7 +7,7 @@ import ErrandCommands
 import ErrandCoreStore
 import ErrandList
 import ErrandPlatform
-import ErrandQuickFind
+@testable import ErrandQuickFind
 import ErrandStore
 import ErrandTestSupport
 import XCTest
@@ -136,6 +136,15 @@ final class ExternalPagesWiringTests: XCTestCase {
         try XCTUnwrap(ViewID(key: key), "\(key) 要是一个界面键")
     }
 
+    private func settle(until done: () -> Bool) async {
+        for _ in 0..<500 where !done() { try? await Task.sleep(nanoseconds: 2_000_000) }
+    }
+
+    /// 让排队的取数（如果有）跑一遍：断言「什么都没发生」用。
+    private func spin() async {
+        for _ in 0..<50 { await Task.yield() }
+    }
+
     // MARK: 侧边栏去组
 
     /// 三个来源全打开，侧边栏也没有 Jira 那一行（用户拍板：外部源不占侧边栏）。
@@ -184,6 +193,67 @@ final class ExternalPagesWiringTests: XCTestCase {
         for (raw, key) in [("jira", "jira"), ("teams", "teams"), ("calendar", "calendar")] {
             f.window.jumpForTesting(.quickJump(try jump(raw)))
             XCTAssertEqual(f.window.currentView, try page(key), "\(raw) 打开 \(key)")
+        }
+    }
+
+    /// 两页各自的数据源也接上了：Teams 页问 Teams，日历页问 Apple；今天／计划仍走合并源。
+    func testWireInjectsTheTwoPageSources() throws {
+        let f = try launched()
+        XCTAssertTrue(f.window.list.calendar is CombinedEventsProvider)
+        XCTAssertTrue(f.window.list.calendar === f.app.combinedCalendars)
+        XCTAssertTrue(f.window.list.teams === f.app.teams)
+        XCTAssertTrue(f.window.list.appleCalendar === f.app.calendar)
+        let second = try XCTUnwrap(f.app.newWindow(showing: .today))
+        XCTAssertTrue(second.list.teams === f.app.teams)
+        XCTAssertTrue(second.list.appleCalendar === f.app.calendar)
+    }
+
+    /// 真的应用里三页各自显示自己那一侧的数据（假数据源，不出网）。
+    func testThePagesShowTheirOwnEventsInTheRealApp() async throws {
+        let f = try launched()
+        await settle { f.teamsStore.fetches >= 1 }
+        f.window.show(.teams)
+        XCTAssertEqual(f.window.list.modelForApp.rows.compactMap { $0.event?.title }, ["Teams 周会"])
+        f.window.show(.calendar)
+        XCTAssertEqual(f.window.list.modelForApp.rows.compactMap { $0.event?.title }, ["苹果的会"])
+        await f.jira.reloadAndWait()
+        f.window.show(.jira)
+        XCTAssertEqual(f.window.list.modelForApp.rows.map(\.title), ["修登录超时"])
+    }
+
+    /// 窗口复用：打开 Teams 页不多发一次取数（用的就是 TeamsService 已经抓暖的那个滚动窗口）。
+    func testOpeningTheTeamsPageReusesTheWarmWindow() async throws {
+        let f = try launched()
+        await settle { f.teamsStore.fetches >= 1 }
+        let before = f.teamsStore.fetches
+        f.window.show(.teams)
+        await spin()
+        XCTAssertEqual(f.teamsStore.fetches, before, "窗口内的那一天不补抓")
+        XCTAssertEqual(ExternalEventWindow.before, 1)
+        XCTAssertEqual(ExternalEventWindow.after, 8)
+    }
+
+    /// 页内筛选框只在这三页出现（别的列表的头部一个字节没动）。
+    func testTheHeaderSearchFieldIsOnlyOnTheThreePages() throws {
+        let f = try launched()
+        for key in ["jira", "teams", "calendar"] {
+            f.window.show(try page(key))
+            XCTAssertNotNil(f.window.headerBar.searchFieldForTesting, key)
+        }
+        for view in [ViewID.inbox, .today, .upcoming, .anytime, .someday, .logbook] {
+            f.window.show(view)
+            XCTAssertNil(f.window.headerBar.searchFieldForTesting, "\(view)")
+        }
+    }
+
+    /// 页内筛选和快速查找用的是**同一套**折叠（全角、大小写、重音）：同一个字符串两边折出同一个结果。
+    func testTheFilterFoldsExactlyLikeQuickFind() {
+        for text in ["ＪＩＲＡ", "StandUp", "ÉCOLE", "日历", "  Teams  ", "ｶﾚﾝﾀﾞｰ", ""] {
+            XCTAssertEqual(TextMatch.fold(text), fold(text), "「\(text)」两边折叠一致")
+        }
+        for (title, needle) in [("Weekly STANDUP", "ｓｔａｎｄｕｐ"), ("修登录超时", "登录"), ("ÉCOLE", "ecole")] {
+            XCTAssertEqual(TextMatch.matches(title, TextMatch.fold(needle)), matches(title, fold(needle)),
+                           "「\(title)」对「\(needle)」两边判定一致")
         }
     }
 
