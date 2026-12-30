@@ -10,9 +10,12 @@ import Foundation
 /// 这次重查要显示的工单。默认是空的：没接 Jira 的列表照旧。
 public struct JiraPresentation: Sendable {
     public var issues: [JiraIssue]
+    /// 功能开没开（N65）：没开时这一页是引导去设置的空态，而不是「没有工单」。
+    public var isEnabled: Bool
 
-    public init(issues: [JiraIssue] = []) {
+    public init(issues: [JiraIssue] = [], isEnabled: Bool = true) {
         self.issues = issues
+        self.isEnabled = isEnabled
     }
 }
 

@@ -25,6 +25,9 @@ public final class CombinedEventsProvider: CalendarEventsProviding {
         self.teams = teams
     }
 
+    /// 两侧只要有一侧开着就算开着（N65：外部页读它；今天／计划不读）。
+    public var isEnabled: Bool { sources.contains { $0.isEnabled } }
+
     private var sources: [CalendarEventsProviding] {
         guard let teams else { return [apple] }
         return [apple, teams]

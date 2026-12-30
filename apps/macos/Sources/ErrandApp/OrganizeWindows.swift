@@ -714,22 +714,35 @@ final class SlimTitleButton: NSButton {
 }
 
 /// 列表标题下方的一行：标签筛选条、已归档的分组、清空垃圾箱（以后的项的开关在列表里，L3）。
+/// N65：三个外部页（Jira／Teams／日历）在这一行左边多一个按标题筛选的搜索框。
 @MainActor
-final class ListHeaderBar: NSView {
+final class ListHeaderBar: NSView, NSSearchFieldDelegate {
     var onFilter: ((TagFilterPick) -> Void)?
     var onRestoreHeading: ((String) -> Void)?
     var onEmptyTrash: (() -> Void)?
+    /// 页内筛选框里的字改了（N65）：窗口交给列表按标题客户端过滤。
+    var onSearch: ((String) -> Void)?
     private let stack = NSStackView()
     private let localizer: Localizer
     private(set) var buttons: [NSButton] = []
     /// 标签筛选条（F2）；这一页没有标签时不在视图层级里。
     let tagBar: TagFilterBar
+    /// 页内筛选框（N65）：只在这三个外部页在视图层级里。**重画这一行时它留在原位**，
+    /// 正在打的字、光标和输入法组字都不被打断。
+    private let searchField = NSSearchField()
+    private var hasSearchField = false
 
     init(localizer: Localizer) {
         self.localizer = localizer
         tagBar = TagFilterBar(allTitle: localizer["tags.filter_all"], moreTitle: localizer["tags.filter_more"])
         super.init(frame: .zero)
         tagBar.onPick = { [weak self] pick in self?.onFilter?(pick) }
+        searchField.delegate = self
+        searchField.placeholderString = localizer["external.filter_placeholder"]
+        searchField.sendsWholeSearchString = false
+        searchField.sendsSearchStringImmediately = true
+        searchField.setAccessibilityLabel(localizer["external.filter_placeholder"])
+        searchField.widthAnchor.constraint(equalToConstant: Self.searchWidth).isActive = true
         stack.orientation = .horizontal
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -750,14 +763,29 @@ final class ListHeaderBar: NSView {
     private static let emptyHeight: CGFloat = 17
     /// 上面是项目的备注：筛选条离备注再远一点（headings-project-mac.jpg）。
     private static let afterNotes: CGFloat = 14
+    /// 页内筛选框的宽度（N65）：够打一个标题，又不把标签筛选条挤出去。
+    private static let searchWidth: CGFloat = 220
+
+    /// 筛选框在不在视图层级里（测试用）。
+    var searchFieldForTesting: NSSearchField? { hasSearchField ? searchField : nil }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func update(header: ListHeader, isTrash: Bool, afterNotes: Bool, tagNames: [String: String]) {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    /// `search`：这一页的页内筛选文字（nil 表示这一页没有筛选框）。
+    func update(header: ListHeader, isTrash: Bool, afterNotes: Bool, tagNames: [String: String], search: String? = nil) {
+        // 筛选框不参与这次重建：留着它，正在打的字和光标才不会被打断。
+        stack.arrangedSubviews.filter { $0 !== searchField }.forEach { $0.removeFromSuperview() }
         buttons = []
         var hasTags = false
+        hasSearchField = search != nil
+        if let search {
+            if searchField.superview !== stack { stack.insertArrangedSubview(searchField, at: 0) }
+            // 只有外面的值和框里不一样、而且没人在框里打字时才写回去（重查会走到这里）。
+            if searchField.stringValue != search, searchField.currentEditor() == nil { searchField.stringValue = search }
+        } else if searchField.superview != nil {
+            searchField.removeFromSuperview()
+        }
         func button(_ text: String, _ handler: @escaping () -> Void, on: Bool = false) {
             let b = ClosureButton(title: text, handler: handler)
             b.bezelStyle = .inline
@@ -775,9 +803,24 @@ final class ListHeaderBar: NSView {
             button("\(localizer["heading.archived_section"]): \(h.title) ↺") { [weak self] in self?.onRestoreHeading?(h.id) }
         }
         if isTrash { button(localizer["trash.empty_button"]) { [weak self] in self?.onEmptyTrash?() } }
-        isHidden = buttons.isEmpty && !hasTags
+        isHidden = buttons.isEmpty && !hasTags && !hasSearchField
         stackCenter.constant = Self.barCenter + (afterNotes ? Self.afterNotes : 0)
         height.constant = isHidden ? Self.emptyHeight : stackCenter.constant + Self.barToList
+    }
+
+    /// 打字就筛选（N65）；输入法组字期间不筛，上屏后再来一次（照继续搜索页的查找框）。
+    func controlTextDidChange(_ obj: Notification) {
+        guard !((searchField.currentEditor() as? NSTextView)?.hasMarkedText() ?? false) else { return }
+        onSearch?(searchField.stringValue)
+    }
+
+    /// Esc 清空筛选（不是关掉这一页）。
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)), !textView.hasMarkedText() else { return false }
+        guard !searchField.stringValue.isEmpty else { return false }
+        searchField.stringValue = ""
+        onSearch?("")
+        return true
     }
 }
 

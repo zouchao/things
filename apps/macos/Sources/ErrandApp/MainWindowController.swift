@@ -171,6 +171,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         headerBar.onFilter = { [weak self] pick in self?.list.pickTagFilter(pick) }
         headerBar.onRestoreHeading = { [weak self] id in self?.list.restoreArchivedHeading(id) }
         headerBar.onEmptyTrash = { [weak self] in self?.handler.perform("trash.empty") }
+        headerBar.onSearch = { [weak self] text in self?.list.setExternalFilter(text) }
         toolbar.onPress = { [weak self] id in self?.handler.perform(id) }
 
         split = NSSplitViewController()
@@ -1114,7 +1115,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
         projectNotes.show(currentView)
         slimTitle.update(title: title)
         slimTitle.isHidden = !sidebarHidden
-        headerBar.update(header: list.header, isTrash: currentView == .trash, afterNotes: !projectNotes.isHidden, tagNames: [:])
+        // 页内筛选框（N65）：只有三个外部页有。
+        headerBar.update(header: list.header, isTrash: currentView == .trash, afterNotes: !projectNotes.isHidden, tagNames: [:],
+                         search: currentView.isExternalPage ? list.externalFilter : nil)
     }
 
     /// 标题下面的几行（N15）：项目的 When、截止日、标签，领域只有标签。

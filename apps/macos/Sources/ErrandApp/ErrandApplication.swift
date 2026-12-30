@@ -547,6 +547,9 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
         // N53：注入合并后的事件来源（原来是直接注入 calendar）。Jira 的接线照旧。
         window.list.calendar = combinedCalendars
         window.list.jira = jira
+        // N65：搜索里的 Teams／日历两页各自只问自己那一侧（合并源仍供今天／计划／某一天用）。
+        window.list.teams = teams
+        window.list.appleCalendar = calendar
         window.onReminderSettings = { [weak self] in self?.showSettings(tab: "settings.tab.reminders") }
         if let status = reminders?.status { window.showReminderStatus(status) }
         window.onNewWindow = { [weak self] view in self?.newWindow(showing: view) }
