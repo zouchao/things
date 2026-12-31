@@ -41,6 +41,7 @@ final class IntegrationDraftTests: XCTestCase {
         let jira: JiraService
         let jiraStore: FakeJiraStore
         let teams: TeamsService
+        let teamsStore: FakeTeamsStore
         let auth: FakeTeamsAuth
         let secrets: InMemorySecretStore
         let defaults: UserDefaults
@@ -86,7 +87,7 @@ final class IntegrationDraftTests: XCTestCase {
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
         return Fixture(settings: controller, core: store, calendar: calendar, jira: jira, jiraStore: jiraStore,
-                       teams: teams, auth: auth, secrets: secrets, defaults: defaults, events: events)
+                       teams: teams, teamsStore: teamsStore, auth: auth, secrets: secrets, defaults: defaults, events: events)
     }
 
     private func press(_ button: NSButton) { button.sendAction(button.action, to: button.target) }
@@ -209,6 +210,8 @@ final class IntegrationDraftTests: XCTestCase {
 
     func testEditingTheTeamsClientIDStagesItUntilSave() async throws {
         let f = try fixture(teamsEnabled: true)
+        f.teamsStore.loggedIn = false
+        f.auth.loggedIn = false
         f.auth.configured = false
         f.settings.select(tab: "settings.tab.teams")
         await f.teams.login()

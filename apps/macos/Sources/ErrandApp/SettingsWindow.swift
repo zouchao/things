@@ -645,6 +645,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         calendarBlocked.isHidden = calendar.access != .denied && calendar.access != .restricted
         calendarBlocked.stringValue = localizer[calendar.access == .restricted ? "settings.calendar.restricted" : "settings.calendar.denied"]
         let calendars = calendar.calendars()
+        // N69：画的是暂存（没有暂存就是已保存值）。
+        let selection = displayedCalendarSelection()
         var rows: [NSView] = []
         var source = ""
         for info in calendars {
@@ -655,7 +657,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 title.textColor = .secondaryLabelColor
                 rows.append(title)
             }
-            rows.append(calendarRow(info, on: calendar.preferences.isSelected(info.id)))
+            rows.append(calendarRow(info, on: selection.contains(info.id)))
         }
         calendarList.setViews(rows, in: .leading)
         // 读不到日历（还没授权、被拒、受限）时不列日历，也不说「去添加账户」：上面已经说明了权限。
@@ -665,7 +667,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         calendarEmpty.isHidden = !readable
         if calendars.isEmpty {
             calendarEmpty.stringValue = localizer["settings.calendar.no_calendars"]
-        } else if !calendars.contains(where: { calendar.preferences.isSelected($0.id) }) {
+        } else if !calendars.contains(where: { selection.contains($0.id) }) {
             calendarEmpty.stringValue = localizer["settings.calendar.none_selected"]
         } else {
             calendarEmpty.stringValue = ""
@@ -698,9 +700,12 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshCalendar()
     }
 
+    /// N69：勾选先入暂存——不写偏好、不作废事件缓存（列表里的事件照旧）。保存才落盘。
     @objc private func calendarToggled(_ sender: NSButton) {
-        guard let id = sender.identifier?.rawValue else { return }
-        calendar?.select(id, sender.state == .on)
+        guard let id = sender.identifier?.rawValue, calendar != nil else { return }
+        var selection = displayedCalendarSelection()
+        if sender.state == .on { selection.insert(id) } else { selection.remove(id) }
+        calendarDraft = selection
         refreshCalendar()
     }
 
@@ -786,9 +791,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     func refreshJira() {
         jiraEnabled.state = (jira?.isEnabled ?? false) ? .on : .off
         if let preferences = jira?.preferences {
-            if jiraSite.currentEditor() == nil { jiraSite.stringValue = preferences.site }
-            if jiraEmail.currentEditor() == nil { jiraEmail.stringValue = preferences.email }
-            if jiraQuery.window?.firstResponder !== jiraQuery { jiraQuery.string = preferences.jql }
+            // N69：有暂存就显示暂存值，别拿已保存值把用户没保存的编辑盖掉。
+            let draft = jiraDraft
+            if jiraSite.currentEditor() == nil { jiraSite.stringValue = draft?.site ?? preferences.site }
+            if jiraEmail.currentEditor() == nil { jiraEmail.stringValue = draft?.email ?? preferences.email }
+            if jiraQuery.window?.firstResponder !== jiraQuery { jiraQuery.string = draft?.jql ?? preferences.jql }
         }
         let hasToken = secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)?.isEmpty == false
         jiraToken.placeholderString = localizer[hasToken ? "settings.jira.token.saved" : "settings.jira.token.placeholder"]
@@ -838,39 +845,36 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshJira()
     }
 
-    /// 站点／邮箱写本机偏好；token 写 Keychain（清空就删掉）。写完刷一次（设置改动 → 刷新）。
+    /// N69：站点／邮箱／token 编辑结束先入**暂存**——不写偏好、不写 Keychain、不取数。
+    /// 右下「保存」才提交（commitJiraDraft）。token 的明文留在框里（NSSecureTextField 不回显），
+    /// 保存或撤销时才清掉。没接 Jira 时没地方写，这一栏也就不产生暂存。
     @objc private func jiraFieldEdited(_ sender: NSTextField) {
+        guard jira != nil else { return }
         let text = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        var draft = jiraDraft ?? savedJiraDraft()
         switch sender {
-        case jiraSite: jira?.preferences.site = text
-        case jiraEmail: jira?.preferences.email = text
-        case jiraToken:
-            do {
-                if text.isEmpty {
-                    try secrets.delete(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
-                } else {
-                    try secrets.set(text, service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
-                }
-            } catch { onError?(error) }
-            sender.stringValue = ""
+        case jiraSite: draft.site = text
+        case jiraEmail: draft.email = text
+        case jiraToken: draft.token = text
         default: return
         }
-        jira?.reload()
-        refreshJira()
+        jiraDraft = draft
+        syncIntegrationButtons()
     }
 
-    /// JQL 是多行的 NSTextView：编辑结束才写盘＋刷新，不是每敲一个字都发请求。
+    /// JQL 是多行的 NSTextView：编辑结束入暂存（不是每敲一个字都算一次改动），保存才写盘＋刷新。
     func commitJiraQuery() {
-        guard let jira else { return }
+        guard jira != nil else { return }
         let text = jiraQuery.string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text != jira.preferences.jql else { return }
-        jira.preferences.jql = text
-        jira.reload()
-        refreshJira()
+        var draft = jiraDraft ?? savedJiraDraft()
+        guard text != draft.jql else { return }
+        draft.jql = text
+        jiraDraft = draft
+        syncIntegrationButtons()
     }
 
+    /// 「验证／刷新」只重取一遍，**不提交暂存**：保存是唯一的显式提交点（N69）。
     @objc private func jiraVerifyPressed() {
-        commitJiraQuery()
         jira?.reload()
         refreshJira()
     }
@@ -922,7 +926,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     func refreshTeams() {
         teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
         // 正在编辑时不覆盖（取数回来时 onStatus 会调到这里，照 refreshJira）。
-        if teamsClientID.currentEditor() == nil { teamsClientID.stringValue = teams?.preferences.clientID ?? "" }
+        // N69：有暂存就显示暂存值（启用开关重画时也不盖掉它）。
+        if teamsClientID.currentEditor() == nil {
+            teamsClientID.stringValue = teamsClientIDDraft ?? teams?.preferences.clientID ?? ""
+        }
         teamsClientID.isEnabled = teams != nil
         let signedIn = teams?.isSignedIn ?? false
         teamsAccount.stringValue = localizer[signedIn ? "settings.teams.account.signed_in"
@@ -986,14 +993,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshTeams()
     }
 
-    /// client_id 写本机偏好（公开值，不进 Keychain），两边的空白去掉，写完重估状态＋重画这一节
-    /// （照 jiraFieldEdited 的 reload：填完就不该再说「还没填」）。**不登录**（F2）。
+    /// N69：client_id 编辑结束先入**暂存**，不写偏好、不重估状态。右下「保存」才写本机偏好
+    /// （公开值，不进 Keychain）＋重估状态＋重画这一节（commitTeamsDraft）。**不登录**（F2）。
     /// 不重启也生效：OAuthConfig 是用的时候才读偏好的（见 AppServices.teamsOAuthConfig）。
     @objc private func teamsClientIDEdited(_ sender: NSTextField) {
-        guard sender === teamsClientID, let teams else { return }
-        teams.preferences.clientID = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        teams.reload()
-        refreshTeams()
+        guard sender === teamsClientID, teams != nil else { return }
+        teamsClientIDDraft = sender.stringValue
+        syncIntegrationButtons()
     }
 
     /// 唯一开浏览器的地方（F2）。登录是异步的：排出去就返回，状态行随 onStatus 更新。
