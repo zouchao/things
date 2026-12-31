@@ -349,30 +349,43 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertEqual(stored.settings.teamsClientID.stringValue, "11111111-2222-3333-4444-555555555555")
     }
 
-    /// 回车（action）写本机偏好＋重画；两边空白去掉；清空也写得进去。
+    /// 回车（action）入暂存，**保存**才写本机偏好＋重画；两边空白去掉；清空也写得进去。
+    /// N69 重锚（coordinator 已批）：触发点从 sendAction 改成「sendAction → 暂存；点保存 → 落盘」，
+    /// 规范化、清空、落本机偏好这三条断言一条没放松，另加「编辑时偏好还没写」。
     func testEditingTheClientIDWritesThePreference() throws {
         let f = try fixture()
         let field = f.settings.teamsClientID
         field.stringValue = "  registered-id  "
         field.sendAction(field.action, to: field.target)
+        XCTAssertEqual(f.preferences.clientID, "", "编辑只入暂存，偏好还没写")
+        XCTAssertEqual(TeamsPreferences(defaults: f.defaults).clientID, "", "本机偏好里也还没有")
+        XCTAssertTrue(f.settings.integrationSaveButton.isEnabled, "有未保存改动")
+        press(f.settings.integrationSaveButton)
         XCTAssertEqual(f.preferences.clientID, "registered-id")
         XCTAssertEqual(TeamsPreferences(defaults: f.defaults).clientID, "registered-id", "落在本机偏好里")
         XCTAssertEqual(field.stringValue, "registered-id", "重画显示规范化后的值")
         field.stringValue = ""
         field.sendAction(field.action, to: field.target)
+        XCTAssertEqual(f.preferences.clientID, "registered-id", "清空也先入暂存")
+        press(f.settings.integrationSaveButton)
         XCTAssertEqual(f.preferences.clientID, "", "清空回到没填")
     }
 
-    /// Tab／点到别处（编辑结束通知）也写盘——和 Jira 那几栏一样。
+    /// Tab／点到别处（编辑结束通知）也入暂存，保存才写盘——和 Jira 那几栏一样。
+    /// N69 重锚：同上，触发点移到保存，另加「编辑结束时偏好还没写」。
     func testEndingEditingAlsoWritesThePreference() throws {
         let f = try fixture()
         f.settings.teamsClientID.stringValue = " typed-id "
         f.settings.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification,
                                                          object: f.settings.teamsClientID))
+        XCTAssertEqual(f.preferences.clientID, "", "结束编辑只入暂存")
+        press(f.settings.integrationSaveButton)
         XCTAssertEqual(f.preferences.clientID, "typed-id")
     }
 
-    /// client_id 进偏好、不进 Keychain：这一栏写完，秘密存储里一个字节都没有。
+    /// client_id 进偏好、不进 Keychain：这一栏保存完，秘密存储里一个字节都没有。
+    /// N69 重锚：三条断言（偏好有值、secrets.writes 为空、teams.* 键集不变）原样保留，
+    /// 触发点从 sendAction 改成保存；另加「编辑时偏好还没写」。
     func testTheClientIDGoesToPreferencesNotTheKeychain() throws {
         let f = try fixture()
         let secrets = RecordingSecretStore()
@@ -382,6 +395,8 @@ final class TeamsSettingsTests: XCTestCase {
         settings.select(tab: "settings.tab.teams")
         settings.teamsClientID.stringValue = "registered-id"
         settings.teamsClientID.sendAction(settings.teamsClientID.action, to: settings.teamsClientID.target)
+        XCTAssertEqual(f.preferences.clientID, "", "编辑只入暂存")
+        press(settings.integrationSaveButton)
         XCTAssertEqual(f.preferences.clientID, "registered-id")
         XCTAssertTrue(secrets.writes.isEmpty, "写 client_id 一次也没往钥匙串里放东西")
         XCTAssertEqual(f.defaults.dictionaryRepresentation().keys.filter { $0.contains("teams") }.sorted(),
@@ -398,8 +413,10 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertEqual(settings.teamsClientID.stringValue, "")
     }
 
-    /// 填完 client_id，状态行不再说「还没填」：设置改动后重估状态（照 Jira 那几栏的 reload）。
-    /// 填本身不登录（F2）——浏览器仍然只由登录按钮开。
+    /// 保存完 client_id，状态行不再说「还没填」：保存后重估状态（照 Jira 那几栏的 reload）。
+    /// 保存本身不登录（F2）——浏览器仍然只由登录按钮开。
+    /// N69 重锚：状态从 needsConfiguration→needsLogin 和 auth.logins==0 原样保留，触发点移到保存；
+    /// 另加「没保存时状态行不重估」。
     func testFillingTheClientIDClearsTheConfigurationHint() async throws {
         let f = try fixture(loggedIn: false, enabled: true)
         f.auth.configured = false
@@ -408,6 +425,8 @@ final class TeamsSettingsTests: XCTestCase {
         let field = f.settings.teamsClientID
         field.stringValue = "registered-id"
         field.sendAction(field.action, to: field.target)
+        XCTAssertEqual(f.service.status, .needsConfiguration, "没保存就不重估状态")
+        press(f.settings.integrationSaveButton)
         await settle { f.service.status != .needsConfiguration }
         XCTAssertEqual(f.service.status, .needsLogin)
         XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])

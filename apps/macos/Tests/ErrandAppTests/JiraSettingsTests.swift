@@ -81,6 +81,12 @@ final class JiraSettingsTests: XCTestCase {
         field.sendAction(field.action, to: field.target)
     }
 
+    /// N69：配置字段的暂存由右下「保存」提交。
+    private func save(_ settings: SettingsWindowController) {
+        settings.integrationSaveButton.sendAction(settings.integrationSaveButton.action,
+                                                 to: settings.integrationSaveButton.target)
+    }
+
     /// N68：集成页改成 master-detail，Jira 是左列表里的一行。N64 那版断言（分组节标题在滚动页里）
     /// 按新形状重锚，一条不放松：tab 集合精确、集成 item 的 label/image、旧 key 落到集成 item
     /// **并选中 Jira 那一行**、行名仍是 "Jira"、行上有徽章和启用 switch、站点框在右详情里且看得见。
@@ -124,6 +130,8 @@ final class JiraSettingsTests: XCTestCase {
         XCTAssertFalse(f.preferences.enabled)
     }
 
+    /// N69 重锚（coordinator 已批）：编辑站点／邮箱／JQL 先入暂存、偏好还没写；点保存才写成规范化值。
+    /// 规范化（siteHost）、落本机偏好、重画读回这三条断言一条没放松。
     func testFieldsPersistToPreferences() throws {
         let f = try fixture()
         XCTAssertEqual(f.settings.jiraSite.stringValue, "errand.atlassian.net")
@@ -137,10 +145,17 @@ final class JiraSettingsTests: XCTestCase {
         edit(f.settings.jiraEmail, "someone@example.com")
         f.settings.jiraQuery.string = "project = OPS"
         f.settings.commitJiraQuery()
+        XCTAssertEqual(f.preferences.site, "errand.atlassian.net", "编辑只入暂存，偏好还没写")
+        XCTAssertEqual(f.preferences.email, "me@example.com")
+        XCTAssertEqual(f.preferences.jql, "assignee = currentUser()")
+        XCTAssertTrue(f.settings.integrationSaveButton.isEnabled, "有未保存改动")
+        save(f.settings)
         XCTAssertEqual(f.preferences.site, "https://other.atlassian.net/")
         XCTAssertEqual(f.preferences.siteHost, "other.atlassian.net", "读的时候规范化")
         XCTAssertEqual(f.preferences.email, "someone@example.com")
         XCTAssertEqual(f.preferences.jql, "project = OPS")
+        XCTAssertEqual(JiraPreferences(defaults: f.defaults).site, "https://other.atlassian.net/", "落在本机偏好里")
+        XCTAssertFalse(f.settings.integrationSaveButton.isEnabled, "保存完没有改动了")
         // 重画以后读回来的还是写进去的。
         f.settings.refreshJira()
         XCTAssertEqual(f.settings.jiraSite.stringValue, "https://other.atlassian.net/")
@@ -148,9 +163,15 @@ final class JiraSettingsTests: XCTestCase {
     }
 
     /// 秘密只进 Keychain：defaults 里没有 token 明文，核心设置表里也没有。
+    /// N69 重锚（coordinator 已批）：编辑 token 先入暂存、Keychain 还没写；保存才写，清空＋保存＝删掉。
+    /// 「只进 Keychain 不进 defaults」「输入时不回显」原样保留。
     func testTokenGoesToKeychainNotDefaults() throws {
         let f = try fixture()
         edit(f.settings.jiraToken, "brand-new-token")
+        XCTAssertEqual(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount),
+                       "saved-token", "编辑只入暂存，Keychain 还没写")
+        XCTAssertTrue(f.settings.integrationSaveButton.isEnabled)
+        save(f.settings)
         XCTAssertEqual(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount),
                        "brand-new-token")
         let keys = f.defaults.dictionaryRepresentation()
@@ -159,8 +180,11 @@ final class JiraSettingsTests: XCTestCase {
                        "defaults 里没有 token 明文")
         XCTAssertFalse(keys.values.contains { ($0 as? String)?.contains("saved-token") == true })
         XCTAssertTrue(f.settings.jiraToken is NSSecureTextField, "输入时不回显")
-        // 清空就是删掉它。
+        // 清空＋保存就是删掉它。
         edit(f.settings.jiraToken, "")
+        XCTAssertEqual(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount),
+                       "brand-new-token", "清空也先入暂存")
+        save(f.settings)
         XCTAssertNil(f.secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount))
     }
 
@@ -236,13 +260,17 @@ final class JiraSettingsTests: XCTestCase {
         XCTAssertEqual(f.store.fetches, before + 1)
     }
 
-    /// 改字段也算「设置改动」：写完就刷一次（不是每敲一个字都发请求）。
+    /// 改字段＋保存也算「设置改动」：保存后刷一次（不是每敲一个字都发请求）。
+    /// N69 重锚（coordinator 已批）：「恰好一次」移到保存触发，另加「编辑时一次也不取」。
     func testEditingAFieldRefreshesOnce() async throws {
         let f = try fixture()
         f.preferences.enabled = true
         await f.service.reloadAndWait()
         let before = f.store.fetches
         edit(f.settings.jiraSite, "other.atlassian.net")
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(f.store.fetches, before, "编辑只入暂存，不取数")
+        save(f.settings)
         for _ in 0..<200 where f.store.fetches == before { await Task.yield() }
         XCTAssertEqual(f.store.fetches, before + 1)
     }
