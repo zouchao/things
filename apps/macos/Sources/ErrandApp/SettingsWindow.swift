@@ -5,6 +5,9 @@
 // 「集成」原来是日历／Jira／Teams 三个独立 tab ＋ 允许外部添加一页，N64 收成四个分组节整页滚动，
 // N68 起是 master-detail：左列表（220pt，图标＋名字＋徽章＋启用 switch，底部 ＋/−）选一个集成，
 // 右详情就是它的配置 pane（注册表见 IntegrationPlugin.swift）；select(tab:) 仍认旧的四个 key。
+// N69：右详情的**配置字段**改成暂存——编辑先入暂存（不写偏好/Keychain、不重估状态），
+// 右下「保存」提交**选中那一个**插件的暂存，「撤销」回到上次已保存值，没改动时两个按钮禁用；
+// 切走选中行＝丢弃暂存（不静默写盘）。**启用开关仍即时**（左行 switch 和右详情的总开关，N68 行为不变）。
 // 各节内容：日历事件（N45）总开关、勾选的日历、系统权限状态；Jira（N51）站点／邮箱／token／JQL；
 // Teams（N53）总开关、「登录 Microsoft」、账号/状态行、刷新——登录只由这一节显式触发（F2）；
 // 外部添加（C2，design.md §9.1）默认关闭。
@@ -1234,7 +1237,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     /// 左 220pt 的列表 ＋ 右边的详情。左边一行一个已加进面板的集成（图标＋名字＋徽章＋启用 switch），
     /// 底部 ＋/−；右边是选中那一行的配置 pane（复用 calendarPane/jiraPane/teamsPane/externalAddPane）。
-    /// 取代 N64 的四节纵向滚动页；四个 pane 构造器、控件行为、刷新钩子一个字节没改。
+    /// 取代 N64 的四节纵向滚动页；四个 pane 构造器一个字节没改（N69 的暂存钩子长在事件处理器和
+    /// 重画函数里，控件本身没动）。N69：右半边下面多一条 44pt 的「撤销／保存」底栏，详情宽度不变。
     private func integrationsPane() -> NSView {
         let page = NSStackView()
         page.orientation = .horizontal
