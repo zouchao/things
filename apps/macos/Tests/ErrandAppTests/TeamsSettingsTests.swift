@@ -111,7 +111,10 @@ final class TeamsSettingsTests: XCTestCase {
         try assertVisibleInDetail(row.name, "Teams 行名")
         try assertVisibleInDetail(f.settings.teamsLogin, "Teams 登录按钮")
         // Jira 和日历还在（Teams 是加上去的，不是替换）：左列表里各占一行，配置 pane 也还在。
-        XCTAssertEqual(f.settings.integrationRows.map(\.pluginID), ["calendar", "jira", "teams", "external_add"])
+        // 这个 fixture 的面板成员用的是宿主默认偏好，所以这里断言「三个都在、按目录顺序」，
+        // 不钉整张名单（「默认恰四个」由 SettingsIntegrationsTabTests 在注入的偏好里钉住）。
+        let present = f.settings.integrationRows.map(\.pluginID).filter { ["calendar", "jira", "teams"].contains($0) }
+        XCTAssertEqual(present, ["calendar", "jira", "teams"])
         XCTAssertEqual(try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "jira" }).name.stringValue, "Jira")
         XCTAssertEqual(try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "calendar" }).name.stringValue,
                        localizer["settings.tab.calendar"])
