@@ -201,9 +201,14 @@ m4 的处理不是放宽断言，而是**把不抢前台做成结构性的**：�
 ee79eff N70: look——三条浅/深，登记进 AppLookHost
 5bad91f N70: nonactivatingPanel ＋ 断言（变异 m6 红）
 8febb08 N70: look 修正——app SDK 下开关标题也是 NSTextField 子视图
-（本次）N70: 删除领域的说明写准确（照 core 既有断言）
-（本次）N70: report
+d344543 N70: 删除领域的说明写准确（照 core 既有断言）
+343a4ba N70: report
+8be624f N70: 注释归位——底栏那句说明留在 buildIntegrationFooter 上
 ```
+
+整趟串行／并行跑在 `d344543` 上；之后的 `8be624f` **只挪了一句注释**（不改行为），
+改完复跑 `UsageGuide|SettingsIntegrationsTabTests|IntegrationDraftTests|SettingsLookTests|IntegrationRegistryTests|IntegrationPanelWiringTests`
+**78 条全绿**、`unused-l10n-keys --check` 仍干净。
 
 不 push、不 merge（只有 coordinator 能 merge）。试用只经临时目录＋`ERRAND_DATA_DIR`（三 smoke 脚本自带），
 没碰 `~/Applications/Errand.app`、`~/Library/Application Support/Errand`、`app.errand.dev` 偏好和钥匙串；
