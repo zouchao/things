@@ -451,3 +451,10 @@ issues — no network, no Keychain).
 - **Unknown** (no article, release note or picture says): how a multi-day event is drawn on its later days (3.0.0 only says "we improved how multi-day events are displayed"); whether events stay visible under a tag filter; whether every calendar is checked when the feature is first turned on; the exact wording of the denied/restricted state in the preferences pane; the "Calendar Events banner" in Upcoming that 3.15.8 fixed (probably an offer to turn the feature on); which of the two Tomorrow layouts 3.15.8 called "wrong" — the note does not say, so reading it as "the bar belongs under the title, as everywhere else" is an inference, not a quote.
 
 Errand (N45): `apps/macos/N45-REPORT.md`; `errand-calendar-{today,upcoming,tomorrow,tomorrow-tags,tomorrow-multitag,settings,denied}-{light,dark}.png` (`ERRAND_CALENDAR_SHOTS=<dir> swift test --filter CalendarShotProbe`, taken in the app's look through AppLookHost with fake events).
+
+## Long to-do titles (N74; Mac App Store screenshot of Things 3.26, fetched 2026-12-31; `today-grouped-ios.jpg`)
+
+- `long-title-mac-appstore.jpg` (the "Use tags" picture): in the narrow window behind, "Apply for office position in N.." stays on one line, in a row as tall as the others. The window in front covers the last dot, so this is a very likely ellipsis, not a complete one.
+- `today-grouped-ios.jpg` (iPhone): "Send out invitations for parent-teacher…" is cut with a full ellipsis on one line, the project name right under it.
+- No article, release note or picture shows a list row with a title on two lines.
+- Errand (N74): one line, ellipsis at the end, row heights stay 28 / 38. The user chose this over wrapping ("照 things 的来").

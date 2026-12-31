@@ -329,7 +329,7 @@ final class MovedOutView: NSTableCellView {
             let run = (title as NSString).substring(from: digits.location).prefix { $0.isNumber }.utf16.count
             text.addAttribute(.font, value: Theme.Font.heading, range: NSRange(location: digits.location, length: run))
         }
-        label.attributedStringValue = text
+        label.attributedStringValue = text.singleLine
         okButton.title = L10n["move.ok"]
         setAccessibilityLabel(title)
         needsDisplay = true
