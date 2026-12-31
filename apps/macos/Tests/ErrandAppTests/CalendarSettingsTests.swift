@@ -62,6 +62,8 @@ final class CalendarSettingsTests: XCTestCase {
         XCTAssertEqual(settings.calendarEmpty.stringValue, "")
     }
 
+    /// N69 重锚（coordinator 已批）：取消勾选先入暂存（偏好没写、事件还在），保存才落盘并真的停事件。
+    /// 「取消勾选真的停事件」「重画以后还是取消的」原样保留。
     func testUncheckingACalendarPersistsAndStopsItsEvents() throws {
         let (settings, service, fake) = try fixture()
         fake.stored = [CalendarEvent(id: "e", title: "生日", start: Date(), end: Date().addingTimeInterval(3600),
@@ -71,8 +73,14 @@ final class CalendarSettingsTests: XCTestCase {
         let home = try XCTUnwrap(boxes(settings).first { $0.title == "个人" })
         home.state = .off
         home.sendAction(home.action, to: home.target)
+        XCTAssertTrue(service.preferences.isSelected("home"), "编辑只入暂存，偏好还没写")
+        XCTAssertFalse(service.events(on: LocalDay.today()).isEmpty, "没保存事件还在")
+        XCTAssertTrue(settings.integrationSaveButton.isEnabled, "有未保存改动")
+        settings.integrationSaveButton.sendAction(settings.integrationSaveButton.action,
+                                                 to: settings.integrationSaveButton.target)
         XCTAssertFalse(service.preferences.isSelected("home"))
         XCTAssertTrue(service.events(on: LocalDay.today()).isEmpty)
+        XCTAssertFalse(settings.integrationSaveButton.isEnabled, "保存完没有改动了")
         // 重画以后还是取消的。
         settings.refreshCalendar()
         XCTAssertEqual(try XCTUnwrap(boxes(settings).first { $0.title == "个人" }).state, .off)
