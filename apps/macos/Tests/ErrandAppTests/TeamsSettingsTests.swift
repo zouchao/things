@@ -70,11 +70,6 @@ final class TeamsSettingsTests: XCTestCase {
                        preferences: preferences, defaults: defaults)
     }
 
-    private func toggle(_ button: NSButton, _ on: Bool) {
-        button.state = on ? .on : .off
-        button.sendAction(button.action, to: button.target)
-    }
-
     private func press(_ button: NSButton) {
         button.sendAction(button.action, to: button.target)
     }
@@ -123,24 +118,24 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertTrue(viewDescendants(try integrationDetail(of: f.settings)).contains(f.settings.jiraSite), "Jira 站点输入框还在")
         f.settings.select(tab: "settings.tab.calendar")
         window.contentView?.layoutSubtreeIfNeeded()
-        XCTAssertTrue(viewDescendants(try integrationDetail(of: f.settings)).contains(f.settings.calendarEnabled), "日历总开关还在")
+        XCTAssertTrue(viewDescendants(try integrationDetail(of: f.settings)).contains(f.settings.calendarPermission), "日历的权限行还在")
     }
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
         let f = try fixture()
-        XCTAssertEqual(f.settings.teamsEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("teams", in: f.settings).state, .off)
         XCTAssertFalse(f.service.isEnabled)
-        toggle(f.settings.teamsEnabled, true)
+        try setIntegration("teams", true, in: f.settings)
         XCTAssertTrue(f.service.isEnabled)
         XCTAssertTrue(f.preferences.enabled, "开关落在本机偏好里")
-        toggle(f.settings.teamsEnabled, false)
+        try setIntegration("teams", false, in: f.settings)
         XCTAssertFalse(f.preferences.enabled)
     }
 
     /// F2：拨开关**不**登录、不弹浏览器。
     func testEnabledDoesNotAutoLogin() async throws {
         let f = try fixture(loggedIn: false)
-        toggle(f.settings.teamsEnabled, true)
+        try setIntegration("teams", true, in: f.settings)
         await settle { f.service.status != .loading }
         // 排出去的 Task（如果有）也跑一遍：断言「什么都没发生」要等一等。
         for _ in 0..<50 { await Task.yield() }
@@ -269,7 +264,7 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertNotEqual(f.settings.teamsStatus.stringValue,
                           TeamsGraphError.http(status: 401, message: "").userMessage)
         XCTAssertEqual(f.settings.teamsLogin.title, english["settings.teams.relogin"])
-        XCTAssertEqual(f.settings.teamsEnabled.title, english["settings.teams.enabled"])
+        XCTAssertEqual(f.settings.integrationPaneTitles["teams"]?.stringValue, english["settings.tab.teams"])
     }
 
     func testRefreshButtonReloads() async throws {
@@ -298,7 +293,7 @@ final class TeamsSettingsTests: XCTestCase {
         let settings = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
                                                 localizer: localizer, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.teams")
-        XCTAssertEqual(settings.teamsEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("teams", in: settings).state, .off)
         XCTAssertFalse(settings.teamsStatus.stringValue.isEmpty)
         XCTAssertEqual(settings.teamsStatus.stringValue, localizer["settings.teams.status.no_service"])
         XCTAssertFalse(settings.teamsLogin.isEnabled)
@@ -355,7 +350,7 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertEqual(f.settings.teamsLogin.title, localizer["settings.teams.login"])
         XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
         XCTAssertTrue(f.preferences.enabled, "退出不关总开关")
-        XCTAssertEqual(f.settings.teamsEnabled.state, .on)
+        XCTAssertEqual(try integrationSwitch("teams", in: f.settings).state, .on)
         XCTAssertEqual(f.auth.logins, 0, "退出不自动重登（F2）")
         XCTAssertEqual(f.store.accessRequests, 0)
         // 换另一个账号：登录按钮照旧是唯一入口，点了才登。

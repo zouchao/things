@@ -74,12 +74,12 @@ final class UsageGuideTests: XCTestCase {
 
     private func press(_ button: NSButton) { button.sendAction(button.action, to: button.target) }
 
-    // MARK: 入口：集成页右上的「使用教程」
+    // MARK: 入口：外部添加标题区右侧的「使用教程」（N73：按集成放，不再是页级一个）
 
     func testTheIntegrationsPageHasAUsageGuideButtonThatOpensTheDocument() throws {
         let settings = try fixture()
         let page = try integrationPage(of: settings)
-        let button = settings.integrationGuideButton
+        let button = try guideButton(in: settings)
         XCTAssertTrue(viewDescendants(page).contains(button), "入口在集成页里")
         XCTAssertEqual(button.title, localizer["settings.integrations.guide"])
         XCTAssertFalse(button.isHidden)
@@ -89,7 +89,7 @@ final class UsageGuideTests: XCTestCase {
         let guide = try XCTUnwrap(settings.usageGuideForTesting, "点一下就建文档窗口")
         let window = try XCTUnwrap(guide.window)
         XCTAssertTrue(window.isVisible, "文档打开了")
-        XCTAssertEqual(window.title, localizer["settings.integrations.guide"])
+        XCTAssertEqual(window.title, String(format: localizer["settings.integrations.guide.window"], "外部添加"), "标题带集成名（N73）")
         XCTAssertTrue(window.styleMask.contains(.closable), "可关")
         XCTAssertTrue(window.styleMask.contains(.resizable), "文档长了能拉大")
         XCTAssertTrue(window.styleMask.contains(.nonactivatingPanel), "显示它不把应用激活到前台")
@@ -99,7 +99,7 @@ final class UsageGuideTests: XCTestCase {
     func testOpeningTheGuideDoesNotTakeTheKeyWindow() throws {
         let settings = try fixture()
         let before = NSApp.keyWindow
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         let guide = try XCTUnwrap(settings.usageGuideForTesting)
         let window = try XCTUnwrap(guide.window)
         XCTAssertTrue(window.isVisible)
@@ -110,13 +110,13 @@ final class UsageGuideTests: XCTestCase {
     /// 关掉再点：还是同一个窗口控制器（不每次新造一个），并且真的又看得见。
     func testTheGuideClosesAndReopensTheSameWindow() throws {
         let settings = try fixture()
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         let first = try XCTUnwrap(settings.usageGuideForTesting)
         let window = try XCTUnwrap(first.window)
         XCTAssertFalse(window.isReleasedWhenClosed, "关了不释放，才复用得起来")
         window.performClose(nil)
         XCTAssertFalse(window.isVisible, "关得掉")
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         XCTAssertIdentical(settings.usageGuideForTesting, first, "复用同一个文档窗口")
         XCTAssertTrue(try XCTUnwrap(settings.usageGuideForTesting?.window).isVisible, "再点又打开")
     }
@@ -124,7 +124,7 @@ final class UsageGuideTests: XCTestCase {
     /// 文档窗口里三节都在，每一行的用法原文和说明都真的画出来了（中文）。
     func testTheDocumentShowsEverySectionAndEveryRow() throws {
         let settings = try fixture()
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         let guide = try XCTUnwrap(settings.usageGuideForTesting)
         let sections = guide.sections
         XCTAssertEqual(sections.map(\.id), ["cli", "url", "external"])
@@ -148,12 +148,12 @@ final class UsageGuideTests: XCTestCase {
     /// 英文界面：标题、说明都换成英文，用法原文（命令、链接）不翻译。
     func testTheDocumentIsLocalizedInEnglishToo() throws {
         let settings = try fixture(languages: ["en"])
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         let guide = try XCTUnwrap(settings.usageGuideForTesting)
         let english = Localizer(languages: ["en"])
         XCTAssertEqual(guide.sections.map(\.title),
                        [english["guide.cli.title"], english["guide.url.title"], english["guide.external.title"]])
-        let zhSections = UsageGuide().sections(localizer: Localizer(languages: ["zh-Hans"]))
+        let zhSections = UsageGuide().sections(["cli", "url", "external"], localizer: Localizer(languages: ["zh-Hans"]))
         for (section, chinese) in zip(guide.sections, zhSections) {
             XCTAssertNotEqual(section.title, chinese.title, "\(section.id) 的标题真的换成英文了")
             XCTAssertNotEqual(section.note, chinese.note, "\(section.id) 的说明真的换成英文了")
@@ -163,7 +163,7 @@ final class UsageGuideTests: XCTestCase {
             }
         }
         // 命令和链接是代码，两种语言里一模一样。
-        let zh = UsageGuide().sections(localizer: Localizer(languages: ["zh-Hans"]))
+        let zh = UsageGuide().sections(["cli", "url", "external"], localizer: Localizer(languages: ["zh-Hans"]))
         XCTAssertEqual(guide.sections.map { $0.rows.map(\.syntax) }, zh.map { $0.rows.map(\.syntax) })
         // 安全说明复用外部添加那一页的同一份文案。
         let external = try XCTUnwrap(guide.sections.first { $0.id == "external" })
@@ -269,8 +269,7 @@ final class UsageGuideTests: XCTestCase {
         let store = try XCTUnwrap(core)
         XCTAssertFalse(try store.externalAddAllowed(), "默认关闭")
         XCTAssertThrowsError(try store.openURL("errand://add?title=x"), "关着时不写")
-        settings.externalAddToggle.state = .on
-        press(settings.externalAddToggle)
+        try setIntegration("external_add", true, in: settings)
         XCTAssertTrue(try store.externalAddAllowed())
         guard case .created(let id) = try store.openURL("errand://add?title=x") else {
             return XCTFail("开着时应当新建")
@@ -287,14 +286,14 @@ final class UsageGuideTests: XCTestCase {
 
     // MARK: 外部添加那一页归位
 
-    func testTheExternalAddPaneKeepsTheSwitchAndNoteAndDropsTheCLILine() throws {
+    func testTheExternalAddPaneKeepsTheNoteAndDropsTheCLILine() throws {
         let settings = try fixture()
         settings.select(tab: "settings.external_add.section")
         settings.window?.contentView?.layoutSubtreeIfNeeded()
         let detail = try integrationDetail(of: settings)
         let document = try XCTUnwrap(detail.documentView)
         let fields = viewDescendants(document).compactMap { $0 as? NSTextField }
-        XCTAssertTrue(viewDescendants(document).contains(settings.externalAddToggle), "开关还在")
+        XCTAssertTrue(viewDescendants(document).contains(try XCTUnwrap(settings.integrationPaneTitles["external_add"])), "标题还在")
         XCTAssertTrue(fields.contains { $0.stringValue == localizer["settings.external_add.note"] }, "说明还在")
         XCTAssertFalse(fields.contains { $0.stringValue == localizer["settings.cli"] }, "cli 示例行搬走了")
         XCTAssertFalse(fields.contains { $0.stringValue.contains("errand add") }, "这一页不再摆命令行")
@@ -303,19 +302,17 @@ final class UsageGuideTests: XCTestCase {
                        "这一页没有 monospace 的代码行")
         // 开关行为零变化：拨一下立刻写核心（N69 之后启用仍即时）。
         let store = try XCTUnwrap(core)
-        settings.externalAddToggle.state = .on
-        press(settings.externalAddToggle)
+        try setIntegration("external_add", true, in: settings)
         XCTAssertTrue(try store.externalAddAllowed(), "即时生效")
         XCTAssertFalse(settings.integrationSaveButton.isEnabled, "启用开关不进暂存")
-        settings.externalAddToggle.state = .off
-        press(settings.externalAddToggle)
+        try setIntegration("external_add", false, in: settings)
         XCTAssertFalse(try store.externalAddAllowed(), "拨回去也即时")
     }
 
     /// 教程里那条命令行示例仍在（搬过去不是删掉）。
     func testTheCommandLineExampleMovedIntoTheGuide() throws {
         let settings = try fixture()
-        press(settings.integrationGuideButton)
+        press(try guideButton(in: settings))
         let guide = try XCTUnwrap(settings.usageGuideForTesting)
         let cli = try XCTUnwrap(guide.sections.first { $0.id == "cli" })
         XCTAssertTrue(cli.rows.contains { $0.syntax.contains("errand add") }, "add 的用法在教程里")

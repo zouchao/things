@@ -90,7 +90,8 @@ public final class CalendarService: CalendarEventsProviding {
     public var access: CalendarAccess { events.access }
     public var isEnabled: Bool { preferences.enabled }
 
-    public func calendars() -> [CalendarInfo] { events.calendars() }
+    /// 关着时不读 EventKit（N73）：设置窗口每次回到前台都会重画这一页。
+    public func calendars() -> [CalendarInfo] { preferences.enabled ? events.calendars() : [] }
 
     /// 打开总开关。关着的时候不请求权限；打开时如果系统还没决定过，就问一次。
     public func setEnabled(_ on: Bool) {

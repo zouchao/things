@@ -188,8 +188,9 @@ final class IntegrationRegistryTests: XCTestCase {
     func testTheConfigurationPaneWrapsTheExistingControls() throws {
         let settings = try fixture()
         let registry = settings.integrationRegistry
-        let marks: [(String, NSView)] = [("calendar", settings.calendarEnabled), ("jira", settings.jiraSite),
-                                         ("teams", settings.teamsClientID), ("external_add", settings.externalAddToggle)]
+        let marks: [(String, NSView)] = [("calendar", settings.calendarPermission), ("jira", settings.jiraSite),
+                                         ("teams", settings.teamsClientID),
+                                         ("external_add", try XCTUnwrap(settings.integrationPaneTitles["external_add"]))]
         for (id, control) in marks {
             let plugin = try XCTUnwrap(registry.plugin(id: id))
             let pane = plugin.makePane()

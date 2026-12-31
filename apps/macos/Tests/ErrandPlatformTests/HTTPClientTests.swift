@@ -161,6 +161,16 @@ final class HTTPClientTests: XCTestCase {
         XCTAssertEqual(fake.callCount, 1)
     }
 
+    /// N73：退避等着的时候集成被关掉（取数的 Task 取消）：不再发下一次，直接抛取消。
+    func testRetryingClientStopsWhenCancelledWhileBackingOff() async {
+        let fake = FakeHTTP([response(429, ["Retry-After": "60"]), response(200)])
+        let client = RetryingHTTPClient(inner: fake, wait: { _ in withUnsafeCurrentTask { $0?.cancel() } })
+        let task = Task { try await client.send(URLRequest(url: URL(string: "https://example.com/x")!)) }
+        let result = await task.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(fake.callCount, 1, "关了以后不再发请求")
+    }
+
     // MARK: URLSessionHTTPClient（本地 URLProtocol 桩，不出网）
 
     func testURLSessionClientMapsStatusHeadersAndBody() async throws {

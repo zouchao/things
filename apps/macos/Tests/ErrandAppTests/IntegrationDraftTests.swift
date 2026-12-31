@@ -298,8 +298,7 @@ final class IntegrationDraftTests: XCTestCase {
             XCTAssertFalse(f.settings.integrationRevertButton.isEnabled, "\(key) 没改动：撤销禁用")
         }
         // 外部添加只有一个即时启用开关，没有暂存字段：拨它也不会让保存亮起来。
-        f.settings.externalAddToggle.state = .on
-        press(f.settings.externalAddToggle)
+        try setIntegration("external_add", true, in: f.settings)
         XCTAssertTrue(try f.core.externalAddAllowed(), "启用开关仍即时")
         XCTAssertFalse(f.settings.integrationSaveButton.isEnabled)
         XCTAssertFalse(f.settings.integrationRevertButton.isEnabled)
@@ -376,8 +375,7 @@ final class IntegrationDraftTests: XCTestCase {
         let f = try fixture()
         f.settings.select(tab: "settings.tab.teams")
         edit(f.settings.teamsClientID, "typed-id")
-        f.settings.teamsEnabled.state = .on
-        press(f.settings.teamsEnabled)
+        try setIntegration("teams", true, in: f.settings)
         XCTAssertTrue(f.teams.isEnabled)
         XCTAssertTrue(TeamsPreferences(defaults: f.defaults).enabled, "开关即时落盘")
         XCTAssertEqual(f.teams.preferences.clientID, "", "配置还在暂存里")

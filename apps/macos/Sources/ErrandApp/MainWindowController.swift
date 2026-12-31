@@ -124,6 +124,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
                 default: nil
                 }
             },
+            // N73：外部来源关掉（或这个窗口没接它）时，它那一页在快速查找里不出现。
+            isJumpAvailable: { [weak self] jump in
+                switch jump {
+                case .jira: self?.list.jira?.isEnabled ?? false
+                case .teams: self?.list.teams?.isEnabled ?? false
+                case .calendar: self?.list.appleCalendar?.isEnabled ?? false
+                default: true
+                }
+            },
             jump: { [weak self] destination in self?.jump(destination) },
             jumpInNewWindow: { [weak self] destination in self?.onNewWindow?(.today)?.jump(destination) })
 

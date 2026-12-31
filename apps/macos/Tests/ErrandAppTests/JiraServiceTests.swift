@@ -368,4 +368,53 @@ final class JiraServiceTests: XCTestCase {
         XCTAssertEqual(service.status, .error(expected.userMessage))
         XCTAssertTrue(service.issues().isEmpty, "从来没成功过：空态，不是「0 条」的假成功")
     }
+
+    // MARK: N73 取数途中关掉
+
+    /// 挂住的取数：放行之前不返回；记下自己有没有被取消。
+    @MainActor
+    private final class HeldJiraStore: JiraIssueStore {
+        var isConfigured: Bool { true }
+        var stored: [JiraIssue] = []
+        private(set) var fetches = 0
+        private(set) var cancelled = 0
+        private var gates: [CheckedContinuation<Void, Never>] = []
+        func fetchIssues() async throws -> [JiraIssue] {
+            fetches += 1
+            await withCheckedContinuation { gates.append($0) }
+            if Task.isCancelled { cancelled += 1; throw CancellationError() }
+            return stored
+        }
+        var waiting: Int { gates.count }
+        func release() { let g = gates; gates = []; g.forEach { $0.resume() } }
+    }
+
+    /// 关掉的那一刻正在取：那一趟被取消（429 退避也跟着停，不再接着发），回来也不把状态翻回「已连接」；
+    /// 马上再打开就重新取一趟，不会被旧的那趟挡住或盖掉。
+    func testTurningOffWhileFetchingCancelsItAndStaysOff() async throws {
+        let store = HeldJiraStore()
+        store.stored = [JiraIssue(id: "1", key: "P-1", summary: "x", statusName: "s", statusCategory: "new")]
+        let service = JiraService(store: store, preferences: JiraPreferences(defaults: scratchDefaults()))
+        service.log = { _ in }
+        service.setEnabled(true)
+        for _ in 0..<200 where store.waiting == 0 { await Task.yield() }
+        XCTAssertEqual(store.fetches, 1)
+        service.setEnabled(false)
+        XCTAssertEqual(service.status, .disabled)
+        store.release()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(store.cancelled, 1, "在途那一趟取消了")
+        XCTAssertEqual(service.status, .disabled, "回来也还是关着")
+        XCTAssertNil(service.lastError)
+        // 关了马上开：旧的还没回来也照样重新取。
+        service.setEnabled(true)
+        for _ in 0..<200 where store.waiting == 0 { await Task.yield() }
+        service.setEnabled(false)
+        service.setEnabled(true)
+        for _ in 0..<200 where store.waiting < 2 { await Task.yield() }
+        XCTAssertEqual(store.waiting, 2, "新开的那一趟没被旧的挡住")
+        store.release()
+        for _ in 0..<200 where service.status == .loading { await Task.yield() }
+        XCTAssertEqual(service.status, .ready(count: 1))
+    }
 }

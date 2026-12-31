@@ -207,9 +207,8 @@ final class JiraWiringTests: XCTestCase {
         window.onSettings?()
         let settings = try XCTUnwrap(f.app.settings)
         settings.select(tab: "settings.tab.jira")
-        XCTAssertEqual(settings.jiraEnabled.state, .off)
-        settings.jiraEnabled.state = .on
-        settings.jiraEnabled.sendAction(settings.jiraEnabled.action, to: settings.jiraEnabled.target)
+        XCTAssertEqual(try integrationSwitch("jira", in: settings).state, .off)
+        try setIntegration("jira", true, in: settings)
         XCTAssertTrue(f.service.isEnabled)
         XCTAssertEqual(window.sidebar.items.map(\.view), views, "开关不动侧边栏")
         window.show(.jira)

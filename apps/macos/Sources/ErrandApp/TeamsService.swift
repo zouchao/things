@@ -78,8 +78,12 @@ public final class TeamsService: CalendarEventsProviding {
     /// 窗口成功抓过至少一次：打开列表时据此决定要不要补抓。
     private var windowFetched = false
     private var lastFetch: Date?
-    /// 同一时刻只跑一次窗口取数：打开列表和 tick 撞一起时不发两遍请求。
-    private var fetching = false
+    /// 正在跑的那一趟窗口取数。同一时刻只跑一次：打开列表和 tick 撞一起时不发两遍请求。
+    private var windowFetch: Task<Void, Never>?
+    /// 窗口外的补抓，按那一天记。关掉时和 windowFetch 一起取消（N73）。
+    private var dayFetches: [LocalDay: Task<Void, Never>] = [:]
+    /// 第几代取数。关掉、退出登录时加一：在途的回来发现代次变了就作废，状态归后来的人管。
+    private var generation = 0
 
     public private(set) var status: TeamsStatus
     /// 最近一次失败的结构化错误：设置页按 `TeamsGraphError` / `GraphAuthError` 分支取本地化文案，
@@ -166,10 +170,23 @@ public final class TeamsService: CalendarEventsProviding {
             notify()
             if granted { reload() }
         } else {
+            cancelFetches()
+            lastError = nil
             // 缓存留着：重新打开时先看到上次的，再刷新。
             status = .disabled
             notify()
         }
+    }
+
+    /// 作废在途的取数（N73）：关掉、退出登录都用。结果回来时代次已经变了，不记账、不改状态，
+    /// 也不挡住接下来的重新取数。
+    private func cancelFetches() {
+        generation += 1
+        windowFetch?.cancel()
+        windowFetch = nil
+        for task in dayFetches.values { task.cancel() }
+        dayFetches.removeAll()
+        inFlight.removeAll()
     }
 
     /// 设置页的「登录 Microsoft」：唯一开浏览器的地方（F2）。成功后抓一次窗口。
@@ -208,9 +225,9 @@ public final class TeamsService: CalendarEventsProviding {
     /// 窗口外补抓的账一起清：否则上一个账号抓过的那一天不会重抓，旧会议就留给下一个账号看了。
     public func logout() {
         auth.logout()
+        cancelFetches()
         cache.removeAll()
         fetchedDays.removeAll()
-        inFlight.removeAll()
         failedDays.removeAll()
         windowFetched = false
         lastFetch = nil
@@ -237,8 +254,7 @@ public final class TeamsService: CalendarEventsProviding {
             notify()
             return
         }
-        guard !fetching else { return }
-        fetching = true
+        guard windowFetch == nil else { return }
         // 失败也记时间：下一次 tick 要等满轮询间隔，不狂重试。
         lastFetch = now()
         status = .loading
@@ -247,20 +263,31 @@ public final class TeamsService: CalendarEventsProviding {
         failedDays.removeAll()
         let days = windowDays()
         let (from, to) = bounds(of: days)
+        let current = generation
+        let task = Task { await self.fetchWindow(from: from, to: to, days: days.count, current) }
+        windowFetch = task
+        await task.value
+    }
+
+    private func fetchWindow(from: Date, to: Date, days: Int, _ current: Int) async {
+        // 还没开始就关掉了：一个请求也不发。
+        guard generation == current else { return }
         do {
             try await store.fetch(from: from, to: to)
+            guard generation == current else { return }
+            windowFetch = nil
             windowFetched = true
             lastError = nil
             status = .ready
-            log("teams: \(days.count) days fetched")
-            fetching = false
+            log("teams: \(days) days fetched")
             // 订阅者已经由数据源抓完那一次 onChange 通知过了，这里只让设置页重画。
             onStatus?()
         } catch {
+            guard generation == current else { return }
+            windowFetch = nil
             lastError = error
             status = .error(Self.message(error))
             log("teams fetch failed: \(Self.message(error))")
-            fetching = false
             // 数据源失败时不通知，这里补一次。缓存留着（F3）：作废的只是按天算出来的那一份，
             // 重读还是上次抓到的会议。
             invalidate()
@@ -304,14 +331,20 @@ public final class TeamsService: CalendarEventsProviding {
         // **先记 inFlight 再 await**：否则 onChange → 订阅者 → events(on:) 会再触发一次（Review Focus 4）。
         inFlight.formUnion(days)
         let (from, to) = range(around: day)
-        Task { [weak self] in
-            guard let self else { return }
+        let current = generation
+        dayFetches[day] = Task { [weak self] in
+            // 开始前、等的时候关掉了：不发、不记账、不改状态，重新打开后那一天照常重抓。
+            guard let self, self.generation == current else { return }
             do {
                 try await self.store.fetch(from: from, to: to)
+                guard self.generation == current else { return }
+                self.dayFetches[day] = nil
                 self.inFlight.subtract(days)
                 self.fetchedDays.formUnion(days)
                 // 通知由数据源的 onChange 发（抓完那一次），这里不再发一遍。
             } catch {
+                guard self.generation == current else { return }
+                self.dayFetches[day] = nil
                 self.inFlight.subtract(days)
                 self.failedDays.formUnion(days)
                 self.lastError = error

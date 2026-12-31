@@ -119,7 +119,7 @@ final class JiraShotProbe: XCTestCase {
                     settings.select(tab: "settings.tab.jira")
                     let settingsWindow = try XCTUnwrap(settings.window)
                     settingsWindow.appearance = appearance
-                    settingsWindow.setFrame(NSRect(x: 120, y: 120, width: 560, height: 520), display: true)
+                    settingsWindow.setFrame(NSRect(x: 120, y: 120, width: 720, height: 520), display: true)
                     settingsWindow.orderBack(nil)
                     try capture(settingsWindow, to: "\(dir)/errand-jira-settings-\(label).png")
                     settingsWindow.close()

@@ -1,5 +1,5 @@
 // N65：快速查找里 Jira／Teams／日历各有单独一页（用户拍板：侧边栏不放图标，搜索里各占一页）。
-// 三项**启用与否都显示**（可发现性），中英文名和别名都参与匹配，折叠照原来那套（全角、大小写、重音）。
+// 三项**只在启用时显示**（N73，用户拍板；模型默认全显示，启用态由应用注入），中英文名和别名都参与匹配，折叠照原来那套（全角、大小写、重音）。
 // 原来的七个快速跳转一个不动。
 
 import XCTest
@@ -117,5 +117,53 @@ final class QuickFindExternalPagesTests: XCTestCase {
                        [.tomorrow, .deadlines, .repeating, .allProjects, .loggedProjects, .notes])
         XCTAssertEqual(QuickJump.allCases.last, .settings)
         XCTAssertEqual(QuickJump.deadlines.aliases, ["ddl"])
+    }
+
+    // MARK: N73 关闭即隐藏
+
+    private func jumps(_ model: QuickFindModel) -> [QuickJump] {
+        model.items.compactMap { if case .quickJump(let j) = $0.destination { j } else { nil } }
+    }
+
+    /// 关掉的来源：空查询、名字、别名都找不到；别的一项不少；打开又回来。
+    func testHiddenJumpsAreNotListedOrMatched() throws {
+        for hidden in [QuickJump.jira, .teams, .calendar] {
+            var model = QuickFindModel(localizer: zh)
+            model.setHiddenJumps([hidden])
+            XCTAssertEqual(jumps(model), QuickJump.allCases.filter { $0 != hidden })
+            for query in [zh[hidden.resourceKey], hidden.rawValue] + hidden.aliases {
+                _ = model.setQuery(query, composing: false)
+                XCTAssertFalse(jumps(model).contains(hidden), "\(query) 找不到 \(hidden)")
+                model.setHiddenJumps([])
+                XCTAssertTrue(jumps(model).contains(hidden), "\(query) 打开后立刻回来")
+                model.setHiddenJumps([hidden])
+            }
+        }
+    }
+
+    /// 输入日期时「明天」仍是第一项（隐藏外部页不能错位）。
+    func testTypedTomorrowStillWorksWithHiddenJumps() {
+        var model = QuickFindModel(localizer: zh)
+        model.setHiddenJumps([.jira, .teams, .calendar])
+        _ = model.setQuery("12/31", composing: false, day: .tomorrow)
+        XCTAssertEqual(model.items.first?.destination, .quickJump(.tomorrow))
+    }
+
+    /// 控制器每次打开、每次换字都问一次启用态；开着面板时也能即时重算。
+    @MainActor
+    func testTheControllerAsksTheProvider() {
+        var on: Set<QuickJump> = []
+        let controller = QuickFindController(localizer: zh, search: { _ in [] },
+                                             isJumpAvailable: { ![.jira, .teams, .calendar].contains($0) || on.contains($0) })
+        controller.open(typing: nil)
+        XCTAssertFalse(jumps(controller.model).contains(.jira))
+        on = [.jira]
+        controller.refreshJumps()
+        XCTAssertTrue(jumps(controller.model).contains(.jira), "开着面板时打开集成，立刻出现")
+        controller.close()
+        on = [.teams]
+        controller.open(typing: nil)
+        XCTAssertTrue(jumps(controller.model).contains(.teams))
+        XCTAssertFalse(jumps(controller.model).contains(.jira))
     }
 }

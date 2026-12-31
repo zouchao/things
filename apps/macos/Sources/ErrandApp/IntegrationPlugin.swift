@@ -24,7 +24,13 @@ public enum IntegrationPlatform: String, CaseIterable, Sendable {
     case windows
 }
 
-/// 徽章：内置的还是第三方插件。现在四个都是内置的，插件那一格留给以后的动态加载。
+/// 外部集成的接入文档（N73）。＋ 菜单的「外部集成…」打开它；仓库里就是 `path` 那一份，README 也链接它。
+public enum IntegrationDocs {
+    public static let path = "docs/integrations.md"
+    public static let url = URL(string: "https://github.com/zouchao/things/blob/main/\(path)")!
+}
+
+/// 徽章：内置的还是外部插件。现在四个都是内置的，插件那一格留给以后的动态加载（docs/integrations.md）。
 public enum IntegrationBadge: Sendable {
     case builtIn
     case plugin
@@ -55,6 +61,8 @@ public protocol IntegrationPlugin: AnyObject {
     func setEnabled(_ on: Bool)
     /// 配置 pane：右边详情放的就是它（现有 calendarPane/jiraPane/teamsPane/externalAddPane 的产物）。
     func makePane() -> NSView
+    /// 使用教程的节（UsageGuide.Section.id，N73）。空＝没有教程，配置页上就不摆按钮。
+    var guideSections: [String] { get }
 }
 
 @MainActor
@@ -73,18 +81,20 @@ public final class IntegrationDescriptor: IntegrationPlugin {
     public let symbolName: String
     public let badge: IntegrationBadge
     public let platforms: Set<IntegrationPlatform>
+    public let guideSections: [String]
     private let enabled: () -> Bool
     private let setEnabled: (Bool) -> Void
     private let pane: () -> NSView
 
     public init(id: String, nameKey: String, symbolName: String, badge: IntegrationBadge = .builtIn,
-                platforms: Set<IntegrationPlatform>, enabled: @escaping () -> Bool,
+                platforms: Set<IntegrationPlatform>, guideSections: [String] = [], enabled: @escaping () -> Bool,
                 setEnabled: @escaping (Bool) -> Void, pane: @escaping () -> NSView) {
         self.id = id
         self.nameKey = nameKey
         self.symbolName = symbolName
         self.badge = badge
         self.platforms = platforms
+        self.guideSections = guideSections
         self.enabled = enabled
         self.setEnabled = setEnabled
         self.pane = pane

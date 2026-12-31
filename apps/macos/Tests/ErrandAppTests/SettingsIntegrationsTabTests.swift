@@ -1,4 +1,4 @@
-// N68：设置 › 集成改成 master-detail。左列表（约 220pt）每行 图标＋名字＋徽章＋启用 switch，
+// N68：设置 › 集成改成 master-detail。左列表（240pt，N73）每行 图标＋名字＋徽章＋启用 switch，
 // 底部 ＋/−；选中一行，右边详情就是那个集成的配置 pane（复用现有四个构造器）。
 // 这里钉住形状与行为：左行的四件套、switch 即时生效、选中换右详情、＋ 的候选＝目录减已加、
 // − 移除选中、每种最多一个、旧 select(tab:) key 落到对应行、windows 没有 Apple 日历。
@@ -150,8 +150,8 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         }
     }
 
-    /// 左列表约 220pt，右详情占剩下的；整页不横向溢出。
-    func testTheMasterColumnIsAbout220PointsAndTheDetailTakesTheRest() throws {
+    /// 左列表 240pt（N73：英文最长的名字也不截），右详情占剩下的；整页不横向溢出。
+    func testTheMasterColumnIs240PointsAndTheDetailTakesTheRest() throws {
         let settings = try fixture()
         try layout(settings)
         settings.select(tab: "settings.tab.integrations")
@@ -160,7 +160,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let detail = try XCTUnwrap(settings.integrationDetailForTesting)
         let masterFrame = master.convert(master.bounds, to: page)
         let detailFrame = detail.convert(detail.bounds, to: page)
-        XCTAssertEqual(masterFrame.width, 220, accuracy: 0.5, "左列表 220pt")
+        XCTAssertEqual(masterFrame.width, 240, accuracy: 0.5, "左列表 240pt")
         XCTAssertEqual(masterFrame.minX, 0, accuracy: 0.5, "左列表贴左边")
         XCTAssertGreaterThan(detailFrame.minX, masterFrame.maxX - 1, "右详情在左列表右边")
         XCTAssertEqual(detailFrame.maxX, page.bounds.width, accuracy: 0.5, "右详情到右边缘")
@@ -190,19 +190,32 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(core).externalAddAllowed(), "外部添加落在核心里")
     }
 
-    /// 右详情里那个总开关和左行的 switch 是同一个状态：拨哪一边，另一边跟着变。
-    func testTheRowSwitchAndTheDetailToggleStayInSync() throws {
+    /// N73：启用态只剩左栏一处。拨左行，服务变、右边那一页的状态行跟着变（副作用没丢）。
+    func testTheRowSwitchRedrawsTheDetailStatusLine() throws {
         let settings = try fixture()
         try layout(settings)
         settings.select(tab: "settings.tab.jira")
-        let row = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == "jira" })
-        settings.jiraEnabled.state = .on
-        press(settings.jiraEnabled)
-        XCTAssertEqual(row.toggle.state, .on, "右详情打开，左行跟着开")
-        row.toggle.state = .off
-        flip(row.toggle)
-        XCTAssertEqual(settings.jiraEnabled.state, .off, "左行关掉，右详情跟着关")
-        XCTAssertFalse(try XCTUnwrap(settings.integrationRegistry.plugin(id: "jira")).isEnabled)
+        let off = localizer["settings.jira.status.disabled"]
+        XCTAssertEqual(settings.jiraStatus.stringValue, off)
+        try setIntegration("jira", true, in: settings)
+        XCTAssertNotEqual(settings.jiraStatus.stringValue, off, "打开后状态行不再说关着")
+        try setIntegration("jira", false, in: settings)
+        XCTAssertEqual(settings.jiraStatus.stringValue, off, "关掉后状态行跟着回去")
+        settings.select(tab: "settings.tab.teams")
+        let teamsOff = localizer["settings.teams.status.disabled"]
+        XCTAssertEqual(settings.teamsStatus.stringValue, teamsOff)
+        try setIntegration("teams", true, in: settings)
+        XCTAssertNotEqual(settings.teamsStatus.stringValue, teamsOff)
+        try setIntegration("teams", false, in: settings)
+        XCTAssertEqual(settings.teamsStatus.stringValue, teamsOff)
+        settings.select(tab: "settings.tab.calendar")
+        let calendarOff = localizer["settings.calendar.disabled"]
+        XCTAssertEqual(settings.calendarEmpty.stringValue, calendarOff)
+        try setIntegration("calendar", true, in: settings)
+        XCTAssertNotEqual(settings.calendarEmpty.stringValue, calendarOff)
+        XCTAssertEqual(settings.calendarList.arrangedSubviews.count, 3, "打开后日历列表出来：一个账户标题＋两个日历")
+        try setIntegration("calendar", false, in: settings)
+        XCTAssertEqual(settings.calendarEmpty.stringValue, calendarOff)
     }
 
     // MARK: 选中 → 右详情
@@ -210,8 +223,9 @@ final class SettingsIntegrationsTabTests: XCTestCase {
     func testSelectingARowShowsThatIntegrationsConfigurationOnTheRight() throws {
         let settings = try fixture()
         try layout(settings)
-        let marks: [(String, NSView)] = [("calendar", settings.calendarEnabled), ("jira", settings.jiraSite),
-                                         ("teams", settings.teamsClientID), ("external_add", settings.externalAddToggle)]
+        let marks: [(String, NSView)] = [("calendar", settings.calendarPermission), ("jira", settings.jiraSite),
+                                         ("teams", settings.teamsClientID),
+                                         ("external_add", try XCTUnwrap(settings.integrationPaneTitles["external_add"]))]
         for (id, control) in marks {
             settings.selectIntegration(id)
             try layout(settings)
@@ -273,15 +287,18 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         try layout(settings)
         XCTAssertTrue(settings.integrationAddButton.isEnabled)
         press(settings.integrationAddButton)
-        XCTAssertEqual(settings.integrationAddMenu.items.count, 1, "四个都在面板里时只剩一个「没有可加的」占位项")
+        // N73：内置候选下面多一条分隔线＋「外部集成…」。
+        let external = localizer["settings.integrations.add.external"]
+        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title),
+                       [localizer["settings.integrations.add.none"], "", external], "四个都在面板里时只剩一个「没有可加的」占位项")
         XCTAssertFalse(try XCTUnwrap(settings.integrationAddMenu.items.first).isEnabled)
         // 移掉两个，＋ 的候选就是这两个，按目录顺序。
         XCTAssertTrue(settings.integrationRegistry.remove(id: "jira"))
         XCTAssertTrue(settings.integrationRegistry.remove(id: "calendar"))
         settings.reloadIntegrationRows()
         press(settings.integrationAddButton)
-        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira"])
-        XCTAssertTrue(settings.integrationAddMenu.items.allSatisfy(\.isEnabled))
+        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira", "", external])
+        XCTAssertTrue(settings.integrationAddMenu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
     }
 
     func testChoosingFromThePlusMenuAddsOneAndSelectsIt() throws {
@@ -313,7 +330,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let detail = try XCTUnwrap(settings.integrationDetailForTesting)
         XCTAssertFalse(viewDescendants(detail).contains(settings.teamsClientID), "右详情换成别的了")
         XCTAssertEqual(settings.selectedIntegrationID, "calendar", "落到剩下的第一行")
-        XCTAssertTrue(viewDescendants(detail).contains(settings.calendarEnabled))
+        XCTAssertTrue(viewDescendants(detail).contains(settings.calendarPermission))
     }
 
     func testMinusIsDisabledWhenNothingIsSelectedOrThePanelIsEmpty() throws {
@@ -329,7 +346,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         XCTAssertFalse(settings.integrationRemoveButton.isEnabled, "面板空了也不能移除")
         XCTAssertTrue(settings.integrationAddButton.isEnabled, "＋ 还能加回来")
         press(settings.integrationAddButton)
-        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira", "Teams", "外部添加"])
+        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira", "Teams", "外部添加", "", localizer["settings.integrations.add.external"]])
     }
 
     // MARK: 旧 key 的兼容映射
@@ -338,7 +355,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let settings = try fixture()
         try layout(settings)
         settings.select(tab: "settings.tab.calendar")
-        try assertLandsOn("calendar", settings.calendarEnabled, settings)
+        try assertLandsOn("calendar", settings.calendarPermission, settings)
     }
 
     func testSelectingTheOldJiraKeyLandsOnIntegrationsWithTheJiraRowSelected() throws {
@@ -359,7 +376,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let settings = try fixture()
         try layout(settings)
         settings.select(tab: "settings.external_add.section")
-        try assertLandsOn("external_add", settings.externalAddToggle, settings)
+        try assertLandsOn("external_add", try XCTUnwrap(settings.integrationPaneTitles["external_add"]), settings)
     }
 
     private func assertLandsOn(_ id: String, _ control: NSView, _ settings: SettingsWindowController,
@@ -410,8 +427,8 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         let settings = try fixture()
         try layout(settings)
         let keys = ["settings.tab.calendar", "settings.tab.jira", "settings.tab.teams", "settings.external_add.section"]
-        for (key, control) in zip(keys, [settings.calendarEnabled, settings.jiraSite,
-                                         settings.teamsLogin, settings.externalAddToggle]) {
+        for (key, control) in zip(keys, [settings.calendarPermission, settings.jiraSite, settings.teamsLogin,
+                                         try XCTUnwrap(settings.integrationPaneTitles["external_add"])]) {
             settings.select(tab: key)
             try layout(settings)
             let id = try XCTUnwrap(settings.selectedIntegrationID)
@@ -469,4 +486,28 @@ func assertVisibleInDetail(_ view: NSView, _ what: String,
     let rect = view.convert(view.bounds, to: clip)
     XCTAssertTrue(rect.intersects(clip.bounds), "\(what) 在可视区内：\(rect) vs \(clip.bounds)", file: file, line: line)
     XCTAssertFalse(view.visibleRect.isEmpty, "\(what) 真的看得见", file: file, line: line)
+}
+
+// MARK: - N73：启用态只在左栏的 switch 上（右边的配置页没有重复的勾选框了）
+
+/// 左栏某一行的启用 switch。
+@MainActor
+func integrationSwitch(_ id: String, in settings: SettingsWindowController) throws -> NSSwitch {
+    try XCTUnwrap(settings.integrationRows.first { $0.pluginID == id }, "左栏有 \(id) 那一行").toggle
+}
+
+/// 像用户那样拨左栏的 switch（状态变了再发 action）。
+@MainActor
+func setIntegration(_ id: String, _ on: Bool, in settings: SettingsWindowController) throws {
+    let toggle = try integrationSwitch(id, in: settings)
+    toggle.state = on ? .on : .off
+    toggle.sendAction(toggle.action, to: toggle.target)
+}
+
+/// 某个集成标题区里的「使用教程」：先选中它（按钮长在它自己的配置页上）。
+@MainActor
+func guideButton(_ id: String = "external_add", in settings: SettingsWindowController) throws -> NSButton {
+    settings.selectIntegration(id)
+    settings.window?.contentView?.layoutSubtreeIfNeeded()
+    return try XCTUnwrap(settings.integrationGuideButtons[id], "\(id) 有使用教程按钮")
 }

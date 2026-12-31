@@ -15,6 +15,8 @@ public final class QuickFindController {
     public private(set) var isOpen = false
     private let search: TaskSearching
     private let typedDay: @MainActor (String) -> TypedDay?
+    /// 这个快速跳转现在该不该出现（N73：关掉的集成不出现）。
+    private let isJumpAvailable: @MainActor (QuickJump) -> Bool
     private let jump: @MainActor (QuickFindDestination) -> Void
     /// ⌘Return、⌘ 点结果（M2，Things）：在新窗口跳过去。
     private let jumpInNewWindow: @MainActor (QuickFindDestination) -> Void
@@ -22,13 +24,20 @@ public final class QuickFindController {
 
     public init(localizer: Localizer, search: @escaping TaskSearching,
                 typedDay: @escaping @MainActor (String) -> TypedDay? = { _ in nil },
+                isJumpAvailable: @escaping @MainActor (QuickJump) -> Bool = { _ in true },
                 jump: @escaping @MainActor (QuickFindDestination) -> Void = { _ in },
                 jumpInNewWindow: (@MainActor (QuickFindDestination) -> Void)? = nil) {
         model = QuickFindModel(localizer: localizer)
         self.search = search
         self.typedDay = typedDay
+        self.isJumpAvailable = isJumpAvailable
         self.jump = jump
         self.jumpInNewWindow = jumpInNewWindow ?? jump
+    }
+
+    /// 按现在的启用态重算快速跳转（N73）：每次打开、换字都问一遍；面板开着时集成被开关了，外面也调它。
+    public func refreshJumps() {
+        model.setHiddenJumps(Set(QuickJump.allCases.filter { !isJumpAvailable($0) }))
     }
 
     /// ⌘F 传 nil；Type Travel 传键入的第一个字符，填进查找框（§5.13）。
@@ -45,6 +54,7 @@ public final class QuickFindController {
     }
 
     public func textDidChange(_ text: String, composing: Bool) {
+        refreshJumps()
         guard let request = model.setQuery(text, composing: composing, day: composing ? nil : typedDay(text)) else { return }
         let search = search
         inFlight.append(Task { [weak self] in

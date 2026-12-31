@@ -3,16 +3,17 @@
 // 「提醒」的通知开关、声音、系统通知权限状态与覆盖情况（C4）、开机时启动（C5）；
 // 「高级」的数据位置、备份与恢复。
 // 「集成」原来是日历／Jira／Teams 三个独立 tab ＋ 允许外部添加一页，N64 收成四个分组节整页滚动，
-// N68 起是 master-detail：左列表（220pt，图标＋名字＋徽章＋启用 switch，底部 ＋/−）选一个集成，
+// N68 起是 master-detail：左列表（240pt，图标＋名字＋徽章＋启用 switch，底部 ＋/−）选一个集成，
 // 右详情就是它的配置 pane（注册表见 IntegrationPlugin.swift）；select(tab:) 仍认旧的四个 key。
 // N69：右详情的**配置字段**改成暂存——编辑先入暂存（不写偏好/Keychain、不重估状态），
 // 右下「保存」提交**选中那一个**插件的暂存，「撤销」回到上次已保存值，没改动时两个按钮禁用；
-// 切走选中行＝丢弃暂存（不静默写盘）。**启用开关仍即时**（左行 switch 和右详情的总开关，N68 行为不变）。
+// 切走选中行＝丢弃暂存（不静默写盘）。**启用开关仍即时**（左行 switch）。
 // 各节内容：日历事件（N45）总开关、勾选的日历、系统权限状态；Jira（N51）站点／邮箱／token／JQL；
 // Teams（N53）总开关、「登录 Microsoft」、账号/状态行、刷新——登录只由这一节显式触发（F2）；
 // 外部添加（C2，design.md §9.1）默认关闭。
-// N70：集成页右上多一个「使用教程」入口（右详情顶栏，右边缘 24pt），打开 CLI／errand:// 的用法文档；
-// 外部添加那一页只留开关＋安全说明，原来的 monospace cli 示例行搬进文档（开关行为零变化）。
+// N73：启用态**只**由左栏的 switch 控制，右边不再有重复的勾选框；每一页顶上是标题区（名字＋说明，
+// 有教程的集成右侧多一个「使用教程」，只打开它自己那几节）。左列表顶对齐、switch 同一竖线；右详情宽度
+// 跟着栏走、内容不超出就不能滚。＋ 里多一项「外部集成…」指向接入文档（docs/integrations.md）。
 
 import AppKit
 import ErrandCommands
@@ -42,7 +43,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     }
     public var onError: ((Error) -> Void)?
     private let quickAdd: QuickAddCoordinator?
-    let externalAddToggle = NSButton()
     private let hotKeyLabel = NSTextField(labelWithString: "")
     /// C5：快速添加并自动填充的全局快捷键（默认 ⌃⌥Space，可改、可清除）。
     let autofillHotKeyLabel = NSTextField(labelWithString: "")
@@ -66,11 +66,18 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let integrationRemoveButton = NSButton()
     /// ＋ 的候选菜单（目录减去已加）。
     let integrationAddMenu = NSMenu()
-    /// N70：集成页右上的「使用教程」——打开 CLI／errand:// 的用法文档（不抢前台、可关）。
-    let integrationGuideButton = NSButton()
-    /// N70：使用教程窗口，第一次点入口时才建，之后复用同一个。
+    /// N70：使用教程窗口（不抢前台、可关），第一次点入口时才建，之后复用同一个、换内容（N73）。
     private var usageGuide: UsageGuideWindowController?
     var usageGuideForTesting: UsageGuideWindowController? { usageGuide }
+    /// N73：各配置页标题区右侧的「使用教程」（没有教程的集成没有这一项）和标题本身，按集成 id 找。
+    private(set) var integrationGuideButtons: [String: NSButton] = [:]
+    private(set) var integrationPaneTitles: [String: NSTextField] = [:]
+    /// 用浏览器打开接入文档。测试换掉，不真的开浏览器。
+    var openDocument: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// 「外部集成…」的说明：附在设置窗口上的 sheet。测试换成直接回答。
+    var presentExternalIntegrationNotice: (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void = {
+        alert, window, done in alert.beginSheetModal(for: window, completionHandler: done)
+    }
     /// N69：右详情底部右侧的「撤销／保存」。作用于**当前选中**那一个插件的暂存，没改动时都禁用。
     let integrationSaveButton = NSButton()
     let integrationRevertButton = NSButton()
@@ -106,7 +113,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let jira: JiraService?
     /// API token 存这里（Keychain），**不**进 UserDefaults、不进核心设置表。
     private let secrets: SecretStore
-    let jiraEnabled = NSButton()
     let jiraSite = NSTextField()
     let jiraEmail = NSTextField()
     let jiraToken = NSSecureTextField()
@@ -116,7 +122,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     private let jiraQueryScroll = NSScrollView()
     /// N45：日历事件。nil 时这一页只说明功能（列表演示、没有事件库的测试）。
     private let calendar: CalendarService?
-    let calendarEnabled = NSButton()
     let calendarPermission = NSTextField(labelWithString: "")
     let calendarAuthorize = NSButton()
     let calendarOpenSystem = NSButton()
@@ -130,7 +135,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let integrationRegistry: IntegrationRegistry
     /// N53：Teams 只读会议。nil 时这一页只说明功能（列表演示、没有 Teams 的测试）。
     private let teams: TeamsService?
-    let teamsEnabled = NSButton()
     /// N67：Entra 应用注册的 client_id。公开值，明文显示、明文存本机偏好（不进 Keychain）。
     let teamsClientID = NSTextField()
     let teamsLogin = NSButton()
@@ -249,10 +253,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         integrationRegistry = IntegrationRegistry(plugins: [], platform: integrationPlatform,
                                                   preferences: IntegrationPanelPreferences(defaults: integrationDefaults,
                                                                                            library: integrationLibrary))
-        // N68：集成页改成 master-detail（左 220pt ＋ 1pt 分隔 ＋ 右详情），右详情要装得下
-        // 现有 Jira/Teams pane 的「标签 96 ＋ 间距 8 ＋ 输入框 320 ＋ 左右各 24」＝472pt，
-        // 所以窗口从 560 加宽到 700（右详情 479pt）。pane 构造器一个字节没改。
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
+        // N68：集成页改成 master-detail，窗口从 560 加宽。N73：左 240 ＋ 1pt 分隔 ＋ 右详情 479。
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 440),
                               styleMask: [.titled, .closable], backing: .buffered, defer: true)
         window.title = localizer["command.app.settings"].replacingOccurrences(of: "…", with: "")
         window.isReleasedWhenClosed = false
@@ -270,7 +272,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         tabs.addTabViewItem(item("settings.tab.advanced", "externaldrive", advancedPane()))
         window.contentViewController = tabs
         self.tabs = tabs
-        window.setContentSize(NSSize(width: 700, height: 440))
+        window.setContentSize(NSSize(width: 720, height: 440))
         checkBadge(request: false)
         // 用户可能刚在系统设置里改了：回到这个窗口时重读。
         keyObserver = NotificationCenter.default.addObserver(
@@ -592,16 +594,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › 日历事件（N45，Things → 设置 → Calendar Events；N64 起是集成页的一节）
 
-    /// 总开关 + 勾选的日历（支持文章 2803583：「Check the box for Show Calendar Events in Today and Upcoming
+    /// 勾选的日历（总开关在左栏那一行，N73；支持文章 2803583：「Check the box for Show Calendar Events in Today and Upcoming
     /// lists」，再「Check the boxes for the calendars you'd like to see」）。账户分组和颜色点是 Errand 自己加的，
     /// 文章里没有这一页的图。
     private func calendarPane() -> NSStackView {
-        calendarEnabled.setButtonType(.switch)
-        calendarEnabled.title = localizer["settings.calendar.enabled"]
-        calendarEnabled.target = self
-        calendarEnabled.action = #selector(calendarEnabledChanged)
-        let note = NSTextField(wrappingLabelWithString: localizer["settings.calendar.note"])
-        note.textColor = .secondaryLabelColor
         calendarPermission.setAccessibilityIdentifier("settings.calendar.permission")
         calendarAuthorize.title = localizer["settings.calendar.authorize"]
         calendarAuthorize.target = self
@@ -620,6 +616,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         calendarList.spacing = 6
         calendarList.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
         calendarList.translatesAutoresizingMaskIntoConstraints = false
+        // 和左列表同一个毛病：不翻转的话日历少时沉在框底（N73）。
+        calendarScroll.contentView = FlippedClipView()
         calendarScroll.documentView = calendarList
         NSLayoutConstraint.activate([
             calendarList.leadingAnchor.constraint(equalTo: calendarScroll.contentView.leadingAnchor),
@@ -628,21 +626,19 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         ])
         calendarScroll.hasVerticalScroller = true
         calendarScroll.borderType = .bezelBorder
-        calendarScroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
+        calendarScroll.heightAnchor.constraint(equalToConstant: 136).isActive = true
         calendarEmpty.textColor = .secondaryLabelColor
         let reload = NSButton(title: localizer["settings.calendar.reload"], target: self, action: #selector(calendarReload))
-        let views: [NSView] = [calendarEnabled, note, permission, calendarBlocked, calendarHeader, calendarScroll, calendarEmpty, reload]
-        let stack = pane(views)
-        calendarScroll.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
-        for v in [note, calendarBlocked, calendarEmpty] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        let stack = integrationForm("calendar", note: "settings.calendar.note",
+                                    [permission, calendarBlocked, calendarHeader, calendarScroll, calendarEmpty, reload],
+                                    fullWidth: [calendarBlocked, calendarScroll, calendarEmpty])
         refreshCalendar()
         return stack
     }
 
-    /// 重画这一页：开关、权限、日历列表。打开这一页时如果功能开着而系统还没决定过，问一次权限。
+    /// 重画这一页：权限、日历列表（关着时不读也不列，N73）、左栏的 switch。打开这一页时如果功能开着而系统还没决定过，问一次权限。
     func refreshCalendar() {
         guard let calendar else { return }
-        calendarEnabled.state = calendar.isEnabled ? .on : .off
         let permission: String = switch calendar.access {
         case .granted: "granted"
         case .notDetermined: "not_determined"
@@ -673,16 +669,21 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         }
         calendarList.setViews(rows, in: .leading)
         // 读不到日历（还没授权、被拒、受限）时不列日历，也不说「去添加账户」：上面已经说明了权限。
-        let readable = calendar.access.allowsReading
+        // 关着时也不列（没有读），只说一句「关着」；被拒／受限时上面那段说明更要紧，不重复。
+        let on = calendar.isEnabled
+        let readable = on && calendar.access.allowsReading
         calendarHeader.isHidden = !readable
         calendarScroll.isHidden = !readable || calendars.isEmpty
-        calendarEmpty.isHidden = !readable
-        if calendars.isEmpty {
+        calendarEmpty.isHidden = on ? !readable : !calendarBlocked.isHidden
+        if !on {
+            calendarEmpty.stringValue = localizer["settings.calendar.disabled"]
+        } else if calendars.isEmpty {
             calendarEmpty.stringValue = localizer["settings.calendar.no_calendars"]
         } else if !calendars.contains(where: { selection.contains($0.id) }) {
             calendarEmpty.stringValue = localizer["settings.calendar.none_selected"]
         } else {
             calendarEmpty.stringValue = ""
+            calendarEmpty.isHidden = true   // 没话说就不占一行
         }
         syncIntegrationRows()
     }
@@ -705,11 +706,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let row = NSStackView(views: [dot, box])
         row.spacing = 6
         return row
-    }
-
-    @objc private func calendarEnabledChanged() {
-        calendar?.setEnabled(calendarEnabled.state == .on)
-        refreshCalendar()
     }
 
     /// N69：勾选先入暂存——不写偏好、不作废事件缓存（列表里的事件照旧）。保存才落盘。
@@ -739,16 +735,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › Jira（N51，只读工单；N64 起是集成页的一节）
 
-    /// 总开关 ＋ 站点／邮箱／API token／JQL ＋「验证／刷新」＋ 状态行。结构照 calendarPane。
+    /// 站点／邮箱／API token／JQL ＋「验证／刷新」＋ 状态行（总开关在左栏那一行，N73）。结构照 calendarPane。
     /// token 是秘密：写 Keychain（SecretStore），**不**写 UserDefaults、不写核心设置表；
     /// 也不把存着的 token 读回输入框（占位文字说明它存着）。
     private func jiraPane() -> NSStackView {
-        jiraEnabled.setButtonType(.switch)
-        jiraEnabled.title = localizer["settings.jira.enabled"]
-        jiraEnabled.target = self
-        jiraEnabled.action = #selector(jiraEnabledChanged)
-        let note = NSTextField(wrappingLabelWithString: localizer["settings.jira.note"])
-        note.textColor = .secondaryLabelColor
         for (field, key) in [(jiraSite, "settings.jira.site"), (jiraEmail, "settings.jira.email"),
                              (jiraToken, "settings.jira.token")] {
             field.identifier = NSUserInterfaceItemIdentifier(key)
@@ -757,16 +747,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             field.action = #selector(jiraFieldEdited(_:))
             field.delegate = self
             field.setAccessibilityLabel(localizer[key])
-            field.widthAnchor.constraint(equalToConstant: 320).isActive = true
         }
-        func row(_ key: String, _ field: NSView) -> NSView {
-            let label = NSTextField(labelWithString: localizer[key])
-            label.widthAnchor.constraint(equalToConstant: 96).isActive = true
-            let stack = NSStackView(views: [label, field])
-            stack.spacing = 8
-            return stack
-        }
-        let queryLabel = NSTextField(labelWithString: localizer["settings.jira.jql"])
         jiraQuery.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         // 裸的 NSTextView 文本容器宽度是 0：不这样设，写进去的 JQL 一个字也排不出来。
         jiraQuery.isVerticallyResizable = true
@@ -783,25 +764,22 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         jiraQueryScroll.documentView = jiraQuery
         jiraQueryScroll.hasVerticalScroller = true
         jiraQueryScroll.borderType = .bezelBorder
-        jiraQueryScroll.heightAnchor.constraint(equalToConstant: 72).isActive = true
-        jiraQueryScroll.widthAnchor.constraint(equalToConstant: 424).isActive = true
+        jiraQueryScroll.heightAnchor.constraint(equalToConstant: 64).isActive = true
         jiraVerify.title = localizer["settings.jira.verify"]
         jiraVerify.target = self
         jiraVerify.action = #selector(jiraVerifyPressed)
         jiraStatus.setAccessibilityIdentifier("settings.jira.status")
-        let views: [NSView] = [jiraEnabled, note, row("settings.jira.site", jiraSite),
-                               row("settings.jira.email", jiraEmail), row("settings.jira.token", jiraToken),
-                               queryLabel, jiraQueryScroll, jiraVerify, jiraStatus]
-        let stack = pane(views)
-        for v in [note, jiraStatus] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        let rows = formRows([("settings.jira.site", jiraSite), ("settings.jira.email", jiraEmail),
+                             ("settings.jira.token", jiraToken), ("settings.jira.jql", jiraQueryScroll)])
+        let stack = integrationForm("jira", note: "settings.jira.note", rows + [jiraVerify, jiraStatus],
+                                    fullWidth: rows + [jiraStatus])
         refreshJira()
         return stack
     }
 
-    /// 重画这一页：开关、非秘密字段、token 的占位文字、状态行。
+    /// 重画这一页：非秘密字段、token 的占位文字、状态行。
     /// 正在编辑的字段不覆盖（取数回来时 onStatus 会调到这里）。
     func refreshJira() {
-        jiraEnabled.state = (jira?.isEnabled ?? false) ? .on : .off
         if let preferences = jira?.preferences {
             // N69：有暂存就显示暂存值，别拿已保存值把用户没保存的编辑盖掉。
             let draft = jiraDraft
@@ -852,11 +830,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         String(format: localizer[key], arguments: args)
     }
 
-    @objc private func jiraEnabledChanged() {
-        jira?.setEnabled(jiraEnabled.state == .on)
-        refreshJira()
-    }
-
     /// N69：站点／邮箱／token 编辑结束先入**暂存**——不写偏好、不写 Keychain、不取数。
     /// 右下「保存」才提交（commitJiraDraft）。token 的明文留在框里（NSSecureTextField 不回显），
     /// 保存或撤销时才清掉。没接 Jira 时没地方写，这一栏也就不产生暂存。
@@ -893,34 +866,20 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › Teams（N53，只读会议；N64 起是集成页的一节）
 
-    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 退出登录（N71，已登录才出现）＋ 刷新。
+    /// client_id（总开关在左栏那一行，N73）＋「登录 Microsoft」＋ 账号/状态行 ＋ 退出登录（N71，已登录才出现）＋ 刷新。
     /// 结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
     /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
     /// N67：client_id 在这一页填。它是公开值（登录时就明摆在浏览器地址栏里），所以显示当前值、
     /// 明文可编辑、写本机偏好；**不进 Keychain、不进会随库同步的核心设置表**。
     private func teamsPane() -> NSStackView {
-        teamsEnabled.setButtonType(.switch)
-        teamsEnabled.title = localizer["settings.teams.enabled"]
-        teamsEnabled.target = self
-        teamsEnabled.action = #selector(teamsEnabledChanged)
-        let note = NSTextField(wrappingLabelWithString: localizer["settings.teams.note"])
-        note.textColor = .secondaryLabelColor
         teamsClientID.identifier = NSUserInterfaceItemIdentifier("settings.teams.client_id")
         teamsClientID.placeholderString = localizer["settings.teams.client_id.placeholder"]
         teamsClientID.target = self
         teamsClientID.action = #selector(teamsClientIDEdited(_:))
         teamsClientID.delegate = self
         teamsClientID.setAccessibilityLabel(localizer["settings.teams.client_id"])
-        teamsClientID.widthAnchor.constraint(equalToConstant: 320).isActive = true
-        let clientIDLabel = NSTextField(labelWithString: localizer["settings.teams.client_id"])
-        clientIDLabel.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        let clientID = NSStackView(views: [clientIDLabel, teamsClientID])
-        clientID.spacing = 8
-        let accountLabel = NSTextField(labelWithString: localizer["settings.teams.account"])
         teamsAccount.setAccessibilityIdentifier("settings.teams.account")
-        let account = NSStackView(views: [accountLabel, teamsAccount])
-        account.spacing = 8
         teamsLogin.target = self
         teamsLogin.action = #selector(teamsLoginPressed)
         teamsLogout.title = localizer["settings.teams.logout"]
@@ -933,16 +892,16 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let buttons = NSStackView(views: [teamsLogin, teamsLogout, teamsReload])
         buttons.spacing = 8
         teamsStatus.setAccessibilityIdentifier("settings.teams.status")
-        let stack = pane([teamsEnabled, note, clientID, account, buttons, teamsStatus])
-        for v in [note, teamsStatus] { v.widthAnchor.constraint(lessThanOrEqualToConstant: 500).isActive = true }
+        let rows = formRows([("settings.teams.client_id", teamsClientID), ("settings.teams.account", teamsAccount)])
+        let stack = integrationForm("teams", note: "settings.teams.note", rows + [buttons, teamsStatus],
+                                    fullWidth: rows + [teamsStatus])
         refreshTeams()
         return stack
     }
 
-    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、退出按钮的显隐（N71）、状态行。
+    /// 重画这一页：client_id、账号行、登录按钮的标题、退出按钮的显隐（N71）、状态行。
     /// 取数回来时 onStatus 会调到这里。
     func refreshTeams() {
-        teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
         // 正在编辑时不覆盖（取数回来时 onStatus 会调到这里，照 refreshJira）。
         // N69：有暂存就显示暂存值（启用开关重画时也不盖掉它）。
         if teamsClientID.currentEditor() == nil {
@@ -1009,11 +968,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         String(format: localizer[key], arguments: args)
     }
 
-    @objc private func teamsEnabledChanged() {
-        teams?.setEnabled(teamsEnabled.state == .on)
-        refreshTeams()
-    }
-
     /// N69：client_id 编辑结束先入**暂存**，不写偏好、不重估状态。右下「保存」才写本机偏好
     /// （公开值，不进 Keychain）＋重估状态＋重画这一节（commitTeamsDraft）。**不登录**（F2）。
     /// 不重启也生效：OAuthConfig 是用的时候才读偏好的（见 AppServices.teamsOAuthConfig）。
@@ -1043,32 +997,14 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成配置的暂存（N69：编辑先入暂存，保存才写盘）
 
-    /// N70：右详情顶上那一条：「使用教程」靠右。文档讲 CLI 与 errand:// 的用法和参数，
-    /// 以及「允许外部添加」的含义——原来摆在外部添加那一页的 cli 示例行搬进了文档。
-    private func buildIntegrationHeader() -> NSStackView {
-        integrationGuideButton.title = localizer["settings.integrations.guide"]
-        integrationGuideButton.bezelStyle = .rounded
-        integrationGuideButton.target = self
-        integrationGuideButton.action = #selector(openUsageGuide)
-        integrationGuideButton.setAccessibilityLabel(localizer["settings.integrations.guide"])
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let header = NSStackView(views: [spacer, integrationGuideButton])
-        header.orientation = .horizontal
-        header.alignment = .centerY
-        header.distribution = .fill
-        header.spacing = 8
-        header.edgeInsets = NSEdgeInsets(top: 4, left: 24, bottom: 4, right: 24)
-        header.translatesAutoresizingMaskIntoConstraints = false
-        return header
-    }
-
-    /// 打开使用教程：只 orderFront，不 makeKey、不激活应用（设置窗口该是 key 还是 key）。
-    @objc private func openUsageGuide() {
-        if usageGuide == nil {
-            usageGuide = UsageGuideWindowController(localizer: localizer)
-        }
-        guard let window = usageGuide?.window else { return }
+    /// 打开这个集成的使用教程：只 orderFront，不 makeKey、不激活应用（设置窗口该是 key 还是 key）。
+    /// 窗口复用，内容每次都换成点的那一个（N73）。
+    @objc private func openUsageGuide(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue, let plugin = integrationRegistry.plugin(id: id) else { return }
+        let guide = usageGuide ?? UsageGuideWindowController(localizer: localizer)
+        usageGuide = guide
+        guide.load(plugin.guideSections, for: localizer[plugin.nameKey])
+        guard let window = guide.window else { return }
         if !window.isVisible { window.center() }
         window.orderFront(nil)
     }
@@ -1140,7 +1076,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             guard let teams, let draft = teamsClientIDDraft else { return false }
             return draft.trimmingCharacters(in: .whitespacesAndNewlines) != teams.preferences.clientID
         case "calendar":
-            guard calendar != nil, let draft = calendarDraft else { return false }
+            // 关着时没读日历、列表也没露着（N73）：暂存留着，等打开了再算。
+            guard let calendar, calendar.isEnabled, let draft = calendarDraft else { return false }
             return draft != savedCalendarSelection()
         default:
             // 外部添加只有一个即时启用开关，没有暂存字段。
@@ -1248,7 +1185,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                   },
                                   pane: { [weak self] in self?.integrationPane(for: "calendar") ?? NSView() }),
             IntegrationDescriptor(id: "jira", nameKey: "settings.tab.jira", symbolName: "checklist",
-                                  platforms: all,
+                                  platforms: all, guideSections: ["jira"],
                                   enabled: { [weak self] in self?.jira?.isEnabled ?? false },
                                   setEnabled: { [weak self] on in
                                       self?.jira?.setEnabled(on)
@@ -1256,7 +1193,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                   },
                                   pane: { [weak self] in self?.integrationPane(for: "jira") ?? NSView() }),
             IntegrationDescriptor(id: "teams", nameKey: "settings.tab.teams", symbolName: "person.2",
-                                  platforms: all,
+                                  platforms: all, guideSections: ["teams"],
                                   enabled: { [weak self] in self?.teams?.isEnabled ?? false },
                                   setEnabled: { [weak self] on in
                                       self?.teams?.setEnabled(on)
@@ -1264,7 +1201,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                   },
                                   pane: { [weak self] in self?.integrationPane(for: "teams") ?? NSView() }),
             IntegrationDescriptor(id: "external_add", nameKey: "settings.external_add.section", symbolName: "link",
-                                  platforms: all,
+                                  platforms: all, guideSections: ["cli", "url", "external"],
                                   enabled: { [weak self] in (try? self?.store.externalAddAllowed()) ?? false },
                                   setEnabled: { [weak self] on in
                                       guard let self else { return }
@@ -1290,10 +1227,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成（N68：master-detail——左列表选一个集成，右详情是它的配置 pane）
 
-    /// 左 220pt 的列表 ＋ 右边的详情。左边一行一个已加进面板的集成（图标＋名字＋徽章＋启用 switch），
+    /// 左 240pt 的列表 ＋ 右边的详情。左边一行一个已加进面板的集成（图标＋名字＋徽章＋启用 switch），
     /// 底部 ＋/−；右边是选中那一行的配置 pane（复用 calendarPane/jiraPane/teamsPane/externalAddPane）。
     /// 取代 N64 的四节纵向滚动页；四个 pane 构造器一个字节没改（N69 的暂存钩子长在事件处理器和
     /// 重画函数里，控件本身没动）。N69：右半边下面多一条 44pt 的「撤销／保存」底栏，详情宽度不变。
+    /// N73：左列从 220 加宽到 240——英文最长的 "Calendar Events" ＋ 徽章 ＋ switch 在 220 里会截断。
     private func integrationsPane() -> NSView {
         let page = NSStackView()
         page.orientation = .horizontal
@@ -1302,14 +1240,10 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         page.distribution = .fill
         // 根视图照旧用 autoresizing（NSTabViewController 直接给它 frame）；里面各块用约束。
         page.autoresizingMask = [.width, .height]
-        page.frame = NSRect(x: 0, y: 0, width: 700, height: 440)
+        page.frame = NSRect(x: 0, y: 0, width: 720, height: 440)
 
         buildIntegrationMaster()
-        integrationDetailScroll.hasVerticalScroller = true
-        integrationDetailScroll.hasHorizontalScroller = false
-        integrationDetailScroll.drawsBackground = false
-        integrationDetailScroll.borderType = .noBorder
-        integrationDetailScroll.translatesAutoresizingMaskIntoConstraints = false
+        configureIntegrationScroll(integrationDetailScroll)
 
         let divider = NSBox()
         divider.boxType = .separator
@@ -1323,13 +1257,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         detailColumn.spacing = 0
         detailColumn.translatesAutoresizingMaskIntoConstraints = false
         buildIntegrationFooter()
-        // N70：右半边顶上多一条 32pt 的窄条，「使用教程」靠右（右边缘 24pt，和底部「保存」对称）。
-        // 左列表整列到底、右详情宽度都不变，只是详情的高度让出这 32pt。
-        let detailHeader = buildIntegrationHeader()
         let detailSeparator = NSBox()
         detailSeparator.boxType = .separator
         detailSeparator.translatesAutoresizingMaskIntoConstraints = false
-        detailColumn.addArrangedSubview(detailHeader)
         detailColumn.addArrangedSubview(integrationDetailScroll)
         detailColumn.addArrangedSubview(detailSeparator)
         detailColumn.addArrangedSubview(integrationFooter)
@@ -1338,19 +1268,17 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         page.addArrangedSubview(divider)
         page.addArrangedSubview(detailColumn)
         NSLayoutConstraint.activate([
-            integrationMaster.widthAnchor.constraint(equalToConstant: 220),
+            integrationMaster.widthAnchor.constraint(equalToConstant: 240),
             divider.widthAnchor.constraint(equalToConstant: 1),
             integrationMaster.heightAnchor.constraint(equalTo: page.heightAnchor),
             divider.heightAnchor.constraint(equalTo: page.heightAnchor),
             detailColumn.heightAnchor.constraint(equalTo: page.heightAnchor),
-            detailColumn.widthAnchor.constraint(equalTo: page.widthAnchor, constant: -221),
+            detailColumn.widthAnchor.constraint(equalTo: page.widthAnchor, constant: -241),
             integrationDetailScroll.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
             detailSeparator.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
             integrationFooter.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
             integrationFooter.heightAnchor.constraint(equalToConstant: 44),
-            detailHeader.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
-            detailHeader.heightAnchor.constraint(equalToConstant: 32),
-            integrationDetailScroll.heightAnchor.constraint(equalTo: detailColumn.heightAnchor, constant: -77),
+            integrationDetailScroll.heightAnchor.constraint(equalTo: detailColumn.heightAnchor, constant: -45),
         ])
         // 四个 pane 都在建窗口时就造好（照 N64）：控件的 target/action、状态行、刷新钩子
         // 从那一刻就接上，不等到用户第一次选中那一行。右详情只是把其中一个放进去显示。
@@ -1359,19 +1287,30 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         return page
     }
 
+    /// 左列表和右详情共用的滚动规矩（N73）：从上往下排（不翻转的 clip 会把短内容沉到底）；
+    /// 只上下滚；两个方向都不许弹——内容是自然高度，不超出时 clip 的可滚范围就是 0，
+    /// 剩下的「空滑」全是弹性给的，关掉它就一点都动不了，超出时也滚到头为止。
+    private func configureIntegrationScroll(_ scroll: NSScrollView) {
+        scroll.contentView = FlippedClipView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.hasHorizontalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.horizontalScrollElasticity = .none
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+    }
+
     /// 左列：分隔线上面是可滚的行列表，下面是 ＋/− 那一条（照侧边栏底栏的做法）。
     private func buildIntegrationMaster() {
         integrationRowsStack.orientation = .vertical
         integrationRowsStack.alignment = .leading
-        integrationRowsStack.spacing = 0
+        integrationRowsStack.spacing = 2
         integrationRowsStack.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         integrationRowsStack.translatesAutoresizingMaskIntoConstraints = false
+        configureIntegrationScroll(integrationRowsScroll)
         integrationRowsScroll.documentView = integrationRowsStack
-        integrationRowsScroll.hasVerticalScroller = true
-        integrationRowsScroll.hasHorizontalScroller = false
-        integrationRowsScroll.drawsBackground = false
-        integrationRowsScroll.borderType = .noBorder
-        integrationRowsScroll.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             integrationRowsStack.leadingAnchor.constraint(equalTo: integrationRowsScroll.contentView.leadingAnchor),
             integrationRowsStack.topAnchor.constraint(equalTo: integrationRowsScroll.contentView.topAnchor),
@@ -1403,7 +1342,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         let bar = NSStackView(views: [separator, buttons])
         bar.orientation = .vertical
         bar.alignment = .leading
-        bar.spacing = 4
+        bar.spacing = 8
         bar.translatesAutoresizingMaskIntoConstraints = false
 
         integrationMaster.orientation = .vertical
@@ -1417,7 +1356,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             bar.widthAnchor.constraint(equalTo: integrationMaster.widthAnchor),
             separator.widthAnchor.constraint(equalTo: bar.widthAnchor),
             buttons.heightAnchor.constraint(equalToConstant: 28),
-            integrationRowsScroll.heightAnchor.constraint(equalTo: integrationMaster.heightAnchor, constant: -37),
+            integrationRowsScroll.heightAnchor.constraint(equalTo: integrationMaster.heightAnchor, constant: -45),
         ])
     }
 
@@ -1444,7 +1383,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         icon.image = plugin.icon
         icon.imageScaling = .scaleProportionallyDown
         icon.contentTintColor = .secondaryLabelColor
-        icon.translatesAutoresizingMaskIntoConstraints = false
         let name = NSTextField(labelWithString: localizer[plugin.nameKey])
         name.lineBreakMode = .byTruncatingTail
         name.font = .systemFont(ofSize: 13)
@@ -1459,30 +1397,38 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         toggle.identifier = NSUserInterfaceItemIdentifier(plugin.id)
         toggle.setAccessibilityLabel(localizer[plugin.nameKey])
         toggle.toolTip = localizer[plugin.nameKey]
-        toggle.translatesAutoresizingMaskIntoConstraints = false
-        let row = IntegrationRowView(views: [icon, name, badge, toggle])
+        let row = IntegrationRowView()
         row.pluginID = plugin.id
         row.onSelect = { [weak self] id in self?.selectIntegration(id) }
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 6
-        row.edgeInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 8)
-        row.translatesAutoresizingMaskIntoConstraints = false
         row.identifier = NSUserInterfaceItemIdentifier(plugin.id)
         row.setAccessibilityIdentifier(plugin.id)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        for view in [row.selection, icon, name, badge, toggle] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(view)
+        }
+        // switch 钉在右边、徽章挨着它，名字占剩下的：switch 的位置和名字多长无关，所有行同一竖线（N73）。
+        // switch 用自己的尺寸（各系统外观不一样大），不写死。选中底左右各缩 6，内容再缩 8。
         NSLayoutConstraint.activate([
+            row.heightAnchor.constraint(equalToConstant: 32),
+            row.selection.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 6),
+            row.selection.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -6),
+            row.selection.topAnchor.constraint(equalTo: row.topAnchor),
+            row.selection.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+            icon.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 14),
             icon.widthAnchor.constraint(equalToConstant: 16),
             icon.heightAnchor.constraint(equalToConstant: 16),
-            toggle.widthAnchor.constraint(equalToConstant: 38),
-            toggle.heightAnchor.constraint(equalToConstant: 22),
-        ])
-        // 名字占剩下的宽度：徽章和 switch 靠右，名字长了截断而不是把它们挤出去。
+            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            badge.leadingAnchor.constraint(equalTo: name.trailingAnchor, constant: 4),
+            toggle.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8),
+            toggle.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -14),
+        ] + [icon, name, badge, toggle].map { $0.centerYAnchor.constraint(equalTo: row.centerYAnchor) })
         name.setContentHuggingPriority(.defaultLow, for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        badge.setContentHuggingPriority(.required, for: .horizontal)
-        badge.setContentCompressionResistancePriority(.required, for: .horizontal)
-        toggle.setContentHuggingPriority(.required, for: .horizontal)
-        toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for view in [badge, toggle] as [NSView] {
+            view.setContentHuggingPriority(.required, for: .horizontal)
+            view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
         return IntegrationRow(pluginID: plugin.id, view: row, icon: icon, name: name, badge: badge, toggle: toggle)
     }
 
@@ -1491,10 +1437,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         for row in integrationRowViews {
             let plugin = integrationRegistry.plugin(id: row.pluginID)
             row.toggle.state = (plugin?.isEnabled ?? false) ? .on : .off
-            row.view.wantsLayer = true
-            row.view.layer?.cornerRadius = 6
-            row.view.layer?.backgroundColor = row.pluginID == selectedIntegration
-                ? Theme.sidebarSelection.cgColor : NSColor.clear.cgColor
+            row.view.selection.color = row.pluginID == selectedIntegration ? Theme.sidebarSelection : .clear
         }
         integrationRemoveButton.isEnabled = selectedIntegration != nil && !integrationRowViews.isEmpty
         integrationAddButton.isEnabled = true
@@ -1508,6 +1451,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     }
 
     /// ＋：弹「目录减去已加」的选择器。一个都不剩时给一条不可点的说明（不是空菜单）。
+    /// N73：下面一条分隔线、一项「外部集成…」。
     @objc private func addIntegrationPressed() {
         integrationAddMenu.removeAllItems()
         let addable = integrationRegistry.addable
@@ -1525,11 +1469,29 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                 integrationAddMenu.addItem(item)
             }
         }
+        integrationAddMenu.addItem(.separator())
+        let external = NSMenuItem(title: localizer["settings.integrations.add.external"],
+                                  action: #selector(addExternalIntegration), keyEquivalent: "")
+        external.target = self
+        integrationAddMenu.addItem(external)
         presentIntegrationAddMenu(integrationAddMenu, integrationAddButton)
     }
 
     @objc private func addIntegrationChosen(_ sender: NSMenuItem) {
         addIntegrationFromMenu(sender)
+    }
+
+    /// 外部集成（N73）：现在还没有动态加载，说明这一点并给接入文档。不改面板；点了「打开接入文档」才开浏览器。
+    @objc private func addExternalIntegration() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = localizer["settings.integrations.external.title"]
+        alert.informativeText = localizer["settings.integrations.external.note"]
+        alert.addButton(withTitle: localizer["settings.integrations.external.docs"])
+        alert.addButton(withTitle: localizer["settings.cancel"])
+        presentExternalIntegrationNotice(alert, window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.openDocument(IntegrationDocs.url) }
+        }
     }
 
     /// 选中菜单里那一项：加进面板（每种最多一个）并选中它，右详情跟着换。
@@ -1550,22 +1512,61 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › 外部添加（design.md §9.1，默认关闭）
 
+    /// 只有标题和安全说明：开关在左栏那一行（N73），命令行与链接的用法在「使用教程」里（N70）。
     private func externalAddPane() -> NSStackView {
-        externalAddToggle.setButtonType(.switch)
-        externalAddToggle.title = localizer["settings.external_add"]
-        externalAddToggle.state = ((try? store.externalAddAllowed()) ?? false) ? .on : .off
-        externalAddToggle.target = self
-        externalAddToggle.action = #selector(externalAddChanged)
-        let note = NSTextField(wrappingLabelWithString: localizer["settings.external_add.note"])
-        note.textColor = .secondaryLabelColor
-        // N70：原来这里还有一行 monospace 的 cli 示例（`errand add "标题" --when fri`）。
-        // 命令行与链接的用法归「使用教程」（本页右上的入口），这一页只留开关＋安全说明。
-        return pane([externalAddToggle, note])
+        integrationForm("external_add", note: "settings.external_add.note", [], fullWidth: [])
     }
 
-    @objc private func externalAddChanged() {
-        do { try store.setExternalAddAllowed(externalAddToggle.state == .on) } catch { onError?(error) }
-        syncIntegrationRows()
+    // MARK: 集成 › 配置页的版式（N73）
+
+    /// 一个集成的配置页：标题区（名字，有教程时右边一个按钮）、说明、然后是它自己的控件。
+    /// 没有写死的宽高：宽度由 showDetail 钉到右栏，高度是内容的自然高度，文字和字段都到 24pt 边距为止。
+    private func integrationForm(_ id: String, note key: String, _ views: [NSView], fullWidth: [NSView]) -> NSStackView {
+        let plugin = integrationRegistry.plugin(id: id)
+        let title = NSTextField(labelWithString: plugin.map { localizer[$0.nameKey] } ?? "")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        integrationPaneTitles[id] = title
+        let header = NSStackView(views: [title])
+        header.distribution = .fill
+        // 有没有按钮标题都在同一个高度。
+        header.heightAnchor.constraint(greaterThanOrEqualToConstant: 24).isActive = true
+        if let plugin, !plugin.guideSections.isEmpty {
+            let guide = NSButton(title: localizer["settings.integrations.guide"], target: self, action: #selector(openUsageGuide(_:)))
+            guide.bezelStyle = .rounded
+            guide.identifier = NSUserInterfaceItemIdentifier(id)
+            guide.setContentHuggingPriority(.required, for: .horizontal)
+            header.addArrangedSubview(guide)
+            integrationGuideButtons[id] = guide
+        }
+        let note = NSTextField(wrappingLabelWithString: localizer[key])
+        note.textColor = .secondaryLabelColor
+        let stack = NSStackView(views: [header, note] + views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.setCustomSpacing(6, after: header)
+        stack.setCustomSpacing(16, after: note)
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 24, bottom: 20, right: 24)
+        for view in [header, note] + fullWidth {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -48).isActive = true
+        }
+        return stack
+    }
+
+    /// 表单的几行：标签列同宽（最长的那个标签），右边的控件占剩下的——左右边缘各自一条线。
+    private func formRows(_ rows: [(key: String, field: NSView)]) -> [NSStackView] {
+        let labels = rows.map { NSTextField(labelWithString: localizer[$0.key]) }
+        let column = labels.map(\.intrinsicContentSize.width).max()?.rounded(.up) ?? 0
+        return zip(labels, rows).map { label, row in
+            label.widthAnchor.constraint(equalToConstant: column).isActive = true
+            row.field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let stack = NSStackView(views: [label, row.field])
+            stack.distribution = .fill
+            stack.alignment = row.field is NSTextField ? .firstBaseline : .top
+            stack.spacing = 8
+            return stack
+        }
     }
 
     private func pane(_ views: [NSView]) -> NSStackView {
@@ -1699,12 +1700,21 @@ extension SettingsWindowController: NSTextFieldDelegate, NSTextViewDelegate {
 /// 左列表的一行：点名字/图标/徽章那一块就选中它（switch 自己吃掉点击，不会顺带选中）。
 /// 用 NSTableView 的话选中行会把整行连 switch 一起画成高亮底，所以这里是普通的行视图。
 @MainActor
-final class IntegrationRowView: NSStackView {
+final class IntegrationRowView: NSView {
     var pluginID: String = ""
     var onSelect: ((String) -> Void)?
+    /// 选中底：圆角、左右各缩 6pt，不贴边（N73）。颜色跟着浅深色走。
+    let selection = ThemedBackgroundView(color: .clear)
+
+    init() {
+        super.init(frame: .zero)
+        selection.layer?.cornerRadius = 6
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
 
     override func mouseDown(with event: NSEvent) {
         onSelect?(pluginID)
     }
 }
-

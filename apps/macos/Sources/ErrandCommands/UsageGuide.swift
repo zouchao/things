@@ -1,5 +1,6 @@
-// 使用教程（N70）：命令行 `errand` 与 `errand://` 链接的用法与参数，以及「允许外部添加」的安全说明。
-// 入口在设置 › 集成页右上，打开一个文档窗口（不抢前台、可关）。
+// 使用教程（N70）：命令行 `errand` 与 `errand://` 链接的用法与参数，以及「外部添加」的安全说明。
+// N73：教程按集成放——命令行／链接／外部添加三节归「外部添加」，Jira、Teams 各有自己的接入一节，日历没有。
+// 入口在那个集成的标题区，打开一个文档窗口（不抢前台、可关），只显示它自己的节。
 //
 // **用法行不是文案，是代码**：`syntax` 原样照真实实现写，两种语言里一模一样，不翻译；
 // 说明才走 Localizer。来源逐条核对（N70 的 UsageGuideTests 直接读这几份源码比对）：
@@ -49,7 +50,7 @@ public struct UsageGuide: Sendable {
     }
 
     public struct Section: Equatable, Sendable {
-        /// cli / url / external。
+        /// cli / url / external / jira / teams。
         public let id: String
         public let title: String
         public let note: String
@@ -114,9 +115,33 @@ public struct UsageGuide: Sendable {
     /// 上手示例（原来摆在外部添加那一页的 monospace 行就是第一条）。同样是代码，不翻译。
     public static let examples = ["errand add \"Title\" --when fri", "errand show today", "errand copy text today"]
 
+    /// Jira 接入（N73）：每一栏该填什么。值是给人照抄的，不翻译；对着 JiraPreferences.siteHost、
+    /// JiraRestStore（token 不带 scope：带 scope 的只能走 api.atlassian.com，这里直接连站点）核对过。
+    static let jira: [(syntax: String, detailKey: String)] = [
+        ("https://id.atlassian.com/manage-profile/security/api-tokens", "guide.jira.token"),
+        ("your-team.atlassian.net", "guide.jira.site"),
+        ("you@example.com", "guide.jira.email"),
+        ("assignee = currentUser() AND resolution = Unresolved ORDER BY due ASC", "guide.jira.jql_mine"),
+        ("project = OPS AND statusCategory != Done ORDER BY updated DESC", "guide.jira.jql_project"),
+    ]
+
+    /// Teams 接入（N73）：Entra 应用注册。重定向 URI 和权限要和 OAuthConfig 一字不差（IntegrationsPageTests 核对）。
+    static let teams: [(syntax: String, detailKey: String)] = [
+        ("https://entra.microsoft.com", "guide.teams.register"),
+        ("msauth.app.errand.dev://auth", "guide.teams.redirect"),
+        ("openid profile offline_access Calendars.Read", "guide.teams.scopes"),
+        ("Application (client) ID", "guide.teams.client_id"),
+    ]
+
     public init() {}
 
-    /// 三节：命令行、链接、外部添加的安全说明。`show` 那两条把内置列表名附在说明后面。
+    /// 某个集成的那几节，按给的顺序（N73）。
+    public func sections(_ ids: [String], localizer: Localizer) -> [Section] {
+        let all = sections(localizer: localizer)
+        return ids.compactMap { id in all.first { $0.id == id } }
+    }
+
+    /// 全部的节：命令行、链接、外部添加的安全说明，加上 Jira、Teams 的接入。`show` 那两条把内置列表名附在说明后面。
     public func sections(localizer: Localizer) -> [Section] {
         let viewNames = Self.views.joined(separator: "  ")
         func detail(_ key: String) -> String {
@@ -133,6 +158,10 @@ public struct UsageGuide: Sendable {
             Section(id: "external", title: localizer["guide.external.title"],
                     note: "\(localizer["settings.external_add.note"])\n\(localizer["guide.external.note"])",
                     rows: []),
+            Section(id: "jira", title: localizer["guide.jira.title"], note: localizer["guide.jira.note"],
+                    rows: Self.jira.map { Row(syntax: $0.syntax, detail: localizer[$0.detailKey]) }),
+            Section(id: "teams", title: localizer["guide.teams.title"], note: localizer["guide.teams.note"],
+                    rows: Self.teams.map { Row(syntax: $0.syntax, detail: localizer[$0.detailKey]) }),
         ]
     }
 }

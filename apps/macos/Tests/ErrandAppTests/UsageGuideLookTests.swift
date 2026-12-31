@@ -1,5 +1,5 @@
-// N70 的外观：①集成页右上「使用教程」入口；②使用教程文档窗口（三节、每行用法＋说明）；
-// ③外部添加那一页归位后（只剩开关＋说明，没有 monospace 的 cli 行）。
+// N70 的外观：①外部添加标题区右侧的「使用教程」入口（N73）；②使用教程文档窗口（三节、每行用法＋说明）；
+// ③外部添加那一页归位后（只剩标题＋说明（N73：开关只在左栏），没有 monospace 的 cli 行）。
 // 只量点、不取像素，所以不用 Retina 换算；不等动画、不要 key 窗口，所以不用 requireAwakeDisplay
 // （同 SettingsLookTests）。浅色、深色各跑一遍；由 AppLookTests 在 Errand.app 得到的外观里再跑一遍。
 
@@ -69,14 +69,14 @@ final class UsageGuideLookTests: XCTestCase {
         return controller
     }
 
-    /// 入口在集成页**右上**：右半边、贴着顶边、右边缘留 24pt（和底部「保存」对称），在右详情上面。
+    /// 入口在外部添加标题那一行的右端：右半边、贴着顶边、右边缘留 24pt（和底部「保存」对称）。
     func testTheGuideButtonSitsAtTheTopRightOfTheIntegrationsPage() throws {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let settings = try fixture(appearance: name)
             let page = try integrationPage(of: settings)
             let master = try XCTUnwrap(settings.integrationMasterForTesting)
             let detail = try integrationDetail(of: settings)
-            let button = settings.integrationGuideButton
+            let button = try guideButton(in: settings)
             try assertVisible(button, "使用教程入口（\(name.rawValue)）")
             XCTAssertEqual(button.title, localizer["settings.integrations.guide"], "按钮有字（\(name.rawValue)）")
             let masterFrame = master.convert(master.bounds, to: page)
@@ -85,7 +85,10 @@ final class UsageGuideLookTests: XCTestCase {
             func top(_ r: NSRect) -> CGFloat { page.isFlipped ? r.minY : page.bounds.height - r.maxY }
             XCTAssertGreaterThan(frame.minX, masterFrame.maxX, "在右半边（\(name.rawValue)）")
             XCTAssertLessThan(top(frame), 44, "贴着顶边（\(name.rawValue)）")
-            XCTAssertLessThanOrEqual(top(frame), top(detailFrame) + 0.5, "在右详情上面（\(name.rawValue)）")
+            // N73 重锚：页级窄条拿掉了，按钮长在右详情里、那个集成的标题那一行。
+            XCTAssertTrue(detailFrame.insetBy(dx: -0.5, dy: -0.5).contains(button.convert(button.alignmentRect(forFrame: button.bounds), to: page)), "在右详情里（\(name.rawValue)）")
+            let title = try XCTUnwrap(settings.integrationPaneTitles["external_add"])
+            XCTAssertEqual(title.convert(title.bounds, to: page).midY, frame.midY, accuracy: 3, "和标题同一行（\(name.rawValue)）")
             XCTAssertLessThanOrEqual(frame.maxX, page.bounds.width, "不越右边界（\(name.rawValue)）")
             // 量对齐矩形：rounded 按钮的 frame 比对齐矩形左右各大几 pt（同 N69 那条）。
             XCTAssertEqual(page.bounds.width - (frame.maxX - button.alignmentRectInsets.right), 24, accuracy: 1,
@@ -96,7 +99,7 @@ final class UsageGuideLookTests: XCTestCase {
         }
     }
 
-    /// 外部添加那一页归位后：只剩开关＋说明，两者都在 24pt 那条左边缘线上、说明在开关下面，
+    /// 外部添加那一页归位后：只剩标题＋说明（N73：开关只在左栏），两者都在 24pt 那条左边缘线上、说明在标题下面，
     /// 没有 monospace 的代码行，内容不横向溢出。浅色／深色各一遍。
     func testTheExternalAddPaneAfterTheMoveInBothAppearances() throws {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
@@ -108,28 +111,28 @@ final class UsageGuideLookTests: XCTestCase {
             document.layoutSubtreeIfNeeded()
             XCTAssertEqual(document.frame.width, detail.contentView.bounds.width, accuracy: 0.5,
                            "内容不横向溢出（\(name.rawValue)）")
-            let toggle = settings.externalAddToggle
-            try assertVisibleInDetail(toggle, "允许外部添加开关（\(name.rawValue)）")
+            let toggle = try XCTUnwrap(settings.integrationPaneTitles["external_add"])
+            try assertVisibleInDetail(toggle, "外部添加标题（\(name.rawValue)）")
             let note = try XCTUnwrap(viewDescendants(document).compactMap { $0 as? NSTextField }
                 .first { $0.stringValue == localizer["settings.external_add.note"] }, "安全说明（\(name.rawValue)）")
             try assertVisibleInDetail(note, "安全说明（\(name.rawValue)）")
             let toggleFrame = toggle.convert(toggle.bounds, to: document)
             let noteFrame = note.convert(note.bounds, to: document)
             XCTAssertEqual(toggleFrame.minX + toggle.alignmentRectInsets.left, 24, accuracy: 0.5,
-                           "开关在 24pt 左边缘线上（\(name.rawValue)）")
+                           "标题在 24pt 左边缘线上（\(name.rawValue)）")
             XCTAssertEqual(noteFrame.minX + note.alignmentRectInsets.left, 24, accuracy: 0.5,
                            "说明在同一条线上（\(name.rawValue)）")
             func top(_ r: NSRect) -> CGFloat { document.isFlipped ? r.minY : document.bounds.height - r.maxY }
-            XCTAssertGreaterThan(top(noteFrame), top(toggleFrame), "说明在开关下面（\(name.rawValue)）")
+            XCTAssertGreaterThan(top(noteFrame), top(toggleFrame), "说明在标题下面（\(name.rawValue)）")
             // 量对齐矩形： wrapping 标签的 frame 左右各比可见文字多 2pt（同 N69 量按钮那一条）。
             XCTAssertLessThanOrEqual(noteFrame.maxX - note.alignmentRectInsets.right, document.frame.width,
                                      "说明不越右边界（\(name.rawValue)）")
-            // 开关自己的标题在 Errand.app 的 SDK 下也是一个 NSTextField 子视图（xctest 的 SDK 下不是）：
-            // 数「这一页的文本框」时把它排除，剩下的只有安全说明。
-            let inToggle = viewDescendants(toggle)
-            let fields = viewDescendants(document).compactMap { $0 as? NSTextField }.filter { !inToggle.contains($0) }
-            XCTAssertEqual(fields.map(\.stringValue), [localizer["settings.external_add.note"]],
-                           "这一页只剩说明这一个文本框（\(name.rawValue)）")
+            // 按钮自己的标题在 Errand.app 的 SDK 下也是一个 NSTextField 子视图：数文本框时把它排除。
+            let guide = try XCTUnwrap(settings.integrationGuideButtons["external_add"])
+            let inButton = viewDescendants(guide)
+            let fields = viewDescendants(document).compactMap { $0 as? NSTextField }.filter { !inButton.contains($0) }
+            XCTAssertEqual(Set(fields.map(\.stringValue)), [localizer["settings.external_add.section"], localizer["settings.external_add.note"]],
+                           "这一页只有标题和说明（\(name.rawValue)）")
             XCTAssertFalse(fields.contains { $0.font?.fontName.lowercased().contains("mono") == true },
                            "没有 monospace 的代码行（\(name.rawValue)）")
             settings.window?.close()
@@ -142,8 +145,8 @@ final class UsageGuideLookTests: XCTestCase {
     func testTheGuideWindowShowsEveryRowInBothAppearances() throws {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let settings = try fixture(appearance: name)
-            settings.integrationGuideButton.sendAction(settings.integrationGuideButton.action,
-                                                       to: settings.integrationGuideButton.target)
+            let button = try guideButton(in: settings)
+            button.sendAction(button.action, to: button.target)
             let guide = try XCTUnwrap(settings.usageGuideForTesting)
             let window = try XCTUnwrap(guide.window)
             window.appearance = NSApp.appearance

@@ -14,7 +14,7 @@ final class AppLookTests: XCTestCase {
             "WindowRestoreTests", "MultiWindowTests", "TagFilterBarTests", "ListNotesTests", "ProjectHeaderTests",
             "UsageGuideLookTests",
             "ProjectHeaderEditingTests", "ProjectNotesTests", "SpecialListsWindowTests", "AreasThingsTests",
-            "SidebarReorderWindowTests", "CalendarLookTests", "SettingsLookTests", "SettingsIntegrationsTabTests",
+            "SidebarReorderWindowTests", "CalendarLookTests", "SettingsLookTests", "SettingsIntegrationsTabTests", "IntegrationsPageTests",
             "CardLayoutTests", "CardDateFieldTests", "DatesThingsTests", "HoverDateMarginTests", "ListLeadingAlignmentTests",
             "NewTaskUserPathTests", "PopoverAnchorTests", "ArrowlessPanelTests", "OutsideClickTests", "JumpStartPickerTests",
             "DateSuggestionPickerTests", "ReminderWiringTests", "ContinueSearchTests", "MoveMenuTests", "TagPanelTests",
