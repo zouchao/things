@@ -935,5 +935,7 @@
   "settings.integrations.badge.plugin": "Plug-in",
   "settings.integrations.add": "Add an integration",
   "settings.integrations.remove": "Remove the selected integration from the panel",
-  "settings.integrations.add.none": "Nothing left to add"
+  "settings.integrations.add.none": "Nothing left to add",
+  "settings.integrations.save": "Save",
+  "settings.integrations.revert": "Revert"
 }

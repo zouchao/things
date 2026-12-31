@@ -935,5 +935,7 @@
   "settings.integrations.badge.plugin": "插件",
   "settings.integrations.add": "加一个集成",
   "settings.integrations.remove": "把选中的集成移出面板",
-  "settings.integrations.add.none": "没有可加的集成了"
+  "settings.integrations.add.none": "没有可加的集成了",
+  "settings.integrations.save": "保存",
+  "settings.integrations.revert": "撤销"
 }

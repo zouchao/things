@@ -61,6 +61,14 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let integrationRemoveButton = NSButton()
     /// ＋ 的候选菜单（目录减去已加）。
     let integrationAddMenu = NSMenu()
+    /// N69：右详情底部右侧的「撤销／保存」。作用于**当前选中**那一个插件的暂存，没改动时都禁用。
+    let integrationSaveButton = NSButton()
+    let integrationRevertButton = NSButton()
+    private let integrationFooter = NSStackView()
+    /// N69：配置字段的暂存（按插件一份，nil＝没有未保存改动）。启用开关不在这里——它仍即时生效。
+    private var jiraDraft: JiraDraft?
+    private var teamsClientIDDraft: String?
+    private var calendarDraft: Set<String>?
     /// 怎么把 ＋ 的菜单弹出来。NSMenu.popUp 是模态事件循环，测试里换成不弹的替身
     /// （照这个类里 `confirm` 的做法）：菜单内容照样建，只是不进循环。
     var presentIntegrationAddMenu: (NSMenu, NSView) -> Void = { menu, view in
@@ -174,6 +182,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             integrationRegistry.add(id: target)
             reloadIntegrationRows()
         }
+        // N69：切走选中行＝丢弃它的暂存（不静默写盘，也不弹模态）。切回来看到的就是已保存值。
+        if let old = selectedIntegration, old != target { discardDraft(for: old) }
         selectedIntegration = target
         showDetail(for: target)
         syncIntegrationRows()
@@ -997,6 +1007,166 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         refreshTeams()
     }
 
+    // MARK: 集成配置的暂存（N69：编辑先入暂存，保存才写盘）
+
+    /// 右详情底部那一条：分隔线下面，撤销在左、保存在右，都贴着右边缘（照 Bob）。
+    private func buildIntegrationFooter() {
+        for (button, key, action) in [
+            (integrationRevertButton, "settings.integrations.revert", #selector(revertIntegrationPressed)),
+            (integrationSaveButton, "settings.integrations.save", #selector(saveIntegrationPressed)),
+        ] {
+            button.title = localizer[key]
+            button.bezelStyle = .rounded
+            button.target = self
+            button.action = action
+            button.setAccessibilityIdentifier(key)
+            button.translatesAutoresizingMaskIntoConstraints = false
+        }
+        // 左边一个撑开的空白：两个按钮靠右。
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        integrationFooter.orientation = .horizontal
+        integrationFooter.alignment = .centerY
+        integrationFooter.distribution = .fill
+        integrationFooter.spacing = 8
+        integrationFooter.edgeInsets = NSEdgeInsets(top: 6, left: 24, bottom: 12, right: 24)
+        integrationFooter.translatesAutoresizingMaskIntoConstraints = false
+        integrationFooter.addArrangedSubview(spacer)
+        integrationFooter.addArrangedSubview(integrationRevertButton)
+        integrationFooter.addArrangedSubview(integrationSaveButton)
+    }
+
+    /// Jira 那一页的暂存：三个文本栏 ＋ JQL。token 是 nil＝这一栏没动过，""＝要清空。
+    private struct JiraDraft {
+        var site: String
+        var email: String
+        var jql: String
+        var token: String?
+    }
+
+    /// 已保存的那一份（暂存的起点，也是「有没有改动」的比较基准）。
+    private func savedJiraDraft() -> JiraDraft {
+        JiraDraft(site: jira?.preferences.site ?? "", email: jira?.preferences.email ?? "",
+                  jql: jira?.preferences.jql ?? "", token: nil)
+    }
+
+    /// 已保存的勾选集合。偏好里 nil＝还没勾过，按全选算（CalendarPreferences.isSelected 的语义）。
+    private func savedCalendarSelection() -> Set<String> {
+        guard let calendar else { return [] }
+        return calendar.preferences.selectedIDs ?? Set(calendar.calendars().map(\.id))
+    }
+
+    /// 界面上该显示的勾选集合：有暂存就用暂存的。
+    private func displayedCalendarSelection() -> Set<String> { calendarDraft ?? savedCalendarSelection() }
+
+    /// 这一个插件有没有未保存改动。空白不算改动；token 和存着的一样也不算。
+    private func hasDraft(_ id: String) -> Bool {
+        switch id {
+        case "jira":
+            guard jira != nil, let draft = jiraDraft else { return false }
+            let saved = savedJiraDraft()
+            if draft.site != saved.site || draft.email != saved.email || draft.jql != saved.jql { return true }
+            if let token = draft.token {
+                return token != (secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount) ?? "")
+            }
+            return false
+        case "teams":
+            guard let teams, let draft = teamsClientIDDraft else { return false }
+            return draft.trimmingCharacters(in: .whitespacesAndNewlines) != teams.preferences.clientID
+        case "calendar":
+            guard calendar != nil, let draft = calendarDraft else { return false }
+            return draft != savedCalendarSelection()
+        default:
+            // 外部添加只有一个即时启用开关，没有暂存字段。
+            return false
+        }
+    }
+
+    /// 两个按钮的可用性：只看**当前选中**那一个插件有没有未保存改动。
+    private func syncIntegrationButtons() {
+        let dirty = selectedIntegration.map(hasDraft) ?? false
+        integrationSaveButton.isEnabled = dirty
+        integrationRevertButton.isEnabled = dirty
+    }
+
+    /// 保存：把选中那一个插件的暂存写进偏好／Keychain／服务，然后重估状态＋重画。
+    @objc private func saveIntegrationPressed() {
+        guard let id = selectedIntegration, hasDraft(id) else { return }
+        switch id {
+        case "jira": commitJiraDraft()
+        case "teams": commitTeamsDraft()
+        case "calendar": commitCalendarDraft()
+        default: break
+        }
+        syncIntegrationButtons()
+    }
+
+    /// 撤销：丢掉选中那一个插件的暂存，字段回到上次已保存值（一个字节都不写盘）。
+    @objc private func revertIntegrationPressed() {
+        guard let id = selectedIntegration else { return }
+        discardDraft(for: id)
+    }
+
+    /// 丢掉一个插件的暂存并重画它（撤销、切走选中行、把它移出面板都走这里）。
+    private func discardDraft(for id: String) {
+        switch id {
+        case "jira":
+            jiraDraft = nil
+            jiraToken.stringValue = ""
+            refreshJira()
+        case "teams":
+            teamsClientIDDraft = nil
+            refreshTeams()
+        case "calendar":
+            calendarDraft = nil
+            refreshCalendar()
+        default:
+            break
+        }
+        syncIntegrationButtons()
+    }
+
+    private func commitJiraDraft() {
+        guard let jira, let draft = jiraDraft else { return }
+        jira.preferences.site = draft.site
+        jira.preferences.email = draft.email
+        jira.preferences.jql = draft.jql
+        // token 是秘密：写 Keychain（清空就删掉），**不**写 UserDefaults、不写核心设置表。
+        if let token = draft.token {
+            do {
+                if token.isEmpty {
+                    try secrets.delete(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+                } else {
+                    try secrets.set(token, service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+                }
+            } catch { onError?(error) }
+            jiraToken.stringValue = ""
+        }
+        jiraDraft = nil
+        jira.reload()
+        refreshJira()
+    }
+
+    private func commitTeamsDraft() {
+        guard let teams, let draft = teamsClientIDDraft else { return }
+        teams.preferences.clientID = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        teamsClientIDDraft = nil
+        teams.reload()
+        refreshTeams()
+    }
+
+    private func commitCalendarDraft() {
+        guard let calendar, let draft = calendarDraft else { return }
+        // 只动真的变了的那几个：select 会作废事件缓存并通知列表，没变的不用再抖一次。
+        for id in calendar.calendars().map(\.id) where draft.contains(id) != calendar.preferences.isSelected(id) {
+            calendar.select(id, draft.contains(id))
+        }
+        calendarDraft = nil
+        refreshCalendar()
+    }
+
     // MARK: 集成插件的注册表（N68）
 
     /// 内部注册表的四条描述符，顺序就是目录顺序。**服务接线零变化**：启用态和配置 pane
@@ -1080,16 +1250,36 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
 
+        // N69：右半边＝上面的配置详情 ＋ 下面一条「撤销／保存」（照 Bob：按钮在右下）。
+        // 详情本身还是那个滚动视图，宽度一个点没变（479pt），只是高度让出底栏那 45pt。
+        let detailColumn = NSStackView()
+        detailColumn.orientation = .vertical
+        detailColumn.alignment = .leading
+        detailColumn.spacing = 0
+        detailColumn.translatesAutoresizingMaskIntoConstraints = false
+        buildIntegrationFooter()
+        let detailSeparator = NSBox()
+        detailSeparator.boxType = .separator
+        detailSeparator.translatesAutoresizingMaskIntoConstraints = false
+        detailColumn.addArrangedSubview(integrationDetailScroll)
+        detailColumn.addArrangedSubview(detailSeparator)
+        detailColumn.addArrangedSubview(integrationFooter)
+
         page.addArrangedSubview(integrationMaster)
         page.addArrangedSubview(divider)
-        page.addArrangedSubview(integrationDetailScroll)
+        page.addArrangedSubview(detailColumn)
         NSLayoutConstraint.activate([
             integrationMaster.widthAnchor.constraint(equalToConstant: 220),
             divider.widthAnchor.constraint(equalToConstant: 1),
             integrationMaster.heightAnchor.constraint(equalTo: page.heightAnchor),
             divider.heightAnchor.constraint(equalTo: page.heightAnchor),
-            integrationDetailScroll.heightAnchor.constraint(equalTo: page.heightAnchor),
-            integrationDetailScroll.widthAnchor.constraint(equalTo: page.widthAnchor, constant: -221),
+            detailColumn.heightAnchor.constraint(equalTo: page.heightAnchor),
+            detailColumn.widthAnchor.constraint(equalTo: page.widthAnchor, constant: -221),
+            integrationDetailScroll.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
+            detailSeparator.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
+            integrationFooter.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
+            integrationFooter.heightAnchor.constraint(equalToConstant: 44),
+            integrationDetailScroll.heightAnchor.constraint(equalTo: detailColumn.heightAnchor, constant: -45),
         ])
         // 四个 pane 都在建窗口时就造好（照 N64）：控件的 target/action、状态行、刷新钩子
         // 从那一刻就接上，不等到用户第一次选中那一行。右详情只是把其中一个放进去显示。
@@ -1170,6 +1360,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             row.view.widthAnchor.constraint(equalTo: integrationRowsStack.widthAnchor).isActive = true
         }
         if let selected = selectedIntegration, !members.contains(where: { $0.id == selected }) {
+            discardDraft(for: selected)
             selectedIntegration = members.first?.id
         }
         showDetail(for: selectedIntegration)
@@ -1236,6 +1427,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         }
         integrationRemoveButton.isEnabled = selectedIntegration != nil && !integrationRowViews.isEmpty
         integrationAddButton.isEnabled = true
+        syncIntegrationButtons()
     }
 
     @objc private func integrationRowToggled(_ sender: NSSwitch) {
@@ -1280,6 +1472,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     /// −：把选中那一个移出面板。右详情落到剩下的第一行；面板空了就空着。
     @objc private func removeIntegrationPressed() {
         guard let id = selectedIntegration else { return }
+        discardDraft(for: id)
         integrationRegistry.remove(id: id)
         reloadIntegrationRows()
     }
