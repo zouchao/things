@@ -11,6 +11,8 @@
 // 各节内容：日历事件（N45）总开关、勾选的日历、系统权限状态；Jira（N51）站点／邮箱／token／JQL；
 // Teams（N53）总开关、「登录 Microsoft」、账号/状态行、刷新——登录只由这一节显式触发（F2）；
 // 外部添加（C2，design.md §9.1）默认关闭。
+// N70：集成页右上多一个「使用教程」入口（右详情顶栏，右边缘 24pt），打开 CLI／errand:// 的用法文档；
+// 外部添加那一页只留开关＋安全说明，原来的 monospace cli 示例行搬进文档（开关行为零变化）。
 
 import AppKit
 import ErrandCommands
@@ -64,6 +66,11 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let integrationRemoveButton = NSButton()
     /// ＋ 的候选菜单（目录减去已加）。
     let integrationAddMenu = NSMenu()
+    /// N70：集成页右上的「使用教程」——打开 CLI／errand:// 的用法文档（不抢前台、可关）。
+    let integrationGuideButton = NSButton()
+    /// N70：使用教程窗口，第一次点入口时才建，之后复用同一个。
+    private var usageGuide: UsageGuideWindowController?
+    var usageGuideForTesting: UsageGuideWindowController? { usageGuide }
     /// N69：右详情底部右侧的「撤销／保存」。作用于**当前选中**那一个插件的暂存，没改动时都禁用。
     let integrationSaveButton = NSButton()
     let integrationRevertButton = NSButton()
@@ -1018,6 +1025,36 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成配置的暂存（N69：编辑先入暂存，保存才写盘）
 
+    /// N70：右详情顶上那一条：「使用教程」靠右。文档讲 CLI 与 errand:// 的用法和参数，
+    /// 以及「允许外部添加」的含义——原来摆在外部添加那一页的 cli 示例行搬进了文档。
+    private func buildIntegrationHeader() -> NSStackView {
+        integrationGuideButton.title = localizer["settings.integrations.guide"]
+        integrationGuideButton.bezelStyle = .rounded
+        integrationGuideButton.target = self
+        integrationGuideButton.action = #selector(openUsageGuide)
+        integrationGuideButton.setAccessibilityLabel(localizer["settings.integrations.guide"])
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [spacer, integrationGuideButton])
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.distribution = .fill
+        header.spacing = 8
+        header.edgeInsets = NSEdgeInsets(top: 4, left: 24, bottom: 4, right: 24)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        return header
+    }
+
+    /// 打开使用教程：只 orderFront，不 makeKey、不激活应用（设置窗口该是 key 还是 key）。
+    @objc private func openUsageGuide() {
+        if usageGuide == nil {
+            usageGuide = UsageGuideWindowController(localizer: localizer)
+        }
+        guard let window = usageGuide?.window else { return }
+        if !window.isVisible { window.center() }
+        window.orderFront(nil)
+    }
+
     /// 右详情底部那一条：分隔线下面，撤销在左、保存在右，都贴着右边缘（照 Bob）。
     private func buildIntegrationFooter() {
         for (button, key, action) in [
@@ -1268,9 +1305,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         detailColumn.spacing = 0
         detailColumn.translatesAutoresizingMaskIntoConstraints = false
         buildIntegrationFooter()
+        // N70：右半边顶上多一条 32pt 的窄条，「使用教程」靠右（右边缘 24pt，和底部「保存」对称）。
+        // 左列表整列到底、右详情宽度都不变，只是详情的高度让出这 32pt。
+        let detailHeader = buildIntegrationHeader()
         let detailSeparator = NSBox()
         detailSeparator.boxType = .separator
         detailSeparator.translatesAutoresizingMaskIntoConstraints = false
+        detailColumn.addArrangedSubview(detailHeader)
         detailColumn.addArrangedSubview(integrationDetailScroll)
         detailColumn.addArrangedSubview(detailSeparator)
         detailColumn.addArrangedSubview(integrationFooter)
@@ -1289,7 +1330,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
             detailSeparator.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
             integrationFooter.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
             integrationFooter.heightAnchor.constraint(equalToConstant: 44),
-            integrationDetailScroll.heightAnchor.constraint(equalTo: detailColumn.heightAnchor, constant: -45),
+            detailHeader.widthAnchor.constraint(equalTo: detailColumn.widthAnchor),
+            detailHeader.heightAnchor.constraint(equalToConstant: 32),
+            integrationDetailScroll.heightAnchor.constraint(equalTo: detailColumn.heightAnchor, constant: -77),
         ])
         // 四个 pane 都在建窗口时就造好（照 N64）：控件的 target/action、状态行、刷新钩子
         // 从那一刻就接上，不等到用户第一次选中那一行。右详情只是把其中一个放进去显示。
@@ -1497,10 +1540,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         externalAddToggle.action = #selector(externalAddChanged)
         let note = NSTextField(wrappingLabelWithString: localizer["settings.external_add.note"])
         note.textColor = .secondaryLabelColor
-        let cli = NSTextField(labelWithString: localizer["settings.cli"])
-        cli.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        cli.isSelectable = true
-        return pane([externalAddToggle, note, cli])
+        // N70：原来这里还有一行 monospace 的 cli 示例（`errand add "标题" --when fri`）。
+        // 命令行与链接的用法归「使用教程」（本页右上的入口），这一页只留开关＋安全说明。
+        return pane([externalAddToggle, note])
     }
 
     @objc private func externalAddChanged() {
