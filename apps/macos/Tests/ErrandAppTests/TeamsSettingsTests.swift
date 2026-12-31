@@ -305,6 +305,93 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertFalse(settings.teamsReload.isEnabled)
     }
 
+    // MARK: N71 退出登录按钮（换账号用）
+
+    /// 未登录时不摆退出按钮（空态整洁）；没接 Teams 的构建里也没有它。
+    func testLogoutButtonHiddenWhenSignedOut() throws {
+        let out = try fixture(loggedIn: false, enabled: true)
+        XCTAssertTrue(out.settings.teamsLogout.isHidden)
+        let core = try CoreTaskStore.inMemory(today: d)
+        let bare = SettingsWindowController(store: core, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
+                                            localizer: localizer, secrets: InMemorySecretStore())
+        bare.select(tab: "settings.tab.teams")
+        XCTAssertTrue(bare.teamsLogout.isHidden, "没接 Teams 时 signedIn=false，按钮自然藏着")
+    }
+
+    /// 已登录才出现，而且真的画在右详情里（登录、退出、刷新三个一排）。
+    func testLogoutButtonShownWhenSignedIn() throws {
+        let f = try fixture(enabled: true)
+        XCTAssertFalse(f.settings.teamsLogout.isHidden)
+        XCTAssertTrue(f.settings.teamsLogout.isEnabled)
+        XCTAssertEqual(f.settings.teamsLogout.title, localizer["settings.teams.logout"])
+        XCTAssertEqual(f.settings.teamsLogout.accessibilityIdentifier(), "settings.teams.logout")
+        let window = try XCTUnwrap(f.settings.window)
+        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
+        try assertVisibleInDetail(f.settings.teamsLogout, "Teams 退出登录按钮")
+        let english = try fixture(enabled: true, languages: ["en"])
+        XCTAssertEqual(english.settings.teamsLogout.title, Localizer(languages: ["en"])["settings.teams.logout"])
+        let englishWindow = try XCTUnwrap(english.settings.window)
+        englishWindow.orderBack(nil)
+        englishWindow.contentView?.layoutSubtreeIfNeeded()
+        // 英文标题长得多（Sign in with Microsoft ／ Sign out ／ Refresh）：三个一排也不横向溢出。
+        let clip = try XCTUnwrap(english.settings.teamsReload.enclosingScrollView?.contentView)
+        let right = english.settings.teamsReload.convert(english.settings.teamsReload.bounds, to: clip)
+        XCTAssertLessThanOrEqual(right.maxX, clip.bounds.maxX + 0.5, "英文下最右那个按钮也在可视区里")
+    }
+
+    /// 点退出：回到未登录态、按钮自己藏起来、账号行和登录按钮跟着变，**总开关留着**（退出≠关闭），
+    /// 而且不开浏览器（F2）。随后可以用另一个账号重新登录。
+    func testLogoutButtonPressSignsOut() async throws {
+        let f = try fixture(enabled: true)
+        await f.service.reloadAndWait()
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_in"])
+        press(f.settings.teamsLogout)
+        XCTAssertEqual(f.auth.logouts, 1)
+        XCTAssertFalse(f.auth.loggedIn)
+        XCTAssertFalse(f.service.isSignedIn)
+        XCTAssertTrue(f.settings.teamsLogout.isHidden, "退出后按钮自己藏起来")
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_out"])
+        XCTAssertEqual(f.settings.teamsLogin.title, localizer["settings.teams.login"])
+        XCTAssertEqual(f.settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_login"])
+        XCTAssertTrue(f.preferences.enabled, "退出不关总开关")
+        XCTAssertEqual(f.settings.teamsEnabled.state, .on)
+        XCTAssertEqual(f.auth.logins, 0, "退出不自动重登（F2）")
+        XCTAssertEqual(f.store.accessRequests, 0)
+        // 换另一个账号：登录按钮照旧是唯一入口，点了才登。
+        f.store.stored = [meeting("乙的会")]
+        press(f.settings.teamsLogin)
+        await settle { f.service.status == .ready }
+        XCTAssertEqual(f.auth.logins, 1)
+        XCTAssertEqual(f.service.status, .ready)
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_in"])
+        XCTAssertFalse(f.settings.teamsLogout.isHidden, "重新登录后退出按钮回来")
+    }
+
+    /// 按钮自己重画，不靠服务那条 onStatus 回调（生产里它接着 refreshTeams，所以这里把它摘掉再点：
+    /// 显式那次 refreshTeams 是 handler 自己的责任，照 teamsReloadPressed）。
+    func testLogoutButtonRedrawsEvenWithoutTheStatusCallback() throws {
+        let f = try fixture(enabled: true)
+        f.service.onStatus = nil
+        press(f.settings.teamsLogout)
+        XCTAssertTrue(f.settings.teamsLogout.isHidden)
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_out"])
+        XCTAssertEqual(f.settings.teamsLogin.title, localizer["settings.teams.login"])
+    }
+
+    /// N69 的暂存不受退出影响：退出不提交 client_id、也不改保存按钮的可用态。
+    func testLogoutLeavesTheClientIDDraftAlone() throws {
+        let f = try fixture(enabled: true)
+        let field = f.settings.teamsClientID
+        field.stringValue = "draft-id"
+        field.sendAction(field.action, to: field.target)
+        XCTAssertTrue(f.settings.integrationSaveButton.isEnabled)
+        press(f.settings.teamsLogout)
+        XCTAssertEqual(field.stringValue, "draft-id", "退出不盖掉正在暂存的 client_id")
+        XCTAssertTrue(f.settings.integrationSaveButton.isEnabled, "暂存还在，保存仍然可点")
+        XCTAssertNotEqual(f.preferences.clientID, "draft-id", "退出也不顺手提交暂存")
+    }
+
     // MARK: N67 没配置 client_id 时的状态行
 
     /// 引导文案（不是错误红字）；登录按钮仍可点，点了走这一档、不弹浏览器。

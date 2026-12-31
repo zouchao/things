@@ -92,6 +92,7 @@ final class FakeTeamsAuth: TeamsAuthenticating {
     /// 登录成功后数据源就有权限了（真的 GraphAuthenticator 存下 token 后 store.access 变 granted）。
     var store: FakeTeamsStore?
     private(set) var logins = 0
+    private(set) var logouts = 0
 
     var isLoggedIn: Bool { loggedIn }
     var isConfigured: Bool { configured }
@@ -101,6 +102,13 @@ final class FakeTeamsAuth: TeamsAuthenticating {
         if let failure { throw failure }
         loggedIn = true
         store?.loggedIn = true
+    }
+
+    /// N71：凭证没了，数据源的权限跟着回到 notDetermined（照 login 翻 true 的写法）。
+    func logout() {
+        logouts += 1
+        loggedIn = false
+        store?.loggedIn = false
     }
 }
 
@@ -245,6 +253,116 @@ final class TeamsServiceTests: XCTestCase {
         guard case .error = f.service.status else { return XCTFail("状态应该是 error，实际 \(f.service.status)") }
         XCTAssertEqual(f.service.lastError as? GraphAuthError, .callbackError("access_denied 用户拒绝"))
         XCTAssertEqual(f.service.events(on: d).map(\.title), ["周会"], "重新登录失败也保留上次缓存（F3）")
+    }
+
+    // MARK: N71 退出登录（换账号用；退出≠关闭）
+
+    /// 清凭证＋作废缓存：回到未登录态，上一个账号的会议不再显示，状态是「需要登录」而不是错误。
+    func testLogoutClearsCredentialsAndCache() async {
+        let f = fixture(loggedIn: false)
+        f.store.stored = [event("周会")]
+        await f.service.login()
+        XCTAssertEqual(f.service.events(on: d).map(\.title), ["周会"], "先真抓出缓存来")
+        f.service.logout()
+        XCTAssertEqual(f.auth.logouts, 1)
+        XCTAssertFalse(f.auth.isLoggedIn)
+        XCTAssertFalse(f.service.isSignedIn)
+        XCTAssertTrue(f.service.events(on: d).isEmpty, "退出后不再显示上一个账号的会议")
+        XCTAssertEqual(f.service.status, .needsLogin)
+        XCTAssertNil(f.service.lastError)
+    }
+
+    /// 关着的时候退出：状态还是「已关闭」，开关照旧关着（不被退出顺手打开）。
+    func testLogoutWhenDisabledStaysDisabled() async {
+        let f = fixture(enabled: false)
+        f.store.stored = [event("周会")]
+        f.service.logout()
+        XCTAssertEqual(f.service.status, .disabled)
+        XCTAssertFalse(f.preferences.enabled)
+        XCTAssertTrue(f.service.events(on: d).isEmpty)
+    }
+
+    /// 退出≠关闭，也**不开浏览器、不自动重登**（F2）：开关留着，登录只由按钮再点一次。
+    func testLogoutKeepsEnabledSwitchAndOpensNoBrowser() async {
+        let f = fixture()
+        f.store.stored = [event("周会")]
+        await f.service.reloadAndWait()
+        var opened = 0
+        f.service.openURL = { _ in opened += 1; return true }
+        let loginsBefore = f.auth.logins
+        f.service.logout()
+        await spin()
+        XCTAssertTrue(f.preferences.enabled, "退出不关总开关（退出≠关闭）")
+        XCTAssertEqual(opened, 0, "退出不开浏览器")
+        XCTAssertEqual(f.auth.logins, loginsBefore, "退出不自动重登（F2）")
+        XCTAssertEqual(f.store.accessRequests, 0, "requestAccess 会开浏览器，退出也不调")
+        XCTAssertEqual(f.auth.logouts, 1)
+    }
+
+    /// 退出要通知订阅者：列表据此重查（这一次查出来是空的）。
+    func testLogoutNotifiesSubscribers() async {
+        let f = fixture()
+        f.store.stored = [event("周会")]
+        await f.service.reloadAndWait()
+        var notified = 0
+        var statusRedraws = 0
+        _ = f.service.subscribe { notified += 1 }
+        f.service.onStatus = { statusRedraws += 1 }
+        f.service.logout()
+        XCTAssertGreaterThanOrEqual(notified, 1, "订阅者收到通知")
+        XCTAssertGreaterThanOrEqual(statusRedraws, 1, "设置页也重画")
+    }
+
+    /// 令牌过期（状态行是红字）时退出换账号：错误也一起清掉，回到「需要登录」。
+    func testLogoutClearsTheLastError() async {
+        let f = fixture()
+        f.store.failure = TeamsGraphError.http(status: 401, message: "Access token has expired")
+        await f.service.reloadAndWait()
+        guard case .error = f.service.status else { return XCTFail("先要是错误状态，实际 \(f.service.status)") }
+        XCTAssertNotNil(f.service.lastError)
+        f.service.logout()
+        XCTAssertNil(f.service.lastError)
+        XCTAssertEqual(f.service.status, .needsLogin)
+    }
+
+    /// 换账号：上一个账号在**窗口外**那一天抓过的会，不能留给下一个账号看
+    /// （fetchedDays 一起清掉，那一天重新抓；数据源只替换抓过的范围，不清就还是旧账号的会）。
+    func testLogoutLetsTheNextAccountRefetchAnOutOfWindowDay() async {
+        let f = fixture(loggedIn: false)
+        let far = d.adding(days: 30)
+        f.store.stored = [event("甲的会"), event("甲远处的会", day: far)]
+        await f.service.login()
+        _ = f.service.events(on: far)
+        await settle { f.service.events(on: far).count == 1 }
+        XCTAssertEqual(f.service.events(on: far).map(\.title), ["甲远处的会"])
+        f.service.logout()
+        // 换乙账号：乙那一天没有会。
+        f.store.stored = [event("乙的会")]
+        await f.service.login()
+        _ = f.service.events(on: far)   // 触发那一天的补抓
+        await settle { f.service.events(on: far).isEmpty }
+        XCTAssertTrue(f.service.events(on: far).isEmpty, "那一天重新抓过，甲的会不在了")
+        XCTAssertEqual(f.service.events(on: d).map(\.title), ["乙的会"])
+    }
+
+    /// 换账号：上一个账号在窗口外那一天**抓失败过**，换账号后那一天照样重试、拿得到新账号的会。
+    /// 钉的是整条路走得通：failedDays 由 logout 清一次，login 的窗口取数（reloadAndWait）也清一次。
+    func testLogoutLetsTheNextAccountRetryAFailedOutOfWindowDay() async {
+        let f = fixture(loggedIn: false)
+        let far = d.adding(days: 30)
+        f.store.stored = [event("甲的会")]
+        await f.service.login()
+        f.store.failure = TeamsGraphError.http(status: 500, message: "boom")
+        _ = f.service.events(on: far)
+        await settle { f.store.fetches >= 2 }
+        f.store.failure = nil
+        f.service.logout()
+        // 换乙账号：乙那一天有会。
+        f.store.stored = [event("乙的会"), event("乙远处的会", day: far)]
+        await f.service.login()
+        _ = f.service.events(on: far)
+        await settle { f.service.events(on: far).count == 1 }
+        XCTAssertEqual(f.service.events(on: far).map(\.title), ["乙远处的会"], "那一天重试了，不是停在失败账上")
     }
 
     // MARK: 读缓存与排序

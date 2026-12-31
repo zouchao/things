@@ -137,6 +137,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let teamsAccount = NSTextField(labelWithString: "")
     let teamsStatus = NSTextField(wrappingLabelWithString: "")
     let teamsReload = NSButton()
+    /// N71：退出登录（换账号用）。只在已登录时出现——空态不堆按钮。
+    let teamsLogout = NSButton()
     let remindersEnabled = NSButton()
     let remindersSound = NSButton()
     let permissionLabel = NSTextField(labelWithString: "")
@@ -891,7 +893,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › Teams（N53，只读会议；N64 起是集成页的一节）
 
-    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
+    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 退出登录（N71，已登录才出现）＋ 刷新。
+    /// 结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
     /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
     /// N67：client_id 在这一页填。它是公开值（登录时就明摆在浏览器地址栏里），所以显示当前值、
@@ -920,10 +923,14 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         account.spacing = 8
         teamsLogin.target = self
         teamsLogin.action = #selector(teamsLoginPressed)
+        teamsLogout.title = localizer["settings.teams.logout"]
+        teamsLogout.target = self
+        teamsLogout.action = #selector(teamsLogoutPressed)
+        teamsLogout.setAccessibilityIdentifier("settings.teams.logout")
         teamsReload.title = localizer["settings.teams.reload"]
         teamsReload.target = self
         teamsReload.action = #selector(teamsReloadPressed)
-        let buttons = NSStackView(views: [teamsLogin, teamsReload])
+        let buttons = NSStackView(views: [teamsLogin, teamsLogout, teamsReload])
         buttons.spacing = 8
         teamsStatus.setAccessibilityIdentifier("settings.teams.status")
         let stack = pane([teamsEnabled, note, clientID, account, buttons, teamsStatus])
@@ -932,7 +939,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         return stack
     }
 
-    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、状态行。取数回来时 onStatus 会调到这里。
+    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、退出按钮的显隐（N71）、状态行。
+    /// 取数回来时 onStatus 会调到这里。
     func refreshTeams() {
         teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
         // 正在编辑时不覆盖（取数回来时 onStatus 会调到这里，照 refreshJira）。
@@ -946,6 +954,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                                       : "settings.teams.account.signed_out"]
         teamsLogin.title = localizer[signedIn ? "settings.teams.relogin" : "settings.teams.login"]
         teamsLogin.isEnabled = teams != nil
+        // N71：退出按钮只在已登录时摆出来（teams == nil 时 signedIn 是 false，自然藏着）。
+        teamsLogout.isHidden = !signedIn
+        teamsLogout.isEnabled = teams != nil
         teamsReload.isEnabled = teams != nil
         teamsStatus.stringValue = teamsStatusText()
         teamsStatus.textColor = isTeamsErrorStatus ? .systemRed : .secondaryLabelColor
@@ -1016,6 +1027,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     @objc private func teamsLoginPressed() {
         guard let teams else { return }
         Task { await teams.login() }
+    }
+
+    /// N71：退出登录（换账号）。清凭证＋作废缓存，**不关总开关、不开浏览器**（退出≠关闭，F2）。
+    /// 不弹确认框：重新登录只是一次点击，而且这个按钮只在已登录时出现。
+    @objc private func teamsLogoutPressed() {
+        teams?.logout()
+        refreshTeams()
     }
 
     @objc private func teamsReloadPressed() {

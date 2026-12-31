@@ -62,6 +62,7 @@ private final class LookPagesTeamsAuth: TeamsAuthenticating {
     var isLoggedIn: Bool { true }
     var isConfigured: Bool { true }
     func login() async throws {}
+    func logout() {}   // 布局假实现恒 isLoggedIn=true，退出用不上（N71）
 }
 
 @MainActor
