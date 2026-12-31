@@ -124,8 +124,12 @@ final class UsageGuideLookTests: XCTestCase {
             // 量对齐矩形： wrapping 标签的 frame 左右各比可见文字多 2pt（同 N69 量按钮那一条）。
             XCTAssertLessThanOrEqual(noteFrame.maxX - note.alignmentRectInsets.right, document.frame.width,
                                      "说明不越右边界（\(name.rawValue)）")
-            let fields = viewDescendants(document).compactMap { $0 as? NSTextField }
-            XCTAssertEqual(fields.count, 1, "这一页只剩说明这一个文本框（\(name.rawValue)）")
+            // 开关自己的标题在 Errand.app 的 SDK 下也是一个 NSTextField 子视图（xctest 的 SDK 下不是）：
+            // 数「这一页的文本框」时把它排除，剩下的只有安全说明。
+            let inToggle = viewDescendants(toggle)
+            let fields = viewDescendants(document).compactMap { $0 as? NSTextField }.filter { !inToggle.contains($0) }
+            XCTAssertEqual(fields.map(\.stringValue), [localizer["settings.external_add.note"]],
+                           "这一页只剩说明这一个文本框（\(name.rawValue)）")
             XCTAssertFalse(fields.contains { $0.font?.fontName.lowercased().contains("mono") == true },
                            "没有 monospace 的代码行（\(name.rawValue)）")
             settings.window?.close()
