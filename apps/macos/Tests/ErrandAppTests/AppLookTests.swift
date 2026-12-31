@@ -12,6 +12,7 @@ final class AppLookTests: XCTestCase {
         try run("ErrandAppTests", [
             "ThingsLayoutTests", "SidebarBandsTests", "SidebarTopSpacingTests", "SlimModeTests", "WindowFrameTests",
             "WindowRestoreTests", "MultiWindowTests", "TagFilterBarTests", "ListNotesTests", "ProjectHeaderTests",
+            "UsageGuideLookTests",
             "ProjectHeaderEditingTests", "ProjectNotesTests", "SpecialListsWindowTests", "AreasThingsTests",
             "SidebarReorderWindowTests", "CalendarLookTests", "SettingsLookTests", "SettingsIntegrationsTabTests",
             "CardLayoutTests", "CardDateFieldTests", "DatesThingsTests", "HoverDateMarginTests", "ListLeadingAlignmentTests",
