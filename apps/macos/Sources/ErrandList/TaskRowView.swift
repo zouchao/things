@@ -630,7 +630,7 @@ final class TaskCellView: NSTableCellView, NSTextFieldDelegate, NSTextViewDelega
         let font = row.projectProgress == nil ? Theme.Font.body : NSFont.systemFont(ofSize: Theme.Font.body.pointSize, weight: .semibold)
         var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: row.titleColor, .font: font]
         if row.isTitleStruck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-        titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes)
+        titleLabel.attributedStringValue = NSAttributedString(string: title, attributes: attributes).singleLine
 
         let (symbolName, statusLabel): (String, String) = switch row.status {
         case .open: ("square", L10n["status.open"])

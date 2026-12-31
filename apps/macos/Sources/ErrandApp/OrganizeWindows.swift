@@ -286,7 +286,7 @@ public struct SearchPageModel: Equatable, Sendable {
         for range in line.ranges where NSMaxRange(range) <= (line.text as NSString).length {
             s.addAttribute(.backgroundColor, value: NSColor.findHighlightColor, range: range)
         }
-        return s
+        return s.singleLine
     }
 }
 
@@ -440,7 +440,6 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
             let label = NSTextField(labelWithAttributedString: SearchPageModel.attributed(d))
             label.font = Theme.Font.meta
             label.textColor = Theme.fg2
-            label.lineBreakMode = .byTruncatingTail
             return label
         }.map { [$0] } ?? [])
         let stack = NSStackView(views: views)

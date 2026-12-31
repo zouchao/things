@@ -18,6 +18,7 @@ final class AppLookTests: XCTestCase {
             "CardLayoutTests", "CardDateFieldTests", "DatesThingsTests", "HoverDateMarginTests", "ListLeadingAlignmentTests",
             "NewTaskUserPathTests", "PopoverAnchorTests", "ArrowlessPanelTests", "OutsideClickTests", "JumpStartPickerTests",
             "DateSuggestionPickerTests", "ReminderWiringTests", "ContinueSearchTests", "MoveMenuTests", "TagPanelTests",
+            "SearchResultsLongTitleTests",
         ])
     }
 
@@ -27,7 +28,7 @@ final class AppLookTests: XCTestCase {
             "ThingsRowTests", "TaskListModelTests", "TaskListModelSectionTests", "GroupedListTests", "AreaUpcomingTests",
             "DeadlinesListTests", "AllProjectsTests", "RepeatRowTests", "RepeatLookTests", "HoverDateIconTests",
             "DateChipRowTests", "NewTaskEditingTests", "ThingsSymbolWiringTests", "JiraLookTests", "TeamsLookTests",
-            "ExternalPagesLookTests",
+            "ExternalPagesLookTests", "LongTitleTests",
             "CardContentsTests", "CardTagFieldTests", "CardTagsTests", "NotesHeightTests", "NotesMarkdownEditorTests",
             "CodeBlockTests", "ChecklistDesignTests", "ChecklistDragTests", "ChecklistInteractionTests",
         ])
