@@ -633,6 +633,7 @@
   "settings.teams.account.signed_out": "Not signed in",
   "settings.teams.login": "Sign in with Microsoft",
   "settings.teams.relogin": "Sign in again",
+  "settings.teams.logout": "Sign out",
   "settings.teams.reload": "Refresh",
   "settings.teams.status.no_service": "Teams is not available in this build.",
   "settings.teams.status.disabled": "Off. Turn it on to see your meetings.",

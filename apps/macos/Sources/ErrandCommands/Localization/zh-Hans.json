@@ -633,6 +633,7 @@
   "settings.teams.account.signed_out": "未登录",
   "settings.teams.login": "登录 Microsoft",
   "settings.teams.relogin": "重新登录",
+  "settings.teams.logout": "退出登录",
   "settings.teams.reload": "刷新",
   "settings.teams.status.no_service": "这个构建里没有 Teams。",
   "settings.teams.status.disabled": "已关闭。打开开关就能看到会议。",

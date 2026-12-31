@@ -42,6 +42,8 @@ public protocol TeamsAuthenticating: AnyObject {
     /// 服务只问结果，不自己再存一份 client_id。
     var isConfigured: Bool { get }
     func login() async throws
+    /// N71：清掉会话凭证（`GraphAuthenticator.logout` 删 Keychain 里的三份），不开浏览器。
+    func logout()
 }
 
 extension GraphAuthenticator: TeamsAuthenticating {}
@@ -199,6 +201,23 @@ public final class TeamsService: CalendarEventsProviding {
             log("teams sign-in failed: \(Self.message(error))")
             notify()
         }
+    }
+
+    /// 设置页「退出登录」（N71）：清会话凭证（auth.logout 删 Keychain 三份）＋作废按天缓存，回到未登录态。
+    /// **不开浏览器、不动总开关**（F2；退出≠关闭，开关留着，重新登录即可换账号）。
+    /// 窗口外补抓的账一起清：否则上一个账号抓过的那一天不会重抓，旧会议就留给下一个账号看了。
+    public func logout() {
+        auth.logout()
+        cache.removeAll()
+        fetchedDays.removeAll()
+        inFlight.removeAll()
+        failedDays.removeAll()
+        windowFetched = false
+        lastFetch = nil
+        lastError = nil
+        status = preferences.enabled ? .needsLogin : .disabled
+        log("teams: signed out")
+        notify()
     }
 
     /// 手动刷新／设置改动／轮询：排一次窗口取数就返回，界面不阻塞。

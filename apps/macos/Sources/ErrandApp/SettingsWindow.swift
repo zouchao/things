@@ -137,6 +137,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     let teamsAccount = NSTextField(labelWithString: "")
     let teamsStatus = NSTextField(wrappingLabelWithString: "")
     let teamsReload = NSButton()
+    /// N71：退出登录（换账号用）。只在已登录时出现——空态不堆按钮。
+    let teamsLogout = NSButton()
     let remindersEnabled = NSButton()
     let remindersSound = NSButton()
     let permissionLabel = NSTextField(labelWithString: "")
@@ -920,10 +922,14 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         account.spacing = 8
         teamsLogin.target = self
         teamsLogin.action = #selector(teamsLoginPressed)
+        teamsLogout.title = localizer["settings.teams.logout"]
+        teamsLogout.target = self
+        teamsLogout.action = #selector(teamsLogoutPressed)
+        teamsLogout.setAccessibilityIdentifier("settings.teams.logout")
         teamsReload.title = localizer["settings.teams.reload"]
         teamsReload.target = self
         teamsReload.action = #selector(teamsReloadPressed)
-        let buttons = NSStackView(views: [teamsLogin, teamsReload])
+        let buttons = NSStackView(views: [teamsLogin, teamsLogout, teamsReload])
         buttons.spacing = 8
         teamsStatus.setAccessibilityIdentifier("settings.teams.status")
         let stack = pane([teamsEnabled, note, clientID, account, buttons, teamsStatus])
@@ -946,6 +952,9 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
                                                       : "settings.teams.account.signed_out"]
         teamsLogin.title = localizer[signedIn ? "settings.teams.relogin" : "settings.teams.login"]
         teamsLogin.isEnabled = teams != nil
+        // N71：退出按钮只在已登录时摆出来（teams == nil 时 signedIn 是 false，自然藏着）。
+        teamsLogout.isHidden = !signedIn
+        teamsLogout.isEnabled = teams != nil
         teamsReload.isEnabled = teams != nil
         teamsStatus.stringValue = teamsStatusText()
         teamsStatus.textColor = isTeamsErrorStatus ? .systemRed : .secondaryLabelColor
@@ -1016,6 +1025,13 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
     @objc private func teamsLoginPressed() {
         guard let teams else { return }
         Task { await teams.login() }
+    }
+
+    /// N71：退出登录（换账号）。清凭证＋作废缓存，**不关总开关、不开浏览器**（退出≠关闭，F2）。
+    /// 不弹确认框：重新登录只是一次点击，而且这个按钮只在已登录时出现。
+    @objc private func teamsLogoutPressed() {
+        teams?.logout()
+        refreshTeams()
     }
 
     @objc private func teamsReloadPressed() {
