@@ -427,7 +427,6 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
         let r = model.rows[row]
         let title = NSTextField(labelWithAttributedString: SearchPageModel.attributed(r.title))
         title.font = Theme.Font.body
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var titleLine: NSView = title
         if let date = r.closedDate ?? r.dateChip {
             let label = r.closedDate == nil ? DateChipLabel() : ClosedDateLabel()
@@ -441,7 +440,6 @@ final class SearchResultsController: NSViewController, NSTableViewDataSource, NS
             let label = NSTextField(labelWithAttributedString: SearchPageModel.attributed(d))
             label.font = Theme.Font.meta
             label.textColor = Theme.fg2
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             return label
         }.map { [$0] } ?? [])
         let stack = NSStackView(views: views)
