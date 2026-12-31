@@ -345,8 +345,8 @@ final class TeamsServiceTests: XCTestCase {
         XCTAssertEqual(f.service.events(on: d).map(\.title), ["乙的会"])
     }
 
-    /// 换账号：上一个账号在窗口外那一天**抓失败过**，那一天也要重新抓
-    /// （failedDays 一起清掉，否则新账号那一天永远停在「刚失败过，不重试」）。
+    /// 换账号：上一个账号在窗口外那一天**抓失败过**，换账号后那一天照样重试、拿得到新账号的会。
+    /// 钉的是整条路走得通：failedDays 由 logout 清一次，login 的窗口取数（reloadAndWait）也清一次。
     func testLogoutLetsTheNextAccountRetryAFailedOutOfWindowDay() async {
         let f = fixture(loggedIn: false)
         let far = d.adding(days: 30)
