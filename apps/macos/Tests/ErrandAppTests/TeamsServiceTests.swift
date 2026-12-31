@@ -345,6 +345,26 @@ final class TeamsServiceTests: XCTestCase {
         XCTAssertEqual(f.service.events(on: d).map(\.title), ["乙的会"])
     }
 
+    /// 换账号：上一个账号在窗口外那一天**抓失败过**，那一天也要重新抓
+    /// （failedDays 一起清掉，否则新账号那一天永远停在「刚失败过，不重试」）。
+    func testLogoutLetsTheNextAccountRetryAFailedOutOfWindowDay() async {
+        let f = fixture(loggedIn: false)
+        let far = d.adding(days: 30)
+        f.store.stored = [event("甲的会")]
+        await f.service.login()
+        f.store.failure = TeamsGraphError.http(status: 500, message: "boom")
+        _ = f.service.events(on: far)
+        await settle { f.store.fetches >= 2 }
+        f.store.failure = nil
+        f.service.logout()
+        // 换乙账号：乙那一天有会。
+        f.store.stored = [event("乙的会"), event("乙远处的会", day: far)]
+        await f.service.login()
+        _ = f.service.events(on: far)
+        await settle { f.service.events(on: far).count == 1 }
+        XCTAssertEqual(f.service.events(on: far).map(\.title), ["乙远处的会"], "那一天重试了，不是停在失败账上")
+    }
+
     // MARK: 读缓存与排序
 
     func testEventsReadsCacheForTheDaySortedLikeTheCalendar() async {

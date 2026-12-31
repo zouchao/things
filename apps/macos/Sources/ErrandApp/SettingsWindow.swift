@@ -893,7 +893,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成 › Teams（N53，只读会议；N64 起是集成页的一节）
 
-    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 刷新。结构照 calendarPane / jiraPane。
+    /// 总开关 ＋ client_id ＋「登录 Microsoft」＋ 账号/状态行 ＋ 退出登录（N71，已登录才出现）＋ 刷新。
+    /// 结构照 calendarPane / jiraPane。
     /// **登录只由这里的按钮显式触发**（F2）：拨开关不弹浏览器，没登录就是空态＋这一页给登录入口。
     /// 令牌不在这一页读写：GraphAuthenticator 存 Keychain（N52），这里只显示登录状态。
     /// N67：client_id 在这一页填。它是公开值（登录时就明摆在浏览器地址栏里），所以显示当前值、
@@ -938,7 +939,8 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         return stack
     }
 
-    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、状态行。取数回来时 onStatus 会调到这里。
+    /// 重画这一页：开关、client_id、账号行、登录按钮的标题、退出按钮的显隐（N71）、状态行。
+    /// 取数回来时 onStatus 会调到这里。
     func refreshTeams() {
         teamsEnabled.state = (teams?.isEnabled ?? false) ? .on : .off
         // 正在编辑时不覆盖（取数回来时 onStatus 会调到这里，照 refreshJira）。

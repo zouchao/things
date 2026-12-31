@@ -368,6 +368,17 @@ final class TeamsSettingsTests: XCTestCase {
         XCTAssertFalse(f.settings.teamsLogout.isHidden, "重新登录后退出按钮回来")
     }
 
+    /// 按钮自己重画，不靠服务那条 onStatus 回调（生产里它接着 refreshTeams，所以这里把它摘掉再点：
+    /// 显式那次 refreshTeams 是 handler 自己的责任，照 teamsReloadPressed）。
+    func testLogoutButtonRedrawsEvenWithoutTheStatusCallback() throws {
+        let f = try fixture(enabled: true)
+        f.service.onStatus = nil
+        press(f.settings.teamsLogout)
+        XCTAssertTrue(f.settings.teamsLogout.isHidden)
+        XCTAssertEqual(f.settings.teamsAccount.stringValue, localizer["settings.teams.account.signed_out"])
+        XCTAssertEqual(f.settings.teamsLogin.title, localizer["settings.teams.login"])
+    }
+
     /// N69 的暂存不受退出影响：退出不提交 client_id、也不改保存按钮的可用态。
     func testLogoutLeavesTheClientIDDraftAlone() throws {
         let f = try fixture(enabled: true)
