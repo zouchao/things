@@ -2,6 +2,7 @@
 // （ShortcutHelpWindow）：可关、可拉大的 utility 面板，内容纵向滚动。
 // 每行两段：上面是**用法原文**（等宽、可选中拷贝，长行按字符折行，不横向溢出），下面是本地化说明。
 // 打开时只 orderFront，不 makeKey、不激活应用——不抢前台（UsageGuideTests 钉住）。
+// 面板是 nonactivatingPanel：即使应用不在前台，显示它也不会把应用激活到前面。
 
 import AppKit
 import ErrandCommands
@@ -15,7 +16,8 @@ public final class UsageGuideWindowController: NSWindowController {
     public init(guide: UsageGuide = UsageGuide(), localizer: Localizer) {
         sections = guide.sections(localizer: localizer)
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
-                             styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: true)
+                             styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
+                             backing: .buffered, defer: true)
         window.title = localizer["settings.integrations.guide"]
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 420, height: 320)

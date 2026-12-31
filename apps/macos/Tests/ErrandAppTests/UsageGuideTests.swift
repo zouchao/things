@@ -92,6 +92,7 @@ final class UsageGuideTests: XCTestCase {
         XCTAssertEqual(window.title, localizer["settings.integrations.guide"])
         XCTAssertTrue(window.styleMask.contains(.closable), "可关")
         XCTAssertTrue(window.styleMask.contains(.resizable), "文档长了能拉大")
+        XCTAssertTrue(window.styleMask.contains(.nonactivatingPanel), "显示它不把应用激活到前台")
     }
 
     /// 不抢前台：文档只是 orderFront，不 makeKey、不激活应用；设置窗口的 key 状态一点不变。
