@@ -930,5 +930,10 @@
   "calendar.empty": "昨天到往后八天里没有日历事件。",
   "calendar.disabled": "日历事件还没打开。在设置 › 日历事件里打开它。",
   "external.filter_placeholder": "按标题筛选",
-  "external.no_matches": "没有匹配「%@」的项。"
+  "external.no_matches": "没有匹配「%@」的项。",
+  "settings.integrations.badge.builtin": "内置",
+  "settings.integrations.badge.plugin": "插件",
+  "settings.integrations.add": "加一个集成",
+  "settings.integrations.remove": "把选中的集成移出面板",
+  "settings.integrations.add.none": "没有可加的集成了"
 }

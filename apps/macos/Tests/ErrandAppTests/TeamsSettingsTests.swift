@@ -83,10 +83,11 @@ final class TeamsSettingsTests: XCTestCase {
         for _ in 0..<500 where !done() { await Task.yield() }
     }
 
-    /// N64：Teams 不再是独立 tab，而是「集成」页里的一个分组节。旧的断言（tabViewItems 里有
-    /// settings.tab.teams、label == "Teams"、image 非空、选中下标就是它，外加 jira/calendar 两页还在）
-    /// 按新形状重锚，一条不放松：tab 集合精确、集成 item 的 label/image、旧 key 落到集成 item、
-    /// 三个分组标题仍是各自的旧文案、Jira 和日历两节和 Teams 一样都还在这一页里。
+    /// N68：集成页改成 master-detail，Teams 是左列表里的一行。N64 那版断言（三个分组节标题都在
+    /// 同一个滚动页里）按新形状重锚，一条不放松：tab 集合精确、集成 item 的 label/image、
+    /// 旧 key 落到集成 item **并选中 Teams 那一行**、行名仍是 "Teams"、行上有徽章和启用 switch、
+    /// 登录按钮在右详情里且看得见；Jira 和日历仍在左列表里（Teams 是加上去的，不是替换），
+    /// 各自的配置 pane 也都还在（选中它们时右详情就是它们）。
     func testTeamsTabExists() throws {
         let f = try fixture()
         let tabs = try XCTUnwrap(f.settings.tabsForTesting)
@@ -101,17 +102,28 @@ final class TeamsSettingsTests: XCTestCase {
         let window = try XCTUnwrap(f.settings.window)
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
-        let page = try integrationPage(of: f.settings)
-        let title = try XCTUnwrap(integrationHeading("settings.tab.teams", in: page, localizer: localizer))
-        XCTAssertEqual(title.stringValue, "Teams", "分组标题复用旧 tab 的文案")
-        try assertVisibleInScroll(title, "Teams 分组标题")
-        try assertVisibleInScroll(f.settings.teamsLogin, "Teams 登录按钮")
-        // Jira 和日历还在（Teams 是加上去的，不是替换）：现在它们和 Teams 同在这一页里。
-        XCTAssertEqual(try XCTUnwrap(integrationHeading("settings.tab.jira", in: page, localizer: localizer)).stringValue, "Jira")
-        XCTAssertEqual(try XCTUnwrap(integrationHeading("settings.tab.calendar", in: page, localizer: localizer)).stringValue,
+        XCTAssertEqual(f.settings.selectedIntegrationID, "teams", "旧 key 选中 Teams 那一行")
+        let row = try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "teams" })
+        XCTAssertEqual(row.name.stringValue, "Teams", "行名复用旧 tab 的文案")
+        XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey])
+        XCTAssertTrue(row.toggle is NSSwitch, "行上是滑动 switch 不是勾选框")
+        XCTAssertNotNil(row.icon.image)
+        try assertVisibleInDetail(row.name, "Teams 行名")
+        try assertVisibleInDetail(f.settings.teamsLogin, "Teams 登录按钮")
+        // Jira 和日历还在（Teams 是加上去的，不是替换）：左列表里各占一行，配置 pane 也还在。
+        // 这个 fixture 的面板成员用的是宿主默认偏好，所以这里断言「三个都在、按目录顺序」，
+        // 不钉整张名单（「默认恰四个」由 SettingsIntegrationsTabTests 在注入的偏好里钉住）。
+        let present = f.settings.integrationRows.map(\.pluginID).filter { ["calendar", "jira", "teams"].contains($0) }
+        XCTAssertEqual(present, ["calendar", "jira", "teams"])
+        XCTAssertEqual(try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "jira" }).name.stringValue, "Jira")
+        XCTAssertEqual(try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "calendar" }).name.stringValue,
                        localizer["settings.tab.calendar"])
-        XCTAssertTrue(viewDescendants(page).contains(f.settings.jiraSite), "Jira 站点输入框还在")
-        XCTAssertTrue(viewDescendants(page).contains(f.settings.calendarEnabled), "日历总开关还在")
+        f.settings.select(tab: "settings.tab.jira")
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(viewDescendants(try integrationDetail(of: f.settings)).contains(f.settings.jiraSite), "Jira 站点输入框还在")
+        f.settings.select(tab: "settings.tab.calendar")
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(viewDescendants(try integrationDetail(of: f.settings)).contains(f.settings.calendarEnabled), "日历总开关还在")
     }
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {

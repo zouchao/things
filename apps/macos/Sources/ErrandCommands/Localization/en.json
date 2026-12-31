@@ -930,5 +930,10 @@
   "calendar.empty": "No calendar events between yesterday and the next eight days.",
   "calendar.disabled": "Calendar events are off. Turn them on in Settings › Calendar Events.",
   "external.filter_placeholder": "Filter by title",
-  "external.no_matches": "Nothing matches “%@”."
+  "external.no_matches": "Nothing matches “%@”.",
+  "settings.integrations.badge.builtin": "Built-in",
+  "settings.integrations.badge.plugin": "Plug-in",
+  "settings.integrations.add": "Add an integration",
+  "settings.integrations.remove": "Remove the selected integration from the panel",
+  "settings.integrations.add.none": "Nothing left to add"
 }

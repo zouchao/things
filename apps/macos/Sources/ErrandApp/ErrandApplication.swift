@@ -765,12 +765,18 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
 
     private func showSettings(tab: String? = nil) {
         guard let store else { return }
+        // 面板成员按库另存一份（照日历/Jira/Teams）：默认库不带前缀，试用库带库路径的 SHA256 前缀。
+        let standardLibrary = AppPaths.standard(environment: [:]).library.standardizedFileURL.resolvingSymlinksInPath()
+        let library = paths.library.standardizedFileURL.resolvingSymlinksInPath()
+        let integrationLibrary = library == standardLibrary ? nil : library
         if settings == nil {
             let settings = SettingsWindowController(store: store, paths: paths, localizer: localizer, quickAdd: quickAdd,
                                                     reminders: reminders, loginItem: services.loginItem,
                                                     statusItemPreference: statusItemPreference,
                                                     badgePreference: badgePreference, calendar: calendar,
-                                                    jira: jira, teams: teams, secrets: services.secrets)
+                                                    jira: jira, teams: teams, secrets: services.secrets,
+                                                    integrationDefaults: services.defaults,
+                                                    integrationLibrary: integrationLibrary)
             settings.onError = { [weak self] in self?.activeWindow?.report($0) }
             settings.onStatusItemVisible = { [weak self] in self?.setStatusItemVisible($0) }
             settings.onBadgeMode = { [weak self] in self?.badge?.refresh() }

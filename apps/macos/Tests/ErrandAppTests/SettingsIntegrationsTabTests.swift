@@ -1,6 +1,7 @@
-// N64：设置页整合。日历／Jira／Teams 三个 tab 收进「集成」，和「允许外部添加」一起成为四个分组节。
-// 这里钉住形状：tab 恰 5 个、四节都在集成页里且顺序不变、分组标题复用旧 tab 的文案键、
-// 旧三个 select(tab:) key 仍然落到集成页并把对应节滚进屏内、内容变高靠滚动而不是裁掉。
+// N68：设置 › 集成改成 master-detail。左列表（约 220pt）每行 图标＋名字＋徽章＋启用 switch，
+// 底部 ＋/−；选中一行，右边详情就是那个集成的配置 pane（复用现有四个构造器）。
+// 这里钉住形状与行为：左行的四件套、switch 即时生效、选中换右详情、＋ 的候选＝目录减已加、
+// − 移除选中、每种最多一个、旧 select(tab:) key 落到对应行、windows 没有 Apple 日历。
 // 控件本身的行为由 CalendarSettingsTests / JiraSettingsTests / TeamsSettingsTests 原样守着。
 // 全部用假的数据源＋内存秘密存储：不出网、不碰系统日历、不碰用户的钥匙串（N66）。
 
@@ -19,6 +20,7 @@ import XCTest
 final class SettingsIntegrationsTabTests: XCTestCase {
     private var localizer: Localizer!
     private var settings: SettingsWindowController?
+    private var core: CoreTaskStore?
 
     override func setUp() {
         super.setUp()
@@ -30,17 +32,21 @@ final class SettingsIntegrationsTabTests: XCTestCase {
     override func tearDown() {
         settings?.window?.close()
         settings = nil
+        core = nil
         super.tearDown()
     }
 
-    /// 四个服务全给齐（缺一个那一节就只剩说明文字，量不出真实高度），quickAdd 也给上：
+    /// 四个服务全给齐（缺一个那一页就只剩说明文字），quickAdd 也给上：
     /// 「快速添加」那一页只在有 quickAdd 时才建，5 个 tab 要它。
-    private func fixture(languages: [String] = ["zh-Hans"]) throws -> SettingsWindowController {
+    @discardableResult
+    private func fixture(languages: [String] = ["zh-Hans"], defaults: UserDefaults? = nil,
+                         platform: IntegrationPlatform = .macOS) throws -> SettingsWindowController {
+        let defaults = defaults ?? scratchDefaults()
         let localizer = Localizer(languages: languages)
         L10n.current = localizer
         self.localizer = localizer
-        let defaults = scratchDefaults()
         let store = try CoreTaskStore.inMemory(today: LocalDay(year: 2026, month: 12, day: 30))
+        core = store
         let events = FakeCalendarStore()
         events.access = .granted
         events.items = [CalendarInfo(id: "work", title: "工作", color: .fallback, sourceTitle: "iCloud"),
@@ -64,19 +70,26 @@ final class SettingsIntegrationsTabTests: XCTestCase {
                                                   localizer: localizer,
                                                   quickAdd: QuickAddCoordinator(store: store, localizer: localizer, defaults: defaults),
                                                   calendar: calendar, jira: jira, teams: teams,
-                                                  secrets: InMemorySecretStore())
+                                                  secrets: InMemorySecretStore(),
+                                                  integrationDefaults: defaults, integrationPlatform: platform)
         settings = controller
         return controller
     }
 
-    /// 把窗口摆到后面（不抢前台）并排一遍版：量位置之前界面得是真的排过的。
+    /// 切到集成页、把窗口摆到后面（不抢前台）并排一遍版：量位置之前界面得是真的排过的。
+    /// ＋ 的菜单换成不弹的替身：NSMenu.popUp 是模态循环，会把整趟测试挂住。
     private func layout(_ settings: SettingsWindowController) throws {
+        settings.presentIntegrationAddMenu = { _, _ in }
+        settings.select(tab: "settings.tab.integrations")
         let window = try XCTUnwrap(settings.window)
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    // MARK: 形状
+    private func press(_ button: NSButton) { button.sendAction(button.action, to: button.target) }
+    private func flip(_ control: NSControl) { control.sendAction(control.action, to: control.target) }
+
+    // MARK: 形状：5 个 tab 不变
 
     func testThereAreExactlyFiveTabsAndTheOldThreeAreGone() throws {
         let settings = try fixture()
@@ -91,104 +104,7 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         }
     }
 
-    func testTheIntegrationsPageHoldsAllFourSectionsInOrder() throws {
-        let settings = try fixture()
-        try layout(settings)
-        let page = try integrationPage(of: settings)
-        let all = viewDescendants(page)
-        // 四个节的标志控件都搬进了这一页（不是新建的同名控件）。
-        for (view, what) in [(settings.calendarEnabled, "日历总开关"), (settings.jiraSite, "Jira 站点输入框"),
-                             (settings.teamsLogin, "Teams 登录按钮"), (settings.externalAddToggle, "外部添加开关")] {
-            XCTAssertTrue(all.contains(view), "\(what) 在集成页里")
-        }
-        // 顺序：日历 → Jira → Teams → 外部添加。标题在页坐标里的上下位置就是节序。
-        let keys = ["settings.tab.calendar", "settings.tab.jira", "settings.tab.teams", "settings.external_add.section"]
-        let tops = try keys.map { key -> CGFloat in
-            let title = try XCTUnwrap(integrationHeading(key, in: page, localizer: localizer), "\(key) 的分组标题")
-            let frame = title.convert(title.bounds, to: page)
-            return page.isFlipped ? frame.minY : -frame.maxY
-        }
-        XCTAssertEqual(tops, tops.sorted(), "四节自上而下：日历 → Jira → Teams → 外部添加")
-        XCTAssertEqual(try XCTUnwrap(integrationHeading("settings.external_add.section", in: page, localizer: localizer)).stringValue, localizer["settings.external_add.section"])
-    }
-
-    func testSectionHeadingsReuseTheExistingTabStrings() throws {
-        for languages in [["zh-Hans"], ["en"]] {
-            let settings = try fixture(languages: languages)
-            try layout(settings)
-            let page = try integrationPage(of: settings)
-            for key in ["settings.tab.calendar", "settings.tab.jira", "settings.tab.teams"] {
-                let title = try XCTUnwrap(integrationHeading(key, in: page, localizer: localizer), "\(languages) 的 \(key) 分组标题")
-                XCTAssertEqual(title.stringValue, localizer[key])
-                XCTAssertFalse(title.isHidden)
-            }
-            settings.window?.close()
-            self.settings = nil
-        }
-    }
-
-    // MARK: 旧 key 的兼容映射
-
-    func testSelectingTheOldCalendarKeyLandsOnIntegrationsWithTheCalendarSectionOnScreen() throws {
-        let settings = try fixture()
-        try layout(settings)
-        settings.select(tab: "settings.tab.calendar")
-        let tabs = try XCTUnwrap(settings.tabsForTesting)
-        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
-        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
-        try assertVisibleInScroll(try XCTUnwrap(integrationHeading("settings.tab.calendar", in: try integrationPage(of: settings), localizer: localizer)), "日历分组标题")
-        try assertVisibleInScroll(settings.calendarEnabled, "日历总开关")
-    }
-
-    func testSelectingTheOldJiraKeyLandsOnIntegrationsWithTheJiraSectionOnScreen() throws {
-        let settings = try fixture()
-        try layout(settings)
-        settings.select(tab: "settings.tab.jira")
-        let tabs = try XCTUnwrap(settings.tabsForTesting)
-        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
-        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
-        try assertVisibleInScroll(try XCTUnwrap(integrationHeading("settings.tab.jira", in: try integrationPage(of: settings), localizer: localizer)), "Jira 分组标题")
-        try assertVisibleInScroll(settings.jiraSite, "Jira 站点输入框")
-    }
-
-    func testSelectingTheOldTeamsKeyLandsOnIntegrationsWithTheTeamsSectionOnScreen() throws {
-        let settings = try fixture()
-        try layout(settings)
-        settings.select(tab: "settings.tab.teams")
-        let tabs = try XCTUnwrap(settings.tabsForTesting)
-        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
-        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item))
-        try assertVisibleInScroll(try XCTUnwrap(integrationHeading("settings.tab.teams", in: try integrationPage(of: settings), localizer: localizer)), "Teams 分组标题")
-        try assertVisibleInScroll(settings.teamsLogin, "Teams 登录按钮")
-    }
-
-    // MARK: 内容变高：滚动，不裁
-
-    func testTheIntegrationsPageScrollsSoNothingIsClipped() throws {
-        let settings = try fixture()
-        try layout(settings)
-        settings.select(tab: "settings.tab.integrations")
-        let page = try integrationPage(of: settings)
-        let scroll = try XCTUnwrap(settings.externalAddToggle.enclosingScrollView)
-        let document = try XCTUnwrap(scroll.documentView)
-        document.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height,
-                             "四节比窗口高，所以这一页要滚")
-        XCTAssertFalse(scroll.hasHorizontalScroller, "只上下滚，不左右滚")
-        XCTAssertEqual(document.frame.width, scroll.contentView.bounds.width, "内容不横向溢出")
-        // 每一节都滚得到：没有哪一节被裁在窗口外面永远看不见。
-        for (key, view, what) in [("settings.tab.calendar", settings.calendarEnabled, "日历总开关"),
-                                  ("settings.tab.jira", settings.jiraSite, "Jira 站点输入框"),
-                                  ("settings.tab.teams", settings.teamsLogin, "Teams 登录按钮"),
-                                  ("settings.external_add.section", settings.externalAddToggle, "外部添加开关")] {
-            settings.select(tab: key)
-            document.layoutSubtreeIfNeeded()
-            try assertVisibleInScroll(try XCTUnwrap(integrationHeading(key, in: page, localizer: localizer)), "\(what) 的分组标题")
-            try assertVisibleInScroll(view, what)
-        }
-    }
-
-    /// 别的 tab 一个字节不动：提醒页还是它自己那些控件，没有被套进集成页的滚动视图。
+    /// 别的 tab 一个字节不动：提醒页还是它自己那些控件，没有被套进集成页。
     func testTheOtherTabsStillHoldTheirOwnControls() throws {
         let settings = try fixture()
         try layout(settings)
@@ -201,9 +117,316 @@ final class SettingsIntegrationsTabTests: XCTestCase {
         XCTAssertTrue(viewDescendants(try XCTUnwrap(advanced.viewController?.view)).contains { $0 is NSTableView },
                       "备份表还在高级页")
     }
+
+    // MARK: 左列表：一行一个集成，图标＋名字＋徽章＋启用 switch
+
+    func testTheLeftListHasOneRowPerPanelMemberInCatalogOrder() throws {
+        let settings = try fixture()
+        try layout(settings)
+        XCTAssertNil(settings.selectedIntegrationID, "刚打开还没选中任何一行")
+        let rows = settings.integrationRows
+        XCTAssertEqual(rows.map(\.pluginID), ["calendar", "jira", "teams", "external_add"])
+        for row in rows {
+            XCTAssertEqual(row.name.stringValue, localizer[try XCTUnwrap(settings.integrationRegistry.plugin(id: row.pluginID)).nameKey],
+                           "\(row.pluginID) 的名字复用旧文案键")
+            XCTAssertFalse(row.name.isHidden)
+            XCTAssertNotNil(row.icon.image, "\(row.pluginID) 有图标")
+            XCTAssertFalse(row.icon.isHidden)
+            XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey], "\(row.pluginID) 的徽章")
+            XCTAssertFalse(row.badge.isHidden)
+            XCTAssertTrue(row.toggle is NSSwitch, "\(row.pluginID) 是滑动 switch 不是勾选框")
+            XCTAssertFalse(row.toggle.isHidden)
+            XCTAssertNotNil(row.view.window, "\(row.pluginID) 那一行真的在窗口里")
+        }
+    }
+
+    func testTheRowNamesAndBadgesAreLocalizedInEnglishToo() throws {
+        let settings = try fixture(languages: ["en"])
+        try layout(settings)
+        XCTAssertEqual(settings.integrationRows.map(\.name.stringValue),
+                       ["Calendar Events", "Jira", "Teams", "External add"])
+        for row in settings.integrationRows {
+            XCTAssertEqual(row.badge.stringValue, "Built-in")
+        }
+    }
+
+    /// 左列表约 220pt，右详情占剩下的；整页不横向溢出。
+    func testTheMasterColumnIsAbout220PointsAndTheDetailTakesTheRest() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.integrations")
+        let page = try integrationPage(of: settings)
+        let master = try XCTUnwrap(settings.integrationMasterForTesting)
+        let detail = try XCTUnwrap(settings.integrationDetailForTesting)
+        let masterFrame = master.convert(master.bounds, to: page)
+        let detailFrame = detail.convert(detail.bounds, to: page)
+        XCTAssertEqual(masterFrame.width, 220, accuracy: 0.5, "左列表 220pt")
+        XCTAssertEqual(masterFrame.minX, 0, accuracy: 0.5, "左列表贴左边")
+        XCTAssertGreaterThan(detailFrame.minX, masterFrame.maxX - 1, "右详情在左列表右边")
+        XCTAssertEqual(detailFrame.maxX, page.bounds.width, accuracy: 0.5, "右详情到右边缘")
+        XCTAssertGreaterThanOrEqual(detailFrame.width, 472, "右详情装得下现有 pane（标签 96＋8＋框 320＋左右 24）")
+        XCTAssertEqual(masterFrame.height, page.bounds.height, accuracy: 0.5, "左列表整列到底")
+    }
+
+    // MARK: switch 即时启用
+
+    func testTheRowSwitchEnablesTheIntegrationImmediately() throws {
+        let settings = try fixture()
+        try layout(settings)
+        let registry = settings.integrationRegistry
+        for id in ["calendar", "jira", "teams"] {
+            let row = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == id })
+            XCTAssertEqual(row.toggle.state, .off, "\(id) 默认关")
+            row.toggle.state = .on
+            flip(row.toggle)
+            XCTAssertTrue(try XCTUnwrap(registry.plugin(id: id)).isEnabled, "\(id) 拨一下就开")
+            row.toggle.state = .off
+            flip(row.toggle)
+            XCTAssertFalse(try XCTUnwrap(registry.plugin(id: id)).isEnabled, "\(id) 拨回去就关")
+        }
+        let external = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == "external_add" })
+        external.toggle.state = .on
+        flip(external.toggle)
+        XCTAssertTrue(try XCTUnwrap(core).externalAddAllowed(), "外部添加落在核心里")
+    }
+
+    /// 右详情里那个总开关和左行的 switch 是同一个状态：拨哪一边，另一边跟着变。
+    func testTheRowSwitchAndTheDetailToggleStayInSync() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.jira")
+        let row = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == "jira" })
+        settings.jiraEnabled.state = .on
+        press(settings.jiraEnabled)
+        XCTAssertEqual(row.toggle.state, .on, "右详情打开，左行跟着开")
+        row.toggle.state = .off
+        flip(row.toggle)
+        XCTAssertEqual(settings.jiraEnabled.state, .off, "左行关掉，右详情跟着关")
+        XCTAssertFalse(try XCTUnwrap(settings.integrationRegistry.plugin(id: "jira")).isEnabled)
+    }
+
+    // MARK: 选中 → 右详情
+
+    func testSelectingARowShowsThatIntegrationsConfigurationOnTheRight() throws {
+        let settings = try fixture()
+        try layout(settings)
+        let marks: [(String, NSView)] = [("calendar", settings.calendarEnabled), ("jira", settings.jiraSite),
+                                         ("teams", settings.teamsClientID), ("external_add", settings.externalAddToggle)]
+        for (id, control) in marks {
+            settings.selectIntegration(id)
+            try layout(settings)
+            let detail = try XCTUnwrap(settings.integrationDetailForTesting)
+            XCTAssertTrue(viewDescendants(detail).contains(control), "\(id) 的配置控件在右详情里")
+            XCTAssertFalse(control.isHidden, "\(id) 的配置控件没被藏")
+            XCTAssertNotNil(control.window, "\(id) 的配置控件在窗口里")
+            XCTAssertEqual(settings.selectedIntegrationID, id)
+            // 别的集成的控件这时不在右详情里（一次只显示一个）。
+            for (other, otherControl) in marks where other != id {
+                XCTAssertFalse(viewDescendants(detail).contains(otherControl), "\(other) 的配置这时不显示")
+            }
+        }
+    }
+
+    /// N67 的 client_id 输入项在右详情里照旧能用：写偏好、状态行重估。
+    func testTheTeamsClientIDFieldStillWorksInTheDetail() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.teams")
+        let detail = try XCTUnwrap(settings.integrationDetailForTesting)
+        XCTAssertTrue(viewDescendants(detail).contains(settings.teamsClientID))
+        settings.teamsClientID.stringValue = "11111111-2222-3333-4444-555555555555"
+        settings.teamsClientID.sendAction(settings.teamsClientID.action, to: settings.teamsClientID.target)
+        XCTAssertEqual(settings.teamsClientID.stringValue, "11111111-2222-3333-4444-555555555555")
+        XCTAssertNotEqual(settings.teamsStatus.stringValue, localizer["settings.teams.status.needs_configuration"],
+                          "填完就不再说「还没填」")
+    }
+
+    // MARK: ＋ / −
+
+    func testThePlusAndMinusButtonsSitAtTheBottomOfTheLeftColumn() throws {
+        let settings = try fixture()
+        try layout(settings)
+        let master = try XCTUnwrap(settings.integrationMasterForTesting)
+        let plus = settings.integrationAddButton
+        let minus = settings.integrationRemoveButton
+        for (button, what) in [(plus, "＋"), (minus, "−")] {
+            XCTAssertTrue(viewDescendants(master).contains(button), "\(what) 在左列表底部那一条里")
+            XCTAssertFalse(button.isHidden)
+            XCTAssertNotNil(button.image, "\(what) 有图标")
+            XCTAssertFalse(button.toolTip?.isEmpty ?? true, "\(what) 有提示")
+        }
+        let plusFrame = plus.convert(plus.bounds, to: master)
+        let minusFrame = minus.convert(minus.bounds, to: master)
+        XCTAssertLessThan(distanceFromBottom(plusFrame, in: master), 44, "＋ 贴着底边")
+        XCTAssertLessThan(distanceFromBottom(minusFrame, in: master), 44, "− 贴着底边")
+        XCTAssertLessThan(plusFrame.minX, minusFrame.minX, "＋ 在左，− 在右")
+        XCTAssertFalse(minus.isEnabled, "还没选中任何一行时 − 不可用")
+    }
+
+    /// 坐标系翻转与否都能比：控件底边离容器底边多远。
+    private func distanceFromBottom(_ frame: NSRect, in view: NSView) -> CGFloat {
+        view.isFlipped ? view.bounds.height - frame.maxY : frame.minY
+    }
+
+    func testPlusOffersTheCatalogMinusWhatIsAlreadyAdded() throws {
+        let settings = try fixture()
+        try layout(settings)
+        XCTAssertTrue(settings.integrationAddButton.isEnabled)
+        press(settings.integrationAddButton)
+        XCTAssertEqual(settings.integrationAddMenu.items.count, 1, "四个都在面板里时只剩一个「没有可加的」占位项")
+        XCTAssertFalse(try XCTUnwrap(settings.integrationAddMenu.items.first).isEnabled)
+        // 移掉两个，＋ 的候选就是这两个，按目录顺序。
+        XCTAssertTrue(settings.integrationRegistry.remove(id: "jira"))
+        XCTAssertTrue(settings.integrationRegistry.remove(id: "calendar"))
+        settings.reloadIntegrationRows()
+        press(settings.integrationAddButton)
+        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira"])
+        XCTAssertTrue(settings.integrationAddMenu.items.allSatisfy(\.isEnabled))
+    }
+
+    func testChoosingFromThePlusMenuAddsOneAndSelectsIt() throws {
+        let settings = try fixture()
+        try layout(settings)
+        XCTAssertTrue(settings.integrationRegistry.remove(id: "teams"))
+        settings.reloadIntegrationRows()
+        XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["calendar", "jira", "external_add"])
+        press(settings.integrationAddButton)
+        let item = try XCTUnwrap(settings.integrationAddMenu.items.first { $0.title == "Teams" })
+        settings.addIntegrationFromMenu(item)
+        XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["calendar", "jira", "teams", "external_add"],
+                       "加回来按目录顺序插")
+        XCTAssertEqual(settings.selectedIntegrationID, "teams", "加完就选中它")
+        let detail = try XCTUnwrap(settings.integrationDetailForTesting)
+        XCTAssertTrue(viewDescendants(detail).contains(settings.teamsClientID), "右详情跟着换成 Teams")
+        XCTAssertEqual(settings.integrationRows.filter { $0.pluginID == "teams" }.count, 1, "每种最多一个实例")
+    }
+
+    func testMinusRemovesTheSelectedRowAndTheDetailFollows() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.selectIntegration("teams")
+        XCTAssertTrue(settings.integrationRemoveButton.isEnabled)
+        press(settings.integrationRemoveButton)
+        XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["calendar", "jira", "external_add"])
+        XCTAssertFalse(settings.integrationRegistry.members.contains { $0.id == "teams" })
+        XCTAssertNotEqual(settings.selectedIntegrationID, "teams", "被移除的那一行不再选中")
+        let detail = try XCTUnwrap(settings.integrationDetailForTesting)
+        XCTAssertFalse(viewDescendants(detail).contains(settings.teamsClientID), "右详情换成别的了")
+        XCTAssertEqual(settings.selectedIntegrationID, "calendar", "落到剩下的第一行")
+        XCTAssertTrue(viewDescendants(detail).contains(settings.calendarEnabled))
+    }
+
+    func testMinusIsDisabledWhenNothingIsSelectedOrThePanelIsEmpty() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.selectIntegration(nil)
+        XCTAssertFalse(settings.integrationRemoveButton.isEnabled, "没选中就不能移除")
+        for id in ["calendar", "jira", "teams", "external_add"] {
+            XCTAssertTrue(settings.integrationRegistry.remove(id: id))
+        }
+        settings.reloadIntegrationRows()
+        XCTAssertTrue(settings.integrationRows.isEmpty)
+        XCTAssertFalse(settings.integrationRemoveButton.isEnabled, "面板空了也不能移除")
+        XCTAssertTrue(settings.integrationAddButton.isEnabled, "＋ 还能加回来")
+        press(settings.integrationAddButton)
+        XCTAssertEqual(settings.integrationAddMenu.items.map(\.title), ["日历事件", "Jira", "Teams", "外部添加"])
+    }
+
+    // MARK: 旧 key 的兼容映射
+
+    func testSelectingTheOldCalendarKeyLandsOnIntegrationsWithTheCalendarRowSelected() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.calendar")
+        try assertLandsOn("calendar", settings.calendarEnabled, settings)
+    }
+
+    func testSelectingTheOldJiraKeyLandsOnIntegrationsWithTheJiraRowSelected() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.jira")
+        try assertLandsOn("jira", settings.jiraSite, settings)
+    }
+
+    func testSelectingTheOldTeamsKeyLandsOnIntegrationsWithTheTeamsRowSelected() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.tab.teams")
+        try assertLandsOn("teams", settings.teamsLogin, settings)
+    }
+
+    func testSelectingTheExternalAddKeyLandsOnItsRow() throws {
+        let settings = try fixture()
+        try layout(settings)
+        settings.select(tab: "settings.external_add.section")
+        try assertLandsOn("external_add", settings.externalAddToggle, settings)
+    }
+
+    private func assertLandsOn(_ id: String, _ control: NSView, _ settings: SettingsWindowController,
+                               file: StaticString = #filePath, line: UInt = #line) throws {
+        // 换了 pane 要再排一遍版：不排的话在 Errand.app 的 SDK 下量到的是没到位的几何（AppLookHost）。
+        try layout(settings)
+        let tabs = try XCTUnwrap(settings.tabsForTesting)
+        let item = try XCTUnwrap(tabs.tabViewItems.first { $0.identifier as? String == "settings.tab.integrations" })
+        XCTAssertEqual(tabs.selectedTabViewItemIndex, tabs.tabViewItems.firstIndex(of: item), file: file, line: line)
+        XCTAssertEqual(settings.selectedIntegrationID, id, file: file, line: line)
+        let row = try XCTUnwrap(settings.integrationRows.first { $0.pluginID == id })
+        XCTAssertEqual(row.name.stringValue, localizer[try XCTUnwrap(settings.integrationRegistry.plugin(id: id)).nameKey],
+                       file: file, line: line)
+        try assertVisibleInDetail(control, "\(id) 的配置控件", file: file, line: line)
+    }
+
+    /// 旧 key 指向的集成被移出面板时：加回来再选中（旧入口不能变成死路）。
+    func testSelectingAnOldKeyWhosePluginWasRemovedAddsItBack() throws {
+        let defaults = scratchDefaults()
+        let settings = try fixture(defaults: defaults)
+        try layout(settings)
+        XCTAssertTrue(settings.integrationRegistry.remove(id: "teams"))
+        settings.reloadIntegrationRows()
+        settings.select(tab: "settings.tab.teams")
+        XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["calendar", "jira", "teams", "external_add"])
+        XCTAssertEqual(settings.selectedIntegrationID, "teams")
+        try layout(settings)
+        try assertVisibleInDetail(settings.teamsLogin, "Teams 登录按钮")
+    }
+
+    // MARK: 平台 gating
+
+    func testWindowsListsNoAppleCalendarRow() throws {
+        let settings = try fixture(platform: .windows)
+        try layout(settings)
+        XCTAssertEqual(settings.integrationRows.map(\.pluginID), ["jira", "teams", "external_add"])
+        XCTAssertEqual(settings.integrationRows.map(\.name.stringValue), ["Jira", "Teams", "外部添加"])
+        settings.select(tab: "settings.tab.calendar")
+        XCTAssertNotEqual(settings.selectedIntegrationID, "calendar", "windows 上旧日历 key 选不出日历行")
+        press(settings.integrationAddButton)
+        XCTAssertFalse(settings.integrationAddMenu.items.contains { $0.title == localizer["settings.tab.calendar"] },
+                       "＋ 里也没有 Apple 日历")
+    }
+
+    // MARK: 右详情：内容高了靠滚，不横向溢出
+
+    func testTheDetailScrollsVerticallyAndNeverSideways() throws {
+        let settings = try fixture()
+        try layout(settings)
+        let keys = ["settings.tab.calendar", "settings.tab.jira", "settings.tab.teams", "settings.external_add.section"]
+        for (key, control) in zip(keys, [settings.calendarEnabled, settings.jiraSite,
+                                         settings.teamsLogin, settings.externalAddToggle]) {
+            settings.select(tab: key)
+            try layout(settings)
+            let id = try XCTUnwrap(settings.selectedIntegrationID)
+            let scroll = try XCTUnwrap(settings.integrationDetailForTesting as? NSScrollView, "\(id) 的右详情套滚动视图")
+            let document = try XCTUnwrap(scroll.documentView)
+            document.layoutSubtreeIfNeeded()
+            XCTAssertFalse(scroll.hasHorizontalScroller, "\(id) 不左右滚")
+            XCTAssertEqual(document.frame.width, scroll.contentView.bounds.width, accuracy: 0.5, "\(id) 内容不横向溢出")
+            XCTAssertTrue(scroll.hasVerticalScroller, "\(id) 上下滚")
+            try assertVisibleInDetail(control, "\(id) 的配置控件")
+        }
+    }
 }
 
-// MARK: - N64 共用辅助（JiraSettingsTests / TeamsSettingsTests 重锚后的断言也用这一份）
+// MARK: - 共用辅助（JiraSettingsTests / TeamsSettingsTests / SettingsLookTests 重锚后的断言也用这一份）
 
 /// 「集成」那一页的根视图。
 @MainActor
@@ -218,24 +441,26 @@ func viewDescendants(_ view: NSView) -> [NSView] {
     view.subviews + view.subviews.flatMap(viewDescendants)
 }
 
-/// 分组标题复用旧 tab 的文案键（不新造同义词），所以按文案就找得到那一节。
+/// 右详情的滚动视图（N68：master-detail 的 detail 那一半）。
 @MainActor
-func integrationHeading(_ key: String, in page: NSView, localizer: Localizer) -> NSTextField? {
-    viewDescendants(page).compactMap { $0 as? NSTextField }.first { $0.stringValue == localizer[key] }
+func integrationDetail(of settings: SettingsWindowController) throws -> NSScrollView {
+    try XCTUnwrap(settings.integrationDetailForTesting as? NSScrollView, "右详情套着滚动视图")
 }
 
-/// 节容器：生产给它标了旧 tab key 作 identifier（滚动和量间距都按它）。
+/// 左列表里某一行的名字标签（名字复用旧 tab 的文案键，不新造同义词）。
 @MainActor
-func integrationSectionView(_ key: String, in page: NSView) -> NSView? {
-    viewDescendants(page).first { $0.identifier?.rawValue == key }
+func integrationRowName(_ key: String, in settings: SettingsWindowController, localizer: Localizer) -> NSTextField? {
+    guard let id = settings.integrationRegistry.catalog().first(where: { $0.nameKey == key })?.id,
+          let row = settings.integrationRows.first(where: { $0.pluginID == id }) else { return nil }
+    return row.name
 }
 
-/// 控件真的画在窗口里：在窗口里、自己和祖先都没被藏、并且落在滚动视图的可视区内。
+/// 控件真的画在右详情里：在窗口里、自己和祖先都没被藏、并且落在滚动视图的可视区内。
 @MainActor
-func assertVisibleInScroll(_ view: NSView, _ what: String,
+func assertVisibleInDetail(_ view: NSView, _ what: String,
                            file: StaticString = #filePath, line: UInt = #line) throws {
     XCTAssertNotNil(view.window, "\(what) 在窗口里", file: file, line: line)
-    let clip = try XCTUnwrap(view.enclosingScrollView?.contentView, "\(what) 在滚动视图里", file: file, line: line)
+    let clip = try XCTUnwrap(view.enclosingScrollView?.contentView, "\(what) 在右详情的滚动视图里", file: file, line: line)
     var walk: NSView? = view
     while let v = walk, v !== clip {
         XCTAssertFalse(v.isHidden, "\(what) 及其祖先没被藏", file: file, line: line)

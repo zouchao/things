@@ -81,9 +81,9 @@ final class JiraSettingsTests: XCTestCase {
         field.sendAction(field.action, to: field.target)
     }
 
-    /// N64：Jira 不再是独立 tab，而是「集成」页里的一个分组节。旧的四个断言（tabViewItems 里有
-    /// settings.tab.jira、label == "Jira"、image 非空、选中下标就是它）按新形状重锚，一条不放松：
-    /// tab 集合精确、集成 item 的 label/image、旧 key 落到集成 item、分组标题仍是 "Jira"、站点框在屏内。
+    /// N68：集成页改成 master-detail，Jira 是左列表里的一行。N64 那版断言（分组节标题在滚动页里）
+    /// 按新形状重锚，一条不放松：tab 集合精确、集成 item 的 label/image、旧 key 落到集成 item
+    /// **并选中 Jira 那一行**、行名仍是 "Jira"、行上有徽章和启用 switch、站点框在右详情里且看得见。
     func testJiraTabExists() throws {
         let f = try fixture()
         let tabs = try XCTUnwrap(f.settings.tabsForTesting)
@@ -98,12 +98,16 @@ final class JiraSettingsTests: XCTestCase {
         let window = try XCTUnwrap(f.settings.window)
         window.orderBack(nil)
         window.contentView?.layoutSubtreeIfNeeded()
-        let page = try integrationPage(of: f.settings)
-        let title = try XCTUnwrap(integrationHeading("settings.tab.jira", in: page, localizer: localizer))
-        XCTAssertEqual(title.stringValue, "Jira", "分组标题复用旧 tab 的文案")
-        XCTAssertTrue(viewDescendants(page).contains(f.settings.jiraSite), "站点输入框搬进了集成页")
-        try assertVisibleInScroll(title, "Jira 分组标题")
-        try assertVisibleInScroll(f.settings.jiraSite, "Jira 站点输入框")
+        XCTAssertEqual(f.settings.selectedIntegrationID, "jira", "旧 key 选中 Jira 那一行")
+        let row = try XCTUnwrap(f.settings.integrationRows.first { $0.pluginID == "jira" })
+        XCTAssertEqual(row.name.stringValue, "Jira", "行名复用旧 tab 的文案")
+        XCTAssertEqual(row.badge.stringValue, localizer[IntegrationBadge.builtIn.nameKey])
+        XCTAssertTrue(row.toggle is NSSwitch, "行上是滑动 switch 不是勾选框")
+        XCTAssertNotNil(row.icon.image)
+        let detail = try integrationDetail(of: f.settings)
+        XCTAssertTrue(viewDescendants(detail).contains(f.settings.jiraSite), "站点输入框在右详情里")
+        try assertVisibleInDetail(row.name, "Jira 行名")
+        try assertVisibleInDetail(f.settings.jiraSite, "Jira 站点输入框")
     }
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
