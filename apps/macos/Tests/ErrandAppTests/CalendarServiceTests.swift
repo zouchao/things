@@ -24,7 +24,12 @@ final class FakeCalendarStore: CalendarEventStore {
         return access
     }
 
-    func calendars() -> [CalendarInfo] { access.allowsReading ? items : [] }
+    /// calendars() 被问了几次（N73：关着时一次也不该问）。
+    var lists = 0
+    func calendars() -> [CalendarInfo] {
+        lists += 1
+        return access.allowsReading ? items : []
+    }
 
     func events(from: Date, to: Date) -> [CalendarEvent] {
         fetches += 1

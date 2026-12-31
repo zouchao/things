@@ -33,6 +33,8 @@ final class FakeTeamsStore: TeamsEventStoring {
     private var handler: (() -> Void)?
 
     var fetches: Int { ranges.count }
+    /// 放行时已经被取消的那几趟（N73）。
+    private(set) var cancelled = 0
 
     func requestAccess() async -> CalendarAccess {
         accessRequests += 1
@@ -54,6 +56,7 @@ final class FakeTeamsStore: TeamsEventStoring {
     func fetch(from: Date, to: Date) async throws {
         ranges.append((from, to))
         if holds { await withCheckedContinuation { gate = $0 } }
+        if Task.isCancelled { cancelled += 1 }
         // 失败原样抛，缓存一个字节不动、也不通知（真的数据源就是这样，F3 的上半截）。
         if let failure { throw failure }
         merge(from: from, to: to)
@@ -728,4 +731,70 @@ final class TeamsServiceTests: XCTestCase {
         XCTAssertEqual(f.auth.logins, 0)
     }
 
+
+    // MARK: N73 取数途中关掉
+
+    /// 取数途中退出登录（N73）：在途那趟作废，不会回来把状态改成「已登录」；下一个账号照常取。
+    func testLoggingOutWhileFetchingStaysLoggedOut() async {
+        let f = fixture()
+        f.store.stored = [event("甲的会")]
+        f.store.holds = true
+        f.service.reload()
+        await settle { f.store.fetches >= 1 }
+        f.service.logout()
+        f.store.release()
+        await spin()
+        XCTAssertEqual(f.service.status, .needsLogin)
+        XCTAssertEqual(f.store.cancelled, 1)
+        f.store.holds = false
+        f.store.stored = [event("乙的会")]
+        await f.service.login()
+        XCTAssertEqual(f.service.status, .ready, "旧的那趟没有挡住新账号取数")
+        XCTAssertEqual(f.service.events(on: d).map(\.title), ["乙的会"])
+    }
+
+    /// 窗口取数和窗口外补抓都在途时关掉：两趟都取消，回来不把状态翻回来、也不通知列表重查。
+    func testTurningOffWhileFetchingStaysOff() async throws {
+        let store = FakeTeamsStore()
+        let auth = FakeTeamsAuth()
+        auth.loggedIn = true
+        auth.store = store
+        let service = TeamsService(store: store, auth: auth, preferences: TeamsPreferences(defaults: scratchDefaults()))
+        service.log = { _ in }
+        store.holds = true
+        service.setEnabled(true)
+        for _ in 0..<200 where store.fetches == 0 { await Task.yield() }
+        service.setEnabled(false)
+        store.release()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(service.status, .disabled)
+        XCTAssertEqual(store.cancelled, 1)
+        // 再打开：真的重新抓（旧的那趟没有把「正在抓」占住）。
+        service.setEnabled(true)
+        for _ in 0..<200 where store.fetches < 2 { await Task.yield() }
+        XCTAssertEqual(store.fetches, 2)
+        store.release()
+        for _ in 0..<200 where service.status == .loading { await Task.yield() }
+        XCTAssertEqual(service.status, .ready)
+        // 窗口外那一天的补抓同理；失败也不把状态改成错误。
+        let far = LocalDay.today().adding(days: 40)
+        _ = service.events(on: far)
+        for _ in 0..<200 where store.fetches < 3 { await Task.yield() }
+        service.setEnabled(false)
+        store.failure = URLError(.notConnectedToInternet)
+        store.release()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(store.cancelled, 2)
+        XCTAssertEqual(service.status, .disabled)
+        XCTAssertNil(service.lastError)
+        // 再打开后那一天能重新补抓。
+        store.failure = nil
+        store.holds = false
+        service.setEnabled(true)
+        for _ in 0..<200 where service.status != .ready { await Task.yield() }
+        let before = store.fetches
+        _ = service.events(on: far)
+        for _ in 0..<200 where store.fetches == before { await Task.yield() }
+        XCTAssertEqual(store.fetches, before + 1)
+    }
 }

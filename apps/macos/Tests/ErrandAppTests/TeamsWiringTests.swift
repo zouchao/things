@@ -239,9 +239,8 @@ final class TeamsWiringTests: XCTestCase {
         window.onSettings?()
         let settings = try XCTUnwrap(f.app.settings)
         settings.select(tab: "settings.tab.teams")
-        XCTAssertEqual(settings.teamsEnabled.state, .off)
-        settings.teamsEnabled.state = .on
-        settings.teamsEnabled.sendAction(settings.teamsEnabled.action, to: settings.teamsEnabled.target)
+        XCTAssertEqual(try integrationSwitch("teams", in: settings).state, .off)
+        try setIntegration("teams", true, in: settings)
         XCTAssertTrue(f.service.isEnabled)
         await settle { f.store.fetches >= 1 }
         window.show(.today)

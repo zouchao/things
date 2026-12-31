@@ -12,7 +12,7 @@ import Foundation
 public enum QuickJump: String, Sendable, CaseIterable {
     case tomorrow, deadlines, repeating, allProjects = "all_projects", loggedProjects = "logged_projects", notes
     /// Jira／Teams／日历（N65，用户拍板）：外部源不在侧边栏放图标，搜索里各有单独一页。
-    /// **启用与否都显示**（可发现性）；未启用时页内是引导去设置的空态。设置仍是最后一项。
+    /// **只在启用时显示**（N73，用户拍板：集成关掉就不再展示它的页面），见 setHiddenJumps。设置仍是最后一项。
     case jira, teams, calendar
     case settings
 
@@ -129,6 +129,7 @@ public struct QuickFindModel: Sendable {
     private var sequence: UInt64 = 0
     private var hits: [TaskHit] = []
     private var day: TypedDay?
+    private var hiddenJumps: Set<QuickJump> = []
     /// 用户用 ↑↓ 选过的项：结果刷新后仍选中它；查询文字变了就清掉，回到第一项。
     private var picked: QuickFindDestination?
 
@@ -137,6 +138,13 @@ public struct QuickFindModel: Sendable {
         self.keymap = keymap
         self.catalog = catalog
         matchLocalizers = [localizer, Localizer(languages: ["en"]), Localizer(languages: ["zh-Hans"])]
+        rebuild()
+    }
+
+    /// 现在不该出现的快速跳转（N73：关掉的集成）。启用态由控制器问外面，这个模块不认识任何服务。
+    public mutating func setHiddenJumps(_ hidden: Set<QuickJump>) {
+        guard hidden != hiddenJumps else { return }
+        hiddenJumps = hidden
         rebuild()
     }
 
@@ -200,7 +208,10 @@ public struct QuickFindModel: Sendable {
             Item(destination: .list(kind), title: localizer["command.\(commandID)"],
                  shortcut: keymap.binding(for: commandID)?.chords.first?.display)
         }
-        let jumps = QuickJump.allCases.map { Item(destination: .quickJump($0), title: localizer[$0.resourceKey], shortcut: nil) }
+        func jumpItem(_ jump: QuickJump) -> Item {
+            Item(destination: .quickJump(jump), title: localizer[jump.resourceKey], shortcut: nil)
+        }
+        let jumps = QuickJump.allCases.filter { !hiddenJumps.contains($0) }.map(jumpItem)
 
         if needle.isEmpty {
             add(.lists, lists)
@@ -217,7 +228,7 @@ public struct QuickFindModel: Sendable {
                 // 日期排在最前面，回车就去；今天、明天是那两个列表自己的行，名字也匹配时不重复。
                 let item = switch day {
                 case .today: lists[1]
-                case .tomorrow: jumps[0]
+                case .tomorrow: jumpItem(.tomorrow)
                 case .page(let key, let title): Item(destination: .day(key), title: String(format: localizer["quickfind.go_to_day"], title), shortcut: nil)
                 }
                 listItems = [item] + listItems.filter { $0 != item }

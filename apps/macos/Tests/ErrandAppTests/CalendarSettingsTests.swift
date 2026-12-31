@@ -47,15 +47,17 @@ final class CalendarSettingsTests: XCTestCase {
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
         let (settings, service, _) = try fixture()
-        XCTAssertEqual(settings.calendarEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("calendar", in: settings).state, .off)
         XCTAssertFalse(service.isEnabled)
-        settings.calendarEnabled.state = .on
-        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        try setIntegration("calendar", true, in: settings)
         XCTAssertTrue(service.isEnabled)
     }
 
     func testEveryCalendarIsListedAndCheckedAtFirst() throws {
+        // N73：关着时一次也不读日历，所以打开以后才列。
         let (settings, _, _) = try fixture()
+        XCTAssertTrue(boxes(settings).isEmpty, "关着不列日历")
+        try setIntegration("calendar", true, in: settings)
         let boxes = boxes(settings)
         XCTAssertEqual(boxes.map(\.title), ["工作", "个人"])
         XCTAssertTrue(boxes.allSatisfy { $0.state == .on })
@@ -68,8 +70,7 @@ final class CalendarSettingsTests: XCTestCase {
         let (settings, service, fake) = try fixture()
         fake.stored = [CalendarEvent(id: "e", title: "生日", start: Date(), end: Date().addingTimeInterval(3600),
                                      calendarID: "home", calendarTitle: "个人")]
-        settings.calendarEnabled.state = .on
-        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        try setIntegration("calendar", true, in: settings)
         let home = try XCTUnwrap(boxes(settings).first { $0.title == "个人" })
         home.state = .off
         home.sendAction(home.action, to: home.target)
@@ -88,6 +89,8 @@ final class CalendarSettingsTests: XCTestCase {
 
     func testUncheckingEverythingSaysSo() throws {
         let (settings, _, _) = try fixture()
+        try setIntegration("calendar", true, in: settings)
+        XCTAssertFalse(boxes(settings).isEmpty)
         for box in boxes(settings) {
             box.state = .off
             box.sendAction(box.action, to: box.target)
@@ -97,6 +100,7 @@ final class CalendarSettingsTests: XCTestCase {
 
     func testNoCalendarsSaysToAddAnAccount() throws {
         let (settings, _, _) = try fixture(calendars: [])
+        try setIntegration("calendar", true, in: settings)
         XCTAssertEqual(settings.calendarEmpty.stringValue, localizer["settings.calendar.no_calendars"])
         XCTAssertTrue(boxes(settings).isEmpty)
     }
@@ -109,10 +113,9 @@ final class CalendarSettingsTests: XCTestCase {
         XCTAssertEqual(settings.calendarBlocked.stringValue, localizer["settings.calendar.denied"])
         XCTAssertTrue(settings.calendarAuthorize.isHidden)
         // 已经拒绝：拨开关也不会再问系统，开关退回关着。
-        settings.calendarEnabled.state = .on
-        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        try setIntegration("calendar", true, in: settings)
         XCTAssertFalse(service.isEnabled)
-        XCTAssertEqual(settings.calendarEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("calendar", in: settings).state, .off)
     }
 
     func testRestrictedExplainsTheManagementSettings() throws {
@@ -125,12 +128,45 @@ final class CalendarSettingsTests: XCTestCase {
         let (settings, _, fake) = try fixture(access: .notDetermined)
         XCTAssertFalse(settings.calendarAuthorize.isHidden)
         XCTAssertEqual(settings.calendarPermission.stringValue, localizer["settings.calendar.permission.not_determined"])
-        settings.calendarEnabled.state = .on
-        settings.calendarEnabled.sendAction(settings.calendarEnabled.action, to: settings.calendarEnabled.target)
+        try setIntegration("calendar", true, in: settings)
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(fake.requests, 1)
         settings.refreshCalendar()
         XCTAssertEqual(settings.calendarPermission.stringValue, localizer["settings.calendar.permission.granted"])
         XCTAssertTrue(settings.calendarAuthorize.isHidden)
+    }
+
+    /// N73：关掉以后一次都不读 EventKit——事件不读，日历列表也不读（设置窗口还开着、跨日、手动重读都算）。
+    func testNothingReadsEventKitWhileOff() throws {
+        let (settings, service, fake) = try fixture()
+        fake.stored = [CalendarEvent(id: "e", title: "生日", start: Date(), end: Date().addingTimeInterval(3600),
+                                     calendarID: "home", calendarTitle: "个人")]
+        try setIntegration("calendar", true, in: settings)
+        XCTAssertFalse(service.events(on: .today()).isEmpty)
+        try setIntegration("calendar", false, in: settings)
+        let events = fake.fetches, lists = fake.lists
+        service.reload()
+        service.dayChanged()
+        fake.changed()
+        settings.refreshCalendar()
+        XCTAssertTrue(service.events(on: .today()).isEmpty)
+        XCTAssertEqual(fake.fetches, events, "不读事件")
+        XCTAssertEqual(fake.lists, lists, "也不读日历列表")
+        XCTAssertTrue(boxes(settings).isEmpty)
+    }
+
+    /// N73：有没保存的勾选时关掉再打开：暂存还在、关着的那会儿不给保存（列表没露着）。
+    func testAPendingSelectionSurvivesTurningTheSwitchOffAndOn() throws {
+        let (settings, service, _) = try fixture()
+        try setIntegration("calendar", true, in: settings)
+        let home = try XCTUnwrap(boxes(settings).first { $0.title == "个人" })
+        home.state = .off
+        home.sendAction(home.action, to: home.target)
+        try setIntegration("calendar", false, in: settings)
+        XCTAssertFalse(settings.integrationSaveButton.isEnabled)
+        try setIntegration("calendar", true, in: settings)
+        XCTAssertEqual(try XCTUnwrap(boxes(settings).first { $0.title == "个人" }).state, .off)
+        XCTAssertTrue(settings.integrationSaveButton.isEnabled)
+        XCTAssertTrue(service.preferences.isSelected("home"), "一直没写偏好")
     }
 }

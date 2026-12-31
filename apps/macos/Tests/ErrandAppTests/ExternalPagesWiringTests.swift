@@ -19,7 +19,11 @@ import XCTest
 private final class PagesJiraStore: JiraIssueStore {
     var stored: [JiraIssue] = []
     var isConfigured: Bool { true }
-    func fetchIssues() async throws -> [JiraIssue] { stored }
+    private(set) var fetches = 0
+    func fetchIssues() async throws -> [JiraIssue] {
+        fetches += 1
+        return stored
+    }
 }
 
 @MainActor
@@ -269,5 +273,134 @@ final class ExternalPagesWiringTests: XCTestCase {
             XCTAssertEqual(dispatcher.disabledReason(for: "edit.paste", in: context), .notInThisView, key)
             XCTAssertEqual(dispatcher.disabledReason(for: "todo.move_copied_here", in: context), .cannotTakeItems, key)
         }
+    }
+
+    // MARK: N73 关闭即隐藏
+
+    private func jumps(_ window: MainWindowController) -> [QuickJump] {
+        window.quickFind.open(typing: nil)
+        defer { window.quickFind.close() }
+        return window.quickFind.model.items.compactMap { if case .quickJump(let j) = $0.destination { j } else { nil } }
+    }
+
+    /// 三个来源各自的开关只管自己那一项；新窗口一样。
+    func testQuickFindOnlyOffersEnabledSources() throws {
+        let f = try launched(jiraEnabled: false, teamsEnabled: false, calendarEnabled: false)
+        let second = try XCTUnwrap(f.app.newWindow(showing: .today))
+        let external: Set<QuickJump> = [.jira, .teams, .calendar]
+        func check(_ expected: Set<QuickJump>, line: UInt = #line) {
+            for window in [f.window, second] {
+                XCTAssertEqual(Set(jumps(window)).intersection(external), expected, line: line)
+                XCTAssertEqual(jumps(window).filter { !external.contains($0) }.count, 7, "别的跳转一项不少", line: line)
+            }
+        }
+        check([])
+        f.jira.setEnabled(true)
+        check([.jira])
+        f.jira.setEnabled(false)
+        f.teams.setEnabled(true)
+        check([.teams])
+        f.teams.setEnabled(false)
+        f.apple.setEnabled(true)
+        check([.calendar])
+    }
+
+    /// 服务的订阅不留住应用：服务 → 订阅 → 应用 → 服务是个环，应用就永远放不掉
+    /// （N73 整趟串行撞上过：上一个测试的应用还活着，它的角标回调打到已经销毁的宿主上）。
+    func testTheSubscriptionsDoNotKeepTheAppAlive() throws {
+        weak var app: ErrandApplication?
+        try autoreleasepool {
+            let f = try launched()
+            app = f.app
+            f.app.shutdown()
+            for window in f.app.windows { window.close() }
+            apps.removeAll()
+        }
+        let deadline = Date().addingTimeInterval(3)
+        while app != nil, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertNil(app)
+    }
+
+    /// 快速查找正开着的时候开关集成：列表当场跟着变，不用关掉重开（每个窗口都算）。
+    func testAnOpenQuickFindFollowsTheSwitch() throws {
+        let f = try launched()
+        let second = try XCTUnwrap(f.app.newWindow(showing: .today))
+        let sources: [(QuickJump, (Bool) -> Void)] = [(.jira, f.jira.setEnabled), (.teams, f.teams.setEnabled),
+                                                      (.calendar, f.apple.setEnabled)]
+        for window in [f.window, second] { window.quickFind.open(typing: nil) }
+        defer { for window in [f.window, second] { window.quickFind.close() } }
+        for (jump, set) in sources {
+            for on in [false, true] {
+                set(on)
+                for window in [f.window, second] {
+                    XCTAssertEqual(window.quickFind.model.items.contains { $0.destination == .quickJump(jump) }, on, "\(jump) \(on)")
+                }
+            }
+        }
+    }
+
+    /// 正停在那一页时关掉：每个窗口都切到收件箱；停在别处的窗口不动（Review Focus 3）。
+    func testTurningASourceOffLeavesItsPageInEveryWindow() throws {
+        let f = try launched()
+        let second = try XCTUnwrap(f.app.newWindow(showing: .today))
+        let bystander = try XCTUnwrap(f.app.newWindow(showing: .upcoming))
+        let sources: [(ViewID, (Bool) -> Void)] = [(.jira, f.jira.setEnabled), (.teams, f.teams.setEnabled),
+                                                   (.calendar, f.apple.setEnabled)]
+        for (view, set) in sources {
+            f.window.show(view)
+            second.show(view)
+            set(false)
+            XCTAssertEqual(f.window.currentView, .inbox, "\(view)")
+            XCTAssertEqual(second.currentView, .inbox, "第二个窗口也切走（\(view)）")
+            XCTAssertEqual(bystander.currentView, .upcoming, "别的窗口不动（\(view)）")
+            set(true)
+            XCTAssertEqual(f.window.currentView, .inbox, "打开不会自己跳回去")
+        }
+        // 关掉的不是自己这一页：不动。
+        f.window.show(.jira)
+        f.teams.setEnabled(false)
+        XCTAssertEqual(f.window.currentView, .jira)
+    }
+
+    /// 从设置窗口的左栏 switch 走一遍整条路。
+    func testTheSettingsSwitchHidesThePage() throws {
+        let f = try launched()
+        f.window.show(.teams)
+        f.window.onSettings?()
+        let settings = try XCTUnwrap(f.app.settings)
+        try setIntegration("teams", false, in: settings)
+        XCTAssertEqual(f.window.currentView, .inbox)
+        XCTAssertFalse(jumps(f.window).contains(.teams))
+        try setIntegration("teams", true, in: settings)
+        XCTAssertTrue(jumps(f.window).contains(.teams))
+    }
+
+    /// 关掉以后不管哪条路触发（DayClock、跨日、打开列表、手动刷新）都不取数、不读 EventKit；
+    /// 今天／计划里的日历事件和会议也没了。
+    func testNothingSyncsAfterTurningEverythingOff() async throws {
+        let f = try launched()
+        await settle { f.teamsStore.fetches >= 1 && f.jiraStore.fetches >= 1 }
+        f.window.show(.today)
+        XCTAssertEqual(f.window.list.modelForApp.rows.compactMap { $0.event?.title }, ["Teams 周会", "苹果的会"])
+        f.jira.setEnabled(false)
+        f.teams.setEnabled(false)
+        f.apple.setEnabled(false)
+        XCTAssertTrue(f.window.list.modelForApp.rows.allSatisfy { $0.event == nil }, "今天里也没有了")
+        let before = (f.jiraStore.fetches, f.teamsStore.fetches, f.appleStore.fetches, f.appleStore.lists)
+        for event in [SystemEvent.tick, .wake, .timeZoneChanged] { f.app.dayClockEvent(event) }
+        f.app.jiraClock(.tick, dayChanged: true)
+        f.app.teamsClock(.tick, dayChanged: true)
+        f.apple.dayChanged()
+        f.jira.reload(); f.jira.listOpened()
+        f.teams.reload(); f.teams.dayListOpened()
+        f.apple.reload(); f.apple.dayListOpened()
+        f.window.show(.upcoming)
+        f.window.show(.today)
+        await spin()
+        XCTAssertEqual(f.jiraStore.fetches, before.0, "Jira 不取")
+        XCTAssertEqual(f.teamsStore.fetches, before.1, "Teams 不取")
+        XCTAssertEqual(f.appleStore.fetches, before.2, "EventKit 事件不读")
+        XCTAssertEqual(f.appleStore.lists, before.3, "EventKit 日历列表不读")
+        XCTAssertTrue(f.window.list.modelForApp.rows.allSatisfy { $0.event == nil })
     }
 }

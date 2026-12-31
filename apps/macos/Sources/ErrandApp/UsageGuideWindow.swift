@@ -1,4 +1,5 @@
-// 使用教程窗口（N70）：设置 › 集成页右上「使用教程」打开它。形状照快捷键帮助面板
+// 使用教程窗口（N70）：设置 › 集成 › 某个集成标题区的「使用教程」打开它，只显示那个集成的节（N73）。
+// 只有一个窗口：换一个集成就换内容和标题，从头看。形状照快捷键帮助面板
 // （ShortcutHelpWindow）：可关、可拉大的 utility 面板，内容纵向滚动。
 // 每行两段：上面是**用法原文**（等宽、可选中拷贝，长行按字符折行，不横向溢出），下面是本地化说明。
 // 打开时只 orderFront，不 makeKey、不激活应用——不抢前台（UsageGuideTests 钉住）。
@@ -9,20 +10,31 @@ import ErrandCommands
 
 @MainActor
 public final class UsageGuideWindowController: NSWindowController {
-    public let sections: [UsageGuide.Section]
+    public private(set) var sections: [UsageGuide.Section] = []
+    private let guide: UsageGuide
+    private let localizer: Localizer
     /// 文档里的用法行数（测试：与模型一一对应）。
     public var rowCount: Int { sections.reduce(0) { $0 + $1.rows.count } }
 
     public init(guide: UsageGuide = UsageGuide(), localizer: Localizer) {
-        sections = guide.sections(localizer: localizer)
+        self.guide = guide
+        self.localizer = localizer
         let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
                              styleMask: [.titled, .closable, .resizable, .utilityWindow, .nonactivatingPanel],
                              backing: .buffered, defer: true)
-        window.title = localizer["settings.integrations.guide"]
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 420, height: 320)
         super.init(window: window)
+    }
 
+    /// 换成这一个集成的教程（`name` 是它的显示名，写进标题）。
+    public func load(_ ids: [String], for name: String) {
+        sections = guide.sections(ids, localizer: localizer)
+        window?.title = String(format: localizer["settings.integrations.guide.window"], name)
+        window?.contentView = content()
+    }
+
+    private func content() -> NSView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -68,7 +80,7 @@ public final class UsageGuideWindowController: NSWindowController {
         stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor).isActive = true
         stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor).isActive = true
         stack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
-        window.contentView = scroll
+        return scroll
     }
 
     @available(*, unavailable)

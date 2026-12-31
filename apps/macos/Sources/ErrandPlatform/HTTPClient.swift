@@ -109,6 +109,8 @@ public final class RetryingHTTPClient: HTTPPerforming {
                 return response
             }
             await wait(delay)
+            // 等的时候被取消了（集成关掉，N73）：不再发下一次。
+            try Task.checkCancellation()
         }
     }
 }

@@ -255,6 +255,24 @@ public final class ErrandApplication: NSObject, NSApplicationDelegate {
             } else {
                 combinedCalendars = teams
             }
+            hidePagesWhenTurnedOff()
+        }
+    }
+
+    /// 集成关掉就不再展示它的页面（N73）：每个正停在那一页的窗口都切到收件箱，开着的快速查找也重算。
+    /// 选收件箱是因为它永远在、和外部来源无关；今天／计划里本来就混着日历和会议。
+    /// 服务是全局的、窗口有好几个，所以在应用这一层订阅一次，不是每个窗口各管各的。
+    private func hidePagesWhenTurnedOff() {
+        // 服务由应用持有，订阅又由服务持有：这里必须弱引用 self，不然应用放不掉。
+        _ = jira?.subscribe { [weak self] in self?.sourceChanged(.jira, isEnabled: self?.jira?.isEnabled ?? false) }
+        _ = teams?.subscribe { [weak self] in self?.sourceChanged(.teams, isEnabled: self?.teams?.isEnabled ?? false) }
+        _ = calendar?.subscribe { [weak self] in self?.sourceChanged(.calendar, isEnabled: self?.calendar?.isEnabled ?? false) }
+    }
+
+    private func sourceChanged(_ view: ViewID, isEnabled: Bool) {
+        for window in windows {
+            if !isEnabled, window.currentView == view { window.show(.inbox) }
+            window.quickFind.refreshJumps()
         }
     }
 

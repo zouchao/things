@@ -25,8 +25,11 @@ public final class JiraService: JiraIssuesProviding {
     /// nil = 从来没成功取过（这时才空态）。成功才整块替换；失败保留（F3）。
     private var cache: [JiraIssue]?
     private var lastFetch: Date?
-    /// 同一时刻只跑一次取数：打开列表和 tick 撞一起时不发两遍请求。
-    private var fetching = false
+    /// 正在跑的那一趟。同一时刻只跑一次取数：打开列表和 tick 撞一起时不发两遍请求。
+    /// 关掉时取消它（N73）：429 退避也跟着停，不会关了以后还接着发。
+    private var fetch: Task<Void, Never>?
+    /// 第几趟。关掉时加一：在途那趟回来发现代次变了就作废，状态归后来的人管。
+    private var generation = 0
 
     public private(set) var status: JiraStatus
     /// 最近一次取数的错误（N51 给设置页用）：`status` 里的 `.error` 只有已拼好的兜底文案，
@@ -99,6 +102,10 @@ public final class JiraService: JiraIssuesProviding {
             notify()
             reload()
         } else {
+            generation += 1
+            fetch?.cancel()
+            fetch = nil
+            lastError = nil
             // 缓存留着：重新打开时先看到上次的，再刷新。
             status = .disabled
             notify()
@@ -122,25 +129,35 @@ public final class JiraService: JiraIssuesProviding {
             notify()
             return
         }
-        guard !fetching else { return }
-        fetching = true
+        guard fetch == nil else { return }
         // 失败也记时间：下一次 tick 要等满轮询间隔，不狂重试。
         lastFetch = now()
         status = .loading
         onStatus?()
+        let current = generation
+        let task = Task { await self.fetchIssues(current) }
+        fetch = task
+        await task.value
+    }
+
+    private func fetchIssues(_ current: Int) async {
+        // 还没开始就关掉了：一个请求也不发。
+        guard generation == current else { return }
         do {
             let fetched = try await store.fetchIssues()
+            guard generation == current else { return }
             cache = fetched
             lastError = nil
             status = .ready(count: fetched.count)
             log("jira: \(fetched.count) issues")
         } catch {
+            guard generation == current else { return }
             lastError = error as? JiraError
             let message = lastError?.userMessage ?? error.localizedDescription
             status = .error(message)
             log("jira fetch failed: \(message)")
         }
-        fetching = false
+        fetch = nil
         notify()
     }
 

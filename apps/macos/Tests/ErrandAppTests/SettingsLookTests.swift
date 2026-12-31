@@ -1,6 +1,6 @@
-// N68 设置 › 集成的外观：master-detail。左列表 220pt，每行 图标＋名字＋徽章＋启用 switch，底部 ＋/−；
+// N68 设置 › 集成的外观：master-detail。左列表 240pt（N73），每行 图标＋名字＋徽章＋启用 switch，底部 ＋/−；
 // 选中一行，右详情就是那个集成的配置 pane（复用现有四个构造器），高了纵向滚、不横向溢出。
-// 钉住的是「不裁切」和「一条线」：左列宽 220、行内四件套从左到右且不挤、右详情内容宽等于视口宽、
+// 钉住的是「不裁切」和「一条线」：左列宽 240、行内四件套从左到右且不挤、右详情内容宽等于视口宽、
 // 配置控件的左边缘是同一条 24pt 线。
 // 只量点、不取像素，所以不用 Retina 换算；不等动画、不要 key 窗口，所以不用 requireAwakeDisplay
 // （同 CalendarLookTests 的第一个用例、NonRoutedTextKeyTests）。浅色、深色各跑一遍。
@@ -75,14 +75,14 @@ final class SettingsLookTests: XCTestCase {
     }
 
     /// 四个集成：文案键 ＋ 那一个的标志控件（右详情里左边缘要在 24pt 那条线上）。
-    private var integrations: [(key: String, control: (SettingsWindowController) -> NSView)] {
-        [("settings.tab.calendar", { $0.calendarEnabled }),
-         ("settings.tab.jira", { $0.jiraEnabled }),
-         ("settings.tab.teams", { $0.teamsEnabled }),
-         ("settings.external_add.section", { $0.externalAddToggle })]
+    private var integrations: [(key: String, control: (SettingsWindowController) -> NSView?)] {
+        [("settings.tab.calendar", { $0.integrationPaneTitles["calendar"] }),
+         ("settings.tab.jira", { $0.integrationPaneTitles["jira"] }),
+         ("settings.tab.teams", { $0.integrationPaneTitles["teams"] }),
+         ("settings.external_add.section", { $0.integrationPaneTitles["external_add"] })]
     }
 
-    /// 左列表 220pt、每行 图标→名字→徽章→switch 从左到右排得开、＋/− 贴着底边且 ＋ 在左；
+    /// 左列表 240pt、每行 图标→名字→徽章→switch 从左到右排得开、＋/− 贴着底边且 ＋ 在左；
     /// 右详情占剩下的宽度，内容不横向溢出。浅色、深色各一遍。
     func testTheMasterDetailLayoutHoldsInBothAppearances() throws {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
@@ -90,15 +90,16 @@ final class SettingsLookTests: XCTestCase {
             let settings = try fixture()
             let window = try XCTUnwrap(settings.window)
             window.appearance = NSApp.appearance
-            // N68 重锚：master-detail 的右详情要装得下现有 pane（472pt），窗口从 560 加宽到 700。
-            XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 700, height: 440), "窗口 700×440")
+            // N73 重锚：左栏加宽到 240（英文 "Calendar Events"＋徽章＋switch 在 220 里会截断），
+            // 窗口跟着加宽 20，右详情的 479pt 不变。
+            XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 720, height: 440), "窗口 720×440")
             settings.select(tab: "settings.tab.integrations")
             let page = try integrationPage(of: settings)
             let master = try XCTUnwrap(settings.integrationMasterForTesting)
             let detail = try XCTUnwrap(settings.integrationDetailForTesting as? NSScrollView)
             let masterFrame = master.convert(master.bounds, to: page)
             let detailFrame = detail.convert(detail.bounds, to: page)
-            XCTAssertEqual(masterFrame.width, 220, accuracy: 0.5, "左列表 220pt（\(name.rawValue)）")
+            XCTAssertEqual(masterFrame.width, 240, accuracy: 0.5, "左列表 240pt（\(name.rawValue)）")
             XCTAssertEqual(detailFrame.width, 479, accuracy: 0.5, "右详情占剩下的 479pt（\(name.rawValue)）")
             XCTAssertEqual(detailFrame.minX - masterFrame.maxX, 1, accuracy: 0.5, "两半之间只有 1pt 分隔线（\(name.rawValue)）")
             XCTAssertEqual(detailFrame.maxX, page.bounds.width, accuracy: 0.5, "右详情到右边缘（\(name.rawValue)）")
@@ -156,7 +157,7 @@ final class SettingsLookTests: XCTestCase {
                 XCTAssertEqual(document.frame.width, detail.contentView.bounds.width, accuracy: 0.5,
                                "\(entry.key) 内容不横向溢出（\(name.rawValue)）")
                 XCTAssertTrue(detail.hasVerticalScroller, "\(entry.key) 上下滚（\(name.rawValue)）")
-                let control = entry.control(settings)
+                let control = try XCTUnwrap(entry.control(settings), "\(entry.key) 的标题")
                 try assertVisibleInDetail(control, "\(entry.key) 的标志控件（\(name.rawValue)）")
                 let frame = control.convert(control.bounds, to: document)
                 XCTAssertEqual(frame.minX + control.alignmentRectInsets.left, 24, accuracy: 0.5,
@@ -258,7 +259,9 @@ final class SettingsLookTests: XCTestCase {
             XCTAssertEqual(labelFrame.minX + label.alignmentRectInsets.left, 24, accuracy: 0.5,
                            "标签在配置 pane 的 24pt 左边缘线上（\(name.rawValue)）")
             XCTAssertGreaterThan(fieldFrame.minX, labelFrame.maxX, "输入框在标签右边（\(name.rawValue)）")
-            XCTAssertEqual(fieldFrame.width, 320, "和 Jira 那几栏一样宽（\(name.rawValue)）")
+            // N73 重锚：字段不再写死 320，右边缘到 24pt 边距为止（栏变窄也不溢出）。
+            XCTAssertEqual(fieldFrame.maxX - field.alignmentRectInsets.right, document.frame.width - 24, accuracy: 1,
+                           "字段右边缘在 24pt 边距线上（\(name.rawValue)）")
             XCTAssertEqual(labelFrame.midY, fieldFrame.midY, accuracy: 2, "标签和输入框同一行（\(name.rawValue)）")
             XCTAssertTrue(field.isEditable)
             XCTAssertFalse(field is NSSecureTextField, "公开值不打码")

@@ -118,15 +118,13 @@ final class JiraSettingsTests: XCTestCase {
 
     func testTheSwitchIsOffUntilTheUserTurnsItOn() throws {
         let f = try fixture()
-        XCTAssertEqual(f.settings.jiraEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("jira", in: f.settings).state, .off)
         XCTAssertFalse(f.service.isEnabled)
-        f.settings.jiraEnabled.state = .on
-        f.settings.jiraEnabled.sendAction(f.settings.jiraEnabled.action, to: f.settings.jiraEnabled.target)
+        try setIntegration("jira", true, in: f.settings)
         XCTAssertTrue(f.service.isEnabled)
         XCTAssertTrue(f.preferences.enabled, "开关落在本机偏好里")
         // 关掉也落盘。
-        f.settings.jiraEnabled.state = .off
-        f.settings.jiraEnabled.sendAction(f.settings.jiraEnabled.action, to: f.settings.jiraEnabled.target)
+        try setIntegration("jira", false, in: f.settings)
         XCTAssertFalse(f.preferences.enabled)
     }
 
@@ -281,7 +279,7 @@ final class JiraSettingsTests: XCTestCase {
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: URL(fileURLWithPath: "/tmp/none")),
                                                 localizer: localizer, secrets: InMemorySecretStore())
         settings.select(tab: "settings.tab.jira")
-        XCTAssertEqual(settings.jiraEnabled.state, .off)
+        XCTAssertEqual(try integrationSwitch("jira", in: settings).state, .off)
         XCTAssertFalse(settings.jiraStatus.stringValue.isEmpty)
     }
 

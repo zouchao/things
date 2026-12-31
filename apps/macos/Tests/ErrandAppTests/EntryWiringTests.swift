@@ -143,9 +143,8 @@ final class EntryWiringTests: XCTestCase {
         let settings = SettingsWindowController(store: store, paths: AppPaths(directory: dir),
                                                 localizer: Localizer(languages: ["zh-Hans"]), quickAdd: quick,
                                                 secrets: InMemorySecretStore())
-        XCTAssertEqual(settings.externalAddToggle.state, .off)
-        settings.externalAddToggle.state = .on
-        settings.externalAddToggle.sendAction(settings.externalAddToggle.action, to: settings.externalAddToggle.target)
+        XCTAssertEqual(try integrationSwitch("external_add", in: settings).state, .off)
+        try setIntegration("external_add", true, in: settings)
         XCTAssertTrue(try store.externalAddAllowed())
     }
 
