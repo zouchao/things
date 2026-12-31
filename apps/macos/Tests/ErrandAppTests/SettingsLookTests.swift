@@ -173,6 +173,66 @@ final class SettingsLookTests: XCTestCase {
         }
     }
 
+    /// N69：右详情底部右侧的「撤销／保存」。浅色／深色各一遍：两个按钮真的看得见、在右半边、
+    /// 贴着底边、撤销在左保存在右且不重叠、右边缘留 24pt；没改动时都禁用，编辑一个配置字段后都可用。
+    /// 只量点、不取像素（同这一类里另外几条）。
+    func testTheSaveAndRevertButtonsSitAtTheBottomRightOfTheDetail() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: name))
+            let settings = try fixture()
+            let window = try XCTUnwrap(settings.window)
+            window.appearance = NSApp.appearance
+            settings.select(tab: "settings.tab.teams")
+            window.contentView?.layoutSubtreeIfNeeded()
+            let page = try integrationPage(of: settings)
+            let master = try XCTUnwrap(settings.integrationMasterForTesting)
+            let detail = try XCTUnwrap(settings.integrationDetailForTesting as? NSScrollView)
+            let save = settings.integrationSaveButton
+            let revert = settings.integrationRevertButton
+            XCTAssertEqual(save.title, localizer["settings.integrations.save"], "保存（\(name.rawValue)）")
+            XCTAssertEqual(revert.title, localizer["settings.integrations.revert"], "撤销（\(name.rawValue)）")
+            let masterFrame = master.convert(master.bounds, to: page)
+            let detailFrame = detail.convert(detail.bounds, to: page)
+            let saveFrame = save.convert(save.bounds, to: page)
+            let revertFrame = revert.convert(revert.bounds, to: page)
+            // 上下方向按视图是不是 flipped 换算（同这一类里量行的那一条）。
+            func top(_ r: NSRect) -> CGFloat { page.isFlipped ? r.minY : page.bounds.height - r.maxY }
+            func bottom(_ r: NSRect) -> CGFloat { page.isFlipped ? r.maxY : page.bounds.height - r.minY }
+            for (button, frame, what) in [(save, saveFrame, "保存"), (revert, revertFrame, "撤销")] {
+                XCTAssertFalse(button.isHidden, "\(what) 露着（\(name.rawValue)）")
+                XCTAssertNotNil(button.window, "\(what) 在窗口里（\(name.rawValue)）")
+                XCTAssertFalse(button.visibleRect.isEmpty, "\(what) 真的看得见（\(name.rawValue)）")
+                XCTAssertGreaterThan(frame.width, 0, "\(what) 量得出宽度（\(name.rawValue)）")
+                XCTAssertGreaterThan(frame.minX, masterFrame.maxX, "\(what) 在右半边（\(name.rawValue)）")
+                XCTAssertGreaterThanOrEqual(top(frame), bottom(detailFrame) - 0.5,
+                                            "\(what) 在详情下面的底栏里（\(name.rawValue)）")
+                XCTAssertLessThan(page.bounds.height - bottom(frame), 44, "\(what) 贴着底边（\(name.rawValue)）")
+                XCTAssertLessThanOrEqual(frame.maxX, page.bounds.width, "\(what) 不越右边界（\(name.rawValue)）")
+            }
+            // 量**对齐矩形**不是 frame：rounded 按钮的 frame 比对齐矩形左右各大几 pt
+            // （Errand.app 的 SDK 里实测大 6pt，两个 frame 会叠 6pt，看得见的按钮并没有叠）。
+            let revertRight = revertFrame.maxX - revert.alignmentRectInsets.right
+            let saveLeft = saveFrame.minX + save.alignmentRectInsets.left
+            XCTAssertLessThan(revertRight, saveLeft, "撤销在左、保存在右且不重叠（\(name.rawValue)）")
+            XCTAssertGreaterThanOrEqual(saveLeft - revertRight, 4, "两个按钮之间有间距（\(name.rawValue)）")
+            XCTAssertEqual(saveFrame.midY, revertFrame.midY, accuracy: 1, "两个按钮同一行（\(name.rawValue)）")
+            XCTAssertEqual(page.bounds.width - (saveFrame.maxX - save.alignmentRectInsets.right), 24, accuracy: 1,
+                           "保存右边缘留 24pt，和配置控件的左边缘对称（\(name.rawValue)）")
+            // 按钮态：没改动禁用；编辑一个配置字段（暂存）后两个都可用。
+            XCTAssertFalse(save.isEnabled, "没改动：保存禁用（\(name.rawValue)）")
+            XCTAssertFalse(revert.isEnabled, "没改动：撤销禁用（\(name.rawValue)）")
+            settings.teamsClientID.stringValue = "typed-id"
+            settings.teamsClientID.sendAction(settings.teamsClientID.action, to: settings.teamsClientID.target)
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertTrue(save.isEnabled, "有暂存：保存可用（\(name.rawValue)）")
+            XCTAssertTrue(revert.isEnabled, "有暂存：撤销可用（\(name.rawValue)）")
+            XCTAssertTrue(save.convert(save.bounds, to: page).minX > masterFrame.maxX,
+                          "可用以后位置没变（\(name.rawValue)）")
+            window.close()
+            self.settings = nil
+        }
+    }
+
     /// N67：Teams 的 client_id 输入项浅色／深色都真的看得见，标签在 24pt 那条左边缘线上，
     /// 框在标签右边、和 Jira 那几栏一样宽。只量点、不取像素（同这一类里另外两条）。
     /// N68 重锚：这一栏现在在 master-detail 的**右详情**里（原来是四节滚动页里的 Teams 一节），
