@@ -1025,7 +1025,6 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
 
     // MARK: 集成配置的暂存（N69：编辑先入暂存，保存才写盘）
 
-    /// 右详情底部那一条：分隔线下面，撤销在左、保存在右，都贴着右边缘（照 Bob）。
     /// N70：右详情顶上那一条：「使用教程」靠右。文档讲 CLI 与 errand:// 的用法和参数，
     /// 以及「允许外部添加」的含义——原来摆在外部添加那一页的 cli 示例行搬进了文档。
     private func buildIntegrationHeader() -> NSStackView {
@@ -1056,6 +1055,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         window.orderFront(nil)
     }
 
+    /// 右详情底部那一条：分隔线下面，撤销在左、保存在右，都贴着右边缘（照 Bob）。
     private func buildIntegrationFooter() {
         for (button, key, action) in [
             (integrationRevertButton, "settings.integrations.revert", #selector(revertIntegrationPressed)),
