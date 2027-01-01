@@ -569,6 +569,31 @@ final class JiraRestStoreTests: XCTestCase {
         XCTAssertTrue(issues.isEmpty)
     }
 
+    func testProbeAuthErrorIsClearedWhenReturningToACachedSite() async throws {
+        // A 正常（主机已缓存）→ B 凭证无效 → 换回 A：A 命中缓存、不再探测，B 的 401 也不能算到它头上。
+        let http = RoutingHTTP(routes: [
+            probeURL("x.atlassian.net"): ok(serverInfoJSON(baseURL: "https://acme.atlassian.net")),
+            searchURL("acme.atlassian.net"): ok(page([], isLast: true)),
+            probeURL("cloud.jira.example.com"): HTTPResponse(
+                status: 401, headers: [:], body: Data(#"{"errorMessages":["token rejected"]}"#.utf8)),
+            searchURL("cloud.jira.example.com"): ok(page([], isLast: true)),
+        ])
+        let s = store(http)
+        let first = try await s.fetchIssues()
+        XCTAssertTrue(first.isEmpty)
+        preferences.site = "cloud.jira.example.com"
+        do {
+            _ = try await s.fetchIssues()
+            XCTFail("探测 401 ＋ 静默空应该抛错")
+        } catch let error as JiraError {
+            guard case .http(401, _) = error else { return XCTFail("应该是 401，实际 \(error)") }
+        }
+        preferences.site = "x.atlassian.net"
+        let back = try await s.fetchIssues()
+        XCTAssertTrue(back.isEmpty, "真的 0 条，不是凭证失效")
+        XCTAssertEqual(http.probes.count, 2, "回到 A 用缓存的主机，不再探测")
+    }
+
     func testServerInfo401ThenSearch401ReportsSearchError() async throws {
         let http = RoutingHTTP(routes: [
             probeURL("x.atlassian.net"): HTTPResponse(

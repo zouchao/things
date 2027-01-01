@@ -87,8 +87,9 @@ public final class JiraRestStore: JiraIssueStore {
     /// 探测失败、读不懂、没有 baseUrl：退回配置的 siteHost，与 N63 之前逐字相同。
     private func restHost(authorization: String) async -> String {
         let site = preferences.siteHost
-        if let canonical, canonical.site == site { return canonical.host }
+        // 先清掉上一个站点留下的：命中缓存时下面就直接返回了。
         probeAuthError = nil
+        if let canonical, canonical.site == site { return canonical.host }
         guard let url = URL(string: "https://\(site)/rest/api/2/serverInfo") else { return site }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
