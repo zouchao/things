@@ -2,6 +2,7 @@
 // 解析与规则都在核心（nlp_date、quick_entry），这里只做类型转换：几个入口调同一个核心函数，所以同一输入得到同样的任务。
 // 移植自 apps/macos/Sources/ErrandCoreStore/CoreTaskStore+Entry.swift。
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Errand.App.Store;
 using Errand.Core;
 
@@ -137,15 +138,24 @@ public sealed partial class CoreTaskStore
     /// 快速查找里输入的日期打开哪一页（N34）：今天、明天是它们自己的列表；过去的日子和不是日期的字为 null。
     public ViewID? DayPage(string text) => Wrap(() => core.DayPage(text, DayFirst)) is { } page ? ViewID.Parse(page.View) : null;
 
-    /// 系统的短日期格式是不是日在月前（「d/M/yyyy」）；用户在 Windows 设置里改过的以改过的为准。
-    internal static bool DayFirst
+    /// 「10-3」先读日还是先读月：跟随 Windows 当前用户的短日期格式（设置 › 时间和语言 › 语言和区域 › 区域格式），
+    /// 用户改过的以改过的为准。和界面语言无关。
+    ///
+    /// - 从哪读：`CultureInfo.CurrentCulture`，没有另外赋值时就是系统的用户区域设置。每次解析都现读，不存。
+    /// - 怎么注入：给 `CultureInfo.CurrentCulture` 赋值，没有别的开关。应用不要把它设成界面语言；
+    ///   .NET 会缓存它，用户开着应用改了区域格式，由外壳调 `CultureInfo.CurrentCulture.ClearCachedData()`。
+    /// - 测试：`using var _ = new CultureScope("en-GB");`。
+    private static bool DayFirst => IsDayFirst(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern);
+
+    /// 短日期格式里日（`d`、`dd`）在月前。星期（`ddd`、`dddd`）、引号里的字和转义的字符不算。
+    internal static bool IsDayFirst(string pattern)
     {
-        get
-        {
-            var pattern = CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern;
-            return pattern.IndexOf('d') is >= 0 and var day && pattern.IndexOf('M') is var month && day < month;
-        }
+        var fields = NotDayOrMonth.Replace(pattern, "");
+        return fields.IndexOf('d') is >= 0 and var day && day < fields.IndexOf('M');
     }
+
+    [GeneratedRegex("""'[^']*'|"[^"]*"|\\.|d{3,}""")]
+    private static partial Regex NotDayOrMonth { get; }
 
     /// 外部入口。新建需要先打开「允许外部添加」，否则抛 `external_add_disabled`。
     public UrlOutcome OpenUrl(string url)

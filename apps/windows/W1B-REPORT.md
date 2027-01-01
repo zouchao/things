@@ -1,14 +1,14 @@
 # W1b 报告：C# 数据层、侧边栏、快速查找
 
-基 `main` 93bf986。在 W1a 的 `Errand.App` / `Errand.App.Tests` 里加了 5 个目录，没有新项目，没有新 NuGet 依赖。
+基 `main` 93bf986，已合入协调员的候选 14c3b52（N75、W0、W1c）。在 W1a 的 `Errand.App` / `Errand.App.Tests` 里加了 5 个目录，没有新项目，没有新 NuGet 依赖。
 
 ## 结论
 
-- 范围内的移植全部完成，`Errand.App.Tests` **375 通过 0 失败**（W1a 的 78 + 本任务 297）。CoreTaskStore 的测试真连 Rust 核心。全程在 Mac 上跑，**没有在 Windows 上跑过**。
+- 范围内的移植全部完成，`Errand.App.Tests` **656 通过 0 失败**（合并前 W1a 78、本任务 297；其余来自 W1c 和下面补的日期用例）。CoreTaskStore 的测试真连 Rust 核心。全程在 Mac 上跑，**没有在 Windows 上跑过**。
 - Swift 四组测试共 227 条：**191 条有对应，36 条依赖 AppKit 控件或 UserDefaults**，逐条列在[下面](#没有译的-36-条)。另加 54 条 C# 测试。
 - `scripts/csharp-binding-smoke.sh` 通过，`Errand.Core.Tests` 99 通过 0 失败。未用文案键仍为零。
 - 变异 56 处：49 处一次就被杀，6 处存活后补了测试再杀，1 处是等价变异。
-- 有 2 件事要定，见「[要你定的](#要你定的)」。
+- 上一版要定的 2 件事都定了，见「[合入 W1c 之后](#合入-w1c-之后)」。
 
 ## 移植对照
 
@@ -56,7 +56,7 @@
 
 **侧边栏**
 
-- `IStringListPreferences`：存折叠的领域，要一个落盘的实现。W1c 另有一个 `IPreferenceStore`（bool / string），合并后可以并成一个。
+- `IStringListPreferences`：存折叠的领域，要一个落盘的实现。W1c 另有一个 `IPreferenceStore`（bool / string），两个接口还是分开的，外壳可以用同一个类实现。
 - `SidebarController`（Mac 在 `SidebarViews.swift`）没有移植：表格、选中、右键菜单、← 折叠、底栏、拖放板，以及「订阅数据源 → `SidebarModel.Update`」这一步。拖动落点直接用 `SidebarModel.Insertion(dragged, row)`，横线和空行上的情况它都处理了。
 - `ListIcon` 只有种类，图形、颜色和进度饼要外壳画。
 - 「+ 新建列表」弹窗：内容取 `NewListMenuRow.Standard`。
@@ -68,20 +68,37 @@
 
 **只有接口、没有实现**：`ICalendarEventStore`、`ICalendarEventsProviding`、`IJiraIssueStore`、`IJiraIssuesProviding`。
 
-## 给 W1c 和 W1d
+## 给 W1d
 
-- **W1c 合并时**：它的 `Platform/Models/` 是这几个模型的替身，本任务落地后删掉、改用 `Errand.App.Store`。签名我照它的对齐了，要留意两处：这里的 `JiraError` 是 `closed class`；`CalendarDay` 的 `zone` 参数可以省略。
 - **W1d**：`ITaskStore` 和 13 个小接口与 Swift 的协议逐个对应，列表用到的 `Page`、`Move`、`MoveTarget`、`RescheduleQuestion` 等都在，且都有真核心测试。`L10n.Current` 是全局的，依赖它的测试要放进 `[Collection(InterfaceLanguage.Name)]`，否则并行时会互相影响。
 
 ## 和 Mac 不同的行为
 
-- **日月先后**（「10-3」是 10 月 3 日还是 3 月 10 日）：Mac 看系统的「月日」模板，这里看 Windows 的短日期格式，所以用户在 Windows 设置里改了就跟着变。1072 个区域里有 145 个和 Mac 判断不同，比如瑞典（短日期是 `yyyy-MM-dd`）和新加坡中文。中国大陆、美国、英国、德国一致。
+- **日月先后**（「10-3」是 10 月 3 日还是 3 月 10 日）：Mac 看系统的「月日」模板，这里跟随 Windows 用户的短日期格式，见[下一节](#日月先后跟随-windows-的短日期格式)。1072 个区域里有 145 个和 Mac 判断不同，比如瑞典（短日期是 `yyyy-MM-dd`）和新加坡中文。中国大陆、美国、英国、德国一致。
 - **快速查找的键位提示**是 Ctrl+1…Ctrl+7。
 
-## 要你定的
+## 合入 W1c 之后
 
-1. **日月先后按哪种**。我选了跟随 Windows 的短日期格式。要和 Mac 完全一致，就得带一张区域表。
-2. **`scripts/windows/bootstrap.ps1`（W0）只跑 `Errand.Core.Tests`**。建议合并后加上 `Errand.App.Tests`，这 375 条才会在 Windows 上跑到。CLI 那一条用的是 Unix socket，在 Windows 上直接返回、不做检查，要照 W0 的命名管道补一个客户端。
+- 删掉 `Errand.App/Platform/Models`，`Platform` 改用 `Errand.App.Store` 的同名类型，只改了 `using`。W1c 自带的临时 `CalendarDayTests` 并进了 `StoreModelTests.cs`，它的时区日期留了 5 个。
+- `bootstrap.ps1` 现在跑两个 C# 测试项目，摘要里各占一行：`dotnet Errand.Core.Tests`、`dotnet Errand.App.Tests`，各有通过、失败、总数，日志也分开。**脚本没有运行过，语法也没有用 PowerShell 检查过**（这台 Mac 上没有 PowerShell），只逐行读过；它用的 `dotnet test` 参数在 Mac 上跑过，trx 里的计数读得到。
+- CLI socket 那条测试在 Windows 上标成跳过（以前直接返回，会算成通过）。摘要里总数因此比通过数多 1。管道本身由 `core/errand-cli` 的测试覆盖。
+- W1c 的 `OtherSpellingsOfTheSamePathShareTheirPreferences` 要建符号链接，Windows 上没开「开发者模式」时会失败，README 的常见问题里写了。
+
+### 日月先后：跟随 Windows 的短日期格式
+
+| | |
+|---|---|
+| 从哪读 | `CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern`，也就是「设置 › 时间和语言 › 语言和区域 › 区域格式」里的短日期。用户自定义过的以自定义的为准，和界面语言无关。每次解析都现读 |
+| 怎么判断 | 格式里日（`d`、`dd`）在月前就是日在前。星期（`ddd`、`dddd`）、引号里的字和转义字符不算。代码是 `CoreTaskStore.IsDayFirst` |
+| 怎么注入 | 给 `CultureInfo.CurrentCulture` 赋值，没有别的开关 |
+| 测试里怎么固定 | `using var _ = new CultureScope("en-GB");`，第二个参数可以给自定义的短日期。它取区域的出厂格式，不受跑测试那台电脑的设置影响；只改当前线程，并行的测试互不干扰 |
+
+给 A2w 两点：
+
+- 不要把 `CurrentCulture` 设成界面语言，界面语言走 `L10n.Current`。
+- .NET 会缓存区域设置。用户开着应用改了格式，要在收到 `WM_SETTINGCHANGE` 时调 `CultureInfo.CurrentCulture.ClearCachedData()`，否则重启才生效。
+
+测试在 `DayPageStoreTests`：en-US、zh-CN 读成 10 月 3 日，en-GB、de-DE 读成 3 月 10 日；另有自定义格式覆盖区域、界面语言不影响、中途改了立即生效。这部分另做了 6 处变异，全部被杀。自定义格式是用 `ShortDatePattern` 赋值模拟的，**真的从 Windows 设置里读到这一步没有跑过**。
 
 ## 测试对照
 
@@ -131,7 +148,7 @@ C# 测试名去掉了 `test` 前缀。下表「同名」指测试名逐条相同
 
 ## 变异
 
-在 `/tmp` 的副本里跑，工作区没有残留。
+合并前在 `/tmp` 的副本里跑，工作区没有残留。
 
 | 部分 | 处数 | 例子 |
 |---|---|---|
@@ -149,7 +166,7 @@ C# 测试名去掉了 `test` 前缀。下表「同名」指测试名逐条相同
 ```sh
 scripts/csharp-binding-smoke.sh            # 先跑：生成绑定和动态库，Errand.Core.Tests 99
 cd apps/windows
-dotnet test Errand.App.Tests               # 375
+dotnet test Errand.App.Tests               # 656
 ../../scripts/unused-l10n-keys.py --check
 ```
 

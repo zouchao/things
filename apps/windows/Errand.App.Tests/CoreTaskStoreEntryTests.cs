@@ -151,11 +151,10 @@ public class CoreTaskStoreEntryTests
     }
 
     /// CLI 经应用持有的 socket 新建：变更切回主线程投递，界面照常刷新。
-    /// Windows 的传输方式由 W0 在核心里定（windows-plan.md），定了之后这里的客户端跟着换。
-    [Fact]
+    /// Windows 上核心用命名管道，这里的客户端只会 Unix socket，所以跳过；管道本身由 core/errand-cli 的测试覆盖。
+    [UnixFact]
     public void CLIRequestsThroughTheSocketReachTheMainThreadListeners()
     {
-        if (OperatingSystem.IsWindows()) return;
         using var temp = new TempLibrary();
         var main = new TestMainThread();
         using var store = CoreTaskStore.InMemory(D, main);

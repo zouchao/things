@@ -1,6 +1,6 @@
 # 在 Windows 上编译和测试 Errand
 
-这一步只验证 Rust 核心和 C# 绑定能在 Windows 上编译、测试通过，还没有界面。全程不需要管理员跑脚本，脚本不改系统设置。
+这一步只验证 Rust 核心、C# 绑定和 C# 应用代码能在 Windows 上编译、测试通过，还没有界面。全程不需要管理员跑脚本，脚本不改系统设置。
 
 系统要求：Windows 10 21H2 或更新（x64 或 ARM64），磁盘留 20 GB 左右（大部分是 Visual Studio）。
 
@@ -47,7 +47,8 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\bootstrap.ps1
 1. 检查各工具并打印版本；缺东西时列出缺什么，不往下跑。装好后新开窗口再跑一次。
 2. `cargo test --workspace --no-fail-fast`：核心的全部测试，包括 Windows 命名管道的。
 3. 构建 `core\target\debug\errand_ffi.dll`。
-4. 生成 C# 绑定（第一次要从 GitHub 下载并编译生成器 `uniffi-bindgen-cs`），再跑 `apps\windows\Errand.Core.Tests`。
+4. 生成 C# 绑定（第一次要从 GitHub 下载并编译生成器 `uniffi-bindgen-cs`）。
+5. 跑 `apps\windows` 里的两组 C# 测试：`Errand.Core.Tests`（绑定）和 `Errand.App.Tests`（数据层、命令、侧边栏、Jira 和 Teams 客户端）。摘要里各占一行，各有通过数和失败数。
 
 第一次要下载和编译全部依赖，需要联网，会比较久；以后再跑会快很多。某一步失败也会继续把能跑的跑完。
 
@@ -63,7 +64,8 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\bootstrap.ps1
 | cargo test | `cargo-test.log` |
 | errand_ffi.dll | `cargo-build.log` |
 | C# bindings | `bindgen-install.log`、`bindgen.log` |
-| dotnet test | `dotnet-test.log` |
+| dotnet Errand.Core.Tests | `dotnet-Errand.Core.Tests.log` |
+| dotnet Errand.App.Tests | `dotnet-Errand.App.Tests.log` |
 
 摘要和日志里会出现你的 Windows 用户名（在路径里），介意的话贴之前替换掉。
 
@@ -71,6 +73,8 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\bootstrap.ps1
 
 - **`link.exe` not found / `cl.exe` 找不到**：「使用 C++ 的桌面开发」没装上。打开 Visual Studio Installer →「修改」补勾。
 - **脚本说工具链不是 MSVC**：装 Rust 时选了 GNU。运行 `rustup set default-host x86_64-pc-windows-msvc`（ARM64 换成 `aarch64-pc-windows-msvc`）后重跑。
+- **`OtherSpellingsOfTheSamePathShareTheirPreferences` 失败，日志里有 privilege（特权）字样**：这条测试要建符号链接，普通用户默认没有权限。
+  打开「开发者模式」（设置里搜「开发者」）后重跑，以后做界面也要用它。
 - **下载很慢或失败**：重跑即可，已经下好的不会重下。
 - **想从头来**：删掉 `core\target` 和 `apps\windows\.tools`，再跑一次。
 

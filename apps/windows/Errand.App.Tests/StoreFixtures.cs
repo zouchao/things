@@ -109,12 +109,30 @@ internal sealed class TempLibrary : IDisposable
     public void Dispose() => System.IO.Directory.Delete(Directory, recursive: true);
 }
 
-/// 固定区域格式（日期的日月先后跟着它），用完还原。
+/// 固定当前线程的区域格式（日期的日月先后跟着它），用完还原。`CurrentCulture` 各线程各有一份，并行的测试互不影响。
+/// 取区域出厂的格式：在 Windows 上，`name` 恰好是本机区域时 `new CultureInfo(name)` 会带上用户自定义的短日期，测试就跟着机器变了。
 internal sealed class CultureScope : IDisposable
 {
     private readonly CultureInfo previous = CultureInfo.CurrentCulture;
-    public CultureScope(string name) => CultureInfo.CurrentCulture = new CultureInfo(name);
+
+    /// <param name="shortDate">用户在系统里自定义的短日期格式；不传是这个区域原来的。</param>
+    public CultureScope(string name, string? shortDate = null)
+    {
+        var culture = new CultureInfo(name, useUserOverride: false);
+        if (shortDate is not null) culture.DateTimeFormat.ShortDatePattern = shortDate;
+        CultureInfo.CurrentCulture = culture;
+    }
+
     public void Dispose() => CultureInfo.CurrentCulture = previous;
+}
+
+/// 只在 Mac 和 Linux 上跑；Windows 上算跳过，不算通过。
+internal sealed class UnixFactAttribute : FactAttribute
+{
+    public UnixFactAttribute()
+    {
+        if (OperatingSystem.IsWindows()) Skip = "Unix socket client";
+    }
 }
 
 /// 系统自带的 SQLite，只用来造一个旧格式的库。Windows 的是 winsqlite3.dll。

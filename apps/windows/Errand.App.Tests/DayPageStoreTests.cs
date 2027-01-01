@@ -1,3 +1,5 @@
+using System.Globalization;
+using Errand.App.CoreStore;
 using Errand.App.Store;
 using static Errand.App.Tests.StoreTesting;
 
@@ -184,17 +186,64 @@ public class DayPageStoreTests
         Assert.True(friday >= NewYear);
     }
 
-    /// 日月的先后跟着区域格式（Mac 用 DateFormatter 的模板，这里用系统的短日期格式）。
+    /// 日月的先后跟着用户的短日期格式（Mac 用 DateFormatter 的模板）：三个入口都认。
     [Theory]
-    [InlineData("en-US", "2027-10-03")]
-    [InlineData("zh-CN", "2027-10-03")]
-    [InlineData("en-GB", "2027-03-10")]
-    [InlineData("de-DE", "2027-03-10")]
-    public void ANumericDateFollowsTheRegion(string culture, string day)
+    [InlineData("en-US", null, "2027-10-03")] // M/d/yyyy
+    [InlineData("zh-CN", null, "2027-10-03")] // yyyy/M/d
+    [InlineData("en-GB", null, "2027-03-10")] // dd/MM/yyyy
+    [InlineData("de-DE", null, "2027-03-10")] // dd.MM.yyyy
+    // 在系统里改过的以改过的为准，不看是哪个区域。
+    [InlineData("en-US", "dd-MMM-yy", "2027-03-10")]
+    [InlineData("en-GB", "yyyy-MM-dd", "2027-10-03")]
+    [InlineData("en-US", "ddd, M/d/yyyy", "2027-10-03")] // 星期不是日
+    public void ANumericDateFollowsTheUsersShortDate(string culture, string? shortDate, string day)
     {
-        using var scope = new CultureScope(culture);
+        using var scope = new CultureScope(culture, shortDate);
         using var store = InMemory(D);
-        Assert.Equal(V.Day(LocalDay.Parse(day)!.Value), store.DayPage("10/3"));
-        Assert.Contains(store.DateCandidates("10-3", deadline: false), c => c.Day == LocalDay.Parse(day));
+        var expected = LocalDay.Parse(day)!.Value;
+        Assert.Equal(V.Day(expected), store.DayPage("10/3"));
+        Assert.Equal(expected, store.DateCandidates("10-3", deadline: false)[0].Day);
+        Assert.Equal(expected, store.DateCandidates("10-3", deadline: true)[0].Day);
     }
+
+    /// 界面语言不影响日月先后：中文界面、英国区域还是日在前。
+    [Fact]
+    public void TheInterfaceLanguageDoesNotChangeTheDayMonthOrder()
+    {
+        using var scope = new CultureScope("en-GB");
+        var previous = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = new CultureInfo("zh-CN");
+        try
+        {
+            using var store = InMemory(D);
+            Assert.Equal(V.Day(new LocalDay(2027, 3, 10)), store.DayPage("10/3"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    /// 用户中途改了区域格式，下一次解析就用新的。
+    [Fact]
+    public void TheShortDateIsReadOnEveryCall()
+    {
+        using var store = InMemory(D);
+        using (new CultureScope("en-GB")) Assert.Equal(V.Day(new LocalDay(2027, 3, 10)), store.DayPage("10/3"));
+        using (new CultureScope("en-US")) Assert.Equal(V.Day(new LocalDay(2027, 10, 3)), store.DayPage("10/3"));
+    }
+
+    [Theory]
+    [InlineData("d/M/yyyy", true)]
+    [InlineData("M/d/yyyy", false)]
+    [InlineData("yyyy/M/d", false)]
+    [InlineData("dddd, d MMMM yyyy", true)]
+    [InlineData("dddd M.d", false)]
+    [InlineData("'d' M-d", false)]
+    [InlineData("\"d\" M-d", false)]
+    [InlineData("\\d M-d", false)]
+    [InlineData("'M' d-M", true)]
+    [InlineData("M/yyyy", false)]
+    [InlineData("", false)]
+    public void OnlyTheDayAndMonthFieldsCount(string pattern, bool dayFirst) => Assert.Equal(dayFirst, CoreTaskStore.IsDayFirst(pattern));
 }
