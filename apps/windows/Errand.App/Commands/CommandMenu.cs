@@ -59,13 +59,7 @@ public sealed class CommandMenuBuilder(CommandCatalog catalog, WindowsKeymap key
 
     /// 编辑 ▸ Markdown（J2）：标题、行内样式、块和列表、代码和链接、缩进，之间放分隔线。只改正在编辑的备注，不是核心命令。
     private static readonly string[][] Markdown =
-    [
-        ["markdown.heading1", "markdown.heading2", "markdown.heading3", "markdown.heading4", "markdown.heading5", "markdown.heading6"],
-        ["markdown.bold", "markdown.italic", "markdown.highlight", "markdown.strike"],
-        ["markdown.quote", "markdown.bullet_list", "markdown.numbered_list", "markdown.task_list", "markdown.complete_task", "markdown.cancel_task"],
-        ["markdown.code", "markdown.code_block", "markdown.link"],
-        ["markdown.indent", "markdown.outdent"],
-    ];
+        [.. MarkdownActions.MenuGroups.Select(group => group.Select(action => action.ResourceKey).ToArray())];
 
     /// 菜单里不属于命令目录的全部资源键。
     public static IReadOnlyList<string> MenuTitleKeys { get; } =
