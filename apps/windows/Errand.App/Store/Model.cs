@@ -367,7 +367,11 @@ public sealed record ListPage(ViewResult Result)
 }
 
 /// 文字里的一段（Swift 用 NSRange）：UTF-16 位置和长度，可以直接用在 string 上。
-public readonly record struct TextRange(int Location, int Length);
+public readonly record struct TextRange(int Location, int Length)
+{
+    /// 这一段之后的第一个位置。
+    public int End => Location + Length;
+}
 
 /// 一条搜索结果（核心的 SearchHit）。`Kind`：`area` `project` `heading` `tag` `todo` `note`。
 public sealed record SearchResult(string Id, string Kind, string Title)
