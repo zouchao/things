@@ -1,0 +1,74 @@
+command	mac_key	list	sidebar	text	text_outside_list	composing	popover	popover_text	popover_composing
+todo.create	⌘N	perform todo.create window	perform todo.create window	perform todo.create window	perform todo.create window	composing	perform todo.create window	perform todo.create window	composing
+todo.create_below	Space	perform todo.create_below list	unhandled	text	text	composing	popover	text	composing
+checklist.add	⇧⌘C	unhandled	unhandled	perform checklist.add text_editing	perform checklist.add text_editing	composing	unhandled	perform checklist.add text_editing	composing
+project.create	⌥⌘N	perform project.create window	perform project.create window	perform project.create window	perform project.create window	composing	perform project.create window	perform project.create window	composing
+heading.create	⇧⌘N	disabled heading.create not_in_this_view	unhandled	disabled heading.create not_in_this_view	unhandled	composing	unhandled	unhandled	composing
+heading.create_from_selection	⌥⇧⌘N	disabled heading.create_from_selection not_in_this_view	unhandled	disabled heading.create_from_selection not_in_this_view	unhandled	composing	unhandled	unhandled	composing
+quick_add.autofill	⌃⌥Space	global	global	global	global	global	global	global	global
+todo.open	↩	perform todo.open list	unhandled	text	text	composing	popover	text	composing
+todo.save_close	⌘↩	perform nav.open_in_new_window list	unhandled	perform todo.save_close text_editing	perform todo.save_close text_editing	composing	unhandled	perform todo.save_close text_editing	composing
+todo.duplicate	⌘D	perform todo.duplicate list	unhandled	perform todo.duplicate list	unhandled	composing	unhandled	unhandled	composing
+edit.copy	⌘C	perform edit.copy list	unhandled	text	text	composing	unhandled	text	composing
+edit.paste	⌘V	perform edit.paste list	unhandled	text	text	composing	unhandled	text	composing
+todo.complete	⌘K	perform todo.complete list	unhandled	perform todo.complete list	unhandled	composing	unhandled	unhandled	composing
+todo.cancel	⌥⌘K	perform todo.cancel list	unhandled	perform todo.cancel list	unhandled	composing	unhandled	unhandled	composing
+todo.log_completed	⇧⌘Y	perform todo.log_completed window	perform todo.log_completed window	perform todo.log_completed window	perform todo.log_completed window	composing	perform todo.log_completed window	perform todo.log_completed window	composing
+todo.delete	⌫	perform todo.delete list	unhandled	text	text	composing	popover	text	composing
+edit.undo	⌘Z	perform edit.undo window	perform edit.undo window	text	text	composing	perform edit.undo window	text	composing
+edit.redo	⇧⌘Z	perform edit.redo window	perform edit.redo window	text	text	composing	perform edit.redo window	text	composing
+select.first	⌥↑	perform select.first list	unhandled	text	text	composing	popover	text	composing
+select.last	⌥↓	perform select.last list	unhandled	text	text	composing	popover	text	composing
+select.extend_up	⇧↑	perform select.extend_up list	unhandled	text	text	composing	popover	text	composing
+select.extend_down	⇧↓	perform select.extend_down list	unhandled	text	text	composing	popover	text	composing
+select.extend_top	⌥⇧↑	perform select.extend_top list	unhandled	text	text	composing	popover	text	composing
+select.extend_bottom	⌥⇧↓	perform select.extend_bottom list	unhandled	text	text	composing	popover	text	composing
+select.all	⌘A	perform select.all list	unhandled	text	text	composing	unhandled	text	composing
+todo.move	⇧⌘M	perform todo.move list	unhandled	perform todo.move list	unhandled	composing	unhandled	unhandled	composing
+todo.move_copied_here	⌥⌘V	disabled todo.move_copied_here nothing_copied	unhandled	disabled todo.move_copied_here nothing_copied	unhandled	composing	unhandled	unhandled	composing
+todo.move_up	⌘↑	perform todo.move_up list	unhandled	text	text	composing	unhandled	text	composing
+todo.move_down	⌘↓	perform todo.move_down list	unhandled	text	text	composing	unhandled	text	composing
+todo.move_top	⌥⌘↑	perform todo.move_top list	unhandled	perform todo.move_top list	unhandled	composing	unhandled	unhandled	composing
+todo.move_bottom	⌥⌘↓	perform todo.move_bottom list	unhandled	perform todo.move_bottom list	unhandled	composing	unhandled	unhandled	composing
+when.jump_start	⌘S	perform when.jump_start list	unhandled	perform when.jump_start list	unhandled	composing	unhandled	unhandled	composing
+when.today	⌘T	perform when.today list	unhandled	perform when.today list	unhandled	composing	unhandled	unhandled	composing
+when.evening	⌘E	perform when.evening list	unhandled	perform when.evening list	unhandled	composing	unhandled	unhandled	composing
+when.anytime	⌘R	perform when.anytime list	unhandled	perform when.anytime list	unhandled	composing	unhandled	unhandled	composing
+when.someday	⌘O	perform when.someday list	unhandled	perform when.someday list	unhandled	composing	unhandled	unhandled	composing
+when.next_day	⌃]	perform when.next_day list	unhandled	perform when.next_day list	unhandled	composing	unhandled	unhandled	composing
+when.prev_day	⌃[	perform when.prev_day list	unhandled	perform when.prev_day list	unhandled	composing	unhandled	unhandled	composing
+when.next_week	⌃⇧]	perform when.next_week list	unhandled	perform when.next_week list	unhandled	composing	unhandled	unhandled	composing
+when.prev_week	⌃⇧[	perform when.prev_week list	unhandled	perform when.prev_week list	unhandled	composing	unhandled	unhandled	composing
+deadline.set	⇧⌘D	perform deadline.set list	unhandled	perform deadline.set list	unhandled	composing	unhandled	unhandled	composing
+deadline.next_day	⌃.	perform deadline.next_day list	unhandled	perform deadline.next_day list	unhandled	composing	unhandled	unhandled	composing
+deadline.prev_day	⌃,	perform deadline.prev_day list	unhandled	perform deadline.prev_day list	unhandled	composing	unhandled	unhandled	composing
+deadline.next_week	⌃⇧.	perform deadline.next_week list	unhandled	perform deadline.next_week list	unhandled	composing	unhandled	unhandled	composing
+deadline.prev_week	⌃⇧,	perform deadline.prev_week list	unhandled	perform deadline.prev_week list	unhandled	composing	unhandled	unhandled	composing
+repeat.set	⇧⌘R	perform repeat.set list	unhandled	perform repeat.set list	unhandled	composing	unhandled	unhandled	composing
+reminder.set	⇧⌘A	perform reminder.set list	unhandled	perform reminder.set list	unhandled	composing	unhandled	unhandled	composing
+tags.edit	⇧⌘T	perform tags.edit list	unhandled	perform tags.edit list	unhandled	composing	unhandled	unhandled	composing
+tags.window	⌃⌘T	perform tags.window window	perform tags.window window	perform tags.window window	perform tags.window window	composing	perform tags.window window	perform tags.window window	composing
+tags.clear	⌃⌫	perform tags.clear list	unhandled	text	text	composing	unhandled	text	composing
+tags.clear_filter	⎋	perform tags.clear_filter window	perform tags.clear_filter window	text	text	composing	popover	text	composing
+nav.quick_find	⌘F	perform nav.quick_find window	perform nav.quick_find window	perform nav.quick_find window	perform nav.quick_find window	composing	perform nav.quick_find window	perform nav.quick_find window	composing
+nav.popover	⇧⌘O	perform nav.popover window	perform nav.popover window	perform nav.popover window	perform nav.popover window	composing	perform nav.popover window	perform nav.popover window	composing
+nav.inbox	⌘1	perform nav.inbox window	perform nav.inbox window	perform nav.inbox window	perform nav.inbox window	composing	perform nav.inbox window	perform nav.inbox window	composing
+nav.today	⌘2	perform nav.today window	perform nav.today window	perform nav.today window	perform nav.today window	composing	perform nav.today window	perform nav.today window	composing
+nav.upcoming	⌘3	perform nav.upcoming window	perform nav.upcoming window	perform nav.upcoming window	perform nav.upcoming window	composing	perform nav.upcoming window	perform nav.upcoming window	composing
+nav.anytime	⌘4	perform nav.anytime window	perform nav.anytime window	perform nav.anytime window	perform nav.anytime window	composing	perform nav.anytime window	perform nav.anytime window	composing
+nav.someday	⌘5	perform nav.someday window	perform nav.someday window	perform nav.someday window	perform nav.someday window	composing	perform nav.someday window	perform nav.someday window	composing
+nav.logbook	⌘6	perform nav.logbook window	perform nav.logbook window	perform nav.logbook window	perform nav.logbook window	composing	perform nav.logbook window	perform nav.logbook window	composing
+nav.trash	⌘7	perform nav.trash window	perform nav.trash window	perform nav.trash window	perform nav.trash window	composing	perform nav.trash window	perform nav.trash window	composing
+nav.reveal	⌘L	perform nav.reveal list	unhandled	perform nav.reveal list	unhandled	composing	unhandled	unhandled	composing
+nav.enter	⌘→	perform nav.enter list	unhandled	text	text	composing	unhandled	text	composing
+nav.back	⌘←	perform nav.back window	perform nav.back window	text	text	composing	perform nav.back window	text	composing
+nav.sidebar_prev	⌃⌥⌘↑	perform nav.sidebar_prev window	perform nav.sidebar_prev window	perform nav.sidebar_prev window	perform nav.sidebar_prev window	composing	perform nav.sidebar_prev window	perform nav.sidebar_prev window	composing
+nav.sidebar_next	⌃⌥⌘↓	perform nav.sidebar_next window	perform nav.sidebar_next window	perform nav.sidebar_next window	perform nav.sidebar_next window	composing	perform nav.sidebar_next window	perform nav.sidebar_next window	composing
+nav.open_in_new_window	⌘↩	perform nav.open_in_new_window list	unhandled	perform todo.save_close text_editing	perform todo.save_close text_editing	composing	unhandled	perform todo.save_close text_editing	composing
+window.new	⌃⌘N	perform window.new window	perform window.new window	perform window.new window	perform window.new window	composing	perform window.new window	perform window.new window	composing
+window.print	⌘P	perform window.print window	perform window.print window	perform window.print window	perform window.print window	composing	perform window.print window	perform window.print window	composing
+window.toggle_sidebar	⌘/	perform window.toggle_sidebar window	perform window.toggle_sidebar window	perform window.toggle_sidebar window	perform window.toggle_sidebar window	composing	perform window.toggle_sidebar window	perform window.toggle_sidebar window	composing
+window.toggle_toolbar	⌥⌘T	perform window.toggle_toolbar window	perform window.toggle_toolbar window	perform window.toggle_toolbar window	perform window.toggle_toolbar window	composing	perform window.toggle_toolbar window	perform window.toggle_toolbar window	composing
+view.toggle_later	⇧⌘E	disabled view.toggle_later not_in_this_view	disabled view.toggle_later not_in_this_view	disabled view.toggle_later not_in_this_view	disabled view.toggle_later not_in_this_view	composing	disabled view.toggle_later not_in_this_view	disabled view.toggle_later not_in_this_view	composing
+app.settings	⌘,	perform app.settings window	perform app.settings window	perform app.settings window	perform app.settings window	composing	perform app.settings window	perform app.settings window	composing
+help.shortcuts	⌘?	perform help.shortcuts window	perform help.shortcuts window	perform help.shortcuts window	perform help.shortcuts window	composing	perform help.shortcuts window	perform help.shortcuts window	composing

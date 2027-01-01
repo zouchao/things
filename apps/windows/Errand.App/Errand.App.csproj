@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Windows 应用里不依赖 WinUI / Windows SDK 的部分（命令层、视图模型、集成客户端），Mac 上能编能测。
+       WinUI 外壳是另一个项目，引用这一个。 -->
+  <PropertyGroup>
+    <RootNamespace>Errand.App</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 文案和命令目录与 Mac 共用同一份文件，嵌进程序集，不复制。
+         目录直接指向 core/：Mac 那边的 Catalog/ 是符号链接，Windows 上 git 默认不还原符号链接。 -->
+    <EmbeddedResource Include="../../macos/Sources/ErrandCommands/Localization/*.json"
+                      LogicalName="Localization/%(Filename)%(Extension)" WithCulture="false" Visible="false" />
+    <EmbeddedResource Include="../../../core/fixtures/commands/catalog.json"
+                      LogicalName="Catalog/catalog.json" WithCulture="false" Visible="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Errand.App.Tests" />
+  </ItemGroup>
+</Project>
