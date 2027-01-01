@@ -191,12 +191,29 @@ fn write_copy_makes_a_snapshot_a_read_only_core_can_open() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "copies onto the library that is still open; Windows cannot replace an open database"
+)]
 fn write_copy_replaces_an_older_copy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("errand.sqlite");
     let writer = open(&path);
     create(&writer, "第一条");
     let copy = dir.path().join("errand.sqlite");
+    writer.write_copy(&copy).unwrap();
+    create(&writer, "第二条");
+    writer.write_copy(&copy).unwrap();
+    assert_eq!(titles(&read_only(&copy).unwrap()), vec!["第一条", "第二条"]);
+}
+
+/// 同上，但副本是另一个文件（应用的真实用法），两个平台都跑。
+#[test]
+fn write_copy_replaces_an_older_copy_in_another_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = open(&dir.path().join("errand.sqlite"));
+    create(&writer, "第一条");
+    let copy = dir.path().join("copy.sqlite");
     writer.write_copy(&copy).unwrap();
     create(&writer, "第二条");
     writer.write_copy(&copy).unwrap();

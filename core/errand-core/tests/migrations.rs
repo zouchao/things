@@ -316,6 +316,10 @@ fn triggers_enforce_reference_kinds_even_without_foreign_keys() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "keeps a leaked connection open to fake a crash; Windows cannot rename an open database"
+)]
 fn pre_squash_library_is_set_aside_and_a_fresh_one_opens() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("errand.sqlite");

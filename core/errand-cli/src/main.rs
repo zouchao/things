@@ -13,11 +13,32 @@ fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("ERRAND_DATA_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
+    default_data_dir()
+}
+
+#[cfg(not(windows))]
+fn default_data_dir() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
     home.join("Library/Application Support/Errand")
 }
+
+/// `%APPDATA%\Errand`（design.md §5）。
+#[cfg(windows)]
+fn default_data_dir() -> PathBuf {
+    let roaming = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    roaming.join("Errand")
+}
+
+/// 提示用户打开哪个应用。
+const APP: &str = if cfg!(windows) {
+    "Errand"
+} else {
+    "Errand.app"
+};
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -38,7 +59,7 @@ fn main() -> ExitCode {
         Ok(reply) => reply,
         Err(e) => {
             eprintln!(
-                "errand: Errand is not running ({}: {e}). Open Errand.app and try again.",
+                "errand: Errand is not running ({}: {e}). Open {APP} and try again.",
                 socket.display()
             );
             return ExitCode::from(3);

@@ -1502,7 +1502,7 @@ public final class SettingsWindowController: NSWindowController, NSTableViewData
         selectIntegration(id)
     }
 
-    /// −：把选中那一个移出面板。右详情落到剩下的第一行；面板空了就空着。
+    /// −：关掉选中那一个并移出面板（关在注册表里做，N75）。右详情落到剩下的第一行；面板空了就空着。
     @objc private func removeIntegrationPressed() {
         guard let id = selectedIntegration else { return }
         discardDraft(for: id)

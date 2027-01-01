@@ -183,13 +183,18 @@ public final class IntegrationRegistry {
         return true
     }
 
-    /// 移除一个。不在面板里：no-op，返回 false。
+    /// 移除一个＝先关再移（N75）：开着的先 setEnabled(false)，停同步、藏页面都由它带出来；已经关着的不再调一次。
+    /// 配置和凭证不动，加回来时是关着的。不在面板里：no-op，返回 false。
+    /// 关不掉（外部添加写设置失败，错误由它自己报）：留在面板里，返回 false——不能让一个还开着的集成从面板里消失。
     @discardableResult
     public func remove(id: String) -> Bool {
-        var ids = members.map(\.id)
-        guard let index = ids.firstIndex(of: id) else { return false }
-        ids.remove(at: index)
-        preferences.members = ids
+        let current = members
+        guard let plugin = current.first(where: { $0.id == id }) else { return false }
+        if plugin.isEnabled {
+            plugin.setEnabled(false)
+            guard !plugin.isEnabled else { return false }
+        }
+        preferences.members = current.map(\.id).filter { $0 != id }
         return true
     }
 }

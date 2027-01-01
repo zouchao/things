@@ -280,6 +280,16 @@ public class CalendarDayTests
         Assert.Equal(LocalDay.Parse(day), CalendarDay.Day(bounds.Start, info));
     }
 
+    /// 更多零点遇上夏令时切换的日子，期望值来自 Swift 的实际输出（W1c）。
+    [Theory]
+    [InlineData("America/New_York", 2026, 11, 1, 1793505600)]
+    [InlineData("Africa/Cairo", 2026, 4, 24, 1776981600)]
+    [InlineData("Asia/Beirut", 2026, 3, 29, 1774735200)]
+    [InlineData("America/Havana", 2026, 11, 1, 1793505600)]
+    [InlineData("Atlantic/Azores", 2026, 10, 25, 1792886400)] // 零点出现两次，取第一次
+    public void DaysStartWhenTheMacSaysTheyDo(string zone, int year, int month, int day, long start) =>
+        Assert.Equal(start, CalendarDay.Bounds(new LocalDay(year, month, day), TimeZoneInfo.FindSystemTimeZoneById(zone)).Start.ToUnixTimeSeconds());
+
     /// 拨快跨过零点（23:30 → 00:30）：这一天从 00:30 开始。多伦多 1919-03-31 就是这样，Foundation 给出同样的时刻；
     /// Windows 的时区数据没有那么早的，所以自己造一个。
     [Fact]
