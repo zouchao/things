@@ -331,6 +331,7 @@ apps/
   windows/               Errand.Core（C# 绑定）、BindingSmoke、xUnit 测试；WinUI 3 解决方案在有 Windows 机器后加入
 docs/
 scripts/                 构建核心、生成绑定、打包
+  windows/               Windows 上的引导脚本（bootstrap.ps1）和说明
 ```
 
 macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFramework，并运行 `uniffi-bindgen` 生成 Swift 代码（`scripts/build-xcframework.sh`，`universal` 参数出双架构）。`MACOSX_DEPLOYMENT_TARGET=13.0` 与 Package.swift 一致。Rust 固定用 rustup 的工具链（`core/rust-toolchain.toml`），脚本把 rustup 的 cargo 放到 PATH 最前，避免误用 Homebrew 的 rust（不认工具链文件、不能交叉编译 x86_64、标准库按更新的 macOS 编译）。生成的 Swift 绑定过不了 Swift 6 严格并发检查，只有这个模块用 Swift 5 语言模式。`scripts/build-app.sh` 用手写 Info.plist 组装 ad-hoc 签名的 .app，供需要 bundle ID 的验证（通知权限）使用。
@@ -400,6 +401,7 @@ macOS 构建：`cargo build` 为 arm64 和 x86_64 分别编译，合并成 XCFra
 | CLI | `errand add "写周报" --when fri --list 工作`、`errand show today`、`errand copy text today`、`errand copy json --id <id>` |
 
 - CLI 通过本地 Unix socket / Windows 命名管道连接应用；未运行时启动同一写入宿主，握手失败返回错误，不另开写者。
+- Windows 的管道名是 `\\.\pipe\errand-<哈希>`，由数据目录的规范路径派生，不同的 `ERRAND_DATA_DIR` 互不相通；ACL 只给当前用户，客户端连上后核对管道属于自己再发请求（W0，`core/errand-cli/src/transport/`）。
 - `errand copy <text|json|link>`（N37，只读）把一项、一个项目或整个列表写到标准输出，和界面里的「拷贝为」逐字节一样；请求是 `errand://copy?as=…&id=…`，`id` 同 `show?id=`，只有 socket 答它，从网页点开的链接不认。
 - socket 协议：一行请求，一行 JSON 回复，用 `kind` 区分种类；新的种类加新的 `kind`（`windows` 带布局，`text` 带一段文字），已有的字段不改。
 - 所有入口最终调用 CommandBus，因此拥有撤销与变更广播。

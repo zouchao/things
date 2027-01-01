@@ -273,6 +273,7 @@ dependencies = [
  "errand-core",
  "serde_json",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]

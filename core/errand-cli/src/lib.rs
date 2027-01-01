@@ -9,6 +9,7 @@
 pub mod args;
 pub mod client;
 pub mod server;
+mod transport;
 
 use serde_json::{json, Value};
 
