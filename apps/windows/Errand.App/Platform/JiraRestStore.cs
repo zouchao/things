@@ -12,7 +12,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using Errand.App.Platform.Models;
+using Errand.App.Store;
 
 namespace Errand.App.Platform;
 

@@ -1,4 +1,5 @@
-# Errand on Windows: check the tools, test the Rust core, build errand_ffi.dll, test the C# binding.
+# Errand on Windows: check the tools, test the Rust core, build errand_ffi.dll, test the C# binding
+# and the C# app code.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\windows\bootstrap.ps1
 #
@@ -20,6 +21,8 @@ $Results = Join-Path $Win 'TestResults'
 # Keep in step with scripts/csharp-binding-smoke.sh.
 $BindgenTag = 'v0.11.1+v0.31.0'
 $BindgenCs = Join-Path $Win '.tools\bin\uniffi-bindgen-cs.exe'
+
+$TestProjects = @('Errand.Core.Tests', 'Errand.App.Tests')
 
 $script:Steps = @()
 $script:Info = @()
@@ -51,6 +54,29 @@ function Get-Version([string]$Exe, [string[]]$Arguments) {
     $out = @(& $Exe @Arguments 2>$null)
     if ($global:LASTEXITCODE -ne 0 -or $out.Count -eq 0) { return $null }
     return "$($out[0])".Trim()
+}
+
+# Runs one C# test project and adds its own step to the summary.
+# Directory.Build.props already points ErrandNativeDir at core\target\debug.
+# Counts come from the .trx file: the console summary is translated on a Chinese Windows.
+function Invoke-DotnetTest([string]$Project) {
+    $step = "dotnet $Project"
+    $log = "dotnet-$Project.log"
+    $trx = Join-Path $Results "$Project.trx"
+    if (Test-Path $trx) { Remove-Item $trx -Force }
+    $code = Invoke-Logged $log $Win 'dotnet' @('test', $Project, '--results-directory', $Results, '--logger', "trx;LogFileName=$Project.trx")
+    if (-not (Test-Path $trx)) {
+        Add-Step $step 'FAIL' "no test results, see $log (exit $code)"
+        return
+    }
+    $run = ([xml](Get-Content $trx -Raw -Encoding UTF8)).TestRun
+    $counters = $run.ResultSummary.Counters
+    foreach ($r in @($run.Results.UnitTestResult)) {
+        if ($r.outcome -eq 'Failed') { $script:Failures += "${step}: $($r.testName)" }
+    }
+    $status = 'FAIL'
+    if ($code -eq 0 -and [int]$counters.passed -gt 0) { $status = 'OK' }
+    Add-Step $step $status "$($counters.passed) passed, $($counters.failed) failed, $($counters.total) total (exit $code)"
 }
 
 function Invoke-Bootstrap {
@@ -132,7 +158,7 @@ function Invoke-Bootstrap {
     if ($code -ne 0 -or -not (Test-Path $Dll)) {
         Add-Step 'errand_ffi.dll' 'FAIL' "exit $code, looked for $Dll"
         Add-Step 'C# bindings' 'SKIP' ''
-        Add-Step 'dotnet test' 'SKIP' ''
+        foreach ($p in $TestProjects) { Add-Step "dotnet $p" 'SKIP' '' }
         return
     }
     Add-Step 'errand_ffi.dll' 'OK' "$([math]::Round((Get-Item $Dll).Length / 1MB, 1)) MB"
@@ -152,29 +178,13 @@ function Invoke-Bootstrap {
     }
     if (-not (Test-Path (Join-Path $Generated 'errand_ffi.cs'))) {
         Add-Step 'C# bindings' 'FAIL' "errand_ffi.cs was not generated (exit $code)"
-        Add-Step 'dotnet test' 'SKIP' ''
+        foreach ($p in $TestProjects) { Add-Step "dotnet $p" 'SKIP' '' }
         return
     }
     Add-Step 'C# bindings' 'OK' "uniffi-bindgen-cs $BindgenTag"
 
-    # ---- dotnet test ----
-    # Directory.Build.props already points ErrandNativeDir at core\target\debug.
-    # Counts come from the .trx file: the console summary is translated on a Chinese Windows.
-    $trx = Join-Path $Results 'bootstrap.trx'
-    if (Test-Path $trx) { Remove-Item $trx -Force }
-    $code = Invoke-Logged 'dotnet-test.log' $Win 'dotnet' @('test', 'Errand.Core.Tests', '--results-directory', $Results, '--logger', 'trx;LogFileName=bootstrap.trx')
-    if (-not (Test-Path $trx)) {
-        Add-Step 'dotnet test' 'FAIL' "no test results, see dotnet-test.log (exit $code)"
-        return
-    }
-    $run = ([xml](Get-Content $trx -Raw -Encoding UTF8)).TestRun
-    $counters = $run.ResultSummary.Counters
-    foreach ($r in @($run.Results.UnitTestResult)) {
-        if ($r.outcome -eq 'Failed') { $script:Failures += "dotnet: $($r.testName)" }
-    }
-    $status = 'FAIL'
-    if ($code -eq 0 -and [int]$counters.passed -gt 0) { $status = 'OK' }
-    Add-Step 'dotnet test' $status "$($counters.passed) passed, $($counters.failed) failed, $($counters.total) total (exit $code)"
+    # ---- dotnet test, one line per project ----
+    foreach ($p in $TestProjects) { Invoke-DotnetTest $p }
 }
 
 # Only for this run; put back at the end, the PowerShell window may stay open.

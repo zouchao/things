@@ -9,7 +9,7 @@
 // - 401 抛错，**不清缓存**（上层保留上次数据＋设置页报错）；
 // - RequestAccessAsync 会开浏览器，服务**不自动调它**（登录只由设置页按钮触发）。
 using System.Globalization;
-using Errand.App.Platform.Models;
+using Errand.App.Store;
 
 namespace Errand.App.Platform;
 

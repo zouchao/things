@@ -3,7 +3,13 @@
        WinUI 外壳是另一个项目，引用这一个。 -->
   <PropertyGroup>
     <RootNamespace>Errand.App</RootNamespace>
+    <!-- switch 漏一种情况就编译报错，同 Swift 的穷尽检查。8524 说的是枚举里没有名字的整数值，不算漏。 -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
+    <NoWarn>$(NoWarn);CS8524</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Errand.Core/Errand.Core.csproj" />
+  </ItemGroup>
   <ItemGroup>
     <!-- 文案和命令目录与 Mac 共用同一份文件，嵌进程序集，不复制。
          目录直接指向 core/：Mac 那边的 Catalog/ 是符号链接，Windows 上 git 默认不还原符号链接。 -->

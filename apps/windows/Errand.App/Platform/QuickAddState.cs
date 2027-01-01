@@ -3,7 +3,7 @@
 //
 // 照 Things 的 Quick Entry：回车、Ctrl+回车保存并关闭；Esc 关掉并丢弃写的东西，不问；
 // 开着时再按快捷键保存并关闭。草稿只活在面板开着的这一次里，不落盘。When（带提醒）、标签、清单和截止日规则同上。
-using Errand.App.Platform.Models;
+using Errand.App.Store;
 
 namespace Errand.App.Platform;
 

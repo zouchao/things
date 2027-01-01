@@ -1,5 +1,5 @@
 using Errand.App.Platform;
-using Errand.App.Platform.Models;
+using Errand.App.Store;
 
 namespace Errand.App.Tests.Platform;
 

@@ -76,7 +76,7 @@ Entra 里要做的（同一个应用注册，Mac 的 `msauth.app.errand.dev://au
 
 ## 与 W1b 合并
 
-`Platform/Models` 是临时的最小一份。两边都进 main 之后：
+**已完成**，见 [W1B-REPORT.md](W1B-REPORT.md#合入-w1c-之后)。下面是当时的做法：`Platform/Models` 是临时的最小一份，两边都进 main 之后：
 
 1. 删掉 `Errand.App/Platform/Models`。
 2. 把 `Errand.App.Platform.Models` 全部替换成 `Errand.App.Store`。

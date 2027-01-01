@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Errand.App.Platform;
-using Errand.App.Platform.Models;
+using Errand.App.Store;
 
 namespace Errand.App.Tests.Platform;
 
@@ -192,34 +192,4 @@ public class GraphEventMappingTests
     [Fact]
     public void GraphCalendarConstants() =>
         Assert.Equal(("teams", "Teams", new CalendarColor(0.38, 0.40, 0.78)), (GraphCalendar.Id, GraphCalendar.Title, GraphCalendar.Color));
-}
-
-/// C# 新增：这里的 CalendarDay 是临时的一份，W1b 落地后随 Models 一起删。
-public class CalendarDayTests
-{
-    /// 零点遇上夏令时切换的日子，起点期望值来自 Swift 的实际输出。
-    [Theory]
-    [InlineData("America/New_York", 2026, 11, 1, 1793505600)]
-    [InlineData("America/Sao_Paulo", 2018, 11, 4, 1541300400)] // 这天没有零点，从 01:00 开始
-    [InlineData("Africa/Cairo", 2026, 4, 24, 1776981600)]
-    [InlineData("Asia/Beirut", 2026, 3, 29, 1774735200)]
-    [InlineData("America/Havana", 2026, 11, 1, 1793505600)]
-    [InlineData("Atlantic/Azores", 2026, 10, 25, 1792886400)] // 零点出现两次，取第一次
-    public void DaysStartWhenTheMacSaysTheyDo(string zone, int year, int month, int day, long start) =>
-        Assert.Equal(start, CalendarDay.Bounds(new LocalDay(year, month, day), TimeZoneInfo.FindSystemTimeZoneById(zone)).Start.ToUnixTimeSeconds());
-
-    [Fact]
-    public void AllDayAndContinuedEventsComeFirstThenByStartThenByTitle()
-    {
-        var day = new LocalDay(2026, 12, 29);
-        var midnight = new DateTimeOffset(2026, 12, 29, 0, 0, 0, TimeSpan.Zero);
-        CalendarEvent Event(string title, double from, double to, bool allDay = false) =>
-            new(title, title, midnight.AddHours(from), midnight.AddHours(to), allDay, "c", "c", default);
-        CalendarEvent[] all =
-        [
-            Event("明天", 24, 25), Event("昨天", -2, 0), Event("会 10", 9, 10), Event("会 2", 9, 10), Event("早", 8, 9),
-            Event("全天", 0, 24, allDay: true), Event("跨夜", -2, 1),
-        ];
-        Assert.Equal(["跨夜", "全天", "早", "会 2", "会 10"], CalendarDay.Events(all, day, TimeZoneInfo.Utc).Select(e => e.Title));
-    }
 }
