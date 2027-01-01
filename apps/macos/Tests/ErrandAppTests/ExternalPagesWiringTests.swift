@@ -375,6 +375,110 @@ final class ExternalPagesWiringTests: XCTestCase {
         XCTAssertTrue(jumps(f.window).contains(.teams))
     }
 
+    // MARK: N75 移出面板即关闭
+
+    private func openSettings(_ f: Fixture) throws -> SettingsWindowController {
+        f.window.onSettings?()
+        let settings = try XCTUnwrap(f.app.settings)
+        settings.presentIntegrationAddMenu = { _, _ in }   // popUp 是模态循环
+        return settings
+    }
+
+    /// 像用户那样：选中那一行，按 −。
+    private func pressMinus(_ id: String, in settings: SettingsWindowController) {
+        settings.selectIntegration(id)
+        let minus = settings.integrationRemoveButton
+        XCTAssertTrue(minus.isEnabled, id)
+        minus.sendAction(minus.action, to: minus.target)
+    }
+
+    /// 设置里选中 Jira 按 −：服务关了、再怎么刷新都不取数、快速查找里没有它、停在它那一页的窗口切到收件箱。
+    func testRemovingJiraFromThePanelTurnsItOff() async throws {
+        let f = try launched()
+        let second = try XCTUnwrap(f.app.newWindow(showing: .today))
+        let bystander = try XCTUnwrap(f.app.newWindow(showing: .upcoming))
+        await f.jira.reloadAndWait()
+        XCTAssertGreaterThanOrEqual(f.jiraStore.fetches, 1)
+        let settings = try openSettings(f)
+        f.window.show(.jira)
+        second.show(.jira)
+        pressMinus("jira", in: settings)
+
+        XCTAssertFalse(f.jira.isEnabled)
+        XCTAssertFalse(settings.integrationRows.contains { $0.pluginID == "jira" })
+        XCTAssertEqual(f.window.currentView, .inbox)
+        XCTAssertEqual(second.currentView, .inbox, "第二个窗口也切走")
+        XCTAssertEqual(bystander.currentView, .upcoming, "停在别处的窗口不动")
+        for window in [f.window, second, bystander] { XCTAssertFalse(jumps(window).contains(.jira)) }
+        let before = f.jiraStore.fetches
+        f.jira.reload()
+        f.jira.listOpened()
+        await f.jira.reloadAndWait()
+        f.app.jiraClock(.tick, dayChanged: true)
+        await spin()
+        XCTAssertEqual(f.jiraStore.fetches, before, "移除以后不再取数")
+        XCTAssertTrue(f.teams.isEnabled, "别的集成照旧")
+        XCTAssertTrue(f.apple.isEnabled)
+    }
+
+    /// Teams 和日历走的是同一条路。
+    func testRemovingTeamsAndCalendarFromThePanelTurnsThemOff() throws {
+        let f = try launched()
+        let settings = try openSettings(f)
+        let sources: [(String, ViewID, QuickJump, () -> Bool)] = [
+            ("teams", .teams, .teams, { f.teams.isEnabled }), ("calendar", .calendar, .calendar, { f.apple.isEnabled }),
+        ]
+        for (id, view, jump, isEnabled) in sources {
+            f.window.show(view)
+            pressMinus(id, in: settings)
+            XCTAssertFalse(isEnabled(), id)
+            XCTAssertEqual(f.window.currentView, .inbox, id)
+            XCTAssertFalse(jumps(f.window).contains(jump), id)
+        }
+        XCTAssertTrue(f.jira.isEnabled, "没移除的照旧开着")
+    }
+
+    /// 从 ＋ 加回来：还是关着（switch 也是），站点、邮箱、JQL 和 token 都在；拨开 switch 就接着用。
+    func testAddingJiraBackKeepsItOffWithItsConfiguration() async throws {
+        let f = try launched()
+        let secrets = f.app.services.secrets
+        try secrets.set("tok", service: JiraRestStore.secretService, account: JiraRestStore.secretAccount)
+        let settings = try openSettings(f)
+        pressMinus("jira", in: settings)
+        await spin()
+        let before = f.jiraStore.fetches
+
+        let plus = settings.integrationAddButton
+        plus.sendAction(plus.action, to: plus.target)
+        settings.addIntegrationFromMenu(try XCTUnwrap(settings.integrationAddMenu.items.first { $0.title == "Jira" }))
+        XCTAssertEqual(settings.selectedIntegrationID, "jira")
+        XCTAssertFalse(f.jira.isEnabled, "加回来不自动打开")
+        XCTAssertEqual(try integrationSwitch("jira", in: settings).state, .off)
+        XCTAssertFalse(jumps(f.window).contains(.jira))
+        await spin()
+        XCTAssertEqual(f.jiraStore.fetches, before, "没打开就不取数")
+        XCTAssertEqual(settings.jiraSite.stringValue, "errand.atlassian.net")
+        XCTAssertEqual(settings.jiraEmail.stringValue, "me@example.com")
+        XCTAssertEqual(f.jira.preferences.jql, "assignee = currentUser()")
+        XCTAssertEqual(secrets.get(service: JiraRestStore.secretService, account: JiraRestStore.secretAccount), "tok")
+
+        try setIntegration("jira", true, in: settings)
+        XCTAssertTrue(f.jira.isEnabled)
+        XCTAssertTrue(jumps(f.window).contains(.jira))
+        await settle { f.jiraStore.fetches > before }
+        XCTAssertGreaterThan(f.jiraStore.fetches, before, "打开就接着用")
+    }
+
+    /// 旧入口（select(tab:)）把移除了的集成加回来时也不会顺手打开它。
+    func testAnOldEntryThatBringsJiraBackLeavesItOff() throws {
+        let f = try launched()
+        let settings = try openSettings(f)
+        pressMinus("jira", in: settings)
+        settings.select(tab: "settings.tab.jira")
+        XCTAssertEqual(settings.selectedIntegrationID, "jira")
+        XCTAssertFalse(f.jira.isEnabled)
+    }
+
     /// 关掉以后不管哪条路触发（DayClock、跨日、打开列表、手动刷新）都不取数、不读 EventKit；
     /// 今天／计划里的日历事件和会议也没了。
     func testNothingSyncsAfterTurningEverythingOff() async throws {

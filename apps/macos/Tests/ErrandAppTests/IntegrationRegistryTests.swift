@@ -259,6 +259,107 @@ final class IntegrationRegistryTests: XCTestCase {
         XCTAssertEqual(registry.members.map(\.id), ["calendar", "jira", "external_add"])
     }
 
+    // MARK: N75 移出面板＝先关再移
+
+    /// 只记调用的假集成：看得见 setEnabled 被调了几次、给的什么值、调的时候它还在不在面板里。
+    @MainActor
+    private final class Probe {
+        var on: Bool
+        /// 关不掉的集成（外部添加写核心设置失败就是这样：报错，状态不变）。
+        var stuck = false
+        private(set) var calls: [Bool] = []
+        private(set) var inPanelWhenCalled: [Bool] = []
+        weak var registry: IntegrationRegistry?
+
+        init(on: Bool) { self.on = on }
+
+        func descriptor(_ id: String) -> IntegrationDescriptor {
+            IntegrationDescriptor(id: id, nameKey: "settings.tab.jira", symbolName: "link", platforms: [.macOS],
+                                  enabled: { self.on },
+                                  setEnabled: { on in
+                                      self.calls.append(on)
+                                      self.inPanelWhenCalled.append(self.registry?.members.contains { $0.id == id } ?? false)
+                                      if !self.stuck { self.on = on }
+                                  },
+                                  pane: { NSView() })
+        }
+    }
+
+    private func registry(_ probes: [String: Probe]) -> IntegrationRegistry {
+        let registry = IntegrationRegistry(plugins: probes.sorted { $0.key < $1.key }.map { $1.descriptor($0) },
+                                           preferences: IntegrationPanelPreferences(defaults: scratchDefaults()))
+        for probe in probes.values { probe.registry = registry }
+        return registry
+    }
+
+    /// 开着的：关一次，再从面板里拿掉；别的集成一下都不碰。
+    func testRemovingAnEnabledPluginTurnsItOffOnce() {
+        let jira = Probe(on: true), teams = Probe(on: true)
+        let registry = registry(["jira": jira, "teams": teams])
+        XCTAssertTrue(registry.remove(id: "jira"))
+        XCTAssertEqual(jira.calls, [false], "只关一次")
+        XCTAssertEqual(jira.inPanelWhenCalled, [true], "先关再移")
+        XCTAssertFalse(jira.on)
+        XCTAssertEqual(registry.members.map(\.id), ["teams"])
+        XCTAssertEqual(teams.calls, [], "别的集成不动")
+        XCTAssertTrue(teams.on)
+    }
+
+    /// 本来就关着：只移除，不再调一次（关一次就会作废缓存、通知所有窗口）。
+    func testRemovingADisabledPluginDoesNotTurnItOffAgain() {
+        let jira = Probe(on: false)
+        let registry = registry(["jira": jira])
+        XCTAssertTrue(registry.remove(id: "jira"))
+        XCTAssertEqual(jira.calls, [])
+        XCTAssertTrue(registry.members.isEmpty)
+    }
+
+    /// 不在面板里：no-op，连开关也不碰。
+    func testRemovingAPluginOutsideThePanelLeavesItsSwitchAlone() {
+        let jira = Probe(on: false)
+        let registry = registry(["jira": jira])
+        XCTAssertTrue(registry.remove(id: "jira"))
+        jira.on = true
+        XCTAssertFalse(registry.remove(id: "jira"))
+        XCTAssertFalse(registry.remove(id: "nope"))
+        XCTAssertEqual(jira.calls, [])
+        XCTAssertTrue(jira.on)
+    }
+
+    /// 关不掉就不移：不能让一个还开着的集成从面板里消失。
+    func testAPluginThatCannotBeTurnedOffStaysInThePanel() {
+        let jira = Probe(on: true)
+        jira.stuck = true
+        let registry = registry(["jira": jira])
+        XCTAssertFalse(registry.remove(id: "jira"))
+        XCTAssertEqual(jira.calls, [false])
+        XCTAssertEqual(registry.members.map(\.id), ["jira"])
+    }
+
+    /// 加回来不自动打开。
+    func testAddingAPluginBackLeavesItOff() {
+        let jira = Probe(on: true)
+        let registry = registry(["jira": jira])
+        XCTAssertTrue(registry.remove(id: "jira"))
+        XCTAssertTrue(registry.add(id: "jira"))
+        XCTAssertEqual(registry.members.map(\.id), ["jira"])
+        XCTAssertFalse(jira.on)
+        XCTAssertEqual(jira.calls, [false], "加回来不碰开关")
+    }
+
+    /// 四个内置集成都一样：移除之后各自的服务／核心设置真的关了。
+    func testRemovingEachBuiltinTurnsItOff() throws {
+        let registry = try fixture().integrationRegistry
+        for plugin in registry.catalog() {
+            plugin.setEnabled(true)
+            XCTAssertTrue(plugin.isEnabled, plugin.id)
+            XCTAssertTrue(registry.remove(id: plugin.id))
+            XCTAssertFalse(plugin.isEnabled, plugin.id)
+        }
+        XCTAssertFalse(try XCTUnwrap(core).externalAddAllowed(), "外部添加移除后，命令行和链接的写操作被拒绝")
+        XCTAssertTrue(registry.members.isEmpty)
+    }
+
     func testAddingAnUnknownIDIsANoOp() throws {
         let settings = try fixture()
         XCTAssertFalse(settings.integrationRegistry.add(id: "nope"))
