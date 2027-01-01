@@ -87,8 +87,9 @@ public sealed class JiraRestStore : IJiraIssueStore
     private async Task<string> RestHostAsync(string authorization, CancellationToken cancellation)
     {
         var site = preferences.SiteHost;
-        if (canonical is { } cached && cached.Site == site) return cached.Host;
+        // 先清掉上一个站点留下的：命中缓存时下面就直接返回了。
         probeAuthError = null;
+        if (canonical is { } cached && cached.Site == site) return cached.Host;
         if (!Uri.TryCreate($"https://{site}/rest/api/2/serverInfo", UriKind.Absolute, out var url)) return site;
         HttpResponse response;
         try

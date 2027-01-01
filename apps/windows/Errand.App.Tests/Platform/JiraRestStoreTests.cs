@@ -458,6 +458,22 @@ public class JiraRestStoreTests
     }
 
     [Fact]
+    public async Task ProbeAuthErrorIsClearedWhenReturningToACachedSite()
+    {
+        // A 正常（主机已缓存）→ B 凭证无效 → 换回 A：A 命中缓存、不再探测，B 的 401 也不能算到它头上。
+        var http = RejectedProbe(Custom, Page([]));
+        http.Routes[ProbeUrl(Site)] = ServerInfo($"https://{Acme}");
+        http.Routes[SearchUrl(Acme)] = Page([]);
+        var store = Store(http);
+        Assert.Empty(await store.FetchIssuesAsync());
+        preferences.Site = Custom;
+        Assert.Equal(401, (await HttpError(store)).Status);
+        preferences.Site = Site;
+        Assert.Empty(await store.FetchIssuesAsync()); // 真的 0 条，不是凭证失效
+        Assert.Equal([ProbeUrl(Site), SearchUrl(Acme), ProbeUrl(Custom), SearchUrl(Custom), SearchUrl(Acme)], http.Urls);
+    }
+
+    [Fact]
     public async Task ServerInfo401ThenSearch401ReportsSearchError()
     {
         var http = RejectedProbe(Site, Reply.With(401, """{"errorMessages":["search said no"]}"""));

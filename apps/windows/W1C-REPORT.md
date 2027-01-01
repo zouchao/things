@@ -1,20 +1,27 @@
 # W1c 报告：C# 集成客户端（HTTP 重试、Jira、Microsoft Graph 登录与 Teams）
 
-基 `main` 93bf986。新增 `Errand.App/Platform` 和 `Errand.App.Tests/Platform`，没有改 `apps/macos`、`core` 和已有的 C# 文件，没有新增 NuGet 依赖。
+基 `main` 93bf986。新增 `Errand.App/Platform` 和 `Errand.App.Tests/Platform`，没有改 `core` 和已有的 C# 文件，没有新增 NuGet 依赖。`apps/macos` 只改了 `JiraRestStore.swift` 和它的测试，见「[两边一起修的 Jira 缺陷](#两边一起修的-jira-缺陷)」。
 
 ## 结论
 
-- 范围内的移植全部完成。`Errand.App.Tests` **344 通过 0 失败**，其中新增 266（168 个测试方法）。
+- 范围内的移植全部完成。`Errand.App.Tests` **345 通过 0 失败**，其中新增 267（169 个测试方法）。Swift 的 `JiraRestStoreTests` 31 通过 0 失败。
 - `scripts/csharp-binding-smoke.sh` 通过，`Errand.Core.Tests` 99 通过 0 失败。`unused-l10n-keys.py --check` 零未用键。
 - 变异 84 处，84 杀。
 - 全程在 Mac 上跑，**没有在 Windows 上跑过，也没有连过真的 Jira 和 Microsoft**。
-- 有 3 件事要定，见「[要你定的](#要你定的)」。
+- 有 1 件事要你做，见「[要你做的](#要你做的)」。
 
-## 要你定的
+## 要你做的
 
-1. **Graph 回调用 loopback。** 需要在 Entra 应用注册里加重定向 URI `http://localhost`，见「[Windows 上的 Graph 回调](#windows-上的-graph-回调)」。
-2. **Windows 凭据管理器一条最多存 2560 字节，token 可能放不下。** 我建议超长时分段存，见「[留给 A2w 的接缝](#留给-a2w-的接缝)」。
-3. **Mac 的 `JiraRestStore` 有一个缺陷，C# 照搬了，要不要两边一起修。** 站点 A 正常，换到凭证无效的 B，再换回 A：A 如果确实是 0 条，会误报 401「凭证失效」。已用 Swift 原代码复现。原因是 A 命中主机缓存后提前返回，没有清掉 B 留下的 `probeAuthError`。修法是把清空那一行移到缓存判断之前，两边各一行。
+Graph 回调用 loopback，需要在 Entra 应用注册里加重定向 URI `http://localhost`，见「[Windows 上的 Graph 回调](#windows-上的-graph-回调)」。
+
+## 两边一起修的 Jira 缺陷
+
+移植时发现 Mac 的 `JiraRestStore` 有一个缺陷，已在 Swift 和 C# 两边修掉（单独一个提交）。
+
+- **现象**：站点 A 正常，换到凭证无效的 B，再换回 A。A 如果确实是 0 条，会误报 401「凭证失效」。
+- **原因**：回到 A 时命中主机缓存，提前返回，没有清掉 B 留下的 `probeAuthError`。
+- **修法**：把清空那一行移到缓存判断之前，两边各移一行。
+- **用例**：`testProbeAuthErrorIsClearedWhenReturningToACachedSite`（C# 去掉 `test` 前缀）。两边都先确认失败再修；删掉清空那一行，两边的测试也都会失败。
 
 ## Windows 上的 Graph 回调
 
@@ -57,8 +64,8 @@ Entra 里要做的（同一个应用注册，Mac 的 `msauth.app.errand.dev://au
 
 - `CRED_TYPE_GENERIC`，`TargetName` 用 `Errand/<service>/<account>`，`Persist` 用 `CRED_PERSIST_LOCAL_MACHINE`。
 - `CredWrite` 本身就是覆盖写。`CredRead` 找不到返回 null，`CredDelete` 找不到算成功（`ERROR_NOT_FOUND`，1168），其余错误码抛 `SecretStoreError`。
-- **上限 2560 字节**（[文档](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)）。工作账号的 access/refresh token 可能超过，存不进去就登录不了。建议按 UTF-8 存，超长时分成几条；也可以改用 DPAPI 加密文件。
-- `SecretStoreTests.Contract` 是任何实现都要过的契约，另加一条 8 KB 的往返。
+- **上限 2560 字节**（[文档](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)）。工作账号的 access/refresh token 可能超过，存不进去就登录不了。A2w 按分段存实现：UTF-8 编码，超过 2560 字节就切成几条，读的时候拼回来。覆盖和删除要把旧的分段一起清掉，缺了任何一段就当没存过。
+- `SecretStoreTests.Contract` 是任何实现都要过的契约，另加 8 KB 的往返，以及长的换成短的之后不留旧分段。
 
 其他：
 
@@ -112,12 +119,12 @@ Entra 里要做的（同一个应用注册，Mac 的 `msauth.app.errand.dev://au
 
 ## 测试对照
 
-Swift 11 个文件共 171 条，169 条有对应。没有译的是两条 `testNonMutatingSetWorksThroughALet`，它们测的是 Swift 结构体的写法，C# 没有这个问题。
+Swift 11 个文件共 172 条，170 条有对应。没有译的是两条 `testNonMutatingSetWorksThroughALet`，它们测的是 Swift 结构体的写法，C# 没有这个问题。
 
 | Swift | 条数 | C# 用例数 |
 |---|---|---|
 | `HTTPClientTests` | 14 | 29 |
-| `JiraRestStoreTests` | 30 | 60 |
+| `JiraRestStoreTests` | 31 | 61 |
 | `JiraPreferencesTests` | 7 | 10 |
 | `TeamsPreferencesTests` | 12 | 8 |
 | `SecretStoreTests` | 4 | 4 |
@@ -157,7 +164,7 @@ HTTP 全部用假的 performer 或假 handler，不出网。测试里的 token �
 
 ## 变异
 
-在 `/tmp` 的副本里跑，工作区没有残留。首轮有 3 处没被杀（顶层不是 JSON 对象、取消后仍发搜索、零点出现两次），补强测试后整组重跑，84 处全部被杀：
+在 `/tmp` 的副本里跑，工作区没有残留。首轮有 3 处没被杀（顶层不是 JSON 对象、取消后仍发搜索、零点出现两次），补强测试后整组重跑，84 处全部被杀。修 Jira 缺陷后，那一行在 Swift 和 C# 两边又各验证了一次：
 
 | 部分 | 处数 | 例子 |
 |---|---|---|
@@ -173,7 +180,7 @@ HTTP 全部用假的 performer 或假 handler，不出网。测试里的 token �
 
 ```sh
 cd apps/windows
-dotnet test Errand.App.Tests          # 344
+dotnet test Errand.App.Tests          # 345
 ../../scripts/csharp-binding-smoke.sh # Errand.Core.Tests 99
 ../../scripts/unused-l10n-keys.py --check
 ```
