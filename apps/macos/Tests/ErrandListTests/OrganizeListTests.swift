@@ -79,6 +79,37 @@ final class OrganizeListTests: XCTestCase {
         XCTAssertEqual(try store.headings(in: p).map(\.title), ["二", "一"], "each move is one undo step")
     }
 
+    /// N76：撤销、重做分组标题的改动，打开着的项目页靠变更通知自己更新（不调 `reloadPage`）。
+    /// 分组标题不是任务，通知里没有这一页的任务 ID，只能靠核心带上所在的项目。
+    func testUndoingHeadingChangesUpdatesTheOpenProjectPage() throws {
+        let store = try CoreTaskStore.inMemory(today: d)
+        let p = try store.createProject("p")
+        let h1 = try store.createHeading("一", in: p)
+        let h2 = try store.createHeading("二", in: p)
+        _ = try store.create(title: "a", notes: "", in: .heading(h1), after: nil)
+        let b = try store.create(title: "b", notes: "", in: .heading(h2), after: nil)
+        try store.setStatus([b], .completed)
+        let c = controller(store, .project(p))
+        let original = ["#一", "a", "#二", "b"]
+        XCTAssertEqual(titles(c), original)
+
+        func check(_ what: String, _ changed: [String], _ edit: () throws -> Void) throws {
+            try edit()
+            XCTAssertEqual(titles(c), changed, what)
+            try store.undo()
+            XCTAssertEqual(titles(c), original, "undo \(what)")
+            try store.redo()
+            XCTAssertEqual(titles(c), changed, "redo \(what)")
+            try store.undo()
+            XCTAssertEqual(titles(c), original, "undo \(what) again")
+        }
+        try check("move", ["#二", "b", "#一", "a"]) {
+            XCTAssertTrue(c.dropHeading(h1, atRow: c.modelForTesting.rows.count))
+        }
+        try check("rename", ["#壹", "a", "#二", "b"]) { try store.renameHeading(h1, to: "壹") }
+        try check("archive", ["#一", "a"]) { try store.archiveHeading(h2, remaining: nil) }
+    }
+
     func testArchivedHeadingsSectionShowsCountsAndRestores() throws {
         let store = try CoreTaskStore.inMemory(today: d)
         let p = try store.createProject("p")
