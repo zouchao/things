@@ -2,5 +2,11 @@
 # 并且支持 rustup target add 的交叉编译目标（Homebrew 的 rust 两样都不满足）。
 [toolchain]
 channel = "1.97.1"
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+# Windows 两个目标在 Mac 上只用来 `cargo check`（scripts/windows/check-from-mac.sh），不链接。
+targets = [
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "aarch64-pc-windows-msvc",
+]
 components = ["rustfmt", "clippy"]

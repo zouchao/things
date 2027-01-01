@@ -1,0 +1,2 @@
+# 两个平台检出同样的字节：Git for Windows 默认把文本换成 CRLF，逐字比较的契约样例会对不上。
+* text=auto eol=lf

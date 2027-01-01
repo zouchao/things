@@ -476,20 +476,23 @@ fn copy_prints_what_the_app_would_put_on_the_clipboard() {
         reply,
         serde_json::json!({ "ok": true, "kind": "text", "text": one })
     );
-    // 写不进去要说（这里是文件大小的上限，磁盘满了也一样）：不能当成拷贝好了。
-    let out = Command::new("sh")
-        .args([
-            "-c",
-            "trap '' XFSZ; ulimit -f 0; exec \"$0\" copy text today > \"$1\"",
-        ])
-        .arg(env!("CARGO_BIN_EXE_errand"))
-        .arg(dir.path().join("out"))
-        .env("ERRAND_DATA_DIR", dir.path())
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(1), "{out:?}");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("cannot write"), "{err}");
+    #[cfg(unix)] // 文件大小的上限要靠 sh 的 ulimit
+    {
+        // 写不进去要说（这里是文件大小的上限，磁盘满了也一样）：不能当成拷贝好了。
+        let out = Command::new("sh")
+            .args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 0; exec \"$0\" copy text today > \"$1\"",
+            ])
+            .arg(env!("CARGO_BIN_EXE_errand"))
+            .arg(dir.path().join("out"))
+            .env("ERRAND_DATA_DIR", dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("cannot write"), "{err}");
+    }
     let (status, out, err) = run(&["copy", "text", "--id", "nope"]);
     assert_eq!((status, out.as_str()), (Some(1), ""));
     assert!(err.contains("not_found"), "{err}");
