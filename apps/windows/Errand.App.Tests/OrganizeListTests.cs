@@ -69,8 +69,6 @@ public sealed class OrganizeListTests
         Assert.Equal(["#一", "a", "b", "#二", "c"], list.Titles);
         store.Undo();
         Assert.Equal(["二", "一"], store.Headings(p).Select(h => h.Title));
-        // 核心撤销分组标题的改动时不通知项目页（W1D-REPORT.md「核心的问题」），这里手动重查。
-        list.C.ReloadPage();
         Assert.Equal(["#二", "c", "#一", "a", "b"], list.Titles);
         // 正好放在第一个标题那一行之前；到头了再移就什么都不做，也不占一步撤销。（C# 另加。）
         Assert.True(list.C.DropHeading(h1, 0));
