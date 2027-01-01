@@ -161,30 +161,16 @@ impl Store {
             .filter(|(t, _)| t == "items")
             .map(|(_, id)| id.clone())
             .collect();
-        // 领域、分组标题本身也是列表。
-        let lists: Vec<ListKey> = peek
+        // 分组标题本身也是列表。
+        let mut lists: Vec<ListKey> = peek
             .iter()
-            .filter_map(|(t, id)| match t.as_str() {
-                "areas" => Some(ListKey::Area(id.clone())),
-                "headings" => Some(ListKey::Heading(id.clone())),
-                _ => None,
-            })
+            .filter(|(t, _)| t == "headings")
+            .map(|(_, id)| ListKey::Heading(id.clone()))
             .collect();
+        // 分组标题所在的项目、改动的领域、领域标签所属的领域：新建的行撤销后没了、重做前还没有，
+        // 所以还原前后各取一次，取并集（N76）。
+        let mut owners = owners_of(tx, &peek)?;
         let before = views::membership_map(tx, &item_ids, today)?;
-        // 撤销新加的领域标签会删掉这一行：所属领域在还原前取。
-        let mut tagged_areas: Vec<String> = Vec::new();
-        for (t, id) in &peek {
-            if t == "area_tags" {
-                if let Some(a) = tx
-                    .query_row("SELECT area_id FROM area_tags WHERE id = ?1", [id], |r| {
-                        r.get(0)
-                    })
-                    .optional()?
-                {
-                    tagged_areas.push(a);
-                }
-            }
-        }
         // 撤销落实会删掉副本那一行：还原前后都看。
         let has_copies = copies_among(tx, &item_ids)?;
         let applied = undo::step(tx, direction, now_ms())?;
@@ -215,10 +201,19 @@ impl Store {
             ids.reverse();
         }
         let after = views::membership_map(tx, &item_ids, today)?;
+        owners.extend(owners_of(tx, &peek)?);
+        // 领域的名字、顺序、标签（K4）变了：里面的项所在的视图都要重查，和正向命令的
+        // `Ctx::tagged_areas` 一样。
+        let mut reached: Vec<String> = Vec::new();
+        for owner in owners {
+            match owner {
+                ListKey::Area(a) => reached.push(a),
+                project => lists.push(project),
+            }
+        }
         let (mut views, mut lists) = views::affected([&before, &after], &lists);
-        // 领域的标签（K4）：里面的项继承的标签变了，它们所在的视图都要重查。
-        if !tagged_areas.is_empty() {
-            let (v, l) = views::area_reach(tx, &tagged_areas, today)?;
+        if !reached.is_empty() {
+            let (v, l) = views::area_reach(tx, &reached, today)?;
             for v in v {
                 if !views.contains(&v) {
                     views.push(v);
@@ -702,6 +697,31 @@ pub(crate) fn setting(conn: &Connection, key: &str) -> Result<Option<String>, Co
             r.get(0)
         })
         .optional()?)
+}
+
+/// 撤销组里的行此刻牵连到的上层列表：分组标题 → 所在的项目；领域、领域的标签 → 那个领域。
+/// 行不存在时没有。
+fn owners_of(conn: &Connection, rows: &[(String, String)]) -> Result<Vec<ListKey>, CoreError> {
+    let mut owners = Vec::new();
+    for (table, id) in rows {
+        let (sql, key): (&str, fn(String) -> ListKey) = match table.as_str() {
+            "headings" => (
+                "SELECT project_id FROM headings WHERE id = ?1",
+                ListKey::Project,
+            ),
+            "areas" => ("SELECT id FROM areas WHERE id = ?1", ListKey::Area),
+            "area_tags" => ("SELECT area_id FROM area_tags WHERE id = ?1", ListKey::Area),
+            _ => continue,
+        };
+        if let Some(owner) = conn
+            .prepare_cached(sql)?
+            .query_row([id], |r| r.get(0))
+            .optional()?
+        {
+            owners.push(key(owner));
+        }
+    }
+    Ok(owners)
 }
 
 fn copies_among(conn: &Connection, ids: &[String]) -> Result<bool, CoreError> {
