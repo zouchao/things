@@ -313,7 +313,7 @@ public final class AppCommandHandler {
             if list()?.editTagsInOpenCard() == true { break }
             if !selection.isEmpty { window?.editTags(for: selection) }
         case "tags.clear":
-            // ⌃⌫（Things）：去掉选中行的全部标签，一个撤销组。
+            // ⌃⌫（Errand 自己的，Things 没有这个键）：去掉选中行的全部标签，一个撤销组。
             let ids = selection.filter { CoreTaskStore.forecastKey($0) == nil }
             var tags: [String] = []
             for id in ids { for tag in try store.task(id).tagIDs where !tags.contains(tag) { tags.append(tag) } }
