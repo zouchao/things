@@ -46,6 +46,7 @@
     ],
     "cases": [
       { "input": "x", "expected": ["toggle when.today", "filter window.new"] },
+      { "input": "X", "expected": ["toggle when.today", "filter window.new"] },
       { "input": "y", "expected": ["filter todo.move_copied_here"] },
       { "input": "s", "expected": [] },
       { "input": "m", "expected": [] },
