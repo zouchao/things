@@ -22,6 +22,16 @@ public class TextMatchTests
     [InlineData("ÉCOLE", "ecole")]
     public void MatchesFoldedNeedles(string title, string query) => Assert.True(TextMatch.Matches(title, TextMatch.Fold(query)));
 
+    /// Unicode 16 新增的大小写对：Windows 自带的 ICU 不认识，靠 TextMatch 自己的表。BMP 外的两段不在下面的逐字符比对里。
+    [Theory]
+    [InlineData(0xA7DC, 0x019B)]
+    [InlineData(0x10D50, 0x10D70)]
+    [InlineData(0x10D65, 0x10D85)]
+    [InlineData(0x16EA0, 0x16EBB)]
+    [InlineData(0x16EB8, 0x16ED3)]
+    public void FoldsUnicode16CasePairs(int upper, int lower) =>
+        Assert.Equal(char.ConvertFromUtf32(lower), TextMatch.Fold(char.ConvertFromUtf32(upper)));
+
     /// BMP 全部字符：折叠有变化的那些与 Swift 一致，其余原样返回。
     [Fact]
     public void FoldsEveryBmpCharacterLikeFoundation()

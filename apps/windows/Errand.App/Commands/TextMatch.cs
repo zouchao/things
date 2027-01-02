@@ -61,7 +61,20 @@ public static class TextMatch
     private static string FoldCase(Rune rune) =>
         MultiCharacterFolding.GetValueOrDefault(rune.Value)
         // 先大写再小写：ς → σ、ſ → s 也归到一起。U+1C80–1C88（古西里尔字形）Foundation 不折叠。
-        ?? (rune.Value is >= 0x1C80 and <= 0x1C88 ? rune : Rune.ToLowerInvariant(Rune.ToUpperInvariant(rune))).ToString();
+        ?? (rune.Value is >= 0x1C80 and <= 0x1C88 ? rune : NewerLowercase(Rune.ToLowerInvariant(Rune.ToUpperInvariant(rune)))).ToString();
+
+    /// Unicode 16 新增的大小写对。.NET 在 Windows 上用系统自带的 ICU，版本较旧，不认识这些，
+    /// 照 Mac 上 .NET（和 Foundation）的结果补上。
+    private static Rune NewerLowercase(Rune rune) => rune.Value switch
+    {
+        0x1C89 => new Rune(0x1C8A),
+        0xA7CB => new Rune(0x0264),
+        0xA7CC or 0xA7CE or 0xA7D2 or 0xA7D4 or 0xA7DA => new Rune(rune.Value + 1),
+        0xA7DC => new Rune(0x019B),
+        >= 0x10D50 and <= 0x10D65 => new Rune(rune.Value + 0x20), // 加莱语
+        >= 0x16EA0 and <= 0x16EB8 => new Rune(rune.Value + 0x1B), // 基兰提语
+        _ => rune,
+    };
 
     /// 大小写折叠后变成多个字符的（Unicode CaseFolding 的 F 类），.NET 只有逐字符的大小写转换。
     private static readonly Dictionary<int, string> MultiCharacterFolding = new()
