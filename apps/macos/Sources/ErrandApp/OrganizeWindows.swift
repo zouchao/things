@@ -50,6 +50,30 @@ enum OrganizeAlerts {
         }
     }
 
+    /// 标签快捷键有冲突（N77）：每个冲突一行。和命令冲突还能照样保存（另一种组合可能有用）；
+    /// 别的标签已在用时核心会拒绝，只能换一个。
+    static func tagShortcutConflict(_ conflicts: [TagShortcutConflict], tags: [TagInfo], catalog: CommandCatalog,
+                                    localizer: Localizer) -> NSAlert {
+        var taken = false
+        let lines = conflicts.map { conflict -> String in
+            switch conflict {
+            case .command(let id, let combination, let chord):
+                let key = combination == .toggle ? "tags.conflict.toggle" : "tags.conflict.filter"
+                return String(format: localizer[key], chord.display, localizer[catalog[id]?.resourceKey ?? id])
+            case .tag(let id):
+                taken = true
+                let tag = tags.first { $0.id == id }
+                return String(format: localizer["tags.conflict.tag"], tag?.title ?? "", tag?.shortcut?.uppercased() ?? "")
+            }
+        }
+        let alert = NSAlert()
+        alert.messageText = localizer["tags.conflict.title"]
+        alert.informativeText = lines.joined(separator: "\n")
+        alert.addButton(withTitle: localizer["tags.conflict.change"])
+        if !taken { alert.addButton(withTitle: localizer["tags.conflict.use"]) }
+        return alert
+    }
+
     static func confirmEmptyTrash(items: Int, headings: Int, localizer: Localizer) -> Bool {
         let alert = NSAlert()
         alert.messageText = String(format: localizer["trash.empty_confirm"], items, headings)
@@ -109,15 +133,19 @@ enum NavigationTargets {
 final class TagsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let store: CoreTaskStore
     private let localizer: Localizer
+    private let dispatcher: KeyDispatcher
     private let table = NSTableView()
     private var tags: [TagInfo] = []
     private var token: UInt64?
     var onError: ((Error) -> Void)?
     var onCopyLink: ((String) -> Void)?
+    /// 输入框怎么问：模态。测试换成直接填字。
+    var runPrompt: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
 
-    init(store: CoreTaskStore, localizer: Localizer) {
+    init(store: CoreTaskStore, localizer: Localizer, dispatcher: KeyDispatcher) {
         self.store = store
         self.localizer = localizer
+        self.dispatcher = dispatcher
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 380),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = localizer["tags.window_title"]
@@ -188,7 +216,7 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
         alert.addButton(withTitle: localizer["tags.apply"])
         alert.addButton(withTitle: localizer["settings.cancel"])
         alert.window.initialFirstResponder = field
-        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        return runPrompt(alert) == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
     private func run(_ body: () throws -> Void) {
@@ -222,8 +250,30 @@ final class TagsWindowController: NSWindowController, NSTableViewDataSource, NST
     }
 
     @objc private func shortcut() {
-        guard let tag = picked, let key = ask(localizer["tags.shortcut_prompt"], tag.shortcut ?? "") else { return }
-        run { try store.setTagShortcut(tag.id, key.isEmpty ? nil : key) }
+        if let tag = picked { askShortcut(tag, tag.shortcut ?? "") }
+    }
+
+    /// 问快捷键；和命令或别的标签冲突时在这个窗口上提示，「换一个」再问一次（N77）。
+    private func askShortcut(_ tag: TagInfo, _ value: String) {
+        guard let window, let key = ask(localizer["tags.shortcut_prompt"], value) else { return }
+        let save = { [weak self] () -> Void in
+            self?.run { try self?.store.setTagShortcut(tag.id, key.isEmpty ? nil : key) }
+        }
+        let conflicts = dispatcher.tagShortcutConflicts(key, for: tag.id, tags: tags.map { ($0.id, $0.shortcut) })
+        guard !conflicts.isEmpty else {
+            save()
+            return
+        }
+        OrganizeAlerts.tagShortcutConflict(conflicts, tags: tags, catalog: dispatcher.catalog, localizer: localizer)
+            .beginSheetModal(for: window) { [weak self] response in
+                switch response {
+                // 等提示收起来再开输入框。不用主队列：输入框是模态的，在主队列的任务里开会把核心的回调堵到它关掉为止。
+                case .alertFirstButtonReturn:
+                    RunLoop.main.perform { MainActor.assumeIsolated { self?.askShortcut(tag, key) } }
+                case .alertSecondButtonReturn: save()
+                default: break
+                }
+            }
     }
 
     @objc private func delete() {

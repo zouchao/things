@@ -8,6 +8,9 @@
     <ProjectReference Include="../Errand.App/Errand.App.csproj" />
     <!-- 从 Mac 的 Swift 原实现导出的对照基准，见 Fixtures/dump-mac-commands.swift -->
     <EmbeddedResource Include="Fixtures/*.tsv" LogicalName="%(Filename)%(Extension)" WithCulture="false" />
+    <!-- 标签快捷键冲突的期望值，和 Mac 的测试共用一份（N77） -->
+    <EmbeddedResource Include="../../../core/fixtures/keymap/tag_shortcut_conflicts.json"
+                      LogicalName="tag_shortcut_conflicts.json" WithCulture="false" Visible="false" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

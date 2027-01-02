@@ -1013,7 +1013,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, A
     }
 
     func makeTagsWindow() -> TagsWindowController {
-        let tags = TagsWindowController(store: store, localizer: localizer)
+        let tags = TagsWindowController(store: store, localizer: localizer, dispatcher: dispatcher)
         tags.onError = { [weak self] in self?.report($0) }
         tags.onCopyLink = { [weak self] tag in self?.handler.copyLinks([DeepLink.show(.tag(tag))]) }
         return tags

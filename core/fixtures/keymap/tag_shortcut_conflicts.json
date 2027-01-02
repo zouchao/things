@@ -1,0 +1,60 @@
+{
+  "note": "设标签快捷键时的冲突检测（N77），Mac（ErrandCommandsTests）和 Windows（Errand.App.Tests）跑同一份。结果写作「toggle|filter 命令 ID」或「tag 标签 ID」。",
+  "editing": "t1",
+  "tags": [
+    { "id": "t1", "title": "家", "shortcut": "h" },
+    { "id": "t2", "title": "跑腿", "shortcut": "e" },
+    { "id": "t3", "title": "等待", "shortcut": null },
+    { "id": "t4", "title": "电话", "shortcut": "." }
+  ],
+  "standard": [
+    { "input": "n", "mac": [], "windows": ["filter project.create"] },
+    { "input": "N", "mac": [], "windows": ["filter project.create"] },
+    { "input": "k", "mac": [], "windows": ["filter todo.cancel"] },
+    { "input": "v", "mac": [], "windows": ["filter todo.move_copied_here"] },
+    { "input": "t", "mac": [], "windows": ["filter tags.window"] },
+    { "input": "b", "mac": [], "windows": ["filter window.toggle_toolbar"] },
+    { "input": "]", "mac": ["toggle when.next_day"], "windows": [] },
+    { "input": "[", "mac": ["toggle when.prev_day"], "windows": [] },
+    { "input": "}", "mac": ["toggle when.next_week"], "windows": [] },
+    { "input": "{", "mac": ["toggle when.prev_week"], "windows": [] },
+    { "input": ",", "mac": ["toggle deadline.prev_day"], "windows": ["filter deadline.prev_day"] },
+    { "input": "<", "mac": ["toggle deadline.prev_week"], "windows": ["filter deadline.prev_week"] },
+    { "input": ">", "mac": ["toggle deadline.next_week"], "windows": ["filter deadline.next_week"] },
+    { "input": ".", "mac": ["toggle deadline.next_day", "tag t4"], "windows": ["filter deadline.next_day", "tag t4"] },
+    { "input": "q", "mac": [], "windows": [] },
+    { "input": "1", "mac": [], "windows": [] },
+    { "input": "/", "mac": [], "windows": [] },
+    { "input": "急", "mac": [], "windows": [] },
+    { "input": "h", "mac": [], "windows": [] },
+    { "input": "H", "mac": [], "windows": [] },
+    { "input": "e", "mac": ["tag t2"], "windows": ["tag t2"] },
+    { "input": "E", "mac": ["tag t2"], "windows": ["tag t2"] },
+    { "input": "", "mac": [], "windows": [] },
+    { "input": "nn", "mac": [], "windows": [] }
+  ],
+  "rule": {
+    "note": "同一张假键位表，按各自平台的开关／筛选修饰键绑上去：两端的结果必须逐条相同。",
+    "bindings": [
+      { "command": "when.today", "combination": "toggle", "key": "x", "shift": false },
+      { "command": "window.new", "combination": "filter", "key": "x", "shift": false },
+      { "command": "todo.move_copied_here", "combination": "filter", "key": "y", "shift": false },
+      { "command": "todo.save_close", "combination": "toggle", "key": "s", "shift": false },
+      { "command": "todo.move", "combination": "toggle", "key": "m", "shift": true },
+      { "command": "when.next_week", "combination": "filter", "key": "]", "shift": true },
+      { "command": "quick_add.autofill", "combination": "toggle", "key": "g", "shift": false, "global": true }
+    ],
+    "cases": [
+      { "input": "x", "expected": ["toggle when.today", "filter window.new"] },
+      { "input": "X", "expected": ["toggle when.today", "filter window.new"] },
+      { "input": "y", "expected": ["filter todo.move_copied_here"] },
+      { "input": "s", "expected": [] },
+      { "input": "m", "expected": [] },
+      { "input": "M", "expected": [] },
+      { "input": "}", "expected": ["filter when.next_week"] },
+      { "input": "]", "expected": [] },
+      { "input": "g", "expected": [] },
+      { "input": "e", "expected": ["tag t2"] }
+    ]
+  }
+}
