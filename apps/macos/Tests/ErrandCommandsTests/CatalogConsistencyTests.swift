@@ -67,6 +67,7 @@ final class CatalogConsistencyTests: XCTestCase {
             "nav.reveal": "⌘L", "nav.sidebar_next": "⌃⌥⌘↓", "window.new": "⌃⌘N", "window.print": "⌘P", "nav.open_in_new_window": "⌘↩",
             "window.toggle_sidebar": "⌘/", "window.toggle_toolbar": "⌥⌘T",
             "view.toggle_later": "⇧⌘E", "app.settings": "⌘,", "help.shortcuts": "⌘?",
+            "tags.clear": "⌃⌫",
         ]
         for (id, display) in expected {
             XCTAssertEqual(keymap.binding(for: id)?.chords.first?.display, display, id)

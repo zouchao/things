@@ -164,7 +164,6 @@ public sealed class WindowsKeymap
 
         new("tags.edit", "t", Ctrl | Shift),
         new("tags.window", "t", Ctrl | Alt),
-        // §7 的表里没有这一条；Mac 是 ⌃⌫，按同一原则换。
         new("tags.clear", Key.Delete, Ctrl),
         new("tags.clear_filter", Key.Escape),
 
@@ -184,7 +183,7 @@ public sealed class WindowsKeymap
         // 与移到顶部／底部同一个键位：列表聚焦时归列表层，侧边栏聚焦时才落到这里（窗口层）。
         new("nav.sidebar_prev", Key.Up, Ctrl | Alt),
         new("nav.sidebar_next", Key.Down, Ctrl | Alt),
-        // §7 的表里没有这一条；Mac 是 ⌘↩，按同一原则换（列表层；文本框里 Ctrl+Enter 仍是保存并关闭）。
+        // 列表层；文本框里 Ctrl+Enter 仍是保存并关闭。
         new("nav.open_in_new_window", Key.Return, Ctrl),
 
         new("window.new", "w", Ctrl | Shift),

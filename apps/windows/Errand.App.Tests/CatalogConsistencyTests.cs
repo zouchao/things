@@ -89,19 +89,13 @@ public class CatalogConsistencyTests
         ["nav.enter"] = "Alt+→", ["nav.back"] = "Alt+←", ["nav.sidebar_prev"] = "Ctrl+Alt+↑", ["nav.sidebar_next"] = "Ctrl+Alt+↓",
         ["window.new"] = "Ctrl+Shift+W", ["window.toggle_sidebar"] = "Ctrl+/", ["window.toggle_toolbar"] = "Ctrl+Alt+B",
         ["view.toggle_later"] = "Ctrl+Shift+E", ["app.settings"] = "Ctrl+Shift+,", ["help.shortcuts"] = "Ctrl+?",
-    };
-
-    /// §7 的表里没有、但 Mac 键位表里有的两条，Windows 的取法（见 W1A-REPORT.md）。
-    public static readonly Dictionary<string, string> NotInDesignTable = new()
-    {
         ["nav.open_in_new_window"] = "Ctrl+Enter", ["tags.clear"] = "Ctrl+Delete",
     };
 
     [Fact]
     public void WindowsDefaultsMatchUIDesignTable()
     {
-        var expected = DesignTable.Concat(NotInDesignTable).ToDictionary();
-        Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),
+        Assert.Equal(DesignTable.OrderBy(p => p.Key, StringComparer.Ordinal),
             keymap.Bindings.ToDictionary(b => b.CommandId, b => b.Chords[0].Display).OrderBy(p => p.Key, StringComparer.Ordinal));
         Assert.All(keymap.Bindings, b => Assert.Single(b.Chords));
         Assert.Contains("window.print", WindowsKeymap.UnboundByDesign.Keys); // 表里这一格是「—」
